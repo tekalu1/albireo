@@ -11,6 +11,7 @@ import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { toolsFor } from './computer';
+import { selectTools } from './tool-selection';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
@@ -112,7 +113,7 @@ function scheduleClaude() {
 
 async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal) {
   const settings = loadSettings();
-  const tools = listTools();
+  const { tools, guide } = selectTools(listTools(), req.text, req.attachments);
   let reply = '';
   let started = false;
   let committed = false;
@@ -185,7 +186,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         await attempt(agent, signal, (profile, current) => {
           const offered = toolsFor(profile, tools, routing.skipAt, toolRunner(desktop, current));
           return {
-            system: instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via),
+            system: [instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
             images, history: readHistory().slice(-40),
             tools: offered, runTool: toolRunner(offered, current),
             delta(text) {
