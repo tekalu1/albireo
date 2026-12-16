@@ -1,0 +1,22 @@
+/* メインの画面（アプリの窓の中）。キャラクターと入力だけ。値は tokens.css の変数だけ。 */
+.app {
+  position: relative; height: 100%; overflow: hidden;
+  display: grid; grid-template-rows: auto 1fr auto;
+  background: radial-gradient(120% 90% at 50% 40%, var(--c-bg), var(--c-page));
+}
+.top { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-3) var(--sp-3) 0 var(--sp-5); height: var(--sz-field); }
+.mark { font-family: var(--font-display); font-size: var(--fs-6); color: var(--c-ink-3); letter-spacing: var(--ls-tight); user-select: none; }
+.mid { display: grid; place-items: center; min-height: 0; }
+.mid .b-stage { z-index: 1; }
+.b-stage .b-wave { left: 50%; width: calc(var(--sz-stage) * 2.4); top: calc(var(--sz-stage) / 2 - var(--sz-wave-h) / 2); transform: translateX(-50%); z-index: -1; }
+.where-slot { height: var(--sz-chip); display: grid; place-items: center; }
+.dock { display: grid; justify-items: center; align-items: start; height: calc(var(--sz-field) + var(--sp-6)); padding: 0 var(--sp-4); }
+.app > .b-win { z-index: 5; }
+
+@media (max-width: 720px) {
+  :root { --sz-stage: var(--sz-stage-sm); }
+  .b-caption { font-size: var(--fs-5); min-height: calc(var(--fs-5) * var(--lh-snug) * 2); }
+  .top { padding-left: var(--sp-4); }
+  .where-slot { display: none; }   /* 狭いときは窓の見出しが場所を示す */
+  .dock { padding: 0 var(--sp-3); height: calc(var(--sz-field) + var(--sp-4)); }
+}

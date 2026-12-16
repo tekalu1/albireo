@@ -1,0 +1,366 @@
+/*
+  Albireo（仮）の共通部品の見た目。値は tokens.css の変数だけを使う（lint.py）。
+  3 段：ui-* 小さい部品 / b-* 組んだ型 / 画面は main/*.html。
+  動きは CSS に書かない。parts.js（motion.dev）が --h（ホバー）--p（押す）--f（焦点）--on などの変数と transform を動かす。
+  一覧の静かな状態は .is-hover / .is-press / .is-focus で固定して見せる（parts.html）。
+*/
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--c-bg); color: var(--c-ink);
+  font-family: var(--font); font-size: var(--fs-4); line-height: var(--lh-body);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
+a { color: inherit; }
+input, textarea { font: inherit; color: inherit; }
+[hidden] { display: none !important; }
+.sr { position: absolute; width: var(--sz-hair); height: var(--sz-hair); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ico { width: var(--sz-icon); height: var(--sz-icon); display: block; flex: none; fill: none; stroke: currentColor;
+  stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.ico.sm { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.ico.lg { width: var(--sz-icon-lg); height: var(--sz-icon-lg); }
+.ico .fill { fill: currentColor; stroke: none; }
+
+/* ============ 1 段：小さい部品 ============ */
+
+/* IconButton。variant: ghost（既定）/ solid / pri / ai。size: sm / md / lg */
+.ui-btn {
+  --h: 0; --p: 0; --f: 0;
+  --bg-a: transparent; --bg-b: var(--c-hover); --bg-c: var(--c-press);
+  --ink-a: var(--c-ink-2); --ink-b: var(--c-ink);
+  position: relative; flex: none; display: inline-grid; place-items: center;
+  width: var(--sz-btn); height: var(--sz-btn); border-radius: var(--r-pill);
+  color: color-mix(in srgb, var(--ink-b) calc(var(--h) * 100%), var(--ink-a));
+  background: color-mix(in srgb, var(--bg-c) calc(var(--p) * 100%), color-mix(in srgb, var(--bg-b) calc(var(--h) * 100%), var(--bg-a)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+  outline: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none;
+}
+.ui-btn[data-size="sm"] { width: var(--sz-btn-sm); height: var(--sz-btn-sm); }
+.ui-btn[data-size="sm"] .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.ui-btn[data-size="lg"] { width: var(--sz-btn-lg); height: var(--sz-btn-lg); }
+.ui-btn[data-variant="solid"] { --bg-a: var(--c-btn); --bg-b: var(--c-btn-hi); --bg-c: var(--c-btn-hi); --ink-a: var(--c-ink); }
+.ui-btn[data-variant="pri"] { --bg-a: var(--c-pri); --bg-b: var(--c-ink-2); --bg-c: var(--c-ink-3); --ink-a: var(--c-on-pri); --ink-b: var(--c-on-pri); }
+.ui-btn[data-variant="ai"] { --bg-a: var(--c-ai); --bg-b: var(--c-ai-hi); --bg-c: var(--c-ai-hi); --ink-a: var(--c-on-ai); --ink-b: var(--c-on-ai); }
+.ui-btn[aria-pressed="true"][data-toggle="danger"] { --ink-a: var(--c-danger); --ink-b: var(--c-danger); --bg-a: var(--c-btn); }
+.ui-btn[aria-disabled="true"] { opacity: .38; cursor: default; }
+.ui-btn .ico { pointer-events: none; }
+.ui-btn > .swap { display: grid; place-items: center; grid-area: 1 / 1; }
+
+/* Tooltip（1 つを使い回す） */
+.ui-tip {
+  position: fixed; left: 0; top: 0; z-index: 1000; pointer-events: none; opacity: 0;
+  max-width: var(--sz-tip); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm);
+  background: var(--c-pri); color: var(--c-on-pri);
+  font-size: var(--fs-2); line-height: var(--lh-snug); font-weight: var(--fw-medium);
+  display: flex; align-items: center; gap: var(--sp-2); white-space: nowrap;
+}
+.ui-tip kbd { font-family: var(--font-mono); font-size: var(--fs-1); opacity: .62; }
+
+/* Field */
+.ui-field {
+  --f: 0; --h: 0;
+  height: var(--sz-btn); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-md); min-width: 0;
+  background: color-mix(in srgb, var(--c-field-hi) calc(max(var(--f), var(--h) * .5) * 100%), var(--c-field));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+  outline: none; color: var(--c-ink); font-size: var(--fs-4);
+}
+.ui-field::placeholder { color: var(--c-ink-4); }
+
+/* Switch */
+.ui-switch {
+  --on: 0; --h: 0; --f: 0;
+  position: relative; flex: none; width: var(--sz-switch-w); height: var(--sz-switch-h); border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--c-human) calc(var(--on) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); outline: none;
+}
+.ui-switch .knob {
+  position: absolute; top: calc((var(--sz-switch-h) - var(--sz-knob)) / 2); left: calc((var(--sz-switch-h) - var(--sz-knob)) / 2);
+  width: var(--sz-knob); height: var(--sz-knob); border-radius: var(--r-pill); background: var(--c-raised-2);
+  box-shadow: var(--sh-orb);
+}
+[data-theme="dark"] .ui-switch .knob, :root:not([data-theme]) .ui-switch .knob { background: var(--c-ink); }
+
+/* Segmented（動く下地つき） */
+.ui-seg { position: relative; display: inline-flex; padding: var(--sp-0); border-radius: var(--r-pill); background: var(--c-btn); }
+.ui-seg .ind { position: absolute; top: var(--sp-0); left: 0; height: calc(100% - var(--sp-0) * 2); border-radius: var(--r-pill); background: var(--c-raised-2); box-shadow: var(--sh-orb); }
+[data-theme="light"] .ui-seg .ind { box-shadow: 0 0 0 var(--sz-line) var(--c-app-line); }
+.ui-seg button {
+  --h: 0; --f: 0; position: relative; z-index: 1; height: var(--sz-btn-sm); padding: 0 var(--sp-3); border-radius: var(--r-pill);
+  display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap;
+  color: color-mix(in srgb, var(--c-ink) calc(var(--h) * 100%), var(--c-ink-3));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); outline: none;
+}
+.ui-seg button[aria-pressed="true"] { color: var(--c-ink); }
+
+/* LevelMeter（5 本の棒。高さは parts.js が音量で決める） */
+.ui-meter { display: inline-flex; align-items: center; gap: var(--sp-0); height: var(--sz-meter-h); }
+.ui-meter i { display: block; width: var(--sz-meter-bar); height: 100%; border-radius: var(--r-pill); background: currentColor; transform: scaleY(.2); }
+
+/* ShineButton（hexagoncircle の Shiny CTA から：回る光の縁・点の模様・下からの光）。
+   どの面にも付けられる。--shine-c で光の色、--gp で光の幅、--ga で角度（parts.js が回す）。 */
+.ui-shine {
+  --ga: 0; --go: 0; --gp: 6; --gl: 1; --h: 0; --p: 0; --f: 0;
+  --shine-c: var(--c-ai); --shine-hi: var(--c-ai-hi); --shine-bg: var(--c-panel);
+  position: relative; isolation: isolate; overflow: hidden;
+  border: var(--sz-line) solid transparent;
+  background:
+    linear-gradient(var(--shine-bg), var(--shine-bg)) padding-box,
+    conic-gradient(from calc((var(--ga) + var(--go)) * 1deg),
+      transparent,
+      color-mix(in srgb, var(--shine-c) calc(var(--gl) * 100%), transparent) calc(var(--gp) * 1%),
+      color-mix(in srgb, var(--shine-hi) calc(var(--gl) * 100%), transparent) calc(var(--gp) * 2%),
+      color-mix(in srgb, var(--shine-c) calc(var(--gl) * 100%), transparent) calc(var(--gp) * 3%),
+      transparent calc(var(--gp) * 4%)) border-box,
+    linear-gradient(var(--c-app-line), var(--c-app-line)) border-box;
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.ui-shine::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; border-radius: inherit;
+  background: radial-gradient(circle at calc(var(--sz-shine-grid) / 2) calc(var(--sz-shine-grid) / 2), var(--c-shine-soft) calc(var(--sz-shine-dot) / 2), transparent 0);
+  background-size: var(--sz-shine-grid) var(--sz-shine-grid);
+  -webkit-mask-image: conic-gradient(from calc((var(--ga) + 45) * 1deg), black, transparent 12% 88%, black); /* design-ignore: マスクの濃さで、色ではない */
+  mask-image: conic-gradient(from calc((var(--ga) + 45) * 1deg), black, transparent 12% 88%, black); /* design-ignore: マスクの濃さで、色ではない */
+  opacity: calc(.4 + var(--h) * .6);
+}
+.ui-shine::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; left: 50%; bottom: 0;
+  width: 60%; height: 120%; transform: translate(-50%, 50%);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--shine-c) calc((.18 + var(--h) * .22) * var(--gl) * 100%), transparent), transparent);
+}
+/* 文字つきの ShineButton（後の子が CTA に使う） */
+.ui-cta {
+  display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--sz-btn-lg); padding: 0 var(--sp-5);
+  border-radius: var(--r-pill); font-weight: var(--fw-medium); color: var(--c-ink); text-decoration: none;
+}
+
+/* ============ 2 段：組んだ型 ============ */
+
+/* Composer：マイク・入力・送る（話している間は止める） */
+.b-composer {
+  --shine-bg: var(--c-panel);
+  display: flex; align-items: center; gap: var(--sp-1);
+  width: min(100%, var(--sz-composer)); height: var(--sz-field); padding: 0 var(--sp-1);
+  border-radius: var(--r-pill);
+}
+[data-theme="light"] .b-composer { --shine-bg: var(--c-raised-2); }
+.b-composer input {
+  flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
+  padding: 0 var(--sp-2); font-size: var(--fs-5); color: var(--c-ink);
+}
+.b-composer input::placeholder { color: var(--c-ink-4); }
+.b-composer .mic { --lv: 0; }
+.b-composer .mic::after {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 calc(var(--lv) * var(--sz-ring-lv)) color-mix(in srgb, var(--c-human) calc(var(--lv) * 40%), transparent);
+}
+.b-composer .send-slot { display: grid; place-items: center; overflow: visible; width: 0; height: var(--sz-btn); }
+.b-composer .send-slot > .ui-btn { grid-area: 1 / 1; }
+
+/* CharacterStage：キャラ＋字幕。キャラを押すと ON/OFF */
+.b-stage { position: relative; display: grid; justify-items: center; gap: var(--sp-3); }
+.b-stage .char {
+  --f: 0; position: relative; width: var(--sz-stage); height: var(--sz-stage); border-radius: var(--r-pill);
+  cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;
+}
+.b-stage .char::after {
+  content: ""; position: absolute; inset: 22%; border-radius: inherit; pointer-events: none;
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.b-stage .char canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+
+/* Caption：話している言葉。話し終えた語だけ明るくなる */
+.b-caption {
+  max-width: var(--sz-caption); min-height: calc(var(--fs-6) * var(--lh-snug) * 2);
+  text-align: center; font-size: var(--fs-6); line-height: var(--lh-snug); letter-spacing: var(--ls-tight);
+  font-weight: var(--fw-regular); text-wrap: balance; color: var(--c-ink-4);
+}
+.b-caption .w { --on: 0; color: color-mix(in srgb, var(--cap-on, var(--c-ink)) calc(var(--on) * 100%), var(--c-ink-4)); display: inline-block; white-space: pre; }
+.b-caption[data-who="human"] { --cap-on: var(--c-human-hi); }
+[data-theme="light"] .b-caption[data-who="human"] { --cap-on: var(--c-human); }
+.b-caption .w:empty { display: none; }
+
+/* Where：AI がいま触っている場所（アイコン＋場所の名前） */
+.b-where {
+  display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--sz-chip); padding: 0 var(--sp-3) 0 var(--sp-2);
+  border-radius: var(--r-pill); background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-2); font-weight: var(--fw-medium);
+}
+.b-where .ico { color: var(--c-ai); width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+/* Wave：音の線（キャラの後ろ。話す＝トパーズ、聞く＝サファイア） */
+.b-wave { position: absolute; left: 0; right: 0; height: var(--sz-wave-h); width: 100%; pointer-events: none; }
+
+/* Orb：常駐の小さな星（中のキャラは大きめに描いてはみ出させる） */
+.b-orb {
+  --h: 0; --f: 0; position: relative; width: var(--sz-orb); height: var(--sz-orb); border-radius: var(--r-pill);
+  background: var(--c-glass); box-shadow: var(--sh-orb), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+  outline: none; cursor: pointer;
+}
+.b-orb canvas { position: absolute; left: 50%; top: 50%; width: 200%; height: 200%; transform: translate(-50%, -50%); pointer-events: none; }
+
+/* OpHighlight：AI が操作している場所の光の枠・名札・AI のカーソル */
+.b-ophl {
+  position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 50;
+  border-radius: var(--r-sm); box-shadow: var(--sh-ai-glow); opacity: 0;
+}
+/* 名札：AI のカーソルの右下に付く（人の共同編集のカーソルと同じ型） */
+.b-ophl .tag, .b-ghost .tag {
+  position: absolute; display: inline-flex; align-items: center; gap: var(--sp-1);
+  height: var(--sz-chip); padding: 0 var(--sp-2); border-radius: var(--r-sm); white-space: nowrap;
+  background: var(--c-ai); color: var(--c-on-ai); font-size: var(--fs-1); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight);
+  box-shadow: var(--sh-orb);
+}
+.b-ophl .tag { left: 0; bottom: calc(100% + var(--sp-1)); }
+.b-ghost .tag { left: calc(var(--sz-cursor) * .72); top: calc(var(--sz-cursor) * .78); }
+.b-ophl .tag .ico, .b-ghost .tag .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.b-ghost { position: absolute; left: 0; top: 0; z-index: 60; pointer-events: none; opacity: 0; color: var(--c-ai); }
+.b-ghost svg { width: var(--sz-cursor); height: var(--sz-cursor); display: block; overflow: visible; }
+.b-ghost .c-fill { fill: var(--c-ai); stroke: var(--c-on-ai); stroke-width: 1.4; stroke-linejoin: round; }
+.b-ghost .c-ring { fill: none; stroke: var(--c-ai); stroke-width: 1.4; opacity: 0; transform-box: fill-box; transform-origin: center; }
+.b-ghost svg { transform-origin: 14% 10%; }
+
+/* WindowFrame：AI が出す窓の枠（中身は後の子） */
+.b-win {
+  --glow: 0;
+  position: absolute; width: var(--sz-win-w); height: var(--sz-win-h);
+  display: grid; grid-template-rows: var(--sz-win-head) 1fr; overflow: hidden;
+  border-radius: var(--r-win); background: var(--c-panel);
+  box-shadow:
+    0 0 0 var(--sz-line) color-mix(in srgb, var(--c-ai) calc(var(--glow) * 90%), transparent),
+    0 0 calc(var(--glow) * var(--sp-6)) color-mix(in srgb, var(--c-ai) calc(var(--glow) * 45%), transparent),
+    var(--sh-win);
+}
+.b-win > header {
+  display: flex; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-1) 0 var(--sp-3);
+  color: var(--c-ink-2); font-size: var(--fs-3); font-weight: var(--fw-medium); user-select: none;
+}
+.b-win > header .kind { color: var(--c-ai); }
+.b-win > header .ttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.b-win > header .tools { display: flex; align-items: center; gap: var(--sp-0); }
+.b-win > .body { position: relative; overflow: hidden; background: var(--c-bg); margin: 0 var(--sp-1) var(--sp-1); border-radius: var(--r-md); }
+.b-blob { /* design-ignore: 窓が星から出るときの光の玉。面ではない */
+  position: absolute; left: 0; top: 0; z-index: 70; pointer-events: none; border-radius: var(--r-pill);
+  background: radial-gradient(closest-side, var(--c-ai-hi), color-mix(in srgb, var(--c-ai) 60%, transparent) 55%, transparent);
+}
+
+/* Toast：本物のマウスを借りる知らせ（数える輪つき） */
+.b-toast {
+  display: flex; align-items: center; gap: var(--sp-3); width: min(100%, var(--sz-toast-w)); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
+  border-radius: var(--r-lg); background: var(--c-glass); box-shadow: var(--sh-pop); color: var(--c-ink);
+  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+}
+.b-toast .txt { flex: 1; min-width: 0; display: grid; }
+.b-toast .t1 { font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.b-toast .t2 { font-size: var(--fs-2); color: var(--c-ink-3); }
+.b-toast .count { position: relative; width: var(--sz-countdown); height: var(--sz-countdown); color: var(--c-ai); flex: none; }
+.b-toast .count svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+.b-toast .count .trk { fill: none; stroke: var(--c-btn-hi); stroke-width: 2.4; }
+.b-toast .count .arc { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.b-toast .count .ico { position: absolute; inset: 0; margin: auto; width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+/* SettingsRow（設定の画面の 1 行。後の子が使う） */
+.b-setrow { display: grid; grid-template-columns: var(--sz-icon) 1fr auto; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); }
+.b-setrow + .b-setrow { margin-top: var(--sp-0); }
+.b-setrow .ico { color: var(--c-ink-3); }
+.b-setrow .lb { font-size: var(--fs-4); }
+.b-setrow .sub { font-size: var(--fs-2); color: var(--c-ink-3); }
+.b-group { background: var(--c-panel); border-radius: var(--r-lg); padding: var(--sp-1); }
+
+/* ============ モックの道具（製品ではない。?shot=1 で隠す） ============ */
+.mockbar {
+  position: fixed; left: 0; right: 0; top: 0; z-index: 2000; height: var(--sz-mockbar);
+  display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-3);
+  background: var(--c-page); color: var(--c-ink-3); font-size: var(--fs-2);
+}
+.mockbar a.home { display: inline-flex; align-items: center; gap: var(--sp-1); text-decoration: none; color: var(--c-ink-2); }
+.mockbar .ttl { color: var(--c-ink-2); font-weight: var(--fw-medium); }
+.mockbar .gap { flex: 1; }
+.mockbar .ui-seg button { height: var(--sz-chip); padding: 0 var(--sp-2); font-size: var(--fs-1); }
+.mockbar .ui-btn { width: var(--sz-btn-sm); height: var(--sz-btn-sm); }
+body.has-mockbar { padding-top: var(--sz-mockbar); }
+body.shot .mockbar { display: none; }
+body.shot.has-mockbar { padding-top: 0; }
+
+/* ============ 一覧のページ（foundation/*.html）の型 ============ */
+.g-page { max-width: var(--sz-gallery); margin: 0 auto; padding: var(--sp-7) var(--sp-5) var(--sp-9); }
+.g-page > header h1 { font-family: var(--font-display); font-weight: var(--fw-regular); font-size: var(--fs-9); line-height: var(--lh-tight); letter-spacing: var(--ls-display); margin: 0; }
+.g-page > header p { color: var(--c-ink-3); margin: var(--sp-2) 0 0; max-width: var(--sz-composer); }
+.g-sec { margin-top: var(--sp-8); }
+.g-sec > h2 { font-size: var(--fs-2); font-weight: var(--fw-bold); letter-spacing: var(--ls-wide); text-transform: uppercase; color: var(--c-ink-3); margin: 0 0 var(--sp-4); }
+.g-sec > p.lead { color: var(--c-ink-3); margin: calc(var(--sp-3) * -1) 0 var(--sp-4); font-size: var(--fs-3); }
+.g-grid { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(var(--sz-card-w), 1fr)); }
+.g-card { background: var(--c-panel); border-radius: var(--r-lg); padding: var(--sp-4); display: grid; gap: var(--sp-3); align-content: start; }
+.g-card h3 { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-medium); }
+.g-card .k { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow-wrap: anywhere; min-width: 0; }
+.g-card p { margin: 0; color: var(--c-ink-3); font-size: var(--fs-3); }
+.g-row { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.g-cell { display: grid; justify-items: center; gap: var(--sp-1); }
+.g-cell .k { text-align: center; }
+.g-stagebox { position: relative; display: grid; place-items: center; min-height: var(--sz-stage-sm); border-radius: var(--r-md); background: var(--c-bg); overflow: hidden; }
+.g-stagebox.tall { min-height: var(--sz-win-h); }
+.g-card.wide { grid-column: 1 / -1; }
+.g-card .row-k { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--sp-1) var(--sp-3); }
+.g-card ul { margin: 0; padding-left: var(--sp-4); color: var(--c-ink-3); font-size: var(--fs-3); display: grid; gap: var(--sp-1); }
+.g-card ul b, .g-card p b { color: var(--c-ink-2); font-weight: var(--fw-medium); }
+.g-fig { margin: 0; display: grid; gap: var(--sp-2); }
+.g-fig img { display: block; width: 100%; height: auto; border-radius: var(--r-md); background: var(--c-bg); }
+.g-sw { display: grid; gap: var(--sp-1); }
+.g-sw i { display: block; height: var(--sz-swatch); border-radius: var(--r-md); background: var(--sw); box-shadow: inset 0 0 0 var(--sz-line) var(--c-app-line); }
+.g-sw b { font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.g-swatches { display: grid; gap: var(--sp-3); grid-template-columns: repeat(auto-fill, minmax(calc(var(--sz-swatch) * 2), 1fr)); }
+.g-track { position: relative; height: var(--sz-btn-sm); border-radius: var(--r-pill); background: var(--c-bg); }
+.g-track .knob { position: absolute; left: var(--sp-0); top: var(--sp-0); width: calc(var(--sz-btn-sm) - var(--sp-0) * 2); height: calc(var(--sz-btn-sm) - var(--sp-0) * 2); border-radius: var(--r-pill); background: var(--c-ink); }
+.g-springs { display: grid; gap: var(--sp-2); }
+.g-springs .r { display: grid; grid-template-columns: calc(var(--sz-btn-lg) * 2) calc(var(--sz-btn-lg) * 5) 1fr; align-items: center; gap: var(--sp-3); font-size: var(--fs-3); }
+.g-springs .r .k { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); }
+.g-springs .r .u { font-size: var(--fs-2); color: var(--c-ink-3); }
+@media (max-width: 720px) {
+  .g-springs .r { grid-template-columns: calc(var(--sz-btn-lg) * 2) 1fr; }
+  .g-springs .r .g-track { grid-column: 1 / -1; }
+}
+.g-type { display: grid; gap: var(--sp-2); }
+.g-type > span:first-child { text-wrap: balance; word-break: auto-phrase; }
+.g-type .disp { font-family: var(--font-display); font-size: var(--fs-8); line-height: var(--lh-tight); letter-spacing: var(--ls-display); }
+.ui-tip.is-static { position: relative; left: auto; top: auto; opacity: 1; display: inline-flex; }
+.g-icons { display: grid; gap: var(--sp-2); grid-template-columns: repeat(auto-fill, minmax(calc(var(--sz-btn-lg) * 2), 1fr)); }
+.g-icons .g-cell { padding: var(--sp-3) var(--sp-1); border-radius: var(--r-md); background: var(--c-bg); color: var(--c-ink-2); }
+.g-ctrl { display: grid; gap: var(--sp-3); align-content: start; }
+.g-ctrl label { display: grid; gap: var(--sp-1); font-size: var(--fs-2); color: var(--c-ink-3); }
+.g-hero { display: grid; gap: var(--sp-5); grid-template-columns: minmax(0, 1fr) var(--sz-card-w); align-items: center; }
+@media (max-width: 760px) { .g-hero { grid-template-columns: 1fr; } }
+@media (max-width: 480px) {
+  .g-page > header h1 { font-size: var(--fs-8); }
+  .g-stagebox { --sz-stage: var(--sz-stage-sm); }
+}
+.g-card p, .g-card ul, .g-sec > p.lead, .g-page > header p { text-wrap: pretty; }
+.g-card > .ui-seg, .g-ctrl .ui-seg, .g-card > .ui-cta { justify-self: start; }
+.g-scroll { overflow-x: auto; padding: var(--sp-1) 0; margin-bottom: var(--sp-3); }
+/* 部品の一覧：形 × 状態の表（静かな状態は inert で固定） */
+.g-matrix { display: grid; grid-template-columns: calc(var(--sz-btn-lg) * 2) repeat(var(--cols, 5), minmax(var(--sz-btn), 1fr)); align-items: center; justify-items: center; gap: var(--sp-3) var(--sp-2); overflow-x: auto; }
+.g-matrix > .k { justify-self: start; font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); }
+.g-matrix > .hd { font-size: var(--fs-2); color: var(--c-ink-3); }
+.g-stack { display: grid; gap: var(--sp-3); }
+.g-stack > .k { font-size: var(--fs-2); color: var(--c-ink-3); }
+.ui-switch.g-on { --on: 1; }
+.ui-switch.g-on .knob { transform: translateX(calc(var(--sz-switch-w) - var(--sz-switch-h))); }
+.b-win.g-static { position: relative; width: min(100%, var(--sz-win-w)); }
+.g-placeholder { display: grid; place-items: center; height: 100%; color: var(--c-ink-4); font-size: var(--fs-3); }
+.g-tgts { position: relative; display: flex; flex-wrap: wrap; gap: var(--sp-2); padding: var(--sp-6) var(--sp-4); }
+.g-tgt { padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--c-panel); font-size: var(--fs-3); color: var(--c-ink-2); }
+.g-tgt.is-on { background: var(--c-pri); color: var(--c-on-pri); }
+/* 動きのページ：窓が星から出る舞台 */
+.g-emerge { position: relative; height: calc(var(--sz-win-h) + var(--sp-8)); border-radius: var(--r-md); background: var(--c-bg); overflow: hidden; }
+.g-emerge .b-orb { position: absolute; left: var(--sp-4); bottom: var(--sp-4); }
+.g-emerge .b-win { right: var(--sp-4); top: var(--sp-4); width: min(calc(100% - var(--sp-4) * 2), var(--sz-win-w)); }
+.g-lines { display: grid; gap: var(--sp-2); padding: var(--sp-4); }
+.g-lines i { display: block; height: var(--sp-3); border-radius: var(--r-pill); background: var(--c-btn); }
+.g-lines i.s { width: 60%; }
+.g-lines i.m { width: 80%; }
+.g-chip { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--sz-btn); padding: 0 var(--sp-4); border-radius: var(--r-pill); background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-3); white-space: nowrap; overflow: hidden; }
+.g-puck { width: var(--sz-btn-sm); height: var(--sz-btn-sm); border-radius: var(--r-pill); background: var(--c-ink); }
+
+/* 一覧で状態を固定して見せる印（部品の既定の --h:0 / --f:0 より後に置いて勝たせる） */
+.is-hover { --h: 1; }
+.is-press { --h: 1; --p: 1; transform: scale(var(--press-btn)); }
+.is-focus { --f: 1; }

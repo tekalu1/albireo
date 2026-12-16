@@ -1,0 +1,156 @@
+/*
+  Albireo（仮）のトークン。生の値（色・px・ms）を書いてよいのはこのファイルだけ（lint.py が止める）。
+  名前の型：c-* 色 / sp-* 余白 / r-* 角 / fs-* 文字 / sz-* 大きさ / dur-* 時間 / ease-* 時間の曲線 /
+           spr-<kind> ばねの長さ（秒）と spr-<kind>-b はね返り / sh-* 影 / art-* キャラクターの色（"r g b"）
+  土台は 既存のデザイントークンの tokens.ts。差し色は名前の二重星から：人の物＝サファイア、AI の物＝トパーズ。
+*/
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Instrument+Serif:ital@0;1&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@400&display=swap");
+:root {
+  --font:"Inter Variable", "Inter", "Noto Sans JP", system-ui, sans-serif;
+  --font-display: "Instrument Serif", "Noto Serif JP", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans JP", monospace;
+
+  --sp-0: 2px; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
+  --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px; --sp-9: 96px;
+
+  --r-xs: 3px; --r-sm: 6px; --r-md: 10px; --r-lg: 16px; --r-xl: 22px; --r-win: 14px; --r-pill: 999px;
+
+  --fs-1: 11px; --fs-2: 12px; --fs-3: 13px; --fs-4: 14px; --fs-5: 16px;
+  --fs-6: 20px; --fs-7: 28px; --fs-8: 40px; --fs-9: 56px; --fs-10: 88px;
+  --lh-tight: 1.12; --lh-snug: 1.35; --lh-body: 1.55;
+  --ls-wide: .08em; --ls-tight: -.01em; --ls-display: -.02em;
+  --fw-regular: 400; --fw-medium: 520; --fw-bold: 650;
+
+  --sz-line: 1px; --sz-ring: 2px; --sz-hair: .5px;
+  --sz-icon-sm: 16px; --sz-icon: 20px; --sz-icon-lg: 24px;
+  --sz-btn-sm: 28px; --sz-btn: 36px; --sz-btn-lg: 44px; --sz-field: 52px;
+  --sz-orb: 64px; --sz-orb-hover: 72px;
+  --sz-stage: 380px; --sz-stage-sm: 240px; --sz-stage-xs: 160px;
+  --sz-composer: 560px; --sz-caption: 520px; --sz-tip: 240px;
+  --sz-win-w: 440px; --sz-win-h: 300px; --sz-win-head: 40px;
+  --sz-cursor: 22px; --sz-panel-w: 380px; --sz-panel-h: 520px;
+  --sz-island-w: 340px; --sz-island-h: 40px; --sz-rail-w: 300px;
+  --sz-taskbar: 48px; --sz-mockbar: 36px;
+  --sz-shine-dot: 2px; --sz-shine-grid: 6px; --sz-blur-glass: 24px; --sz-blur-soft: 10px;
+  --sz-lift: -1px; --sz-nudge: 1px; --sz-rise: 6px; --sz-drop: 10px;
+  --sz-switch-w: 36px; --sz-switch-h: 20px; --sz-knob: 16px;
+  --sz-meter-bar: 3px; --sz-meter-h: 16px; --sz-wave-h: 160px; --sz-ring-lv: 10px;
+  --sz-desk-w: 1280px; --sz-desk-h: 800px; --sz-app-w: 640px; --sz-app-h: 470px;
+  --sz-cal-w: 420px; --sz-cal-h: 330px; --sz-chip: 24px; --sz-toast-w: 360px; --sz-countdown: 28px;
+  --sz-card-w: 300px; --sz-thumb-h: 188px; --sz-swatch: 56px; --sz-gallery: 1120px;
+
+  /* 時間（色・透明度・遅れ・ループ）。位置・大きさは下のばねで動かす */
+  --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
+  --dur-tip: 350ms; --dur-shine: 800ms; --dur-orbit: 3000ms; --dur-breathe: 3600ms;
+  --dur-stagger: 34ms; --dur-blink: 140ms; --dur-borrow: 2400ms; --dur-beat: 900ms;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --ease-organic: cubic-bezier(.65, 0, .25, 1);
+  --ease-shine: cubic-bezier(.25, 1, .5, 1);
+
+  /* ばね（motion.dev の duration 秒 / bounce） */
+  --spr-move: .42;   --spr-move-b: .12;
+  --spr-press: .16;  --spr-press-b: .45;
+  --spr-pop: .34;    --spr-pop-b: .32;
+  --spr-slide: .36;  --spr-slide-b: .2;
+  --spr-sheet: .46;  --spr-sheet-b: .12;
+  --spr-morph: .5;   --spr-morph-b: .18;
+  --spr-glide: .62;  --spr-glide-b: .08;
+  --spr-emerge: .58; --spr-emerge-b: .22;
+  --spr-state: .9;   --spr-state-b: .1;
+
+  --press-btn: .92; --press-chip: .95; --press-orb: .9; --press-stage: .97;
+}
+
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --c-page: #050506;
+  --c-bg: #0d0d0e;
+  --c-panel: #161617;
+  --c-raised: #1f1f21;
+  --c-raised-2: #29292c;
+  --c-ink: #f4f4f5;
+  --c-ink-2: #b9b9bc;
+  --c-ink-3: #929297;
+  --c-ink-4: #6b6b70;
+  --c-hover: rgb(255 255 255 / .065);
+  --c-press: rgb(255 255 255 / .13);
+  --c-field: rgb(255 255 255 / .075);
+  --c-field-hi: rgb(255 255 255 / .115);
+  --c-btn: rgb(255 255 255 / .09);
+  --c-btn-hi: rgb(255 255 255 / .14);
+  --c-pri: #f4f4f5;
+  --c-on-pri: #0d0d0e;
+  --c-human: #7b87ff;
+  --c-human-hi: #98a1ff;
+  --c-ai: #f2b45c;
+  --c-ai-hi: #ffcf86;
+  --c-on-ai: #1a1206;
+  --c-focus: rgb(255 255 255 / .45);
+  --c-scrim: rgb(0 0 0 / .56);
+  --c-glass: rgb(24 24 26 / .84);
+  --c-shine: rgb(255 255 255 / .9);
+  --c-shine-soft: rgb(255 255 255 / .16);
+  --c-danger: #ff8073;
+  --c-ok: #75d89a;
+  --c-warn: #f0ad64;
+  --c-desk-1: #15161b;
+  --c-desk-2: #0a0a0d;
+  --c-app: #1a1a1d;
+  --c-app-line: rgb(255 255 255 / .1);
+  --sh-pop: 0 18px 48px rgb(0 0 0 / .5), 0 0 0 1px rgb(255 255 255 / .07);
+  --sh-win: 0 28px 72px rgb(0 0 0 / .6), 0 0 0 1px rgb(255 255 255 / .08);
+  --sh-orb: 0 10px 30px rgb(0 0 0 / .55);
+  --sh-ai-glow: 0 0 0 1px rgb(242 180 92 / .9), 0 0 24px rgb(242 180 92 / .35);
+  --art-topaz: 242 180 92;
+  --art-sapphire: 123 135 255;
+  --art-white: 255 246 232;
+  --art-off: 150 150 158;
+  --art-mode: 0;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --c-page: #e3e4e7;
+  --c-bg: #eeeff1;
+  --c-panel: #f7f7f8;
+  --c-raised: #fcfcfd;
+  --c-raised-2: #ffffff;
+  --c-ink: #1f2026;
+  --c-ink-2: #4b4c53;
+  --c-ink-3: #66676d;
+  --c-ink-4: #87888d;
+  --c-hover: rgb(0 0 0 / .05);
+  --c-press: rgb(0 0 0 / .1);
+  --c-field: rgb(0 0 0 / .045);
+  --c-field-hi: #ffffff;
+  --c-btn: rgb(0 0 0 / .06);
+  --c-btn-hi: rgb(0 0 0 / .1);
+  --c-pri: #111114;
+  --c-on-pri: #f7f7f8;
+  --c-human: #4152d9;
+  --c-human-hi: #3343c4;
+  --c-ai: #8f580b;
+  --c-ai-hi: #744606;
+  --c-on-ai: #fff8ee;
+  --c-focus: rgb(0 0 0 / .32);
+  --c-scrim: rgb(20 20 24 / .28);
+  --c-glass: rgb(250 250 251 / .9);
+  --c-shine: rgb(0 0 0 / .75);
+  --c-shine-soft: rgb(0 0 0 / .1);
+  --c-danger: #b3261e;
+  --c-ok: #2f8f5b;
+  --c-warn: #c2661d;
+  --c-desk-1: #d9dbe1;
+  --c-desk-2: #c9ccd4;
+  --c-app: #fbfbfc;
+  --c-app-line: rgb(0 0 0 / .1);
+  --sh-pop: 0 18px 48px rgb(20 20 30 / .16), 0 0 0 1px rgb(0 0 0 / .06);
+  --sh-win: 0 28px 72px rgb(20 20 30 / .22), 0 0 0 1px rgb(0 0 0 / .08);
+  --sh-orb: 0 10px 30px rgb(20 20 30 / .22);
+  --sh-ai-glow: 0 0 0 1px rgb(143 88 11 / .9), 0 0 20px rgb(143 88 11 / .25);
+  --art-topaz: 170 100 12;
+  --art-sapphire: 60 76 214;
+  --art-white: 40 30 22;
+  --art-off: 120 120 128;
+  --art-mode: 1;
+}

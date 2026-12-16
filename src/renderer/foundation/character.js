@@ -1,0 +1,542 @@
+// Albireo（仮）のキャラクター。WebGL2 の自作のシェーダー。
+// 粒の球（被写界深度のボケ。Blurry から）＋ SDF の顔（溶けて混ざる・レンズのにじみ。SDFLensBlur から）。
+// 使い方：
+//   const ch = createCharacter(canvas, { state: "on" });
+//   ch.setState("speaking"); ch.setLevel(0.6) /* 再生中の音量 0〜1 */; ch.setMic(0.3) /* マイクの音量 */;
+//   ch.setLook(x, y) /* -1〜1。操作している場所の向き */; ch.destroy();
+// 状態：on / off / listening / thinking / speaking / operating / muted
+// 色は tokens.css の --art-* を読む（ライト/ダークの切り替えに追いつく）。
+// file:// で開けるよう、モジュールにせず window.Albireo に載せる。先に motion の UMD（window.Motion）を読むこと。
+(function () {
+const { animate } = window.Motion;
+
+const STATES = ["on", "off", "listening", "thinking", "speaking", "operating", "muted"];
+
+const BASE = {
+  scale: 1, collapse: 0, ripple: 0, hue: 0, glow: 1, wire: 0, beam: 0, dim: 0,
+  ringTilt: .28, ringLevel: .5, rot: .16, swirl: 0, orbit: .5, comp: .7,
+  eyeW: .075, eyeH: .12, eyeCurve: 0, eyeVis: 1,
+  mouthW: .15, mouthCurve: 1.6, mouthOpen: 0, mouthVis: 1,
+  goo: 0, scan: .35, think: 0, listen: 0, speak: 0, op: 0, lookX: 0, lookY: 0,
+};
+const LOOK = {
+  on:        {},
+  off:       { scale: .92, collapse: 1, glow: .62, dim: .85, ringTilt: .16, ringLevel: .12, rot: .035, orbit: .06, comp: .08,
+               eyeW: .09, eyeH: .014, eyeCurve: 5, mouthVis: 0, goo: .05, scan: .12 },
+  listening: { scale: 1.05, ripple: 1, hue: .9, ringLevel: .85, rot: .2, comp: .95, ringTilt: .34,
+               eyeW: .085, eyeH: .145, mouthCurve: .7, mouthW: .12, listen: 1, lookY: .06 },
+  thinking:  { scale: .98, swirl: .9, rot: .08, think: 1, orbit: 1.7, comp: 2.3, ringTilt: .52, ringLevel: .85,
+               eyeW: .085, eyeH: .06, eyeCurve: -3, mouthCurve: 0, mouthW: .08, lookX: -.24, lookY: .3 },
+  speaking:  { scale: 1.02, speak: 1, glow: 1.08, ringLevel: .7, mouthCurve: 1.1 },
+  operating: { scale: .9, wire: 1, beam: 1, op: 1, rot: .26, scan: .6, ringTilt: .22, ringLevel: .6,
+               eyeW: .1, eyeH: .042, mouthCurve: .5, mouthW: .1, lookX: .55, lookY: -.25 },
+  muted:     { ringTilt: 0, ringLevel: .22, comp: .2, eyeW: .085, eyeH: .036, eyeCurve: 2.5, mouthCurve: .9, mouthW: .11, scan: .3 },
+};
+
+const VS_POINTS = `#version 300 es
+precision highp float;
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aSeed;
+layout(location=2) in float aType;
+uniform float uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
+uniform float uRingTilt, uRingLevel, uPx, uMode, uPhRot, uPhSwirl, uPhOrbit, uPhComp;
+uniform vec2 uLook;
+uniform vec3 uTopaz, uSapph, uWhite, uOff;
+out vec4 vCol;
+out float vBlur;
+const float PI = 3.14159265;
+mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
+mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
+mat3 rotZ(float a){ float c=cos(a), s=sin(a); return mat3(c,s,0., -s,c,0., 0.,0.,1.); }
+void main(){
+  float t = uTime;
+  vec3 p = vec3(0.);
+  vec3 col = uTopaz;
+  float alpha = 1.;
+  float baseSize = 1.5;
+  if (aType < .5) {
+    vec3 d = aPos;
+    float lat = asin(clamp(d.y, -1., 1.));
+    float lon = atan(d.z, d.x);
+    float band = sin(lat * 5.0) > 0. ? 1. : -1.;
+    lon += uPhRot + uPhSwirl * band;
+    float latq = floor(lat / (PI / 14.) + .5) * (PI / 14.);
+    float la = mix(lat, latq, uWire);
+    d = vec3(cos(la) * cos(lon), sin(la), cos(la) * sin(lon));
+    d = rotX(.3) * d;
+    float ang = acos(clamp(d.z, -1., 1.));
+    float r = 1. + .012 * sin(t * 1.6);
+    r += uRipple * (.25 + uMic) * .075 * sin(ang * 10. - t * 7.) * smoothstep(1.7, 0., ang);
+    r += uLevel * .1 * (.55 + .45 * sin(aSeed.x * 40. + t * 18.)) * smoothstep(-.4, 1., d.z);
+    r = mix(r, .36 + .05 * aSeed.y, uCollapse);
+    p = d * r;
+    float isBeam = step(aSeed.z, .16) * uBeam;
+    if (isBeam > .001) {
+      vec3 dir = normalize(vec3(uLook * 1.6, .9));
+      float s = fract(t * .32 + aSeed.w * 7.);
+      vec3 target = dir * 3.3 + (aSeed.xyw - .5) * .4 * s;
+      p = mix(p, target, isBeam * s * s);
+      alpha *= mix(1., 1. - s, isBeam);
+    }
+    col = mix(uTopaz, uWhite, .3 * smoothstep(.2, 1., d.z));
+    col = mix(col, uSapph, uHue * smoothstep(-.3, .9, d.z));
+    alpha *= .5 + .5 * smoothstep(-1., .6, d.z);
+    baseSize = 1.0 + aSeed.y * .7;
+  } else if (aType < 1.5) {
+    float which = aPos.y;
+    float a0 = aPos.x + (which > .5 ? -uPhOrbit * .6 : uPhOrbit);
+    float rad = which > .5 ? 1.5 : 1.25;
+    rad = mix(rad, .62, uCollapse);
+    vec3 q = vec3(cos(a0) * rad, 0., sin(a0) * rad);
+    q = rotZ(which > .5 ? -.38 : .26) * (rotX(uRingTilt + (which > .5 ? .1 : 0.)) * q);
+    p = q;
+    float arc = .5 + .5 * sin(aPos.x * 3. + uPhOrbit * 1.7 + which * 2.);
+    alpha *= mix(.2, 1., arc * arc) * (.45 + uRingLevel * .9) * (1. + uLevel * .8);
+    col = mix(uTopaz, uWhite, .4);
+    col = mix(col, uSapph, uHue * .85);
+    baseSize = .85 + aSeed.y * .5;
+  } else if (aType < 2.5) {
+    float rad = mix(1.85, .5, uCollapse);
+    vec3 c = vec3(cos(uPhComp) * rad, 0., sin(uPhComp) * rad);
+    c = rotZ(.26) * (rotX(uRingTilt + .05) * c);
+    p = c + aPos * (.11 + .04 * sin(t * 2. + aSeed.x * 6.)) * mix(1., .4, uCollapse);
+    col = mix(uSapph, uWhite, .35 * aSeed.z);
+    baseSize = 1.1 + aSeed.y * .8;
+    alpha *= .95;
+  } else {
+    vec3 q = aPos;
+    q.x += sin(t * .07 + aSeed.x * 6.28) * .25;
+    q.y += cos(t * .05 + aSeed.y * 6.28) * .25;
+    q = rotY(uPhRot * .15) * q;
+    p = q;
+    col = aSeed.z > .72 ? uSapph : uTopaz;
+    alpha *= (uMode > .5 ? .16 : .34) * (1. - uCollapse * .7);
+    baseSize = 1.4;
+  }
+  p *= uScale;
+  float zc = 4.2 - p.z;
+  float persp = 1.8 / max(zc, .4);
+  gl_Position = vec4(p.xy * persp, 0., 1.);
+  float coc = abs(zc - 3.25) * 5.5;
+  float sharp = baseSize * (4.2 / max(zc, .4)) * 1.4;
+  float size = (sharp + coc) * uPx;
+  gl_PointSize = clamp(size, 1., 110.);
+  vBlur = clamp(coc / (sharp + coc), 0., 1.);
+  float energy = (sharp * sharp) / ((sharp + coc) * (sharp + coc));
+  alpha *= mix(1., energy, .82);
+  alpha *= uGlow;
+  col = mix(col, uOff, uDim);
+  alpha *= 1. - uDim * .5;
+  vCol = vec4(col * alpha, alpha);
+}`;
+
+const FS_POINTS = `#version 300 es
+precision highp float;
+in vec4 vCol;
+in float vBlur;
+out vec4 o;
+float sdHex(vec2 p, float r){
+  const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
+  p = abs(p);
+  p -= 2.0 * min(dot(k.xy, p), 0.0) * k.xy;
+  p -= vec2(clamp(p.x, -k.z * r, k.z * r), r);
+  return length(p) * sign(p.y);
+}
+void main(){
+  vec2 c = gl_PointCoord * 2. - 1.;
+  float dc = length(c) - .8;
+  float dh = sdHex(c, .72);
+  float d = mix(dc, dh, smoothstep(.35, .85, vBlur));
+  float m = 1. - smoothstep(-.14, .05, d);
+  float rim = smoothstep(-.3, -.02, d) * m * vBlur * .7;
+  float core = exp(-dot(c, c) * 3.2) * (1. - vBlur);
+  float v = m * (.5 + rim) + core * .7;
+  o = vCol * v;
+}`;
+
+const VS_QUAD = `#version 300 es
+const vec2 P[3] = vec2[3](vec2(-1., -1.), vec2(3., -1.), vec2(-1., 3.));
+void main(){ gl_Position = vec4(P[gl_VertexID], 0., 1.); }`;
+
+const FS_FACE = `#version 300 es
+precision highp float;
+uniform vec2 uRes, uLook, uPointer;
+uniform float uTime, uScale, uCollapse, uLevel, uMic, uHue, uGlow, uWire, uDim, uMode, uGoo, uScan;
+uniform float uEyeW, uEyeH, uEyeCurve, uEyeVis, uBlink, uMouthW, uMouthCurve, uMouthOpen, uMouthVis;
+uniform float uThink, uListen, uSpeak, uOp, uPhRot, uLens;
+uniform vec3 uTopaz, uSapph, uWhite, uOff;
+out vec4 o;
+const float PI = 3.14159265;
+float sdRB(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
+float smin(float a, float b, float k){ if (k < .0001) return min(a, b); float h = clamp(.5 + .5 * (b - a) / k, 0., 1.); return mix(b, a, h) - k * h * (1. - h); }
+float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+float eyeD(vec2 q, float side){
+  vec2 e = q - vec2(.33 * side, .1);
+  e.y -= uEyeCurve * e.x * e.x;
+  float h = max(uEyeH * (1. - uBlink), .012);
+  float w = uEyeW;
+  return sdRB(e, vec2(w, h), min(w, h));
+}
+// 顔の明るさ（塗り＋光）。q は顔の座標（球の縁が 1）。
+float faceI(vec2 q, float aa, out float wave){
+  vec2 fq = q - uLook * .2;
+  float el = eyeD(fq, -1.);
+  float er = eyeD(fq, 1.);
+  float eyes = smin(el, er, uGoo);
+  vec2 m = fq - vec2(0., -.3);
+  float open = clamp(uMouthOpen + uLevel * .95 * uSpeak, 0., 1.);
+  m.y -= uMouthCurve * m.x * m.x * (1. - open);
+  float mh = .014 + open * .115;
+  float mw = uMouthW * (1. - .3 * open);
+  float md = sdRB(m, vec2(mw, mh), min(mw, mh));
+  md = mix(4., md, uMouthVis);
+  eyes = mix(4., eyes, uEyeVis);
+  float d = smin(eyes, md, uGoo);
+  float fill = 1. - smoothstep(-aa, aa, d);
+  float inner = smoothstep(.0, -.035, md) * open;
+  fill *= 1. - inner * .72;
+  float y = sin(m.x * 38. + uTime * 13.) * uLevel * mh * .55;
+  wave = exp(-abs(m.y - y) * 90.) * smoothstep(.01, -.01, md) * open;
+  float glow = exp(-max(d, 0.) * 26.) * .45;
+  return fill + glow + wave * .9;
+}
+void main(){
+  vec2 p = (gl_FragCoord.xy / uRes) * 2. - 1.;
+  float Rsph = .441 * uScale * mix(1., .38, uCollapse);
+  float Rface = .441 * uScale * mix(1., .56, uCollapse);
+  vec2 qs = p / Rsph;
+  float rr = length(qs);
+  vec2 q = p / Rface;
+  float aa = (2. / uRes.y) / Rface * 1.3;
+  vec3 col = vec3(0.);
+  float A = 0.;
+
+  // 芯の光
+  float core = exp(-rr * 2.2) * .2 * uGlow * (1. + uLevel * .9 * uSpeak) * (1. - uDim * .5);
+  vec3 coreC = mix(uTopaz, uSapph, uHue * .6);
+  coreC = mix(coreC, uOff, uDim);
+  core *= uMode > .5 ? .55 : 1.;
+  col += coreC * core; A += core;
+
+  // 縁（ガラスの輪。色がずれる）
+  float rimR = exp(-abs(rr * 1.014 - 1.) * 34.);
+  float rimG = exp(-abs(rr - 1.) * 34.);
+  float rimB = exp(-abs(rr * .986 - 1.) * 34.);
+  vec3 rim = vec3(rimR, rimG, rimB) * .16 * uGlow * (1. - uCollapse * .5);
+  vec3 rimTint = mix(mix(uTopaz, uWhite, .4), uOff, uDim);
+  col += rim * rimTint; A += rimG * .16 * uGlow;
+
+  // 緯線・経線（操作中）
+  if (uWire > .01 && rr < 1.) {
+    float z = sqrt(1. - rr * rr);
+    vec3 n = vec3(qs, z);
+    float c = cos(-.3), s = sin(-.3);
+    n = vec3(n.x, c * n.y - s * n.z, s * n.y + c * n.z);
+    float lat = asin(clamp(n.y, -1., 1.));
+    float lon = atan(n.z, n.x) - uPhRot;
+    float fl = abs(fract(lat / (PI / 14.) + .5) - .5);
+    float fo = abs(fract(lon / (PI / 12.) + .5) - .5);
+    float lines = exp(-fl * 60.) * .8 + exp(-fo * 70.) * .5;
+    float g = lines * uWire * .2 * (.3 + .7 * z);
+    col += mix(uTopaz, uWhite, .3) * g; A += g;
+  }
+
+  // 考え中：縁を回る光
+  float ang = atan(qs.y, qs.x);
+  if (uThink > .01) {
+    float sw = uTime * 2.6;
+    float d1 = abs(mod(ang - sw + PI, 2. * PI) - PI);
+    float d2 = abs(mod(ang - sw * .7 + PI * 2., 2. * PI) - PI);
+    float band = exp(-abs(rr - 1.09) * 60.);
+    float th = (exp(-d1 * 2.6) + exp(-d2 * 3.5) * .6) * band * uThink * .95;
+    col += mix(uWhite, uTopaz, .3) * th; A += th;
+  }
+  // 操作中：照準の 4 つの弧
+  if (uOp > .01) {
+    float seg = abs(mod(ang - uTime * .45, PI * .5) - PI * .25);
+    float arc = smoothstep(.34, .3, seg) * exp(-abs(rr - 1.17) * 110.);
+    float g = arc * uOp * .9;
+    col += mix(uTopaz, uWhite, .25) * g; A += g;
+  }
+  // 目盛りの輪（計器のような細い刻み。ゆっくり回る）
+  {
+    float R = 1.27;
+    float n = 96.;
+    float a = ang + uPhRot * .35;
+    float cell = a / (2. * PI) * n;
+    float id = floor(cell + .5);
+    float dx = abs(cell - id) * (2. * PI / n) * R;
+    float major = step(.5, fract(id / 8. + .01) < .125 ? 1. : 0.);
+    float len = mix(.035, .085, major);
+    float inBand = step(R - len, rr) * step(rr, R);
+    float tick = exp(-dx * dx * 9000.) * inBand;
+    float circle = exp(-abs(rr - (R + .02)) * 220.) * .5;
+    float vis = (.16 + uOp * .5 + uThink * .2 + uLevel * uSpeak * .3) * (1. - uCollapse) * uGlow;
+    float g = (tick * mix(.55, 1., major) + circle) * vis;
+    vec3 tc = mix(mix(uTopaz, uWhite, .45), uSapph, uHue * .7);
+    col += mix(tc, uOff, uDim) * g; A += g;
+  }
+  // 話す：外へ出る波（トパーズ）／聞く：内へ入る波（サファイア）
+  for (int k = 0; k < 3; k++) {
+    float fk = float(k) / 3.;
+    float ph = fract(uTime * .55 + fk);
+    float ro = 1.05 + ph * 1.05;
+    float wo = exp(-abs(rr - ro) * 70.) * (1. - ph) * uSpeak * (.12 + uLevel * 1.1) * .5;
+    col += uTopaz * wo; A += wo;
+    float pi = fract(uTime * .55 + fk);
+    float ri = 2.1 - pi * 1.05;
+    float wi = exp(-abs(rr - ri) * 70.) * pi * uListen * (.2 + uMic * 1.3) * .45;
+    col += uSapph * wi; A += wi;
+  }
+
+  // 顔（レンズのにじみ付き）
+  float wave;
+  float fi = faceI(q, aa, wave);
+  if (uLens > .01) {
+    vec2 pq = uPointer / Rface;
+    vec2 dl = q - pq;
+    float dist = length(dl) * Rface;
+    float w = uLens * smoothstep(.36, .0, dist);
+    if (w > .002) {
+      float acc = fi, wv;
+      for (int i = 1; i < 6; i++) {
+        acc += faceI(q - dl * w * .55 * float(i) / 5., aa * (1. + w * 6.), wv);
+      }
+      fi = mix(fi, acc / 6., min(w * 1.6, 1.));
+    }
+  }
+  vec3 faceC = mix(uWhite, uTopaz, .28);
+  faceC = mix(faceC, uSapph, uHue * .35);
+  faceC = mix(faceC, uOff, uDim * .8);
+  float fI = fi * (1. - uDim * .35);
+
+  // 走査線と、上から下へ流れる明るい帯
+  float sl = .5 + .5 * sin(gl_FragCoord.y * 2.0944);
+  float y01 = 1. - gl_FragCoord.y / uRes.y;
+  float sweep = exp(-abs(y01 - fract(uTime * .17)) * 40.) * .35;
+  float scan = (1. - uScan * .38 * sl) * (1. + sweep * uScan);
+  fI *= scan;
+  col *= .9 + .1 * scan;
+  col += faceC * fI; A += fI;
+
+  // 粒子の粗さ（フィルムの粒）
+  float gr = (hash(gl_FragCoord.xy + fract(uTime) * 100.) - .5) * .06;
+  col *= 1. + gr;
+
+  A = clamp(A, 0., 1.);
+  o = vec4(col, uMode > .5 ? A : min(A, 1.));
+}`;
+
+function compile(gl, type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(gl, vs, fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl, gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl, gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const u = {};
+  const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); u[info.name] = gl.getUniformLocation(p, info.name); }
+  return { p, u };
+}
+
+function rng(seed) { let s = seed >>> 0; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+
+function buildPoints() {
+  const r = rng(7);
+  const pos = [], seed = [], type = [];
+  const NS = 1700;
+  const ga = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < NS; i++) {
+    const y = 1 - (i / (NS - 1)) * 2, rad = Math.sqrt(1 - y * y), th = ga * i;
+    pos.push(Math.cos(th) * rad, y, Math.sin(th) * rad);
+    seed.push(r(), r(), r(), r()); type.push(0);
+  }
+  for (let ring = 0; ring < 2; ring++) {
+    const n = ring ? 260 : 220;
+    for (let i = 0; i < n; i++) { pos.push((i / n) * Math.PI * 2, ring, 0); seed.push(r(), r(), r(), r()); type.push(1); }
+  }
+  for (let i = 0; i < 70; i++) {
+    const g = () => (r() + r() + r() - 1.5) / 1.5;
+    pos.push(g(), g(), g()); seed.push(r(), r(), r(), r()); type.push(2);
+  }
+  for (let i = 0; i < 150; i++) {
+    pos.push((r() * 2 - 1) * 3.2, (r() * 2 - 1) * 3.2, -3.6 + r() * 5.2);
+    seed.push(r(), r(), r(), r()); type.push(3);
+  }
+  return { pos: new Float32Array(pos), seed: new Float32Array(seed), type: new Float32Array(type), count: type.length };
+}
+
+function readArt(el) {
+  const cs = getComputedStyle(el);
+  const v = (n) => cs.getPropertyValue(n).trim().split(/\s+/).map((x) => Number(x) / 255);
+  return {
+    topaz: v("--art-topaz"), sapph: v("--art-sapphire"), white: v("--art-white"), off: v("--art-off"),
+    mode: Number(cs.getPropertyValue("--art-mode").trim() || 0),
+    spr: { duration: Number(cs.getPropertyValue("--spr-state")) || .9, bounce: Number(cs.getPropertyValue("--spr-state-b")) || .1 },
+    blink: parseFloat(cs.getPropertyValue("--dur-blink")) / 1000 || .14,
+  };
+}
+
+function createCharacter(canvas, opts = {}) {
+  const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true });
+  if (!gl) throw new Error("WebGL2 が使えません");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const pts = program(gl, VS_POINTS, FS_POINTS);
+  const face = program(gl, VS_QUAD, FS_FACE);
+  const data = buildPoints();
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const buf = (arr, loc, size) => {
+    const b = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, b);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  buf(data.pos, 0, 3); buf(data.seed, 1, 4); buf(data.type, 2, 1);
+  gl.bindVertexArray(null);
+  const quadVao = gl.createVertexArray();
+
+  const P = { ...BASE, blink: 0, lens: 0 };
+  let state = opts.state || "on";
+  Object.assign(P, BASE, LOOK[state]);
+  let art = readArt(canvas);
+  let level = 0, levelT = 0, mic = 0, micT = 0;
+  let look = { x: P.lookX, y: P.lookY }, lookOverride = null;
+  let pointer = { x: 0, y: 0, in: false };
+  const ph = { rot: 0, swirl: 0, orbit: 0, comp: 1.2 };
+  let anim = null, raf = 0, last = performance.now(), t0 = last, visible = true, dead = false;
+  const speed = reduce ? .25 : 1;
+
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    const w = Math.max(1, Math.round(canvas.clientWidth * dpr)), h = Math.max(1, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  }
+  const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
+  const io = new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible && !raf && !dead) loop(); });
+  io.observe(canvas);
+  const mo = new MutationObserver(() => { art = readArt(canvas); });
+  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+
+  function onMove(e) {
+    const r = canvas.getBoundingClientRect();
+    pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+    pointer.y = -(((e.clientY - r.top) / r.height) * 2 - 1);
+    pointer.in = true;
+  }
+  function onLeave() { pointer.in = false; }
+  const pt = opts.pointerTarget || canvas;   // 触れる場所（キャラの上に別の要素を重ねるとき）
+  if (opts.interactive !== false) {
+    pt.addEventListener("pointermove", onMove);
+    pt.addEventListener("pointerleave", onLeave);
+  }
+
+  let blinkTimer = 0;
+  function scheduleBlink() {
+    blinkTimer = setTimeout(() => {
+      if (!reduce && (state === "on" || state === "speaking" || state === "listening" || state === "muted")) {
+        animate(P, { blink: [0, 1, 0] }, { duration: art.blink * 2, ease: "easeInOut" });
+      }
+      scheduleBlink();
+    }, 2400 + Math.random() * 3200); // motion-ignore: まばたきの間隔は乱数で決める
+  }
+  scheduleBlink();
+
+  function setState(s) {
+    if (!LOOK[s]) return;
+    state = s;
+    const target = { ...BASE, ...LOOK[s] };
+    if (s === "operating" && lookOverride) { target.lookX = lookOverride.x; target.lookY = lookOverride.y; }
+    delete target.blink;
+    anim?.stop?.();
+    const tr = reduce ? { duration: art.spr.duration * .6, ease: "easeOut" } : { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce };
+    anim = animate(P, target, tr);
+  }
+
+  function frame(now) {
+    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const t = (now - t0) / 1000;
+    level += (levelT - level) * (levelT > level ? .55 : .2);
+    mic += (micT - mic) * (micT > mic ? .5 : .15);
+    ph.rot += dt * P.rot * speed; ph.swirl += dt * P.swirl * speed; ph.orbit += dt * P.orbit * speed; ph.comp += dt * P.comp * speed;
+    const lens = pointer.in && state !== "off" ? 1 : 0;
+    P.lens += (lens - P.lens) * .12;
+    const tx = pointer.in ? P.lookX * .4 + pointer.x * .5 : P.lookX;
+    const ty = pointer.in ? P.lookY * .4 + pointer.y * .45 : P.lookY;
+    look.x += (tx - look.x) * .1; look.y += (ty - look.y) * .1;
+
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.BLEND);
+    if (art.mode > .5) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); else gl.blendFunc(gl.ONE, gl.ONE);
+    const common = (u) => {
+      gl.uniform1f(u.uTime, t);
+      gl.uniform1f(u.uScale, P.scale);
+      gl.uniform1f(u.uCollapse, P.collapse);
+      gl.uniform1f(u.uLevel, level);
+      gl.uniform1f(u.uMic, mic);
+      gl.uniform1f(u.uHue, P.hue);
+      gl.uniform1f(u.uGlow, P.glow);
+      gl.uniform1f(u.uWire, P.wire);
+      gl.uniform1f(u.uDim, P.dim);
+      gl.uniform1f(u.uMode, art.mode);
+      gl.uniform1f(u.uPhRot, ph.rot);
+      gl.uniform2f(u.uLook, look.x, look.y);
+      gl.uniform3fv(u.uTopaz, art.topaz); gl.uniform3fv(u.uSapph, art.sapph);
+      gl.uniform3fv(u.uWhite, art.white); gl.uniform3fv(u.uOff, art.off);
+    };
+    gl.useProgram(pts.p);
+    common(pts.u);
+    const u = pts.u;
+    gl.uniform1f(u.uRipple, P.ripple); gl.uniform1f(u.uBeam, P.beam);
+    gl.uniform1f(u.uRingTilt, P.ringTilt); gl.uniform1f(u.uRingLevel, P.ringLevel);
+    gl.uniform1f(u.uPx, (canvas.width / 380));
+    gl.uniform1f(u.uPhSwirl, ph.swirl); gl.uniform1f(u.uPhOrbit, ph.orbit); gl.uniform1f(u.uPhComp, ph.comp);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.POINTS, 0, data.count);
+
+    gl.useProgram(face.p);
+    const f = face.u;
+    common(f);
+    gl.uniform2f(f.uRes, canvas.width, canvas.height);
+    gl.uniform2f(f.uPointer, pointer.x, pointer.y);
+    gl.uniform1f(f.uGoo, P.goo); gl.uniform1f(f.uScan, P.scan);
+    gl.uniform1f(f.uEyeW, P.eyeW); gl.uniform1f(f.uEyeH, P.eyeH); gl.uniform1f(f.uEyeCurve, P.eyeCurve); gl.uniform1f(f.uEyeVis, P.eyeVis);
+    gl.uniform1f(f.uBlink, P.blink);
+    gl.uniform1f(f.uMouthW, P.mouthW); gl.uniform1f(f.uMouthCurve, P.mouthCurve); gl.uniform1f(f.uMouthOpen, P.mouthOpen); gl.uniform1f(f.uMouthVis, P.mouthVis);
+    gl.uniform1f(f.uThink, P.think); gl.uniform1f(f.uListen, P.listen); gl.uniform1f(f.uSpeak, P.speak); gl.uniform1f(f.uOp, P.op);
+    gl.uniform1f(f.uLens, P.lens);
+    gl.bindVertexArray(quadVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  function loop() {
+    raf = requestAnimationFrame((now) => { raf = 0; if (dead) return; frame(now); if (visible) loop(); });
+  }
+  loop();
+
+  return {
+    get state() { return state; },
+    setState,
+    setLevel(v) { levelT = Math.max(0, Math.min(1, v)); },
+    setMic(v) { micT = Math.max(0, Math.min(1, v)); },
+    setLook(x, y) {
+      lookOverride = { x, y };
+      if (state === "operating") { anim?.stop?.(); animate(P, { lookX: x, lookY: y }, { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce }); }
+    },
+    refreshTheme() { art = readArt(canvas); },
+    destroy() { dead = true; cancelAnimationFrame(raf); clearTimeout(blinkTimer); ro.disconnect(); io.disconnect(); mo.disconnect();
+      pt.removeEventListener("pointermove", onMove); pt.removeEventListener("pointerleave", onLeave); },
+  };
+}
+
+window.Albireo = Object.assign(window.Albireo || {}, { createCharacter, STATES });
+})();

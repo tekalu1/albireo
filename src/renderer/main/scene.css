@@ -1,0 +1,33 @@
+/* 場面の中身（予約のサイト）。ふつうの Web ページに見えるよう無彩色だけで作る。AI の印は .b-ophl / .b-ghost（トパーズ）だけ。 */
+.bk {
+  position: relative; height: 100%; padding: var(--sp-3) var(--sp-4);
+  display: grid; align-content: start; gap: var(--sp-2);
+  font-size: var(--fs-3); color: var(--c-ink-2);
+}
+.bk-url {
+  display: inline-flex; align-items: center; gap: var(--sp-1); justify-self: start;
+  height: var(--sz-chip); padding: 0 var(--sp-3) 0 var(--sp-2); border-radius: var(--r-pill);
+  background: var(--c-field); color: var(--c-ink-3); font-size: var(--fs-2);
+}
+.bk-h { margin-top: var(--sp-1); font-size: var(--fs-5); font-weight: var(--fw-bold); color: var(--c-ink); letter-spacing: var(--ls-tight); }
+.bk-row { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: var(--sp-1); }
+.bk-c {
+  display: grid; place-items: center; height: var(--sz-btn-sm); border-radius: var(--r-sm);
+  background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-2); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.bk-days .bk-c { height: var(--sz-btn-lg); align-content: center; gap: var(--sp-0); line-height: var(--lh-tight); }
+.bk-days .bk-c b { font-size: var(--fs-5); font-weight: var(--fw-medium); color: var(--c-ink); }
+.bk-rooms .bk-c { height: var(--sz-btn); grid-template-columns: 1fr auto; justify-items: start; padding: 0 var(--sp-2); }
+.bk-rooms .nm { color: var(--c-ink); font-weight: var(--fw-medium); }
+.bk-rooms .n { color: var(--c-ink-3); }
+.bk-c.is-off { color: var(--c-ink-4); background: transparent; text-decoration: line-through; }
+.bk-c.is-on, .bk-c.is-on b, .bk-c.is-on .nm, .bk-c.is-on .n { background: var(--c-pri); color: var(--c-on-pri); }
+.bk-c.is-on .nm, .bk-c.is-on .n, .bk-c.is-on b { background: none; }
+.b-win > .body { container-type: inline-size; }
+@container (max-width: 380px) { .bk-rooms .n { display: none; } .bk { padding: var(--sp-3); } }
+.bk-foot { display: flex; justify-content: flex-end; margin-top: var(--sp-1); }
+.bk-go {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-btn-sm); padding: 0 var(--sp-4);
+  border-radius: var(--r-pill); background: var(--c-pri); color: var(--c-on-pri); font-size: var(--fs-3); font-weight: var(--fw-medium);
+}
+.bk-go.is-done { background: var(--c-btn-hi); color: var(--c-ink); }

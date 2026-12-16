@@ -1,0 +1,21 @@
+/* 案 A の窓（透明）。星と、開いたメインの画面。値は tokens.css の変数だけ（tools/lint-ui.py）。
+   パネルの見た目は mockups/main/desk.css の .panel・.res-a から。 */
+html, body { background: transparent; overflow: hidden; }
+#root, .shell { height: 100%; }
+.shell { position: relative; }
+.shell .b-orb { position: absolute; right: var(--sp-5); bottom: var(--sp-5); display: block; }
+.shell .b-orb[hidden], .shell .panel[hidden] { display: none; }
+.panel {
+  position: absolute; right: var(--sp-4); bottom: var(--sp-4); width: var(--sz-panel-w); height: var(--sz-panel-h);
+  display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; transform-origin: 100% 100%;
+  border-radius: var(--r-xl); background: var(--c-glass); box-shadow: var(--sh-win);
+  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+}
+.panel > header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); -webkit-app-region: drag; }
+.panel > header .ui-btn { -webkit-app-region: no-drag; }
+.panel > header .mark { flex: 1; font-family: var(--font-display); font-size: var(--fs-6); color: var(--c-ink-2); user-select: none; }
+.panel .mid { display: grid; place-items: center; align-content: center; gap: var(--sp-2); padding: 0 var(--sp-4); }
+.panel .char { --f: 0; position: relative; width: var(--sz-stage-sm); height: var(--sz-stage-sm); border-radius: var(--r-pill); }
+.panel .char canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.panel .b-caption { font-size: var(--fs-5); }
+.panel > footer { padding: var(--sp-3); }
