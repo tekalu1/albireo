@@ -18,7 +18,7 @@ test('止めたら同じ依頼内では再開しない。次の依頼は動く',
 
 test('要素一覧に座標は含めない。違う窓や入力できない欄は操作しない', async () => {
   const signal = new AbortController().signal;
-  const act = vi.fn();
+  const act = vi.fn(async () => ({}));
   const apps = new Apps({
     windows: () => [1,2].map(hwnd => ({hwnd, pid:9, title:'memo'})),
     elements: async () => [{ n:1, role:'Button', name:'次', actionable:true, fillable:false, rect:{x:1,y:2,w:3,h:4} }],
@@ -33,4 +33,24 @@ test('要素一覧に座標は含めない。違う窓や入力できない欄�
   apps.reset();
   await expect(apps.act(1,1,signal,vi.fn())).rejects.toThrow('computer.window');
   expect(act).toHaveBeenCalledOnce();
+});
+
+test('入力の照合結果と展開したメニューの項目を返す。入力の不一致を成功扱いしない', async () => {
+  const signal = new AbortController().signal;
+  const act = vi.fn().mockResolvedValueOnce({matched:true}).mockResolvedValueOnce({matched:false})
+    .mockResolvedValueOnce({menu:['About']});
+  const rect = {x:1,y:2,w:3,h:4};
+  const apps = new Apps({
+    windows: () => [{hwnd:1, pid:9, title:'memo'}],
+    elements: async () => [
+      {n:1, role:'Document', name:'Memo', actionable:false, fillable:true, empty:true, rect},
+      {n:2, role:'MenuItem', name:'Help', actionable:true, fillable:false, expanded:false, rect},
+    ],
+    act, close:vi.fn(),
+  });
+  apps.windows();
+  expect(list(await apps.elements(1,signal))[0].empty).toBe(true);
+  expect(await apps.act(1,1,signal,vi.fn(),'入力')).toBe('ok: verified input matches exactly');
+  expect(await apps.act(1,1,signal,vi.fn(),'入力')).toBe('computer.inputUnverified');
+  expect(await apps.act(1,2,signal,vi.fn())).toBe('ok: verified menu expanded {"name":"Help","items":["About"]}');
 });

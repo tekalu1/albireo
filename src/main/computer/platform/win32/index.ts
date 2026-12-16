@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import koffi from 'koffi';
 import { helperEnvironment } from '../../env';
-import type { Desktop, Element, WindowTarget } from '../types';
+import type { ActionResult, Desktop, Element, WindowTarget } from '../types';
 import { createWin32 } from './win32.cjs';
 import script from './win32-uia.ps1?raw';
 
@@ -61,7 +61,7 @@ class Automation {
     validWindow(win);
     if (this.pending) throw new Error('computer.busy');
     const child = this.worker ?? this.start();
-    return new Promise<Element[]>((resolve, reject) => {
+    return new Promise<ActionResult & { list?: Element[] }>((resolve, reject) => {
       const cancel = () => this.close();
       const timer = setTimeout(cancel, 8000);
       signal.addEventListener('abort', cancel, { once: true });
@@ -71,7 +71,7 @@ class Automation {
         signal.removeEventListener('abort', cancel);
         try {
           const reply = line && JSON.parse(line);
-          if (reply?.ok) return resolve(reply.list ?? []);
+          if (reply?.ok) return resolve(reply);
         } catch { this.close(); }
         reject(new Error('computer.uia'));
       };
@@ -83,9 +83,11 @@ class Automation {
 const worker = new Automation();
 export const windowsDesktop: Desktop = {
   windows,
-  elements: (win, signal) => worker.request(win, {op: 'list'}, signal),
-  async act(win, item, signal, text) {
-    await worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text}, signal);
+  async elements(win, signal) {
+    return (await worker.request(win, {op: 'list'}, signal)).list ?? [];
+  },
+  act(win, item, signal, text) {
+    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text}, signal);
   },
   close: () => worker.close(),
 };

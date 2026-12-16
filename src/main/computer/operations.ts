@@ -37,8 +37,8 @@ export class Operations {
 }
 
 export function list(items: Element[]) {
-  return items.map(({ n, role, name, fillable, actionable, expanded }) => ({
-    n, role, name: name.slice(0,250), click: actionable, fill: fillable, expanded,
+  return items.map(({ n, role, name, fillable, actionable, expanded, empty }) => ({
+    n, role, name: name.slice(0,250), click: actionable, fill: fillable, expanded, empty,
   }));
 }
 
@@ -80,8 +80,10 @@ export class Apps {
     }
     signal.throwIfAborted();
     mark(item);
-    await this.desktop.act(win, item, signal, text);
-    if (item.expanded !== undefined && text === undefined) return 'ok: menu expanded';
+    const result = await this.desktop.act(win, item, signal, text);
+    if (result.matched === false) return 'computer.inputUnverified';
+    if (result.matched) return 'ok: verified input matches exactly';
+    if (result.menu) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
     return 'ok';
   }
 }

@@ -1,10 +1,11 @@
 import type { UiElement } from '@shared/computer';
 
 export interface WindowTarget { hwnd: number; pid: number; title: string }
-export type Element = UiElement & { fillable: boolean; expanded?: boolean };
+export type Element = UiElement & { fillable: boolean; expanded?: boolean; empty?: boolean };
+export type ActionResult = { matched?: boolean; menu?: string[] };
 export interface Desktop {
   windows(): WindowTarget[];
   elements(win: WindowTarget, signal: AbortSignal): Promise<Element[]>;
-  act(win: WindowTarget, item: Element, signal: AbortSignal, text?: string): Promise<void>;
+  act(win: WindowTarget, item: Element, signal: AbortSignal, text?: string): Promise<ActionResult>;
   close(): void;
 }

@@ -10,6 +10,7 @@ catch [NullReferenceException] { [ClientSettings]::RegisterClientSideProviders($
 # Standard multiline Edit exposes only TextPattern (read-only). Address its UIA handle directly.
 Add-Type -TypeDefinition @"
 using System;
+using System.Text;
 using System.Runtime.InteropServices;
 public static class Memo {
   [DllImport("user32.dll")] static extern bool IsChild(IntPtr root, IntPtr child);
@@ -36,12 +37,37 @@ public static class Memo {
     return GetSubMenu(GetMenu(root),index)!=IntPtr.Zero &&
       PostMessage(root,0x112,(IntPtr)0xf100,(IntPtr)(int)key);
   }
+  [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern int GetMenuString(
+    IntPtr menu, int position, StringBuilder label, int length, uint flags);
+  public static string[] Labels(IntPtr root, int index) {
+    var menu = GetSubMenu(GetMenu(root),index);
+    var labels = new System.Collections.Generic.List<string>();
+    int count = Math.Min(40,GetMenuItemCount(menu));
+    for (int i=0; i<count; i++) {
+      var label = new StringBuilder(256);
+      if (GetMenuString(menu,i,label,label.Capacity,0x400)>0) labels.Add(label.ToString());
+    }
+    return labels.ToArray();
+  }
   public static bool Writable(IntPtr root, IntPtr edit) {
     return IsChild(root, edit) && (GetWindowLong(edit,-16) & 0x820) == 0;
+  }
+  public static bool Empty(IntPtr edit) {
+    IntPtr length;
+    return SendMessageTimeout(edit,14,IntPtr.Zero,IntPtr.Zero,2,100,out length)!=IntPtr.Zero && length==IntPtr.Zero;
   }
   public static bool Write(IntPtr root, IntPtr edit, string text) {
     IntPtr result;
     return Writable(root, edit) && SendMessageTimeout(edit,12,IntPtr.Zero,text,2,800,out result)!=IntPtr.Zero && result!=IntPtr.Zero;
+  }
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
+    IntPtr h, uint msg, IntPtr wp, StringBuilder text, uint flags, uint ms, out IntPtr result);
+  public static bool Matches(IntPtr root, IntPtr edit, string text) {
+    IntPtr result;
+    var value = new StringBuilder(text.Length+2);
+    return Writable(root,edit) && SendMessageTimeout(edit,13,(IntPtr)value.Capacity,value,2,800,out result)!=IntPtr.Zero
+      && value.ToString()==text;
   }
 }
 "@
@@ -90,6 +116,7 @@ function inventory($root) {
     $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit }
     $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
        rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
+    if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
     if ($pattern -eq 'NativeMenu') {
       $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
     }
@@ -113,10 +140,16 @@ while ($null -ne ($line = [Console]::ReadLine())) {
       $e = $it.element
       $c = $e.Current
       if (!$c.IsEnabled -or $c.IsOffscreen -or $c.IsPassword -or $c.Name -cne $it.name) { throw 'stale' }
+      $reply = @{ok=$true}
       if ($q.op -eq 'fill' -and $it.fill) {
         if ($it.edit) {
           if ([IntPtr]$c.NativeWindowHandle -ne $it.edit -or ![Memo]::Write([IntPtr]([long]$q.hwnd),$it.edit,[string]$q.text)) { throw 'edit' }
-        } else { $e.GetCurrentPattern([ValuePattern]::Pattern).SetValue([string]$q.text) }
+          $reply.matched = [Memo]::Matches([IntPtr]([long]$q.hwnd),$it.edit,[string]$q.text)
+        } else {
+          $value = $e.GetCurrentPattern([ValuePattern]::Pattern)
+          $value.SetValue([string]$q.text)
+          try { $reply.matched = $value.Current.Value -ceq [string]$q.text } catch { $reply.matched = $false }
+        }
       } elseif ($q.op -eq 'click') {
         switch ($it.pattern) {
           'NativeMenu' {
@@ -130,6 +163,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
               for ($i=0; $i -lt 20 -and $p.Current.ExpandCollapseState -ne 'Expanded'; $i++) { Start-Sleep -Milliseconds 20 }
               if ($p.Current.ExpandCollapseState -ne 'Expanded') { throw 'menu' }
             }
+            $reply.menu = [Memo]::Labels([IntPtr]([long]$q.hwnd),$index)
           }
           'Invoke' {
             if ($c.NativeWindowHandle -and $c.ClassName -match '^(WindowsForms\d+\.)?Button(\.|$)' -and $c.ControlType -eq [ControlType]::Button) {
@@ -145,7 +179,6 @@ while ($null -ne ($line = [Console]::ReadLine())) {
           default { throw 'pattern' }
         }
       } else { throw 'unsupported' }
-      $reply = @{ok=$true}
     }
   } catch { $reply = @{ok=$false} }
   [Console]::WriteLine(($reply | ConvertTo-Json -Depth 5 -Compress))

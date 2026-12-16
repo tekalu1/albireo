@@ -29,16 +29,20 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
         expect.objectContaining({name:'Help', actionable:true, expanded:false}),
       ]);
       expect(items[0].fillable).toBe(true);
+      expect(items[0].empty).toBe(true);
       expect(items[1].actionable).toBe(true);
-      await windowsDesktop.act(win, items[0], signal, 'テスト用のメモ');
+      expect(await windowsDesktop.act(win, items[0], signal, 'テスト用のメモ')).toMatchObject({matched:true});
       const filled = performance.now();
       expect(api.foreground()).not.toBe(hwnd);
-      await windowsDesktop.act(win, items[2], signal, '題');
+      expect(await windowsDesktop.act(win, items[2], signal, '題')).toMatchObject({matched:true});
       expect(api.foreground()).not.toBe(hwnd);
       const titled = performance.now();
       await windowsDesktop.act(win, items[1], signal);
       console.info('UIA ms', { list: listed-start, fill: filled-listed, title:titled-filled, invoke: performance.now()-titled });
       expect((await lines.next()).value).toBe('result:題|テスト用のメモ');
+      const after = await windowsDesktop.elements(win, signal);
+      expect(after[0].empty).toBe(false);
+      expect(JSON.stringify(after)).not.toContain('テスト用のメモ');
       expect(api.cursor()).toEqual(cursor);
       expect(api.foreground()).not.toBe(hwnd);
     } finally {
