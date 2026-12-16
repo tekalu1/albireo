@@ -1,12 +1,16 @@
 import type { AgentInvoke, AgentProfile } from '@shared/agent';
 import { connect, noteFailure, readUsage, retry } from './connections';
 import { AgentError } from './turn';
+import { findClaude, usesClaude } from './claude-path';
 
 type TestResult = AgentInvoke['agent:test']['res'];
 
 // 試す候補だけを呼ぶ。履歴や道具を送らず、別の候補への切り替えもしない。
 export async function testConnection(agent: AgentProfile | undefined): Promise<TestResult> {
   if (!agent) return { ok: false, error: 'model', message: 'agent.error.model' };
+  if (usesClaude(agent) && !findClaude()) {
+    return { ok: false, error: 'net', message: 'agent.error.notInstalled' };
+  }
   const signal = AbortSignal.timeout(20_000);
   try {
     const { profile, key } = await connect(agent, signal);

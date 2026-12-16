@@ -11,6 +11,7 @@ import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { toolsFor } from './computer';
+import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
@@ -46,6 +47,16 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
 }
 
 async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
+  if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
+    // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
+    const direct = agents.some(a => a.enabled && a.kind === 'openai-compatible' && a.secretRef === 'FIREWORKS_API_KEY');
+    agents = agents.flatMap(a => {
+      if (!usesClaude(a)) return [a];
+      if (direct || a.secretRef !== 'FIREWORKS_API_KEY') return [];
+      return [{ ...a, kind: 'openai-compatible' as const }];
+    });
+    if (!agents.some(a => a.enabled)) throw new AgentError('notInstalled');
+  }
   await refreshRouterUsage(agents.filter(a => a.enabled));
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
@@ -83,6 +94,7 @@ async function prepareVoice() {
   if (closed || !onboarded || !call.micOnAtStart || process.env.ALBIREO_SMOKE_DIR) return;
   const agent = agents.find(a => a.enabled);
   if (agent?.kind !== 'fireworks' || agent.model !== DEFAULT_AGENT.model || agent.secretRef !== 'FIREWORKS_API_KEY') return;
+  if (!findClaude()) return;
   const connection = await connect(agent, new AbortController().signal);
   const claude = await import('./claude');
   if (closed) return;

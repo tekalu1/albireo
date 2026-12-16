@@ -48,7 +48,7 @@ export function toolParts(result: unknown): Part[] {
 }
 
 export class AgentError extends Error {
-  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'net' | 'limit' | 'tool' | 'history' | 'image') {
+  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'net' | 'limit' | 'tool' | 'history' | 'image' | 'notInstalled') {
     super('agent.error.' + reason);
   }
 }

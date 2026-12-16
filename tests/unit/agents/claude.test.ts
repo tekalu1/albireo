@@ -5,6 +5,7 @@ import { availability } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
 
 const { query, startup } = vi.hoisted(() => ({ query: vi.fn(), startup: vi.fn() }));
+vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe' }));
 vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
   ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query, startup,
@@ -43,6 +44,7 @@ it('音声の準備では発話を送らず、発話時の履歴を一度だけ�
   startup.mockResolvedValueOnce(warm);
   await Promise.all([prepareVoice(turn()), prepareVoice(turn())]);
   expect(startup).toHaveBeenCalledOnce();
+  expect(startup.mock.calls[0][0].options.pathToClaudeCodeExecutable).toBe('local/claude.exe');
   expect(startup.mock.calls[0][0].prompt).toBeUndefined();
   expect(warm.query).not.toHaveBeenCalled();
   const req = turn();
@@ -106,6 +108,7 @@ it('Agent SDK には選んだ接続先と登録した道具だけを渡し、画
   ]);
   await runClaude(req);
   const { options, prompt } = query.mock.calls.at(-1)![0];
+  expect(options.pathToClaudeCodeExecutable).toBe('local/claude.exe');
   expect(options.env.ANTHROPIC_BASE_URL).toBe('https://api.fireworks.ai/inference');
   expect(options.env.OPENROUTER_API_KEY).toBeUndefined();
   expect(options.tools).toEqual([]);

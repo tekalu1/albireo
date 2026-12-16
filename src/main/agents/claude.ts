@@ -6,6 +6,7 @@ import {
 import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
+import { findClaude } from './claude-path';
 import { AgentError, conversation, modelId, type Turn } from './turn';
 
 type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
@@ -90,7 +91,10 @@ function spawnInWorker({ command, args, cwd, env, signal }: SpawnOptions): Spawn
 }
 
 function options(setup: Setup, abortController: AbortController, runTool: Turn['runTool']): Options {
+  const pathToClaudeCodeExecutable = findClaude();
+  if (!pathToClaudeCodeExecutable) throw new AgentError('notInstalled');
   return {
+    pathToClaudeCodeExecutable,
     model: modelId(setup.profile.model),
     env: environment(setup), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,

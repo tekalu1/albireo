@@ -3,7 +3,7 @@
 appId: dev.albireo.desktop
 productName: Albireo
 artifactName: Albireo-${version}-${os}-${arch}.${ext}
-# asar は使わない（Pleiad と同じ。koffi・sherpa-onnx・agent-browser・Claude Code の実行ファイルを展開済みで読む）
+# asar は使わない（koffi・sherpa-onnx・agent-browser を展開済みで読む）
 asar: false
 afterPack: ./scripts/after-pack.cjs
 # ネイティブ（koffi・sherpa-onnx）は N-API の prebuild をそのまま Electron で読む。ソースからの作り直しはしない
@@ -21,6 +21,9 @@ files:
   - package.json
   - LICENSE
   - NOTICE
+  # Agent SDK のオプション依存に含まれる Claude Code は再配布しない。
+  - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+  - "!**/claude.exe"
   # Windows x64 だけを配る。ほかの OS の agent-browser・ビルド用のソース・文書は要らない
   - "!node_modules/agent-browser/bin/agent-browser-{darwin,linux}*"
   - "!node_modules/koffi/{doc,vendor,lib}/**"

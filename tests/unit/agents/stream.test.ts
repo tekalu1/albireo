@@ -10,6 +10,10 @@ import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agen
 import { noteUsage } from '../../../src/main/agents/connections';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
+const findClaude = vi.hoisted(() => vi.fn<() => string | undefined>());
+vi.mock('../../../src/main/agents/claude-path', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../src/main/agents/claude-path')>(), findClaude,
+}));
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
 vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
@@ -23,6 +27,7 @@ const unsubscribe = subscribeStream(event => events.push(event));
 const file = join(dir, 'thread.jsonl');
 writeFileSync(file, '{"role":"assistant","text":"前回"}\n{"role":');
 beforeEach(() => {
+  findClaude.mockReturnValue('local/claude.exe');
   events.length = 0;
   handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'openai-compatible' }]);
   vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
@@ -195,6 +200,22 @@ it.each([
   expect(body.messages).toEqual([{ role: 'user', content: 'Hi' }]);
   expect(body.tools).toBeUndefined();
   expect(events).toEqual([]);
+});
+
+it.each([false, true])('Claude Code 未導入時は元の設定を保ち直結する（直結の登録 %s）', async registered => {
+  findClaude.mockReturnValue(undefined);
+  const profiles = registered ? [DEFAULT_AGENT, first] : [DEFAULT_AGENT];
+  handlers.get('agent:save')!(profiles);
+  const fetchMock = vi.fn().mockResolvedValueOnce(stream({ content: 'Hello' }));
+  vi.stubGlobal('fetch', fetchMock);
+  expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toMatchObject({
+    ok: false, message: 'agent.error.notInstalled',
+  });
+  sendTurn({ text: 'Hi', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
+  expect(events[0]).toMatchObject({ agentId: registered ? first.id : DEFAULT_AGENT.id });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+  expect(loadSettings().agents).toEqual(profiles);
 });
 
 const auto = { ...first, baseUrl: undefined, model: '', secretRef: 'OPENAI_API_KEY' };
