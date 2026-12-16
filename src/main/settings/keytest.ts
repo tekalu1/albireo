@@ -60,9 +60,12 @@ export async function testKey(name: SecretName, value: string | undefined, model
     const e1 = classify(r1.status, 'key');
     if (e1) return { ok: false, error: e1, detail: `key HTTP ${r1.status}` };
     if (model && p.model) {
+      // 速さはモデルの応答だけを測る（画面の「0.38 秒」）
+      const t1 = Date.now();
       const r2 = await p.model(value, model);
       const e2 = classify(r2.status, 'model');
       if (e2) return { ok: false, error: e2, detail: `model HTTP ${r2.status}` };
+      return { ok: true, ms: Date.now() - t1 };
     }
     return { ok: true, ms: Date.now() - t0 };
   } catch (e) {

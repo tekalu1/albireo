@@ -6,7 +6,151 @@
 <title>Albireo</title>
 </head>
 <body>
-<div id="root"></div>
-<script type="module" src="./onboarding/entry.tsx"></script>
+<!-- オンボーディング。持ち主：単位 F。モックの最終版（mockups/onboarding/ 12/17 3:30）の写し -->
+<main class="ob" id="ob" data-phase="hello" data-look="gold">
+
+  <!-- 左：キャラ（あいさつと完了では真ん中に寄る） -->
+  <section class="side" id="side">
+    <div class="b-stage" id="stage">
+      <canvas class="b-wave" id="wave" aria-hidden="true"></canvas>
+      <span class="spark" id="spark" aria-hidden="true"></span>
+      <div class="char" id="char" aria-hidden="true"><canvas id="cv"></canvas></div>
+      <p class="plate" id="plate">Albireo</p>
+      <p class="b-caption" id="cap" aria-hidden="true"></p>
+    </div>
+    <div class="hello" id="hello">
+      <p class="tag" data-i18n="ob.tag"></p>
+      <button class="ui-cta ui-shine" id="go" type="button" data-press><span data-i18n="ob.start"></span><span class="ic" data-icon="chev-r" data-icon-size="sm"></span></button>
+    </div>
+  </section>
+
+  <!-- 右：手順（エージェント → 名前・声・見た目 → 操作の権限） -->
+  <section class="flow" id="flow" hidden>
+    <nav class="steps" id="steps" data-i18n-label="ob.steps">
+      <span class="ind" id="step-ind"></span>
+      <ol>
+        <li><button class="st" type="button" data-step="agent"><span class="si"></span><span class="lb" data-i18n="ob.step.agent"></span></button></li>
+        <li><button class="st" type="button" data-step="char"><span class="si"></span><span class="lb" data-i18n="ob.step.char"></span></button></li>
+        <li><button class="st" type="button" data-step="trust"><span class="si"></span><span class="lb" data-i18n="ob.step.trust"></span>
+          <svg class="ring" id="ring" viewBox="0 0 16 16" aria-hidden="true" hidden><circle class="trk" cx="8" cy="8" r="6"/><circle class="arc" cx="8" cy="8" r="6" pathLength="1"/></svg></button></li>
+      </ol>
+    </nav>
+
+    <div class="body" id="body">
+
+      <!-- 1 エージェント -->
+      <section class="pane" id="p-agent" data-pane="agent">
+        <h2 class="h" id="agent-h"></h2>
+        <div class="b-group list" id="agents">
+          <div class="ag" id="ag0">
+            <span class="mk" aria-hidden="true">FW</span>
+            <span class="tx"><span class="nm">Claude Code · Fireworks Ultra-fast</span><span class="md">deepseek-v4p1-flash-1214-ultrafast</span></span>
+            <span class="act"><button class="ui-btn tb" data-size="sm" id="rekey" type="button" hidden><span data-i18n="ob.key.change"></span></button></span>
+            <p class="stl" id="ag0-st" hidden></p>
+            <div class="kf" id="kf0">
+              <div class="kf-top"><label class="kl" for="key0"></label><a class="lnk" id="mk0" href="https://fireworks.ai" target="_blank" rel="noopener" data-press data-press-scale="--press-chip"><span data-i18n="ob.key.make"></span><span class="ic" data-icon="external" data-icon-size="sm"></span></a></div>
+              <div class="kf-row">
+                <div class="ui-field keyf"><input id="key0" type="password" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip data-i18n-label="ob.key.paste"></button></div>
+                <button class="ui-btn tb go" type="button" data-variant="pri"><span class="gl"></span></button>
+              </div>
+              <ul class="checks" hidden><li data-c="0"><span class="ci"></span><span data-i18n="ob.chk.key"></span></li><li data-c="1"><span class="ci"></span><span data-i18n="ob.chk.model"></span></li></ul>
+              <p class="err" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span class="et"></span></p>
+            </div>
+          </div>
+        </div>
+
+        <button class="addrow" id="addrow" type="button" data-press data-press-scale="--press-ob-row" hidden>
+          <span class="mk"><span class="ic" data-icon="plus" data-icon-size="sm"></span></span>
+          <span class="tx"><span class="lb" data-i18n="ob.add"></span><span class="sub" data-i18n="ob.add.sub"></span></span>
+        </button>
+
+        <div class="b-group addp" id="addp" hidden>
+          <div class="addp-hd"><b data-i18n="ob.add"></b><button class="ui-btn" id="addx" type="button" data-size="sm" data-icon="close" data-tip data-i18n-label="ob.add.close"></button></div>
+          <div class="ui-seg full" id="provseg"><button type="button" data-v="an" aria-pressed="true">Anthropic</button><button type="button" data-v="or">OpenRouter</button><button type="button" data-v="oa">OpenAI</button></div>
+          <div class="ag pv"><span class="mk" id="pv-mk" aria-hidden="true"></span><span class="tx"><span class="nm" id="pv-nm"></span><span class="md" id="pv-md"></span></span></div>
+          <div class="kf" id="kf1">
+            <div class="kf-top"><label class="kl" for="key1"></label><a class="lnk" id="mk1" href="https://console.anthropic.com" target="_blank" rel="noopener" data-press data-press-scale="--press-chip"><span data-i18n="ob.key.make"></span><span class="ic" data-icon="external" data-icon-size="sm"></span></a></div>
+            <div class="kf-row">
+              <div class="ui-field keyf"><input id="key1" type="password" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip data-i18n-label="ob.key.paste"></button></div>
+              <button class="ui-btn tb go" type="button" data-variant="pri"><span class="gl"></span></button>
+            </div>
+            <ul class="checks" hidden><li data-c="0"><span class="ci"></span><span data-i18n="ob.chk.key"></span></li><li data-c="1"><span class="ci"></span><span data-i18n="ob.chk.model"></span></li></ul>
+            <p class="err" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span class="et"></span></p>
+          </div>
+        </div>
+
+        <section class="route" id="route" hidden>
+          <div class="route-hd"><h3 data-i18n="ob.route.h"></h3><p data-i18n="ob.route.sub"></p></div>
+          <dl class="b-group tiers" id="tiers"></dl>
+        </section>
+      </section>
+
+      <!-- 2 名前・声・見た目 -->
+      <section class="pane" id="p-char" data-pane="char" hidden>
+        <h2 class="h" data-i18n="ob.char.h"></h2>
+        <div class="fld">
+          <label class="lab" for="name" data-i18n="ob.name"></label>
+          <input class="ui-field name" id="name" type="text" maxlength="20" autocomplete="off" spellcheck="false">
+          <p class="msg" id="name-msg" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span data-i18n="ob.name.empty"></span></p>
+        </div>
+        <div class="fld">
+          <div class="lab"><span id="voice-l" data-i18n="ob.voice"></span>
+            <button class="ui-btn tb" id="play" type="button" data-size="sm" aria-pressed="false"><span class="ic pi" data-icon="play" data-icon-size="sm"></span><span class="pl" data-i18n="ob.voice.play"></span></button></div>
+          <div class="ui-seg full" id="voiceseg" role="group" aria-labelledby="voice-l"><button type="button" data-v="soft" aria-pressed="true" data-i18n="ob.voice.soft"></button><button type="button" data-v="calm" data-i18n="ob.voice.calm"></button><button type="button" data-v="crisp" data-i18n="ob.voice.crisp"></button></div>
+        </div>
+        <div class="fld">
+          <span class="lab" id="look-l" data-i18n="ob.look"></span>
+          <div class="looks" role="radiogroup" aria-labelledby="look-l">
+            <button class="look" type="button" role="radio" aria-checked="true" data-v="gold" data-look="gold" data-lift><span class="sw"></span><span data-i18n="ob.look.gold"></span></button>
+            <button class="look" type="button" role="radio" aria-checked="false" data-v="plat" data-look="plat" data-lift><span class="sw"></span><span data-i18n="ob.look.plat"></span></button>
+            <button class="look" type="button" role="radio" aria-checked="false" data-v="amber" data-look="amber" data-lift><span class="sw"></span><span data-i18n="ob.look.amber"></span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3 操作の権限 -->
+      <section class="pane" id="p-trust" data-pane="trust" hidden>
+        <h2 class="h" data-i18n="ob.trust.h"></h2>
+        <div class="b-group facts">
+          <div class="b-setrow"><span class="ic" data-icon="shield"></span><span class="tx"><span class="lb" data-i18n="ob.t.all"></span><span class="sub" data-i18n="ob.t.all.sub"></span></span><span></span></div>
+          <div class="b-setrow"><span class="ic" data-icon="app"></span><span class="tx"><span class="lb" data-i18n="ob.t.ops"></span><span class="sub" data-i18n="ob.t.ops.sub"></span></span><span></span></div>
+          <div class="b-setrow"><span class="ic" data-icon="hand"></span><span class="tx"><span class="lb" data-i18n="ob.t.mouse"></span><span class="sub" data-i18n="ob.t.mouse.sub"></span></span><span></span></div>
+          <div class="b-setrow"><span class="ic" data-icon="stop"></span><span class="tx"><span class="lb" data-i18n="ob.t.stop"></span><span class="sub" id="stop-sub"></span></span><kbd class="kbd">Ctrl+Alt+Esc</kbd></div>
+          <div class="b-setrow"><span class="ic" data-icon="key"></span><span class="tx"><span class="lb" data-i18n="ob.t.key"></span><span class="sub" data-i18n="ob.t.key.sub"></span></span><span></span></div>
+        </div>
+        <div class="blk">
+          <h3 class="lab" data-i18n="ob.dl.h"></h3>
+          <div class="b-group">
+            <div class="dl" data-k="stt"><span class="ic" data-icon="mic"></span><span class="tx"><span class="lb" data-i18n="ob.dl.stt"></span><span class="sub"></span></span><span class="rt"></span><span class="bar"><i></i></span></div>
+            <div class="dl" data-k="op"><span class="ic" data-icon="cursor"></span><span class="tx"><span class="lb" data-i18n="ob.dl.op"></span><span class="sub"></span></span><span class="rt"></span><span class="bar"><i></i></span></div>
+          </div>
+        </div>
+        <div class="blk" id="mac" hidden>
+          <h3 class="lab" data-i18n="ob.mac.h"></h3>
+          <div class="b-group">
+            <div class="b-setrow pm" data-k="acc"><span class="ic" data-icon="keyboard"></span><span class="tx"><span class="lb" data-i18n="ob.mac.acc"></span><span class="sub" data-i18n="ob.mac.acc.sub"></span></span><span class="rt"></span></div>
+            <div class="b-setrow pm" data-k="scr"><span class="ic" data-icon="window"></span><span class="tx"><span class="lb" data-i18n="ob.mac.scr"></span><span class="sub" data-i18n="ob.mac.scr.sub"></span></span><span class="rt"></span></div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <footer class="foot">
+      <button class="ui-btn tb" id="back" type="button"><span class="ic" data-icon="back" data-icon-size="sm"></span><span data-i18n="ob.back"></span></button>
+      <span class="gap"></span>
+      <button class="ui-btn tb" id="next" type="button" data-variant="pri"><span class="nl" data-i18n="ob.next"></span></button>
+      <button class="ui-cta ui-shine" id="agree" type="button" data-press hidden><span data-i18n="ob.agree"></span></button>
+    </footer>
+  </section>
+
+  <!-- 終わり：窓が閉じて、キャラが右下の星（案 A）に収まる -->
+  <div class="deskbg" id="deskbg" aria-hidden="true"></div>
+  <div class="res" id="res" hidden>
+    <div class="bubble" id="bubble" hidden><p class="b-caption" id="bcap" aria-hidden="true"></p></div>
+    <button class="b-orb" id="orb" type="button" data-press data-press-scale="--press-orb" data-tip data-tip-side="left"><canvas id="cvo"></canvas></button>
+  </div>
+</main>
+<p class="sr" id="live" aria-live="polite"></p>
+<script type="module" src="./onboarding/entry.ts"></script>
 </body>
 </html>

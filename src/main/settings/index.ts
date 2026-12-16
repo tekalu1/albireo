@@ -10,6 +10,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
 import { listDownloads, startDownload } from './downloads';
 import { testKey } from './keytest';
+import { runShots } from './shots';
 import { closePageWindow, openPageWindow } from './windows';
 
 /** 使えるエージェントがあるか（鍵が要るものは鍵があるか。Claude Code は手元の認証を使う） */
@@ -83,6 +84,8 @@ export function registerSettings(): void {
     closePageWindow('onboarding');
   });
 
+  // 画面写し（ALBIREO_SHOT_DIR）：各状態を見えない窓で撮って終わる
+  if (process.env.ALBIREO_SHOT_DIR) { void runShots(process.env.ALBIREO_SHOT_DIR); return; }
   // 煙試験（ALBIREO_SMOKE_DIR）の間は開かない（星の窓の試験を邪魔しない）
   if (process.env.ALBIREO_SMOKE_DIR) return;
   const s = loadSettings();

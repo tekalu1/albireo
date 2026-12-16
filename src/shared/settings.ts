@@ -8,6 +8,9 @@ export type Lang = 'ja' | 'en';
 export type Theme = 'dark' | 'light' | 'system';
 
 /** キャラの見た目（3 色。O-14） */
+/** 振り分けの段（軽い仕事・ふつうの仕事・重い仕事）。PC 操作の段は固定 */
+export type Tier = 'light' | 'normal' | 'heavy';
+
 export type Look = 'gold' | 'plat' | 'amber';
 /** キャラの声の型（3 つ。D が読み上げの声に当てる） */
 export type VoiceKind = 'soft' | 'calm' | 'crisp';
@@ -40,7 +43,11 @@ export interface Settings {
   /** 並び順が優先の順。level が段（1 軽い・2 ふつう・3 重い） */
   agents: AgentProfile[];
   /** 振り分け：使った量（%）がこれを超えた候補は飛ばして次へ */
-  routing: { skipAt: number };
+  routing: {
+    skipAt: number;
+    /** 段ごとの候補の順（AgentProfile の id。左から試す）。無ければ B が agents の順と level から決める。PC 操作の段は固定なので持たない */
+    tiers?: Record<Tier, string[]>;
+  };
   permissions: {
     /** 操作は常に全許可。人が選べるのは「本物のマウスを借りてよいか」だけ（設定のモック） */
     borrowMouse: boolean;

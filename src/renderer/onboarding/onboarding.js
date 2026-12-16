@@ -1,0 +1,718 @@
+// Albireo のオンボーディング（初回の起動）。持ち主：単位 F。
+// モックの最終版（mockups/onboarding/onboarding.js 12/17 3:30）の動きを写し、中身を本物の IPC に替えた。
+// 流れ：あいさつ → エージェント（キーを確かめると、キャラが目を覚ます）→ 名前・声・見た目 → 操作の権限（同意）
+//       → キャラが右下の星に収まり、窓が閉じて始まる。
+// - キーは secrets:test で「キー → モデルの応答」の 2 段で確かめ、通ったら secrets:set で保存する（safeStorage）。
+//   値は画面に残さない（確かめた後は欄を空にし、「••••••••＋末尾 4 文字」だけ出す）。ログにも出さない。
+// - ダウンロードは onboarding:downloads（C・D の口を F が束ねたもの）。「はじめる」の後に裏で始める。
+// - ?state=again：2 回目の起動で使えるエージェントが無いとき（O-22）。ほかの ?state= は画面写し用（保存しない）。
+// 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
+import { DEFAULT_AGENT } from "@shared/agent";
+
+const A = window.Albireo, ui = A.ui, P = ui.params;
+const api = window.albireo;
+const $ = (id) => document.getElementById(id);
+const t = (k) => A.i18n.t(k);
+const f = (k, v = {}) => t(k).replace(/\{(\w+)\}/g, (_, x) => v[x] ?? "");
+const wait = (name = "--dur-beat", k = 1) => new Promise((r) => setTimeout(r, ui.sec(name) * 1000 * k));
+const html = (s) => { const d = document.createElement("template"); d.innerHTML = s.trim(); return d.content.firstElementChild; };
+const SHOT = P.get("state") && P.get("state") !== "again";   // 画面写しの状態（保存しない）
+
+// ---------- 土台に無いアイコン（土台に上げたい） ----------
+const MORE = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  paste: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
+  external: '<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
+  spin: '<path d="M12 4a8 8 0 1 1-8 8"/>',
+  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+};
+ui.sprite();
+$("albireo-icons").insertAdjacentHTML("beforeend", Object.entries(MORE).map(([k, d]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${d}</symbol>`).join(""));
+
+// ---------- エージェント（エージェント・モデル・接続先の組） ----------
+// secret：キーの名前（src/shared/settings.ts の SecretName）。test：確かめに使うモデル（無ければキーだけ）
+const PROV = {
+  fw: { mk: "FW", agent: "Claude Code", prov: "Fireworks Ultra-fast", short: "Fireworks", model: "deepseek-v4p1-flash-1214-ultrafast", url: "https://fireworks.ai/account/api-keys", secret: "FIREWORKS_API_KEY", test: DEFAULT_AGENT.model },
+  an: { mk: "AN", agent: "Claude Code", prov: "Anthropic", short: "Anthropic", model: "claude-opus-5-5", url: "https://console.anthropic.com/settings/keys", secret: "ANTHROPIC_API_KEY", test: "claude-opus-5-5" },
+  or: { mk: "OR", agent: "Claude Code", prov: "OpenRouter", short: "OpenRouter", model: "anthropic/claude-sonnet-5-5", url: "https://openrouter.ai/settings/keys", secret: "OPENROUTER_API_KEY", test: "anthropic/claude-sonnet-5-5" },
+  oa: { mk: "OA", agent: "Codex", prov: "OpenAI", short: "OpenAI", model: "", url: "https://platform.openai.com/api-keys", secret: "OPENAI_API_KEY", test: "" },
+};
+/** 設定に書く形（AgentProfile）。中身を使うのは B */
+const PROFILE = {
+  fw: () => DEFAULT_AGENT,
+  an: () => ({ id: "anthropic-claude-code", kind: "claude-code", label: "Claude Code · Anthropic", model: PROV.an.model, baseUrl: "https://api.anthropic.com", secretRef: PROV.an.secret, level: 3, enabled: true }),
+  or: () => ({ id: "openrouter-claude-code", kind: "claude-code", label: "Claude Code · OpenRouter", model: PROV.or.model, baseUrl: "https://openrouter.ai/api", secretRef: PROV.or.secret, level: 3, enabled: true }),
+  oa: () => ({ id: "openai-codex", kind: "openai-compatible", label: "Codex · OpenAI", model: "", baseUrl: "https://api.openai.com/v1", secretRef: PROV.oa.secret, level: 3, enabled: true }),
+};
+const ADDABLE = ["an", "or", "oa"];
+const PC_MODEL = PROV.fw.model;
+const modelOf = (p) => PROV[p].model || t("ob.model.def");
+const nameOf = (p) => `${PROV[p].agent} · ${PROV[p].prov}`;
+const mask = (p) => `••••••••${S.hint[p] || ""}`;
+
+// ---------- 要素 ----------
+const ob = $("ob"), side = $("side"), flow = $("flow"), body = $("body"), live = $("live");
+const cap = $("cap"), plate = $("plate"), charEl = $("char"), spark = $("spark");
+const steps = $("steps"), ind = $("step-ind"), ring = $("ring");
+const back = $("back"), next = $("next"), agree = $("agree");
+const res = $("res"), orb = $("orb"), bubble = $("bubble"), bcap = $("bcap"), deskbg = $("deskbg");
+const panes = { agent: $("p-agent"), char: $("p-char"), trust: $("p-trust") };
+const ORDER = ["agent", "char", "trust"];
+const STEP_IC = { agent: "plug", char: "star", trust: "shield" };
+
+ui.mount();
+document.querySelectorAll(".steps .st").forEach((b) => ui.bind(b, { scale: ui.num("--press-chip") }));
+document.querySelectorAll(".look").forEach((b) => ui.bind(b, { scale: ui.num("--press-chip") }));
+document.querySelectorAll(".keyf").forEach((k) => {
+  k.addEventListener("focusin", () => ui.fade(k, { "--f": 1 }));
+  k.addEventListener("focusout", () => ui.fade(k, { "--f": 0 }));
+});
+
+const ch = A.createCharacter($("cv"), { state: "off", pointerTarget: charEl });
+const cho = A.createCharacter($("cvo"), { state: "on", pointerTarget: orb });
+const wv = ui.wave($("wave"));
+const shGo = ui.shine($("go")), shAgree = ui.shine(agree);
+shGo.set({ color: "--c-ai", hi: "--c-ai-hi", gl: 1, gp: 8 }); shGo.speed(1.4);
+shAgree.set({ color: "--c-ai", hi: "--c-ai-hi", gl: 1, gp: 8 }); shAgree.speed(1.4);
+
+// ---------- 状態 ----------
+const form = () => ({ st: "edit", fail: null, chk: [null, null] });
+const dlRow = () => ({ items: [], got: {}, s: "wait" });
+const S = {
+  phase: "hello", step: "agent", seen: new Set(["agent"]), again: false,
+  name: "Albireo", voice: "soft", look: "gold",
+  agents: [], first: form(), add: { open: false, p: "an", ...form() },
+  hint: {}, ms: {},
+  dl: { stt: dlRow(), op: dlRow() }, dlOn: false,
+  mac: { acc: "no", scr: "no" },
+  os: "win", gpu: "nvidia",
+  run: 0, speech: null, woke: false, preview: false,
+  settings: null,
+};
+
+// ---------- 話す（字幕・声の大きさ・波） ----------
+function stopSpeech() { S.speech?.stop(); S.speech = null; ch.setLevel(0); cho.setLevel(0); wv.set(0); }
+async function say(text, { el = cap, rate = 1, who = ch } = {}) {
+  stopSpeech();
+  el.style.opacity = "";
+  const c = ui.caption(el, text, { who: "ai" });
+  live.textContent = text;
+  const sp = ui.speak(text, { rate, onLevel: (v) => { who.setLevel(v); if (who === ch) wv.set(v, "ai"); }, onWord: (i) => c.light(i) });
+  S.speech = sp; await sp.done; if (S.speech === sp) S.speech = null;
+  who.setLevel(0); wv.set(0);
+  return c;
+}
+const sayNow = (text, el = cap) => { stopSpeech(); el.style.opacity = ""; ui.caption(el, text, { who: "ai" }).all(); };
+
+// ---------- 画面の段（あいさつ・手順・終わり） ----------
+const wide = () => innerWidth > ui.num("--sz-flow-w") * 1.5;   // onboarding.css の @media (max-width) と同じ境目
+function placeSide(instant) {
+  const x = (S.phase === "hello" && wide()) ? ui.num("--sz-flow-w") / 2 : 0;
+  if (instant) ui.animate(side, { x }, { duration: 0 }); else ui.move(side, { x }, "glide");
+}
+function renderPhase(instant = false) {
+  ob.dataset.phase = S.phase;
+  $("hello").hidden = S.phase !== "hello";
+  flow.hidden = S.phase === "hello";
+  steps.hidden = S.again;
+  placeSide(instant);
+}
+
+// ---------- 手順の帯 ----------
+function renderSteps(instant = false) {
+  const cur = steps.querySelector(`[data-step="${S.step}"]`);
+  steps.querySelectorAll(".st").forEach((b) => {
+    const k = b.dataset.step, i = ORDER.indexOf(k);
+    const done = i < ORDER.indexOf(S.step) || (k === "agent" && S.agents.length && S.step !== "agent");
+    if (k === S.step) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+    b.setAttribute("aria-disabled", String(!S.seen.has(k)));
+    b.toggleAttribute("data-done", !!done);
+    const want = done ? "check" : STEP_IC[k], si = b.querySelector(".si");
+    if (si.dataset.icon !== want) { si.dataset.icon = want; ui.mount(b); }
+  });
+  requestAnimationFrame(() => {
+    const r = steps.getBoundingClientRect(), c = cur.getBoundingClientRect();
+    const kf = { x: c.left - r.left, width: c.width };
+    if (instant || !ind.style.width) ui.animate(ind, kf, { duration: 0 }); else ui.move(ind, kf, "slide");
+  });
+  renderRing();
+}
+
+// ---------- ダウンロード（C・D の口を束ねたもの） ----------
+const rowBytes = (x) => x.items.reduce((a, it) => a + (it.bytes || 0), 0);
+const rowGot = (x) => x.items.reduce((a, it) => a + Math.min(it.bytes || 0, x.got[it.id]?.received || 0), 0);
+const rowP = (x) => { const b = rowBytes(x); return b ? rowGot(x) / b : (x.s === "ok" ? 1 : 0); };
+const gb = (n) => n / 1e9;
+function rowState(x) {
+  const ps = x.items.map((it) => x.got[it.id]);
+  if (ps.some((p) => p?.error)) return "fail";
+  if (x.items.length && ps.every((p) => p?.done)) return "ok";
+  return S.dlOn ? "run" : "wait";
+}
+function dlTotal() {
+  const all = rowBytes(S.dl.stt) + rowBytes(S.dl.op);
+  return all ? (rowGot(S.dl.stt) + rowGot(S.dl.op)) / all : 1;
+}
+function renderRing() {
+  const busy = S.dlOn && ["stt", "op"].some((k) => S.dl[k].items.length && ["run", "fail"].includes(S.dl[k].s));
+  ring.hidden = !busy;
+  if (busy) ring.querySelector(".arc").style.strokeDashoffset = String(1 - dlTotal());
+}
+async function loadDownloads() {
+  let items = [];
+  try { items = await api.invoke("onboarding:downloads"); } catch { items = []; }
+  S.dl = { stt: dlRow(), op: dlRow() };
+  for (const it of items) {
+    const k = it.owner === "voice" ? "stt" : it.owner === "computer" ? "op" : null;
+    if (k) S.dl[k].items.push(it);
+  }
+}
+api.on("onboarding:progress", (p) => {
+  for (const k of ["stt", "op"]) {
+    const x = S.dl[k];
+    if (!x.items.some((it) => it.id === p.id)) continue;
+    const it = x.items.find((i) => i.id === p.id);
+    if (p.total && !it.bytes) it.bytes = p.total;
+    x.got[p.id] = p;
+    const was = x.s; x.s = rowState(x);
+    if (was !== x.s && x.s === "ok") ui.sfx("tick");
+    if (was !== x.s && x.s === "fail") ui.sfx("off");
+  }
+  renderDl();
+});
+function startDl(only) {
+  S.dlOn = true;
+  for (const k of ["stt", "op"]) {
+    const x = S.dl[k];
+    if (only && only !== k) continue;
+    for (const it of x.items) {
+      const g = x.got[it.id];
+      if (g?.done) continue;
+      if (g?.error) delete x.got[it.id];
+      if (SHOT) continue;
+      api.invoke("onboarding:startDownload", { id: it.id }).catch(() => {});
+    }
+    if (x.items.length) x.s = rowState(x);
+  }
+  renderDl();
+}
+
+// ---------- 足もと ----------
+const connected = () => S.agents.includes("fw") && S.first.st === "done";
+function setDis(b, dis) { b.setAttribute("aria-disabled", String(dis)); }
+function renderFoot() {
+  back.hidden = S.again || S.step === "agent";
+  const onTrust = S.step === "trust" && !S.again;
+  next.hidden = onTrust; agree.hidden = !onTrust;
+  next.querySelector(".nl").dataset.i18n = S.again ? "ob.go" : "ob.next"; A.i18n.apply(next);
+  setDis(next, S.step === "agent" ? !connected() : S.step === "char" ? !S.name.trim() : false);
+}
+
+// ---------- キーの欄（入力・確かめ中・失敗・完了） ----------
+function renderForm(root, F, p) {
+  const inp = root.querySelector("input"), go = root.querySelector(".go"), keyf = root.querySelector(".keyf");
+  const checks = root.querySelector(".checks"), err = root.querySelector(".err");
+  root.querySelector(".kl").textContent = f("ob.key.label", { prov: PROV[p].prov });
+  const mk = root.querySelector(".lnk"); mk.href = PROV[p].url;
+  inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: PROV[p].prov }));
+  const busy = F.st === "verifying";
+  inp.readOnly = busy;
+  go.querySelector(".gl").textContent = t(F.st === "failed" ? "ob.key.retry" : "ob.key.check");
+  setDis(go, busy || !inp.value.trim());
+  checks.hidden = !(busy || F.st === "failed");
+  checks.querySelectorAll("li").forEach((li, i) => {
+    const s = F.chk[i] || "wait"; li.dataset.s = s;
+    const want = { ok: "check", run: "spin", bad: "alert", wait: "spin" }[s];
+    const ci = li.querySelector(".ci");
+    if (ci.dataset.s !== s) {
+      ci.dataset.s = s; ci.innerHTML = ui.icon(want, "sm");
+      ci.__spin?.stop(); ci.__spin = null;
+      if (s === "run" && !ui.reduce) ci.__spin = ui.animate(ci.firstElementChild, { rotate: 360 }, { duration: ui.sec("--dur-orbit") / 3, repeat: Infinity, ease: "linear" });
+    }
+  });
+  const failed = F.st === "failed";
+  err.hidden = !failed;
+  keyf.toggleAttribute("data-bad", failed && (F.fail === "key"));
+  if (failed) err.querySelector(".et").textContent = F.fail === "model" ? f("ob.err.model", { model: modelOf(p) }) : F.fail === "net" ? f("ob.err.net", { prov: PROV[p].prov }) : F.fail === "gone" ? t("ob.err.gone") : t("ob.err.key");
+}
+function statusLine(el, p) {
+  el.classList.remove("bad");
+  const ms = S.ms[p];
+  const sec = ms == null ? "" : `<span class="dim">${f("ob.st.sec", { s: (ms / 1000).toFixed(2) })}</span>`;
+  el.innerHTML = `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.st.ok")}</span>${sec}<span class="msk"><span class="sep">·</span>${mask(p)}</span>`;
+}
+
+// ---------- エージェントの節 ----------
+const agentsEl = $("agents"), addrow = $("addrow"), addp = $("addp"), route = $("route");
+const provSeg = ui.segmented($("provseg"), (v) => { S.add.p = v; S.add.st = "edit"; S.add.fail = null; S.add.chk = [null, null]; $("key1").value = ""; renderAdd(); });
+function renderAgents() {
+  $("agent-h").textContent = t(S.again ? "ob.again.h" : "ob.agent.h");
+  const ok = connected();
+  $("ag0-st").hidden = !(ok || (S.again && S.first.st !== "done"));
+  if (ok) statusLine($("ag0-st"), "fw");
+  else if (S.again) { const st = $("ag0-st"); st.classList.add("bad"); st.innerHTML = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.err.gone")}</span>`; }
+  $("rekey").hidden = !ok || S.again;
+  $("kf0").hidden = ok;
+  renderForm($("kf0"), S.first, "fw");
+  // 足したエージェントの行
+  agentsEl.querySelectorAll(".ag[data-p]").forEach((r) => { if (!S.agents.includes(r.dataset.p)) r.remove(); });
+  S.agents.filter((p) => p !== "fw").forEach((p) => {
+    let r = agentsEl.querySelector(`.ag[data-p="${p}"]`);
+    if (!r) {
+      r = html(`<div class="ag" data-p="${p}"><span class="mk" aria-hidden="true">${PROV[p].mk}</span><span class="tx"><span class="nm"></span><span class="md"></span></span>
+        <span class="act"><button class="ui-btn" type="button" data-size="sm" data-icon="close" data-tip></button></span><p class="stl"></p></div>`);
+      agentsEl.append(r);
+      r.querySelector(".act button").addEventListener("click", () => removeAgent(p));
+      ui.mount(r);
+      ui.show(r, { y: ui.num("--sz-rise") });
+    }
+    r.querySelector(".nm").textContent = nameOf(p); r.querySelector(".md").textContent = modelOf(p);
+    r.querySelector(".act button").setAttribute("aria-label", f("ob.key.remove", { name: nameOf(p) }));
+    statusLine(r.querySelector(".stl"), p);
+  });
+  const left = ADDABLE.filter((p) => !S.agents.includes(p));
+  addrow.hidden = !ok || S.again || S.add.open || !left.length;
+  renderAdd();
+  renderRoute();
+  renderFoot();
+}
+function renderAdd() {
+  addp.hidden = !S.add.open;
+  if (!S.add.open) return;
+  $("provseg").querySelectorAll("button").forEach((b) => {
+    const used = S.agents.includes(b.dataset.v);
+    b.disabled = used; b.setAttribute("aria-disabled", String(used));
+  });
+  const p = S.add.p;
+  $("pv-mk").textContent = PROV[p].mk; $("pv-nm").textContent = nameOf(p); $("pv-md").textContent = modelOf(p);
+  renderForm($("kf1"), S.add, p);
+}
+function openAdd(instant = false) {
+  const left = ADDABLE.filter((x) => !S.agents.includes(x));
+  if (!left.length) return;
+  S.add = { open: true, p: left[0], ...form() }; $("key1").value = "";
+  addrow.hidden = true;
+  renderAdd(); provSeg.pick(S.add.p, true);
+  if (!instant) { ui.show(addp, { y: ui.num("--sz-rise") }); ui.sfx("tick"); requestAnimationFrame(() => $("key1").focus({ preventScroll: true })); }
+  renderAgents();
+}
+function closeAdd() { S.add.open = false; $("key1").value = ""; ui.hide(addp).then(renderAgents); addrow.hidden = false; }
+function removeAgent(p) {
+  const r = agentsEl.querySelector(`.ag[data-p="${p}"]`);
+  S.agents = S.agents.filter((x) => x !== p);
+  live.textContent = f("ob.removed", { name: nameOf(p) });
+  ui.sfx("close");
+  saveAgents();
+  (r ? ui.hide(r) : Promise.resolve()).then(renderAgents);
+}
+
+// 振り分け：段ごとに左から試す。軽い・ふつうは速い Fireworks を先に、重いは足したものを先に。PC 操作は固定
+function order(tier) { const o = S.agents.filter((p) => p !== "fw"); return tier === "heavy" ? [...o, "fw"] : ["fw", ...o]; }
+let routeKey = "";
+function renderRoute(stagger = false) {
+  const show = S.agents.length >= 2 && !S.again;
+  const key = S.agents.join(",") + A.i18n.lang;
+  if (!show) { route.hidden = true; routeKey = ""; return; }
+  const was = route.hidden; route.hidden = false;
+  if (key === routeKey) return; routeKey = key;
+  const tiers = $("tiers");
+  const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
+  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("ob.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${PROV[p].short}</span>`).join(arrow)}</dd></div>`).join("")
+    + `<div class="tier pc"><dt>${t("ob.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("ob.tier.pc.lock")}"></span></dt><dd><span class="chip mono">${PC_MODEL}</span></dd></div>`;
+  ui.mount(tiers);
+  if (stagger || was) {
+    const rows = [...tiers.children];
+    ui.animate(rows, ui.reduce ? { opacity: [0, 1] } : { opacity: [0, 1], y: [ui.num("--sz-rise"), 0] }, { ...ui.spring("pop"), delay: ui.stagger(ui.sec("--dur-stagger") * 2) });
+  }
+}
+
+/** エージェントの一覧と振り分けの順を設定に書く。2 回目（again）は足したものを消さない */
+async function saveAgents() {
+  if (SHOT || !S.settings) return;
+  const have = S.settings.agents || [];
+  const ids = new Set(S.agents.map((p) => PROFILE[p]().id));
+  const known = new Set(Object.values(PROFILE).map((mk) => mk().id));
+  // オンボーディングで扱わない組（設定の画面で足したもの）はそのまま残す
+  const others = have.filter((a) => !known.has(a.id));
+  const keep = S.again ? have.filter((a) => known.has(a.id) && !ids.has(a.id)) : [];
+  const agents = [...S.agents.map((p) => have.find((a) => a.id === PROFILE[p]().id) || PROFILE[p]()), ...keep, ...others];
+  const idOf = (p) => PROFILE[p]().id;
+  const tiers = { light: order("light").map(idOf), normal: order("normal").map(idOf), heavy: order("heavy").map(idOf) };
+  try { S.settings = await api.invoke("settings:set", S.again ? { agents } : { agents, routing: { ...S.settings.routing, tiers } }); } catch { /* 保存できなくても手順は進める */ }
+}
+
+// ---------- キーを確かめる（キー → モデルの応答の 2 段） ----------
+async function verify(which) {
+  const F = which === 0 ? S.first : S.add, p = which === 0 ? "fw" : S.add.p;
+  const root = which === 0 ? $("kf0") : $("kf1"), inp = root.querySelector("input");
+  const value = inp.value.trim();
+  if (!value || F.st === "verifying") return;
+  const id = ++S.run, alive = () => id === S.run;
+  F.st = "verifying"; F.fail = null; F.chk = ["run", null];
+  const rr = () => (which === 0 ? renderAgents() : renderAdd(), renderFoot());
+  rr(); live.textContent = t("ob.st.verifying");
+  if (which === 0 && S.woke === false) ch.setState("thinking");
+  const name = PROV[p].secret;
+  const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
+  if (!alive()) return;
+  if (!r1.ok) return failed(F, r1.error || "net", ["bad", null], root, rr);
+  F.chk = ["ok", "run"]; rr();
+  let ms = r1.ms;
+  if (PROV[p].test) {
+    const r2 = await api.invoke("secrets:test", { name, value, model: PROV[p].test }).catch(() => ({ ok: false, error: "net" }));
+    if (!alive()) return;
+    if (!r2.ok) return failed(F, r2.error || "net", r2.error === "key" ? ["bad", null] : ["ok", "bad"], root, rr);
+    ms = r2.ms;
+  }
+  F.chk = ["ok", "ok"]; rr();
+  try {
+    await api.invoke("secrets:set", { name, value });
+  } catch {
+    return failed(F, "net", ["ok", "bad"], root, rr);
+  }
+  S.hint[p] = value.length >= 8 ? value.slice(-4) : "";
+  S.ms[p] = ms;
+  inp.value = "";   // 値を画面に残さない
+  await wait("--dur-ob-check", .5); if (!alive()) return;
+  F.st = "done";
+  if (which === 0) await onFirst(); else onAdded(p);
+}
+function failed(F, kind, chk, root, rr) {
+  F.st = "failed"; F.fail = kind; F.chk = chk; rr();
+  if (!S.woke) ch.setState("off");
+  ui.sfx("off");
+  const k = root.querySelector(".keyf"), a = ui.num("--sz-shake");
+  if (!ui.reduce) ui.animate(k, { x: [0, -a, a, -a * .6, a * .6, 0] }, { duration: ui.sec("--dur-slow") });
+  live.textContent = root.querySelector(".et").textContent;
+}
+async function onFirst() {
+  if (!S.agents.includes("fw")) S.agents.unshift("fw");
+  saveAgents();
+  renderAgents();
+  const r = $("ag0");
+  ui.bulge(r, 1.01);
+  if (!S.woke) {
+    S.woke = true; ch.setState("on"); ui.sfx("on"); ui.bulge(charEl, 1.06);
+    await say(S.again ? t("ob.say.back") : f("ob.say.wake", { name: S.name }));
+  } else { ch.setState("on"); ui.sfx("done"); }
+}
+function onAdded(p) {
+  const second = S.agents.length === 1;
+  S.agents.push(p); S.add.open = false;
+  saveAgents();
+  live.textContent = f("ob.added", { name: nameOf(p) });
+  ui.hide(addp); ui.sfx("done");
+  renderAgents(); renderRoute(true);
+  if (second) say(t("ob.say.route"));
+}
+async function pasteInto(inp) {
+  try { const v = (await navigator.clipboard.readText()).trim(); if (v) inp.value = v; } catch { /* 読めなければ欄に焦点だけ */ }
+}
+[0, 1].forEach((w) => {
+  const root = w === 0 ? $("kf0") : $("kf1"), inp = root.querySelector("input"), F = () => (w === 0 ? S.first : S.add);
+  inp.addEventListener("input", () => { const x = F(); if (x.st !== "verifying") { x.st = inp.value ? "typing" : "edit"; x.fail = null; } w === 0 ? renderAgents() : renderAdd(); });
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verify(w); } });
+  root.querySelector(".go").addEventListener("click", (e) => { if (e.currentTarget.getAttribute("aria-disabled") !== "true") verify(w); });
+  root.querySelector(".paste").addEventListener("click", async () => {
+    const x = F(); if (x.st === "verifying") return;
+    await pasteInto(inp);
+    if (inp.value) { x.st = "typing"; x.fail = null; ui.sfx("tick"); }
+    w === 0 ? renderAgents() : renderAdd(); inp.focus({ preventScroll: true });
+  });
+});
+$("rekey").addEventListener("click", () => { S.first = form(); $("key0").value = ""; renderAgents(); $("key0").focus({ preventScroll: true }); });
+addrow.addEventListener("click", () => openAdd());
+$("addx").addEventListener("click", closeAdd);
+
+// ---------- 名前・声・見た目 ----------
+const RATE = { soft: .9, calm: .8, crisp: 1.15 };
+const nameIn = $("name"), play = $("play");
+const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; preview(); });
+function renderChar() {
+  if (nameIn.value !== S.name) nameIn.value = S.name;
+  const shown = S.name.trim() || "Albireo";
+  plate.textContent = shown;
+  orb.setAttribute("aria-label", f("ob.orb", { name: shown }));
+  $("stop-sub").textContent = f("ob.t.stop.sub", { name: shown });
+  $("name-msg").hidden = !!S.name.trim();
+  nameIn.toggleAttribute("data-bad", !S.name.trim());
+  document.querySelectorAll(".look").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === S.look)));
+  if (ob.dataset.look !== S.look) { ob.dataset.look = S.look; ch.refreshTheme(); cho.refreshTheme(); }
+  play.setAttribute("aria-pressed", String(S.preview));
+  play.querySelector(".pl").dataset.i18n = S.preview ? "ob.voice.stop" : "ob.voice.play"; A.i18n.apply(play);
+  const pi = play.querySelector(".pi"), want = S.preview ? "stop" : "play";
+  if (pi.dataset.icon !== want) { pi.dataset.icon = want; ui.mount(play); }
+  renderFoot();
+}
+let pv = 0;
+async function preview() {
+  const id = ++pv;
+  S.preview = true; renderChar(); ch.setState("speaking");
+  await say(f("ob.voice.line", { name: S.name.trim() || "Albireo" }), { rate: RATE[S.voice] });
+  if (id !== pv) return;
+  S.preview = false; renderChar(); if (S.phase === "flow") ch.setState("on");
+}
+play.addEventListener("click", () => { if (S.preview) { stopSpeech(); S.preview = false; renderChar(); ch.setState("on"); } else preview(); });
+nameIn.addEventListener("input", () => { S.name = nameIn.value; renderChar(); });
+document.querySelectorAll(".look").forEach((b) => b.addEventListener("click", () => {
+  S.look = b.dataset.v; renderChar(); ui.bulge(charEl, 1.05); ui.sfx("tick");
+}));
+$("p-char").querySelector(".looks").addEventListener("keydown", (e) => {
+  const L = ["gold", "plat", "amber"], d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
+  if (!d) return; e.preventDefault();
+  S.look = L[(L.indexOf(S.look) + d + L.length) % L.length]; renderChar();
+  document.querySelector(`.look[data-v="${S.look}"]`).focus(); ui.sfx("tick");
+});
+
+// ---------- 操作の権限・ダウンロード・Mac の許可 ----------
+function renderTrust() {
+  $("mac").hidden = S.os !== "mac";
+  ["stt", "op"].forEach((k) => {
+    const x = S.dl[k], row = document.querySelector(`.dl[data-k="${k}"]`);
+    row.hidden = !x.items.length;
+    const size = f("ob.dl.total", { b: gb(rowBytes(x)).toFixed(k === "op" ? 2 : 1) });
+    const label = x.items[0]?.label;
+    row.querySelector(".sub").textContent = (label && k === "stt" ? `${label} · ` : "") + size + (k === "stt" && S.gpu === "none" ? ` · ${t("ob.dl.nogpu")}` : "");
+  });
+  $("p-trust").querySelector(".dl")?.closest(".blk")?.toggleAttribute("hidden", !S.dl.stt.items.length && !S.dl.op.items.length);
+  renderDl(true);
+  ["acc", "scr"].forEach((k) => {
+    const row = document.querySelector(`.pm[data-k="${k}"]`), rt = row.querySelector(".rt"), s = S.mac[k];
+    if (row.dataset.s === s && rt.childElementCount) return;
+    row.dataset.s = s;
+    rt.innerHTML = s === "ok" ? `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.mac.ok")}</span>`
+      : s === "wait" ? `<span class="run">${ui.icon("spin", "sm")}</span><span>${t("ob.mac.wait")}</span>`
+      : `<button class="ui-btn tb" type="button" data-size="sm"><span>${t("ob.mac.allow")}</span></button>`;
+    ui.mount(rt);
+    if (s === "wait") spinIn(rt);
+    rt.querySelector("button")?.addEventListener("click", () => askMac(k, row));
+  });
+}
+async function askMac(k, row) {
+  S.mac[k] = "wait"; renderTrust(); ui.sfx("tick");
+  if (SHOT) return;
+  api.invoke("settings:openMacPerm", { k }).catch(() => {});
+  // 人がシステム設定で許可するのを待つ（画面収録はアプリの開き直しが要ることがある）
+  for (let i = 0; i < 90 && S.mac[k] === "wait"; i++) {
+    await wait("--dur-beat", 2);
+    const got = await api.invoke("settings:macPerms").catch(() => null);
+    if (got?.[k]) { S.mac[k] = "ok"; renderTrust(); ui.sfx("done"); ui.bulge(row, 1.01); return; }
+  }
+}
+function spinIn(el) { const s = el.querySelector(".run .ico"); if (s && !ui.reduce) ui.animate(s, { rotate: 360 }, { duration: ui.sec("--dur-orbit") / 3, repeat: Infinity, ease: "linear" }); }
+function renderDl(force = false) {
+  ["stt", "op"].forEach((k) => {
+    const row = document.querySelector(`.dl[data-k="${k}"]`), x = S.dl[k], rt = row.querySelector(".rt");
+    if (!x.items.length) return;
+    const p = rowP(x), b = gb(rowBytes(x));
+    row.querySelector(".bar i").style.setProperty("--dl", String(p));
+    const sig = x.s + (x.s === "run" || x.s === "wait" ? Math.floor(p * 100) : "") + A.i18n.lang;
+    if (!force && rt.dataset.sig === sig) return;
+    const changed = row.dataset.s !== x.s;
+    rt.dataset.sig = sig; row.dataset.s = x.s;
+    if (x.s === "run" || x.s === "wait") {
+      rt.innerHTML = `<span>${f("ob.dl.size", { a: (p * b).toFixed(k === "op" ? 2 : 1), b: b.toFixed(k === "op" ? 2 : 1) })}</span>`;
+    } else if (x.s === "ok") {
+      rt.innerHTML = `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.dl.ok")}</span>`;
+      if (changed && !force) ui.bulge(rt, 1.08);
+    } else if (x.s === "fail") {
+      rt.innerHTML = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.dl.fail")}</span><button class="ui-btn tb" type="button" data-size="sm"><span>${t("ob.dl.retry")}</span></button>`;
+      ui.mount(rt);
+      rt.querySelector("button").addEventListener("click", () => { ui.sfx("tick"); startDl(k); });
+    }
+  });
+  renderRing();
+}
+
+// ---------- 手順の行き来 ----------
+async function go(to, { instant = false, speak = true } = {}) {
+  if (to === S.step && !instant) return;
+  const dir = ORDER.indexOf(to) >= ORDER.indexOf(S.step) ? 1 : -1;
+  const from = panes[S.step];
+  S.step = to; S.seen.add(to);
+  stopSpeech(); S.preview = false;
+  if (!instant && !from.hidden && from !== panes[to]) {
+    const dx = ui.num("--sp-6");
+    await ui.move(from, { x: -dx * dir, opacity: 0 }, "slide", "--dur-fast");
+    from.hidden = true; ui.animate(from, { x: 0, opacity: 1 }, { duration: 0 });
+    const el = panes[to]; el.hidden = false; body.scrollTop = 0;
+    ui.animate(el, ui.reduce ? { opacity: 0 } : { x: dx * dir, opacity: 0 }, { duration: 0 });
+    ui.move(el, { x: 0, opacity: 1 }, "slide", "--dur-base");
+  } else {
+    Object.entries(panes).forEach(([k, el]) => { el.hidden = k !== to; });
+  }
+  renderSteps(instant); renderFoot();
+  if (to === "char") { renderChar(); requestAnimationFrame(() => voiceSeg.pick(S.voice, true)); }
+  if (to === "agent") requestAnimationFrame(() => provSeg.pick(S.add.p, true));
+  if (to === "trust") renderTrust();
+  if (instant || !speak) return;
+  if (to === "char") say(t("ob.say.char"));
+  if (to === "trust") say(t("ob.say.trust"));
+}
+steps.addEventListener("click", (e) => { const b = e.target.closest(".st"); if (b && b.getAttribute("aria-disabled") !== "true") { ui.sfx("tick"); go(b.dataset.step); } });
+back.addEventListener("click", () => { const i = ORDER.indexOf(S.step); if (i > 0) { ui.sfx("tick"); go(ORDER[i - 1]); } });
+next.addEventListener("click", () => {
+  if (next.getAttribute("aria-disabled") === "true") {
+    if (S.step === "char") { ui.bulge($("name-msg"), 1.04); nameIn.focus(); }
+    return;
+  }
+  if (S.again) return finish();
+  const i = ORDER.indexOf(S.step); ui.sfx("tick"); go(ORDER[i + 1]);
+});
+agree.addEventListener("click", () => finish());
+
+// ---------- あいさつ（光の点 → キャラが現れる） ----------
+async function intro() {
+  const id = ++S.run, alive = () => id === S.run;
+  const items = [plate, $("hello").querySelector(".tag"), $("go")];
+  ui.animate(charEl, { opacity: 0, scale: .06 }, { duration: 0 });
+  ui.animate(items, { opacity: 0 }, { duration: 0 });
+  ui.animate(spark, { opacity: 0, scale: 0 }, { duration: 0 });
+  await wait("--dur-beat", .4); if (!alive()) return;
+  ui.move(spark, { opacity: 1, scale: 1 }, "pop", "--dur-base");
+  await wait("--dur-beat", .9); if (!alive()) return;
+  ui.sfx("emerge");
+  ui.fade(spark, { opacity: 0 }, "--dur-base");
+  await ui.move(charEl, { opacity: 1, scale: 1 }, "emerge", "--dur-base"); if (!alive()) return;
+  ui.animate(items, ui.reduce ? { opacity: [0, 1] } : { opacity: [0, 1], y: [ui.num("--sz-rise"), 0] }, { ...ui.spring("pop"), delay: ui.stagger(ui.sec("--dur-stagger") * 4) });
+}
+async function start() {
+  ++S.run; ui.sfx("tick");
+  S.phase = "flow"; renderPhase();
+  flow.hidden = false;
+  ui.animate(flow, ui.reduce ? { opacity: 0 } : { opacity: 0, x: ui.num("--sp-6") }, { duration: 0 });
+  ui.move(flow, { opacity: 1, x: 0 }, "slide", "--dur-base");
+  await go("agent", { instant: true });
+  startDl();   // O-19：「はじめる」の後に裏で始める
+  requestAnimationFrame(() => $("key0").focus({ preventScroll: true }));
+}
+$("go").addEventListener("click", start);
+
+// ---------- 終わり：キャラが右下の星に収まり、窓が閉じる ----------
+async function finish(instant = false) {
+  const id = ++S.run, alive = () => id === S.run;
+  stopSpeech(); S.preview = false;
+  const line = S.again ? t("ob.say.ready") : t("ob.say.done");
+  S.phase = "done"; ob.dataset.phase = "done";
+  if (!S.dlOn) startDl();
+  if (!SHOT && !instant) {
+    const cur = S.settings?.character || {};
+    try { S.settings = await api.invoke("settings:set", { character: { ...cur, name: S.name.trim() || "Albireo", voice: S.voice, look: S.look } }); } catch { /* 名前は後で設定から直せる */ }
+  }
+  if (instant) {
+    ui.animate([flow, side], { opacity: 0 }, { duration: 0 });
+    ui.animate(deskbg, { opacity: 1 }, { duration: 0 });
+    res.hidden = false; orb.style.opacity = ""; bubble.hidden = false;
+    ui.animate([orb, bubble], { opacity: 1, scale: 1, x: 0, y: 0 }, { duration: 0 });
+    sayNow(line, bcap);
+    cho.setState("on");
+    return;
+  }
+  ui.sfx("close");
+  // 1. 手順の列と字幕が引く
+  ui.move(flow, { opacity: 0, x: ui.num("--sp-6") }, "slide", "--dur-fast");
+  ui.fade([plate, cap, $("wave")], { opacity: 0 }, "--dur-fast");
+  ui.fade(deskbg, { opacity: 1 }, "--dur-slow");
+  // 2. キャラが右下の星の場所へ飛び、星の中の大きさに縮む
+  res.hidden = false; bubble.hidden = true;
+  ui.animate(orb, { opacity: 0, scale: .6 }, { duration: 0 });
+  const a = charEl.getBoundingClientRect(), b = orb.getBoundingClientRect();
+  const k = (orb.offsetWidth * 2) / a.width;   // 星の中のキャラは星の 2 倍の大きさで描く（parts.css の .b-orb canvas）
+  const dx = (b.left + b.width / 2) - (a.left + a.width / 2), dy = (b.top + b.height / 2) - (a.top + a.height / 2);
+  ch.setState("on");
+  await ui.move(charEl, { x: dx, y: dy, scale: k }, "glide"); if (!alive()) return;
+  // 3. 星が現れて入れ替わる
+  cho.setState("on");
+  ui.animate(orb, { opacity: 1 }, { duration: 0 });
+  ui.animate(charEl, { opacity: 0 }, { duration: 0 });
+  ui.move(orb, { scale: 1 }, "pop");
+  ui.fade(side, { opacity: 0 }, "--dur-fast");
+  ui.sfx("done");
+  await wait("--dur-beat", .4); if (!alive()) return;
+  ui.show(bubble, { y: ui.num("--sz-rise") });
+  await say(line, { el: bcap, who: cho });
+  if (!alive() || SHOT) return;
+  // 4. 窓を閉じて、本物の星（A の窓）に渡す。ダウンロードは本体で続く
+  await wait("--dur-beat", .6);
+  api.invoke("onboarding:finish").catch(() => {});
+}
+orb.addEventListener("click", () => { ui.sfx("tick"); });
+
+// ---------- 2 回目（キーが使えなくなった） ----------
+function enterAgain() {
+  S.again = true; S.woke = false; S.phase = "flow"; S.step = "agent";
+  S.agents = []; S.first = { ...form(), st: "edit" };
+  $("key0").value = "";
+  renderPhase(true); go("agent", { instant: true });
+  renderChar(); renderAgents();
+  ch.setState("off");
+  requestAnimationFrame(() => $("key0").focus({ preventScroll: true }));
+}
+
+// ---------- 画面写しの状態（?state=。保存しない） ----------
+function connectFirst() { S.agents = ["fw"]; S.first.st = "done"; S.woke = true; S.hint.fw = "Q7k2"; S.ms.fw = 380; ch.setState("on"); }
+function preset(v) {
+  const [main, sub = "default"] = v.split("-");
+  if (main === "again") { enterAgain(); sayNow(t("ob.say.again")); return; }
+  S.phase = "flow"; renderPhase(true);
+  if (main === "done") { connectFirst(); S.seen = new Set(ORDER); go("trust", { instant: true }); renderChar(); finish(true); return; }
+  if (main === "agent") {
+    if (sub === "failed") { $("key0").value = "fw_" + "x".repeat(28) + "Q7k2"; S.first.st = "failed"; S.first.fail = P.get("fail") || "key"; S.first.chk = S.first.fail === "model" ? ["ok", "bad"] : ["bad", null]; }
+    if (["done", "more", "routed"].includes(sub)) { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
+    if (sub === "routed") { S.agents = ["fw", "an"]; S.hint.an = "m4Xa"; S.ms.an = 610; sayNow(t("ob.say.route")); }
+    go("agent", { instant: true }); renderChar(); renderAgents();
+    if (sub === "more") openAdd(true);
+    startDl(); return;
+  }
+  connectFirst(); S.seen = new Set(ORDER);
+  if (main === "char") { go("char", { instant: true }); renderChar(); renderAgents(); requestAnimationFrame(() => voiceSeg.pick(S.voice, true)); sayNow(t("ob.say.char")); startDl(); return; }
+  if (main === "trust") {
+    if (P.get("os") === "mac") S.os = "mac";
+    go("trust", { instant: true }); renderChar(); renderAgents(); startDl(); renderTrust();
+    sayNow(t("ob.say.trust"));
+  }
+}
+
+// ---------- そのほか ----------
+// Esc は読み上げを止めるだけ（この窓に焦点があるとき）。AI の作業を止めるのは Ctrl+Alt+Esc と星を押すこと（親の判断 12/17）
+addEventListener("keydown", (e) => { if (e.key === "Escape") { stopSpeech(); if (S.preview) { S.preview = false; renderChar(); } } });
+addEventListener("resize", () => { placeSide(true); renderSteps(true); });
+addEventListener("albireo:lang", () => {
+  routeKey = ""; renderAgents(); renderChar(); renderTrust(); renderSteps(true);
+  if (S.phase === "done") sayNow(S.again ? t("ob.say.ready") : t("ob.say.done"), bcap);
+});
+// 字の形（Web フォント）が後から来ると手順の幅が変わる。印を置き直す
+document.fonts?.ready.then(() => renderSteps(true));
+new ResizeObserver(() => { if (!flow.hidden) renderSteps(true); }).observe(steps.querySelector("ol"));
+
+function applyLook(s) {
+  if (!s) return;
+  if (s.lang && s.lang !== A.i18n.lang) A.i18n.setLang(s.lang);
+  const theme = s.theme === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : s.theme;
+  if (theme && document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+  S.name = s.character?.name || "Albireo";
+  S.voice = s.character?.voice || "soft";
+  S.look = s.character?.look || "gold";
+}
+
+async function boot() {
+  const [settings, env, perms, st] = await Promise.all([
+    api.invoke("settings:get").catch(() => null),
+    api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
+    api.invoke("settings:macPerms").catch(() => ({ acc: false, scr: false })),
+    api.invoke("onboarding:state").catch(() => ({ again: false })),
+    loadDownloads(),
+  ]);
+  S.settings = settings;
+  applyLook(settings);
+  S.os = env.platform === "darwin" ? "mac" : "win";
+  S.gpu = env.gpu ? "nvidia" : "none";
+  S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no" };
+  renderChar();
+  const want = P.get("state") || (st.again ? "again" : "hello");
+  if (want === "hello") { renderPhase(true); intro(); }
+  else preset(want);
+}
+renderPhase(true);
+boot();
