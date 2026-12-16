@@ -20,7 +20,7 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       res.setHeader('Content-Type','text/html;charset=utf-8');
       if (req.url === '/canvas') return res.end(
         '<canvas width="350" height="120" onclick="this.outerHTML=\'<button>成功</button>\'"></canvas>');
-      res.end(req.url?.startsWith('/ok') ? '<button>完了</button>' :
+      res.end(req.url?.startsWith('/ok') ? '<h1>受付結果</h1><button>完了</button>' :
         '<input aria-label="題" oninput="document.links[0].href=this.value"><a href="/fail">次</a>');
     });
     const signal = AbortSignal.timeout(25000);
@@ -36,6 +36,7 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       const next = await browser.act(second.items[1].n,signal,mark);
       expect(next.url).toBe(url+'/ok');
       expect(next.items[0].name).toBe('完了');
+      expect(next.headings).toEqual([{level:'H1',name:'受付結果'}]);
       expect(await browser.stream(signal)).toBeGreaterThan(0);
       expect((await browser.open(url+'/canvas',signal)).items).toEqual([]);
       const shot = await browser.capture(signal);

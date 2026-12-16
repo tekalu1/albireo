@@ -14,6 +14,10 @@ type Snapshot = { refs?: Record<string, Ref>; snapshot?: string; origin?: string
 type Box = { x: number; y: number; width: number; height: number };
 type Result = Snapshot & Box & { url?: string; port?: number; result?: unknown };
 type Reply = { success: boolean; result: Result };
+// ページを開いて何が表示されたかを見出しで返す。クリック候補とは分け、本文や入力内容は拾わない。
+const headings = `Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]'))
+  .filter(e=>e.getClientRects().length).slice(0,12)
+  .map(e=>({level:e.getAttribute("aria-level") || e.tagName, name:(e.innerText||e.textContent||'').trim().slice(0,200)}))`;
 
 export function elements(data: Snapshot): Element[] {
   const disabled = new Set((data.snapshot ?? '').split('\n')
@@ -93,9 +97,10 @@ export class Browser {
   }
 
   async snapshot(signal: AbortSignal) {
-    const [location, data] = await this.batch(signal, ['get','url'], ['snapshot','-i']);
+    const [location, data, titles] = await this.batch(signal, ['get','url'], ['snapshot','-i'], ['eval',headings]);
     if (!location.url || !data.snapshot && !data.refs) throw new Error('computer.browser');
-    return this.last = { url: location.url, items: elements(data) };
+    this.last = { url:location.url, items:elements(data) };
+    return { ...this.last, headings:titles.result };
   }
 
   async act(n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string) {

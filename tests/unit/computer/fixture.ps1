@@ -20,13 +20,14 @@ public class TestMemo : Form {
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40,60);
-        ClientSize = new Size(350,160);
+        ClientSize = new Size(350,210);
         var input = new TextBox { Multiline=true, AccessibleName="Memo", Width=300, Height=70, Top=15, Left=20 };
         var button = new Button { Text="Check", Top=95, Left=20 };
         var disabled = new Button { Text="Disabled", Enabled=false, Top=95, Left=120 };
         var secret = new TextBox { PasswordChar='*', AccessibleName="Password", Top=125, Left=120 };
-        Controls.AddRange(new Control[]{input,button,disabled,secret});
-        button.Click += (s,e) => { Console.WriteLine("result:" + input.Text); };
+        var title = new TextBox { AccessibleName="Subject", Width=300, Top=160, Left=20 };
+        Controls.AddRange(new Control[]{input,button,disabled,secret,title});
+        button.Click += (s,e) => { Console.WriteLine("result:" + title.Text + "|" + input.Text); };
         Shown += (s,e) => { SetWindowPos(Handle,(IntPtr)1,0,0,0,0,0x13); Console.WriteLine(Handle.ToInt64()); };
         var timer = new Timer { Interval = 20000 };
         timer.Tick += (s,e) => Close();

@@ -24,15 +24,18 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       const items = await windowsDesktop.elements(win, signal);
       const listed = performance.now();
       expect(api.foreground()).not.toBe(hwnd);
-      expect(items.map(i => i.name)).toEqual(['Memo', 'Check']);
+      expect(items.map(i => i.name)).toEqual(['Memo', 'Check', 'Subject']);
       expect(items[0].fillable).toBe(true);
       expect(items[1].actionable).toBe(true);
       await windowsDesktop.act(win, items[0], signal, 'テスト用のメモ');
       const filled = performance.now();
       expect(api.foreground()).not.toBe(hwnd);
+      await windowsDesktop.act(win, items[2], signal, '題');
+      expect(api.foreground()).not.toBe(hwnd);
+      const titled = performance.now();
       await windowsDesktop.act(win, items[1], signal);
-      console.info('UIA ms', { list: listed-start, fill: filled-listed, invoke: performance.now()-filled });
-      expect((await lines.next()).value).toBe('result:テスト用のメモ');
+      console.info('UIA ms', { list: listed-start, fill: filled-listed, title:titled-filled, invoke: performance.now()-titled });
+      expect((await lines.next()).value).toBe('result:題|テスト用のメモ');
       expect(api.cursor()).toEqual(cursor);
       expect(api.foreground()).not.toBe(hwnd);
     } finally {

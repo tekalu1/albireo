@@ -23,6 +23,9 @@ function windows(): WindowTarget[] {
     const w = api.windowInfo(hwnd);
     if (!w.visible || w.cloaked || w.hung || w.iconic || !w.title || !w.pid || w.pid === process.pid ||
       !w.rect || ['Progman','WorkerW','Shell_TrayWnd'].includes(w.className)) return [];
+    // 人が使うブラウザーを UIA や実マウスで操作しない。Web は専用のセッションだけにする。
+    const exe = api.processPath(w.pid);
+    if (exe && /[\\/](?:chrome|msedge|firefox|opera|brave|vivaldi|arc)\.exe$/i.test(exe)) return [];
     return [{ hwnd, pid: w.pid, title: w.title }];
   });
 }

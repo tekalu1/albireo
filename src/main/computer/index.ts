@@ -94,8 +94,8 @@ export function registerComputer(): void {
   const n = number.describe('直前の一覧の要素番号');
   const goal = { n:n.optional(), target:z.string().min(1).max(500).optional().describe('番号がない時だけ。押す対象の説明') };
   const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askFireworks(getSecret('FIREWORKS_API_KEY'),s,prompt,png);
-  const show = ({url, items}: Awaited<ReturnType<Browser['snapshot']>>) =>
-    JSON.stringify({ url, elements: list(items) });
+  const show = ({url, items, headings}: Awaited<ReturnType<Browser['snapshot']>>) =>
+    JSON.stringify({ url, headings, elements: list(items) });
   tool('browser_show', '人が見たいときに専用ブラウザーの映像を表示する。visible=false で裏に戻す。',
     z.object({visible:z.boolean()}), async (q,s) => {
       if (q.visible) await overlay.showBrowser(await browser().stream(s));
@@ -103,7 +103,7 @@ export function registerComputer(): void {
       return 'ok';
     });
 
-  tool('browser_open', '専用ブラウザーの裏の窓で URL を開き、操作できる要素を番号で返す。',
+  tool('browser_open', '専用ブラウザーの裏の窓で URL を開き、見出しと番号付きの操作できる要素を返す。',
     z.object({ url: z.string() }), async (q,s) => show(await browser().open(q.url,s)));
   tool('browser_snapshot', '専用ブラウザーの現在の要素一覧を更新する。', z.object({}),
     async (_,s) => show(await browser().snapshot(s)));
