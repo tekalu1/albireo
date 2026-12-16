@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { ToolContext } from '@shared/tools';
 import { subscribeStream } from '../agents';
-import { handle } from '../ipc/handle';
+import { getAppState, setAppState } from '../app-ipc';
+import { getMainWindow } from '../windows/main-window';
+import { broadcast, handle } from '../ipc/handle';
+import { getSecret } from '../store/secrets';
+import { loadSettings } from '../store/settings';
+import { borrow } from './borrow';
+import { askFireworks, choose } from './grounding';
+import { capture, mouseFor } from './platform/win32/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
 import { browserExecutable } from './downloads';
@@ -25,9 +32,18 @@ export function registerComputer(): void {
     return session;
   };
   const stop = () => ops.stop();
+  // まず同期的にマウスを解放。星・キャラと同じ経路で発話・エージェントも一緒に止める。
+  const stopAll = () => {
+    stop();
+    const main = getMainWindow();
+    if (!main || main.isDestroyed()) return;
+    void main.webContents.executeJavaScript(
+      "window.__albireoMain?.stopAll ? window.__albireoMain.stopAll() : Promise.all([window.albireo.invoke('agent:stop'), window.albireo.invoke('voice:stopSpeaking')])",
+    ).catch(() => console.warn('computer.stopUnavailable'));
+  };
   handle('computer:stop', stop);
   const shortcut = 'Control+Alt+Escape';
-  const registered = globalShortcut.register(shortcut, stop);
+  const registered = globalShortcut.register(shortcut, stopAll);
   if (!registered) console.warn('computer.shortcutUnavailable');
   subscribeStream(e => {
     if (e.type === 'start') ops.start(e.turnId);
@@ -46,8 +62,9 @@ export function registerComputer(): void {
     registerTool({
       name, description, inputSchema,
       run(input, ctx) {
+        if (getAppState().off) return Promise.resolve('computer.stopped');
         return ops.run(ctx, signal => {
-          ctx.setWhere(name.startsWith('browser_') ? 'browser' : 'app');
+          setAppState({state:'operating',where:name.startsWith('browser_') ? 'browser' : 'app'});
           return action(schema.parse(input), signal, ctx);
         });
       },
@@ -57,6 +74,8 @@ export function registerComputer(): void {
   const text = z.string().max(100000);
   const window = number.describe('computer_windows の窓番号');
   const n = number.describe('直前の一覧の要素番号');
+  const goal = { n:n.optional(), target:z.string().min(1).max(500).optional().describe('番号がない時だけ。押す対象の説明') };
+  const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askFireworks(getSecret('FIREWORKS_API_KEY'),s,prompt,png);
   const show = ({url, items}: Awaited<ReturnType<Browser['snapshot']>>) =>
     JSON.stringify({ url, elements: list(items) });
   const mark = () => {};
@@ -65,8 +84,14 @@ export function registerComputer(): void {
     z.object({ url: z.string() }), async (q,s) => show(await browser().open(q.url,s)));
   tool('browser_snapshot', '専用ブラウザーの現在の要素一覧を更新する。', z.object({}),
     async (_,s) => show(await browser().snapshot(s)));
-  tool('browser_click', '専用ブラウザーのリンクやボタンを番号で押し、新しい一覧を返す。',
-    z.object({ n }), async (q,s) => show(await browser().act(q.n,s,mark)));
+  tool('browser_click', '専用ブラウザーのリンクやボタンを n で押す。番号が無ければ target で指定する。',
+    z.object(goal), async (q,s) => {
+      const b = browser();
+      if (q.n !== undefined) return show(await b.act(q.n,s,mark));
+      const choice = await choose(q,(await b.snapshot(s)).items,ask(s),() => b.capture(s));
+      if (choice.n !== undefined) return show(await b.act(choice.n,s,mark));
+      return show(await b.clickPoint(choice.point,s));
+    });
   tool('browser_fill', '専用ブラウザーの入力欄を番号で指定して内容を置き換える。',
     z.object({ n, text }), async (q,s) => show(await browser().act(q.n,s,mark,q.text)));
   tool('browser_press', '専用ブラウザー内で送信・移動する。', z.object({ key:
@@ -77,8 +102,28 @@ export function registerComputer(): void {
     z.object({}), async () => JSON.stringify(apps.windows()));
   tool('computer_elements', '窓を前面に出さず直接操作できる要素の一覧を返す。',
     z.object({ window }), async (q,s) => JSON.stringify(list(await apps.elements(q.window,s))));
-  tool('computer_click', 'アプリのボタンなどを番号で直接押す。', z.object({ window, n }),
-    (q,s) => apps.act(q.window,q.n,s,mark));
+  tool('computer_click', 'アプリのボタンを n で直接押す。番号が無ければ target に目的を書く。直接押せる候補がないときだけマウスを借りる。',
+    z.object({ window,...goal }), async (q,s,ctx) => {
+      if (q.n !== undefined) return apps.act(q.window,q.n,s,mark);
+      const win = apps.target(q.window);
+      const allowed = () => !getAppState().off && loadSettings().permissions.borrowMouse;
+      const choice = await choose(q,await apps.elements(q.window,s),ask(s),async () => {
+        if (!allowed()) throw new Error('computer.mouseDisabled');
+        return capture(win);
+      });
+      if (choice.n !== undefined) return apps.act(q.window,choice.n,s,mark);
+      s.throwIfAborted();
+      ctx.setWhere('mouse');
+      const { point, rect } = choice;
+      await borrow(mouseFor(win,rect,point,allowed),point,s,{
+        stop:stopAll, event:ev => broadcast('computer:borrow',ev),
+        escape(fn) {
+          if (!globalShortcut.register('Escape',fn)) throw new Error('computer.shortcutUnavailable');
+          return () => globalShortcut.unregister('Escape');
+        },
+      });
+      return 'ok';
+    });
   tool('computer_type', 'アプリの入力欄を番号で選んで内容を置き換える。', z.object({ window, n, text }),
     (q,s) => apps.act(q.window,q.n,s,mark,q.text));
 }

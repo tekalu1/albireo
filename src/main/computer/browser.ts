@@ -1,5 +1,9 @@
 // Pleiad core/agent-browser.mjs の専用セッション・常駐デーモン。人の Chrome には接続しない。
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { readFile, rm } from 'node:fs/promises';
+import type { Point } from './grounding';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { helperEnvironment } from './env';
@@ -112,6 +116,24 @@ export class Browser {
 
   async press(key: string, signal: AbortSignal) {
     await this.batch(signal, ['press',key]);
+    return this.snapshot(signal);
+  }
+
+  async capture(signal: AbortSignal) {
+    const path = join(tmpdir(), randomUUID()+'.png');
+    try {
+      const [size] = await this.batch(signal, ['eval','[innerWidth,innerHeight]'], ['screenshot',path]);
+      const [w,h] = size.result as number[];
+      const png = await readFile(path);
+      return { png, rect:{ x:0,y:0,w,h } };
+    } finally { await rm(path,{force:true}); }
+  }
+
+  async clickPoint(point: Point, signal: AbortSignal) {
+    const url = this.last?.url;
+    const current = await this.snapshot(signal);
+    if (url !== current.url || current.items.some(i => i.name)) throw new Error('computer.stale');
+    await this.batch(signal,['mouse','move',String(point.x),String(point.y)],['mouse','down'],['mouse','up']);
     return this.snapshot(signal);
   }
 
