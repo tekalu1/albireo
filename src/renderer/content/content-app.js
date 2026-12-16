@@ -170,7 +170,13 @@ import { liveSettings } from "../foundation/live-settings";
     const s = await sizeOf(img.src);
     return { w: s.w || 1280, h: s.h || 800 };
   }
-  const ttlSpan = (s) => `<span class="ttl"><span class="nm">${esc(s)}</span></span>`;
+  // ファイル名は、見出しの幅を使い切ってから真ん中を省く（拡張子は残す）。全部の名前はホバーで出す
+  const nameHtml = (s) => {
+    const m = /^(.+?)(\.[A-Za-z0-9]{1,6})$/.exec(String(s ?? ""));
+    return m ? `<span class="stem">${esc(m[1])}</span><span class="ext">${esc(m[2])}</span>` : `<span class="stem">${esc(s)}</span>`;
+  };
+  const tipName = (el, label) => { el.setAttribute("aria-label", label); el.setAttribute("data-tip", ""); el.dataset.tipSide = "bottom"; };
+  const ttlSpan = (s) => `<span class="ttl" aria-label="${esc(s)}" data-tip data-tip-side="bottom"><span class="nm">${nameHtml(s)}</span></span>`;
 
   /** 印（画像の px か割合）→ 画像の px */
   function norm(m, IW, IH) {
@@ -219,8 +225,10 @@ import { liveSettings } from "../foundation/live-settings";
     const img = spec.image, { w: IW, h: IH } = await imageSize(img);
     const el = CW.annotWin();
     const nm = $(".ttl .nm", el), sz = $(".ttl .sz", el);
-    nm.removeAttribute("data-i18n"); nm.textContent = spec.title || img.name;
+    const name = spec.title || img.name;
+    nm.removeAttribute("data-i18n"); nm.innerHTML = nameHtml(name);
     sz.removeAttribute("data-i18n"); sz.textContent = `${IW}×${IH}`;
+    tipName($(".ttl", el), `${name}  ${IW}×${IH}`);
     $(".stage", el).innerHTML = `<img class="cw-img" src="${esc(img.src)}" alt="" draggable="false">`;
     return { el, size: { w: IW, h: IH } };
   }
@@ -279,7 +287,12 @@ import { liveSettings } from "../foundation/live-settings";
       $$("[data-sum]", r.el).forEach((v, i) => { v.dataset.pre = "¥"; if (i === 2) v.setAttribute("data-best", ""); });
     }
     else if (spec.demo === "notes") r = { el: CW.doc() };
-    else if (spec.demo === "lp") r = { el: CW.annotWin() };
+    else if (spec.demo === "lp") {
+      r = { el: CW.annotWin() };
+      const nm = $(".ttl .nm", r.el), name = spec.title || t("cw.file");
+      nm.removeAttribute("data-i18n"); nm.innerHTML = nameHtml(name);
+      tipName($(".ttl", r.el), `${name}  ${t("cw.file.sz")}`);
+    }
     else if (spec.kind === "explain" && spec.image) r = await buildExplain(spec);
     else if (spec.kind === "annotate" && spec.image) r = await buildAnnot(spec);
     else if (spec.kind === "table" && spec.table) r = buildTable(spec);
@@ -391,6 +404,8 @@ import { liveSettings } from "../foundation/live-settings";
     const setSrc = (on) => {
       if (on) { src.textContent = srcText(w); ui.show(src, { y: 0, scale: 1 }); } else ui.hide(src, { y: 0, scale: 1 });
       el.classList.toggle("is-src", on);
+      // ソースの表示中は描画の道具を隠して押せなくする（表示に戻すと元どおり）
+      $$(".tools-seg, .one, .grp", el).forEach((x) => { x.inert = on; });
     };
     w.setSrc = setSrc;
     // 書き込みが変わったら、ソースも書き直す
@@ -653,6 +668,9 @@ import { liveSettings } from "../foundation/live-settings";
     async more() { const w = first("annotate"); if (w) { await handClick($('[data-act="more"]', w.el)); await wait("--dur-beat", .5); } },
     async src() { const w = first("annotate"); if (w) { await handClick($('.cw-menu [data-m="src"]', w.el)); await ui.move(rcur, REST(), "glide"); await wait("--dur-beat", .5); } },
     async max() { const w = first("annotate"); if (w) { await handClick($('[data-act="max"]', w.el)); await wait("--dur-slow", 2); } },
+    /** 見出しの名前にカーソルを載せて、全部の名前（ホバーの札）を出す */
+    async tipname() { const w = first("annotate"); if (!w) return; const tt = $(".ttl", w.el); await handTo(tt); ui.showTip(tt, true); await wait("--dur-beat", .5); },
+    async tipoff() { ui.hideTip(); await ui.move(rcur, REST(), "glide"); await wait("--dur-beat", .5); },
     async send() {
       const w = first("annotate"); if (!w) return;
       await handTo($('[data-act="send"]', w.el)); await handPress();

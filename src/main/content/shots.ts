@@ -35,6 +35,12 @@ const GROUPS: Record<string, Step[]> = {
     // 送る → Albireo が見出しとボタンを直す途中（金の枠と、カーソルの名札）で止めて撮る
     { act: 'hold=fix,send' }, { act: '' }, { shot: 'fixed' }, { act: 'go=fix' }, { act: 'settle' }, { shot: 'sent' },
   ],
+  // 長いファイル名：見出しの幅を使い切ってから真ん中を省く（拡張子は残す）。ホバーで全部の名前
+  name: [
+    { open: { demo: 'lp', title: 'lp-draft-2026-winter-campaign-hero-v3.png' } }, { act: 'settle' }, { shot: 'annotate-name' },
+    { act: 'tipname' }, { shot: 'annotate-name-tip' }, { act: 'tipoff' },
+    { act: 'more' }, { act: 'src' }, { shot: 'annotate-name-src' }, { act: 'more' }, { act: 'src' },
+  ],
   many: [
     { open: { demo: 'sales' } }, { act: 'settle' }, { act: 'pin' },
     { open: { demo: 'quotes', alongside: true } }, { act: 'settle' },
@@ -100,6 +106,16 @@ async function liveAnnotate(log: string[], snap: (name: string) => Promise<void>
   await snap('4-eye-off');
   await click('.eye');
   check(await js<boolean>(`!${root}.querySelector('.ov').classList.contains('is-off')`), 'もう一度押すと戻る');
+
+  // ソースを見る：描画の道具は隠れて押せない。表示に戻すと元どおり
+  const tools = () => js<{ w: number; inert: boolean }>(`(() => { const s = ${root}.querySelector('.tools-seg'); return { w: s.getBoundingClientRect().width, inert: s.inert && ${root}.querySelector('.grp').inert }; })()`);
+  await click('[data-act="more"]'); await click('.cw-menu [data-m="src"]');
+  const inSrc = await tools();
+  check(inSrc.w === 0 && inSrc.inert, `ソースの表示中は道具が隠れて押せない（幅 ${inSrc.w}・inert ${inSrc.inert}）`);
+  await snap('4b-src');
+  await click('[data-act="more"]'); await click('.cw-menu [data-m="src"]');
+  const back = await tools();
+  check(back.w > 0 && !back.inert, `表示に戻すと道具も戻る（幅 ${Math.round(back.w)}・inert ${back.inert}）`);
 
   // 設定の反映：settings:changed を送ると、明暗・言葉がその場で変わる（設定の保存はしない）
   const before = await js<{ th: string; lang: string }>(`({ th: document.documentElement.dataset.theme, lang: window.Albireo.i18n.lang })`);

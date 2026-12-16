@@ -278,7 +278,7 @@
     }, { passive: false });
 
     win.addEventListener("keydown", (e) => {
-      if (e.target.matches("input")) return;
+      if (e.target.matches("input") || win.classList.contains("is-src")) return;
       const key = e.key.toLowerCase(), map = { v: "select", h: "hand", p: "pen", r: "rect", c: "cmt" };
       if (map[key] && !e.ctrlKey && !e.metaKey) { setTool(map[key]); e.preventDefault(); }
       if ((e.key === "Delete" || e.key === "Backspace") && S.sel) { remove(S.sel); e.preventDefault(); }

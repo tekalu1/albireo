@@ -80,7 +80,14 @@ body.is-gal .vp { display: none; }
 .cw > header .kind { display: inline-grid; place-items: center; }
 .cw > header, .cw > .body { min-width: 0; }
 .cw > header .ttl { display: flex; align-items: baseline; gap: var(--sp-2); }
-.cw > header .ttl .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cw > header .ttl .nm { display: flex; min-width: 0; overflow: hidden; }
+/* 名前は真ん中を省く：前の部分だけが縮み、拡張子は残す */
+.cw > header .ttl .nm .stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cw > header .ttl .nm .ext { flex: none; white-space: nowrap; }
+/* ホバーの札：長いファイル名は札の幅で折り返す（土台は 1 行のまま幅で止めるので、はみ出す） */
+.ui-tip { white-space: normal; overflow-wrap: anywhere; }
+/* ソースの表示中は、描画の道具（道具・拡大・目・件数）を隠す。表示に戻すと元どおり */
+.cw.is-src .tools-seg, .cw.is-src .one, .cw.is-src .grp { display: none; }
 .cw > header .ttl .sz { flex: none; font-size: var(--fs-1); font-weight: var(--fw-regular); color: var(--c-ink-4); font-variant-numeric: tabular-nums; }
 /* 固定した窓：ピンをサファイアにする（人が決めたことの印） */
 .cw .ui-btn[data-act="pin"][aria-pressed="true"], .gal .ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
@@ -227,6 +234,8 @@ body.is-gal .vp { display: none; }
 .lp .lp-shot i { display: block; border-radius: var(--r-lg); background: var(--c-raised-2); box-shadow: var(--sh-orb); }
 
 /* 幅で畳む：広いときだけ拡大・縮小、狭いときは 1 つの道具と「ほか」 */
+/* 名前の幅を先に取る：大きさ（1280×1040）は広い窓でだけ見出しに出す（ホバーの札とソースには、いつも出る） */
+@container cw (max-width: 640px) { .cw > header .ttl .sz { display: none; } }
 @container cw (min-width: 720px) {
   .cw .grp .zx, .cw .grp .zi { display: inline-grid; }
 }
