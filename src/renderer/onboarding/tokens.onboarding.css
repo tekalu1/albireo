@@ -14,4 +14,4 @@
   --press-ob-row: .985;   /* 幅の広い行を押したときの縮み（設定の --press-row と同じ値） */
 }
 
-/* 見た目の 3 色は settings/common/tokens.looks.css に 1 回だけ置く（設定と共通） */
+/* 見た目の 3 色は foundation/tokens.looks.css に 1 回だけ置く（設定と共通） */

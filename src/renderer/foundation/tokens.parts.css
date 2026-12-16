@@ -1,6 +1,6 @@
 /*
   オンボーディングと設定で共通の部品（parts.css）の値。生の値を書いてよいのは tokens*.css だけ（lint-ui.py）。
-  持ち主：単位 F（土台の tokens.css に上げてほしい。親に頼むこと）
+  土台（foundation/index.ts）が全部の窓で読む。
 */
 :root {
   --sz-set-mk: 32px;        /* 接続先の 2 文字の印（FW・AN・OR・OA） */

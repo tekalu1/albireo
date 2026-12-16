@@ -210,7 +210,7 @@ body { overflow: hidden; }
 /* 名前・声・見た目 */
 .ui-field.name { width: 100%; height: var(--sz-btn-lg); font-size: var(--fs-5); }
 .ui-field.name[data-bad] { outline: var(--sz-line) solid var(--c-danger); outline-offset: calc(var(--sz-line) * -1); }
-/* 色の丸は共通の .st-looks.is-lg（settings/common/parts.css）。選んだ輪の内側は窓の地の色 */
+/* 色の丸は共通の .st-looks.is-lg（foundation/setup/parts.css）。選んだ輪の内側は窓の地の色 */
 .st-looks.is-lg .st-look { --sw-gap: var(--c-bg); }
 
 /* 操作の権限 */

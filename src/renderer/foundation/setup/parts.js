@@ -1,7 +1,7 @@
-// オンボーディングと設定で共通の部品（2 か所で別々に作らない）。持ち主：単位 F（土台に上げてほしい）。
+// オンボーディングと設定で共通の部品（2 か所で別々に作らない）。土台の部品（foundation/setup/）。
 // - 接続先の表（PROV）と設定に書く形（PROFILE）
 // - 2 文字の印・状態の一言・伏せたキー・状態の行（✓ つながっています 0.38 秒 · ••••••••Q7k2）・使用率の棒・見た目の色の丸
-// - 土台に無いアイコン（alert・plus・trash・edit・spin・grip・gauge・paste・external・download）
+// - アイコン（alert・trash・edit・spin・grip・gauge・paste・external・download）は土台の parts.js の束に上げた
 // 見た目は parts.css、言葉は i18n.parts.js（pt.*）。
 import { DEFAULT_AGENT } from "@shared/agent";
 
@@ -12,25 +12,9 @@ const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
 // ---------- アイコン ----------
-const ICONS = {
-  alert: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v5M12 16.2h.01"/>',
-  plus: '<path d="M12 5.5v13M5.5 12h13"/>',
-  trash: '<path d="M5 7h14M10 4h4M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7M10.3 11v6M13.7 11v6"/>',
-  edit: '<path d="M14.5 5.5l4 4L9 19H5v-4z"/><path d="M12.5 7.5l4 4"/>',
-  spin: '<path d="M12 4a8 8 0 1 1-8 8"/>',
-  grip: '<path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
-  gauge: '<path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/>',
-  paste: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/>',
-  external: '<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
-  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
-};
-/** 土台のアイコンの束に、ここのアイコンを足す（1 回だけ） */
+/** アイコンの束を置く（アイコンは土台の parts.js にまとめた。呼ぶ側を変えないために残す） */
 export function addIcons() {
-  const ui = A().ui;
-  ui.sprite();
-  const box = document.getElementById("albireo-icons");
-  if (!box || box.querySelector("#i-grip")) return;
-  box.insertAdjacentHTML("beforeend", Object.entries(ICONS).map(([k, d]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${d}</symbol>`).join(""));
+  A().ui.sprite();
 }
 
 // ---------- 接続先 ----------

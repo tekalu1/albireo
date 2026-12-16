@@ -1,6 +1,6 @@
 // 設定とオンボーディングで共通の部品のうち、設定に書く形（振り分けの段）の読み書き
 import { describe, expect, it } from 'vitest';
-import { profileOf, pairOf, CONNS, AGENT_NAME, PROV } from '../../../src/renderer/settings/common/parts.js';
+import { profileOf, pairOf, CONNS, AGENT_NAME, PROV } from '../../../src/renderer/foundation/setup/parts.js';
 import { DEFAULT_AGENT } from '../../../src/shared/agent';
 
 describe('振り分けの候補（エージェント × 接続先）', () => {

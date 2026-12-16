@@ -7,6 +7,8 @@
 // import の順が大事：motion-global → i18n → parts → character（ES modules は書いた順に評価される）
 import './motion-global';
 import './tokens.css';
+import './tokens.looks.css';
+import './tokens.parts.css';
 import './parts.css';
 import './i18n.js';
 import './parts.js';
@@ -17,6 +19,8 @@ export type CharacterHandle = {
   setLevel(v: number): void;
   setMic(v: number): void;
   setLook(x: number, y: number): void;
+  /** 色（--art-*）を読み直す。data-theme 以外（body の data-look など）で色が変わったときに呼ぶ */
+  refreshTheme(): void;
   destroy(): void;
 };
 

@@ -1,5 +1,5 @@
 /*
-  Albireo（仮）の共通部品の見た目。値は tokens.css の変数だけを使う（lint.py）。
+  Albireo の共通部品の見た目。値は tokens.css の変数だけを使う（lint.py）。
   3 段：ui-* 小さい部品 / b-* 組んだ型 / 画面は main/*.html。
   動きは CSS に書かない。parts.js（motion.dev）が --h（ホバー）--p（押す）--f（焦点）--on などの変数と transform を動かす。
   一覧の静かな状態は .is-hover / .is-press / .is-focus で固定して見せる（parts.html）。

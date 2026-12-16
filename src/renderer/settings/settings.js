@@ -3,10 +3,10 @@
 // 最初の画面は 5 つの節：通話・接続先・操作の権限・秘密情報・キャラ（名前。既定 Albireo）。
 // - 接続先は API キーだけ。キーは secrets:test で確かめ、通ったら secrets:set で保存（safeStorage）。値は画面・ログに残さない。
 // - 振り分けは 4 つのタブ（軽い仕事・ふつうの仕事・重い仕事・PC 操作）。PC 操作は固定。候補はドラッグか ↑↓ で並べ替える。
-// - 2 文字の印・状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通（./common/parts.js）。
+// - 2 文字の印・状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通（foundation/setup/parts.js）。
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
-import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "./common/parts.js";
+import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);

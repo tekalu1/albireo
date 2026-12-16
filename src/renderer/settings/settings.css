@@ -1,7 +1,7 @@
 /*
   設定の窓（S-05）。右下の星（案 A）→ パネル → 設定のボタンで、パネルの左に開く透明な窓。窓の中の板（シート）が画面。
-  値は tokens.css・common/tokens.parts.css・tokens.settings.css の変数だけを使う（lint-ui.py）。
-  共通の部品（印・状態の行・選ぶボタン・使用率の棒・色の丸など）は common/parts.css。
+  値は tokens.css・tokens.parts.css・tokens.settings.css の変数だけを使う（lint-ui.py）。
+  共通の部品（印・状態の行・選ぶボタン・使用率の棒・色の丸など）は foundation/setup/parts.css。
   動きは CSS に書かない。settings.js（motion.dev）が --h（ホバー）--p（押す）--f（焦点）--hl（光らせる）と transform を動かす。
 */
 

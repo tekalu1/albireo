@@ -1,6 +1,6 @@
 /*
   設定の窓（S-05）だけで使う値。生の値（px・色）を書いてよいのは tokens*.css だけ（lint-ui.py）。
-  オンボーディングと共通の値は settings/common/tokens.parts.css、見た目の 3 色は settings/common/tokens.looks.css（1 回だけ）。
+  オンボーディングと共通の値は foundation/tokens.parts.css、見た目の 3 色は foundation/tokens.looks.css（1 回だけ）。
 */
 :root {
   --sz-set-w: 432px;     /* 設定の板の幅（パネルの左に出す。候補の状態の行が 1 行に収まる幅） */

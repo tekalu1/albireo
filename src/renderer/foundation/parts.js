@@ -1,4 +1,4 @@
-// Albireo（仮）の共通部品の動き（motion.dev 15.0.3 の UMD を先に読む）。window.Albireo.ui に載せる。
+// Albireo の共通部品の動き（motion.dev 15.0.3 の UMD を先に読む）。window.Albireo.ui に載せる。
 // 決まり：位置・大きさ・回転はばね（spring(kind)）、色・透明度は時間（time(name)）。
 //         「動きを減らす」では transform を動かさず、透明度と色だけにする（move() が面倒を見る）。
 //         数値は tokens.css から読む。ここに秒や px を直に書かない（lint.py）。
@@ -84,6 +84,16 @@
     plus: '<path d="M12 5.5v13M5.5 12h13"/>',
     minus: '<path d="M5.5 12h13"/>',
     more: '<circle class="fill" cx="6" cy="12" r="1.5"/><circle class="fill" cx="12" cy="12" r="1.5"/><circle class="fill" cx="18" cy="12" r="1.5"/>',
+    // 設定・オンボーディング（F）から上げた物
+    alert: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.8v5M12 16.2h.01"/>',
+    trash: '<path d="M5 7h14M10 4h4M7 7l.8 12.2a1.5 1.5 0 0 0 1.5 1.3h5.4a1.5 1.5 0 0 0 1.5-1.3L17 7M10.3 11v6M13.7 11v6"/>',
+    edit: '<path d="M14.5 5.5l4 4L9 19H5v-4z"/><path d="M12.5 7.5l4 4"/>',
+    spin: '<path d="M12 4a8 8 0 1 1-8 8"/>',
+    grip: '<path stroke-width="2.6" d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01"/>',
+    gauge: '<path d="M4.5 16.5a8 8 0 1 1 15 0"/><path d="M12 13l3.5-3.5"/>',
+    paste: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/>',
+    external: '<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
+    download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
   };
   function sprite() {
     if (document.getElementById("albireo-icons")) return;

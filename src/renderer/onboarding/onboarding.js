@@ -7,8 +7,8 @@
 // - ダウンロードは onboarding:downloads（C・D の口を F が束ねたもの）。「はじめる」の後に裏で始める。
 // - ?state=again：2 回目の起動で使えるエージェントが無いとき（O-22）。ほかの ?state= は画面写し用（保存しない）。
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
-// 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（settings/common/parts.js）。
-import { addIcons, PROV, PROFILE, PC_MODEL, modelOf, stl, stat, looks, wireLooks, applyTheme } from "../settings/common/parts.js";
+// 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
+import { addIcons, PROV, PROFILE, PC_MODEL, modelOf, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;

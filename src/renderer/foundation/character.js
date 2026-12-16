@@ -1,4 +1,4 @@
-// Albireo（仮）のキャラクター。WebGL2 の自作のシェーダー。
+// Albireo のキャラクター。WebGL2 の自作のシェーダー。
 // 粒の球（被写界深度のボケ。Blurry から）＋ SDF の顔（溶けて混ざる・レンズのにじみ。SDFLensBlur から）。
 // 使い方：
 //   const ch = createCharacter(canvas, { state: "on" });

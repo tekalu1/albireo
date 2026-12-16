@@ -1,5 +1,5 @@
 /*
-  オンボーディングと設定で共通の部品（2 か所で別々に作らない）。持ち主：単位 F（土台の parts.css に上げてほしい）。
+  オンボーディングと設定で共通の部品（2 か所で別々に作らない）。土台の部品（foundation/setup/）。
   - 札 .st-tag・状態の一言 .st-stat・状態の行 .st-stl・伏せたキー .mask・2 文字の印 .st-mk
   - 文字のボタン .st-tbtn・文字のリンク .st-link・選ぶボタン .st-sel と一覧 .st-menu
   - 使用率の棒 .st-use・見た目の色の丸 .st-looks/.st-look・キーの印 .kbd
