@@ -24,7 +24,7 @@ export const DEFAULT_AGENT: AgentProfile = {
   id: 'fireworks-ultrafast',
   kind: 'fireworks',
   label: 'Fireworks Ultra-fast',
-  model: 'accounts/fireworks/models/deepseek-v4p1-flash-1214-ultrafast',
+  model: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast',
   baseUrl: 'https://api.fireworks.ai/inference/v1',
   secretRef: 'FIREWORKS_API_KEY',
   level: 1,
