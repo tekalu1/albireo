@@ -14,6 +14,7 @@ export type Playback =
   | { type: 'seg'; id: number; text: string; lang: 'ja' | 'en' }
   | { type: 'end' | 'fail'; id: number }
   | { type: 'chunk'; id: number; bytes: Uint8Array }
+  | { type: 'hold'; on: boolean }
   | { type: 'cancel' };
 
 export type VoiceInvoke = {

@@ -68,6 +68,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
 
   return {
     get playing() { return playing; },
+    get queued() { return texts.size > 0; },
     stop,
     stream(event: AgentStreamEvent) {
       if (event.type === 'start') {

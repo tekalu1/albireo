@@ -12,6 +12,7 @@ import { Engines } from './engines';
 import { listen } from './listening';
 import { registerPreviews } from './preview';
 import { replies } from './reply';
+import { voiceRequests } from './requests';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
 export function registerVoice(): void {
@@ -33,19 +34,26 @@ export function registerVoice(): void {
   const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
   const reply = replies(engine, loadSettings, {
     play: event => sendTo(win, 'voice:play', event),
-    error: () => issue('voice.tts.unavailable'),
+    error() {
+      if (!reply.queued) requests.reset();
+      issue('voice.tts.unavailable');
+    },
     level: level => broadcast('voice:level', { level }),
     speaking(text, done, wordIndex) {
       broadcast('voice:speaking', { text, done, wordIndex });
     },
     activity(playing) {
+      if (playing) requests.reset();
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
       else idleState();
     },
   });
 
+  const requests = voiceRequests(sendTurn, reply, on => sendTo(win, 'voice:play', { type: 'hold', on }));
+
   function resetInput() {
+    requests.reset();
     epoch++;
     input?.close();
     input = undefined;
@@ -77,19 +85,21 @@ export function registerVoice(): void {
       input = listen(engine, lang, {
         start() {
           listening = true;
-          if (loadSettings().call.barge !== false) reply.stop();
+          requests.start(loadSettings().call.barge !== false);
           setAppState({ state: 'listening', where: null });
         },
         discard() {
+          requests.discard();
           if (listening && !reply.playing) idleState();
           listening = false;
         },
         error: () => issue('voice.stt.unavailable'),
-        transcript(text, final) {
+        transcript(suffix, final) {
+          const text = requests.caption(suffix);
           broadcast('voice:transcript', { text, final });
           if (!final || !active()) return;
           listening = false;
-          sendTurn({ text, via: 'voice' });
+          requests.submit(text);
         },
       });
       epoch++;
@@ -102,8 +112,8 @@ export function registerVoice(): void {
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });
-  registerStopHandler('voice', reply.stop);
-  handle('voice:stopSpeaking', reply.stop);
+  registerStopHandler('voice', requests.stop);
+  handle('voice:stopSpeaking', requests.stop);
   handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
   handle('voice:sync', (req, event) => {
     if (win.isDestroyed() || event.sender !== win.webContents) return;
@@ -130,7 +140,7 @@ export function registerVoice(): void {
     if (!active()) return;
     if (event.type === 'tool') operating = event.phase === 'start';
     else if (event.type !== 'delta') operating = false;
-    reply.stream(event);
+    requests.stream(event);
     // エージェントが応答を出し終わっても、最後の音が鳴り終わるまで口を動かす。
     if (event.type === 'end' && reply.playing) setAppState({ state: 'speaking', where: null });
   });

@@ -53,9 +53,17 @@ const player = createPlayer({
   },
 });
 
+// 言い足しの認識待ちと出力機器の切り替えが重なったら、両方が終わってから鳴らす。
+let held = false, switching = false;
+function syncPlayback() {
+  if (held || switching) player.pause();
+  else player.resume();
+}
+
 bridge.on('voice:play', event => {
   switch (event.type) {
-    case 'cancel': ends.clear(); player.cancel(); break;
+    case 'hold': held = event.on; syncPlayback(); break;
+    case 'cancel': ends.clear(); player.cancel(); syncPlayback(); break;
     case 'seg': {
       if (context.state === 'suspended') void context.resume();
       const words: string[] = Albireo().ui.words(event.text, event.lang);
@@ -80,11 +88,16 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   if (target !== outputId) {
     outputId = target;
     const change = ++outputChange;
-    player.pause();
+    switching = true;
+    syncPlayback();
     void selectSpeaker(target).catch(() => {
       // 通話は指定機器が使えなければ既定に戻す。試験音は別の機器へ流さない。
       if (change === outputChange && target) { outputId = ''; return selectSpeaker(); }
-    }).catch(() => {}).finally(() => { if (change === outputChange) player.resume(); });
+    }).catch(() => {}).finally(() => {
+      if (change !== outputChange) return;
+      switching = false;
+      syncPlayback();
+    });
   }
   if (epoch === inputEpoch) return;
   inputEpoch = epoch;
