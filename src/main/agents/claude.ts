@@ -40,7 +40,8 @@ function environment(turn: Setup) {
 }
 
 async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
-  const text = conversation(turn);
+  const live = turn.profile.kind === 'fireworks' && turn.history.at(-1)?.via === 'voice';
+  const text = (live ? '[Voice]\n' : '') + conversation(turn);
   const images = turn.images.map(url => {
     const [header, data] = url.split(',');
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -106,7 +107,7 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   };
 }
 
-// 音声用に 1 回分だけ先に起動する。依頼・履歴・道具の実行先は実際の発話まで渡さない。
+// 声と文字で共用する 1 回分だけ先に起動する。依頼・履歴・道具の実行先は依頼時まで渡さない。
 interface Spare {
   controller: AbortController;
   expiry?: NodeJS.Timeout;

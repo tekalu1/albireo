@@ -47,7 +47,7 @@ it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
   expect(close).toHaveBeenCalledOnce();
 });
 
-it('音声の準備では発話を送らず、発話時の履歴を一度だけ送って終了処理を待たずに返す', async () => {
+it.each(['voice', 'text'] as const)('先行起動したプロセスで %s の履歴を一度だけ送り、終了処理を待たない', async via => {
   const warm = { query: vi.fn(), close: vi.fn() };
   startup.mockResolvedValueOnce(warm);
   await Promise.all([prepareVoice(turn()), prepareVoice(turn())]);
@@ -56,13 +56,14 @@ it('音声の準備では発話を送らず、発話時の履歴を一度だけ�
   expect(startup.mock.calls[0][0].prompt).toBeUndefined();
   expect(warm.query).not.toHaveBeenCalled();
   const req = turn();
-  req.history.push({ id: '2', role: 'user', text: 'Hello!', at: 2 });
+  req.history.push({ id: '2', role: 'user', text: 'Hello!', via, at: 2 });
   const close = vi.fn();
   const cleanup = vi.fn();
   const messages = (async function* () { yield success; })();
   warm.query.mockReturnValueOnce(Object.assign(messages, { close, return: cleanup }));
   await runClaude(req);
   const { value } = await warm.query.mock.calls[0][0].next();
+  expect(value.message.content[0].text.startsWith('[Voice]')).toBe(via === 'voice');
   expect(value.message.content[0].text).toMatch(/説明[\s\S]*Latest user message:\nHello!$/);
   expect(req.delta).toHaveBeenCalledWith('Hello!');
   expect(query).not.toHaveBeenCalled();
