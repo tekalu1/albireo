@@ -17,6 +17,9 @@ const LINES = {
   req: '来週の火曜の 10 時に、会議室を 1 時間とっておいて。',
   ack: 'わかりました。予約のページで、火曜の 10 時を探しますね。',
   done: '取れました。火曜 10 時、会議室 B です。',
+  long: '取れました。火曜 10 時から 11 時まで、会議室 B です。予約のページでは 10 時の枠が会議室 A と B の 2 つ空いていましたが、A は前の会議が延びることが多いと注意書きがあったので B にしています。'
+    + '確認のメールが届いていて、件名は「会議室のご予約」です。参加する人を足すときは、メールの中の「予約を変える」から入れます。'
+    + '前の日の 17 時までなら、取り消しても料金はかかりません。カレンダーにも同じ時間で入れておきました。ほかに、資料の印刷やプロジェクターの予約も要りますか。',
 };
 
 export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
@@ -171,6 +174,45 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     sendTo(win, 'win:contentFx', { kind: 'retract', left: 0 });
     sendTo(win, 'settings:changed', real);
     await sleep(600); await reset();
+
+    // --- 返事が残る：パネルは直前の 1 往復を次の頼みまで残す（長ければ欄の中でスクロール）／星は吹き出しで出す ---
+    /** 声の頼み → 考える → 話す → 待機 までを流す（返事の全文は agent:stream の end で届く） */
+    const turn = async (req: string, reply: string, id: string) => {
+      broadcast('voice:transcript', { text: req, final: true });
+      setAppState({ state: 'thinking', where: null });
+      broadcast('agent:stream', { type: 'start', turnId: id, agentId: '' });
+      await sleep(400);
+      setAppState({ state: 'speaking', where: null });
+      const first = reply.split('。')[0] + '。';
+      await speaking(first, 2, 0.6);
+      await sleep(300);
+      broadcast('voice:speaking', { text: first, done: true });
+      broadcast('agent:stream', { type: 'end', turnId: id, text: reply });
+      setAppState({ state: 'on', where: null });
+      broadcast('voice:level', { level: 0 });
+    };
+    setMainMode('panel'); await reset(); await sleep(600);
+    await turn(LINES.req, LINES.long, 'smoke-1');
+    await sleep(3000); // 星だけなら消える時間を過ぎても、パネルでは残る
+    await shot(shotsA, 'reply-panel-kept');
+    await js(`(() => { const l = document.querySelector('[data-log]'); l.scrollTop = l.scrollHeight; })()`);
+    await sleep(500);
+    await shot(shotsA, 'reply-panel-scroll');
+    // 作業中に文字を入れると、送るボタンが「今の作業を止めて送る」になる
+    setAppState({ state: 'operating', where: 'browser' });
+    await speaking(LINES.ack, 3, 0.5);
+    await js(`(() => { const i = document.querySelector('[data-inp]'); i.focus(); i.value = 'やっぱり 11 時にして'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(400);
+    c = await center('[data-send]');
+    move(c.x, c.y); await sleep(900);
+    await shot(shotsA, 'busy-send');
+    move(2, 2);
+    await js(`(() => { const i = document.querySelector('[data-inp]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.blur(); })()`);
+    setMainMode('orb'); await reset();
+    await turn(LINES.req, LINES.done, 'smoke-2');
+    await sleep(1200);
+    await shot(shotsA, 'reply-orb-bubble');
+    await reset();
 
     // --- 文字を送って、スタブの返事が字幕に出る ---
     await js(`${M}.theme('dark'); document.body.style.background = ''`);

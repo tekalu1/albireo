@@ -4,3 +4,9 @@
 */
 :root[data-size="s"] { --sz-orb: 52px; --sz-orb-hover: 60px; }
 :root[data-size="l"] { --sz-orb: 80px; --sz-orb-hover: 88px; }
+
+/*
+  返事を読み返す（星だけのときの吹き出し）。吹き出しの字幕の高さの上限（あふれた分は中でスクロール）と、
+  話し終えてから消えるまで：--dur-read ＋ 字数 × --dur-read-ch（長い返事ほど長く残す。上限 --dur-read-max）。
+*/
+:root { --sz-bub-h: 220px; --dur-read: 4000ms; --dur-read-ch: 40ms; --dur-read-max: 15000ms; }

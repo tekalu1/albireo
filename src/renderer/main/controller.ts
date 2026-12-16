@@ -31,7 +31,7 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .panel, .b-toast';
+const HIT = '.b-orb, .bubble, .panel, .b-toast';
 
 export function startMain(root: HTMLElement): () => void {
   const A = Albireo(), ui = A.ui, t = (k: string) => A.i18n.t(k);
@@ -50,6 +50,7 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': '操作の途中でうまくいきませんでした。',
       'agent.error.history': '会話の記録を読めませんでした。',
       'agent.error.image': '画像を読めませんでした。',
+      'btn.send.over': '今の作業を止めて送る',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
       'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
     },
@@ -63,6 +64,7 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': 'Something went wrong during the action.',
       'agent.error.history': "Couldn't read the conversation history.",
       'agent.error.image': "Couldn't read the image.",
+      'btn.send.over': 'Stop the current task and send',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
     },
@@ -70,6 +72,7 @@ export function startMain(root: HTMLElement): () => void {
   ui.mount(root);
 
   const shell = root, orb = $('[data-orb]'), bubble = $('[data-bubble]'), panel = $('[data-panel]');
+  const log = $('[data-log]'), reqEl = $('[data-req-p]');
   const charEl = $('[data-char]'), comp = $<HTMLFormElement>('[data-comp]'), mic = $('[data-mic]');
   const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]'), sendB = $('[data-send]'), stopB = $('[data-stop]');
   const toast = $('[data-toast]'), arc = $('[data-arc]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
@@ -89,6 +92,8 @@ export function startMain(root: HTMLElement): () => void {
     cap: null as null | { who: 'ai' | 'human'; text: string; h: Caption; n: number },
     clearT: 0 as ReturnType<typeof setTimeout> | 0, toastT: 0 as ReturnType<typeof setTimeout> | 0,
     busyLabel: false,
+    sending: 0, // 送った頼みを本体が受け取るまで（その間に来る前の頼みの終わり・読み上げの止まりは字幕に出さない）
+    holdT: 0 as ReturnType<typeof setTimeout> | 0, // 考える・操作する → 待機 の間を 1 拍待つ（すぐ話し始めるなら待機を挟まない）
   };
   const capEl = () => $(S.panel ? '[data-cap-p]' : '[data-cap]');
   const whereEl = () => $(S.panel ? '[data-where-p]' : '[data-where]');
@@ -116,16 +121,33 @@ export function startMain(root: HTMLElement): () => void {
   }
 
   // ---------- 字幕 ----------
+  // 直前の 1 往復（人の頼みと AI の返事の全文）。パネルでは次の頼みまで残し、星だけのときは読む時間の後に消す
+  const last = { req: '', reply: '' };
+  const LONG = 80; // これより長い返事は、パネルの欄で左寄せにして読みやすくする
+  function setReq(text: string) {
+    reqEl.textContent = text; reqEl.hidden = !text;
+    if (text.length + last.reply.length > LONG) log.dataset.long = ''; else delete log.dataset.long;
+  }
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
   function clearCap() {
     cancelClear(); S.cap = null;
+    setReq('');
     const c = capEl();
     return c.textContent ? ui.clearCaption(c).then(sync) : Promise.resolve();
   }
-  /** 待機に戻ってから少し置いて字幕を消す（モックの idle の前の間：--dur-beat × 2） */
+  /** 待機に戻ってから字幕を消す。パネルの返事は次の頼みまで残す。星だけのときの返事は読む時間だけ残す */
   function clearLater() {
     cancelClear();
-    S.clearT = setTimeout(() => { S.clearT = 0; if (!busy() && S.view !== 'listening') void clearCap(); }, ui.sec('--dur-beat') * 2 * 1000);
+    const reply = S.cap?.who === 'ai';
+    if (S.panel && reply) return;
+    const ms = reply
+      ? Math.min(ui.sec('--dur-read-max'), ui.sec('--dur-read') + S.cap!.text.length * ui.sec('--dur-read-ch')) * 1000
+      : ui.sec('--dur-beat') * 2 * 1000; // モックの idle の前の間
+    S.clearT = setTimeout(() => {
+      S.clearT = 0;
+      if (busy() || S.view === 'listening' || (S.panel && S.cap?.who === 'ai') || bubble.matches(':hover')) return;
+      void clearCap();
+    }, ms);
   }
   function showCap(text: string, who: 'ai' | 'human', all = true) {
     cancelClear();
@@ -133,12 +155,31 @@ export function startMain(root: HTMLElement): () => void {
     const h = ui.caption(el, text, { who }) as Caption;
     if (all) h.all();
     S.cap = { who, text, h, n: h.spans.length };
+    if (who === 'human') { last.req = text; last.reply = ''; setReq(''); } else setReq(last.req);
+    scrollTo(0);
     sync();
     return h;
+  }
+  /** 返事が終わったら、区切りごとの字幕を返事の全文に替えて残す（読み返せるように） */
+  function settle() {
+    if (last.reply && (!S.cap || S.cap.who === 'ai') && S.cap?.text !== last.reply) showCap(last.reply, 'ai');
+    clearLater();
+  }
+  /** 字幕の入れ物（パネルの欄・吹き出しの字幕）のスクロール */
+  const scroller = () => (S.panel ? log : capEl());
+  function scrollTo(top: number) { scroller().scrollTop = top; }
+  /** 読み上げている語が見えるように、入れ物の中だけをスクロールする（窓や外の入れ物は動かさない） */
+  function follow(span: HTMLElement | undefined) {
+    const box = scroller();
+    if (!span || box.scrollHeight <= box.clientHeight) return;
+    const b = box.getBoundingClientRect(), r = span.getBoundingClientRect();
+    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
+    else if (r.top < b.top) box.scrollTop -= b.top - r.top;
   }
   /** 聞き取りの途中：前に出した語はそのまま、新しい語だけ 1 つずつ出す */
   function liveCap(text: string) {
     cancelClear();
+    last.req = text; last.reply = ''; setReq('');
     const el = capEl(); el.style.opacity = '';
     const prev = S.cap?.who === 'human' && text.startsWith(S.cap.text.slice(0, 1)) ? S.cap.n : 0;
     const h = ui.caption(el, text, { who: 'human', live: true }) as Caption;
@@ -163,7 +204,13 @@ export function startMain(root: HTMLElement): () => void {
       ui.move(inn, { opacity: 1, scale: 1, rotate: 0 }, 'pop', '--dur-base');
     }
   }
-  const slotForInput = () => setSlot(busy() ? 'stop' : inp.value.trim() ? 'send' : null);
+  // 作業中：入力が空なら「止める」、文字があれば「止めて送る」（今の作業を止めて新しい頼みとして送る。声の割り込みと同じ）
+  function slotForInput() {
+    const text = !!inp.value.trim(), b = busy() || !!S.borrow;
+    const label = b ? 'btn.send.over' : 'btn.send';
+    if (sendB.dataset.i18nLabel !== label) { sendB.dataset.i18nLabel = label; A.i18n.apply(slot); }
+    setSlot(text ? 'send' : b ? 'stop' : null);
+  }
 
   // ---------- 状態の見た目 ----------
   function viewOf(): CharacterState {
@@ -202,12 +249,14 @@ export function startMain(root: HTMLElement): () => void {
     if (m !== 'speaking') { chs.forEach((c) => c.setLevel(0)); if (prev === 'speaking') wv.set(0); }
     if (STATE_SFX[m]) ui.sfx(STATE_SFX[m]);
     else if (m === 'speaking' && prev === 'operating') ui.sfx('done');
-    // 作業が終わって待機に戻ったら、少し置いて字幕を消す
-    if ((m === 'on' || m === 'muted') && (BUSY.has(prev) || prev === 'listening')) clearLater();
+    // 作業が終わって待機に戻ったら、返事は全文にして残し（パネル）、星だけのときは読む時間の後に消す
+    if ((m === 'on' || m === 'muted') && (BUSY.has(prev) || prev === 'listening')) settle();
   }
+  function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
 
   // ---------- 止める（星・キャラ・止めるボタン・Esc・知らせの ×） ----------
   function stopAll() {
+    clearHold();
     call(bridge.invoke('agent:stop', undefined));
     call(bridge.invoke('voice:stopSpeaking', undefined));
     call(bridge.invoke('computer:stop', undefined));
@@ -280,6 +329,10 @@ export function startMain(root: HTMLElement): () => void {
     } else { to.innerHTML = fromCap.innerHTML; to.dataset.who = fromCap.dataset.who || ''; }
     const tw = whereEl(); tw.hidden = fromWhere.hidden; tw.innerHTML = fromWhere.innerHTML; fromWhere.hidden = true;
     fromCap.textContent = '';
+    // 開いたら直前の 1 往復を出す（星だけのときに消えた返事も、パネルでは読み返せる）。閉じたら吹き出しは読む時間の後に消す
+    if (open && S.cap?.who === 'ai') setReq(last.req);
+    else if (open && !S.cap && last.reply && !busy()) showCap(last.reply, 'ai');
+    else if (!open && !busy()) clearLater();
     const k = ui.num('--sz-orb') / ui.num('--sz-panel-w');
     if (open) {
       if (!bubble.hidden) ui.hide(bubble);
@@ -343,6 +396,10 @@ export function startMain(root: HTMLElement): () => void {
   orb.addEventListener('click', () => { if (busy()) stopAll(); else void setPanel(true); });
   charEl.addEventListener('click', () => { if (busy()) stopAll(); else setOff(!S.off); });
   $('[data-min]').addEventListener('click', () => void setPanel(false));
+  // 返事の吹き出し：押すとパネルが開いて返事が残る。載せている間は消さない
+  bubble.addEventListener('click', () => { if (!S.panel) void setPanel(true); });
+  bubble.addEventListener('mouseenter', cancelClear);
+  bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && S.cap) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
   mic.addEventListener('click', () => setMuted(!S.muted));
   stopB.addEventListener('click', stopAll);
@@ -351,12 +408,20 @@ export function startMain(root: HTMLElement): () => void {
   comp.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = inp.value.trim();
-    if (!text || busy() || S.off) return;
+    if (!text || S.off) return; // 空の Enter は何もしない
+    // 作業中なら、今の作業を止めて新しい頼みとして送る（読み上げ・操作・借りているマウスを止める。
+    // エージェントは agent:send が前の頼みを止めてから始める）。前の頼みの終わりの知らせは字幕に出さない
+    if (busy() || S.borrow) {
+      call(bridge.invoke('voice:stopSpeaking', undefined));
+      call(bridge.invoke('computer:stop', undefined));
+      endBorrow(true); setWhere(null); clearHold();
+    }
     inp.value = '';
     ui.sfx('send');
     showCap(text, 'human');
     slotForInput();
-    call(bridge.invoke('agent:send', { text, via: 'text' }));
+    S.sending++;
+    bridge.invoke('agent:send', { text, via: 'text' }).catch(() => undefined).finally(() => { S.sending--; });
   });
   const onKey = (e: KeyboardEvent) => {
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); if (!S.off) setMuted(!S.muted); return; }
@@ -383,9 +448,15 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('app:state', ({ state, where }) => {
       // OFF は画面が持つ（キャラを押す）。本体の off はその写しなので見ない
       if (state === 'off' || S.off) return;
-      S.base = state === 'muted' ? 'on' : state;
-      setWhere(where ?? null);
-      render();
+      clearHold();
+      const next = state === 'muted' ? 'on' : state;
+      const apply = () => { S.base = next; setWhere(where ?? null); render(); };
+      // 考える・操作する → 待機 は 1 拍待つ。その間に話し始めたら（声の用意の間）、待機を挟まずに話すへ移る
+      if (next === 'on' && (S.view === 'thinking' || S.view === 'operating')) {
+        S.holdT = setTimeout(() => { S.holdT = 0; apply(); }, ui.sec('--dur-beat') * 1000);
+        return;
+      }
+      apply();
     }),
     bridge.on('voice:level', ({ level }) => {
       chs.forEach((c) => c.setLevel(level));
@@ -400,15 +471,22 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('voice:transcript', ({ text }) => { if (!S.off && text.trim()) liveCap(text); }),
     bridge.on('voice:speaking', ({ text, wordIndex, done }) => {
       if (S.off) return;
+      // 止めた読み上げの終わり（今の字幕でない区切り）は出さない。新しい頼みを送った直後も同じ
+      if (done && (S.sending || S.cap?.text !== text)) return;
       if (!S.cap || S.cap.who !== 'ai' || S.cap.text !== text) showCap(text, 'ai', false);
       const h = S.cap!.h;
-      if (typeof wordIndex === 'number') for (let i = 0; i <= wordIndex; i++) h.light(i);
+      if (typeof wordIndex === 'number') { for (let i = 0; i <= wordIndex; i++) h.light(i); follow(h.spans[wordIndex]); }
       if (done) h.all();
     }),
     bridge.on('agent:stream', (ev) => {
       if (S.off) return;
+      // 作業中に送り直したとき、前の頼みの終わり（途中までの返事）は出さない
+      if (S.sending && (ev.type === 'end' || ev.type === 'error')) return;
+      if (ev.type === 'end' && ev.text) last.reply = ev.text;
       // 読み上げ（voice:speaking）が字幕を出すときはそちらに任せる。来ないとき（文字だけ）は、終わりに全文を出す
-      if (ev.type === 'end' && ev.text && !(S.cap?.who === 'ai' && S.cap.text === ev.text)) { showCap(ev.text, 'ai'); if (!busy()) clearLater(); }
+      if (ev.type === 'end' && ev.text && !(S.cap?.who === 'ai' && S.cap.text === ev.text) && S.view !== 'speaking') {
+        showCap(ev.text, 'ai'); if (!busy()) clearLater();
+      }
       if (ev.type === 'error') {
         const msg = t(ev.message);
         showCap(msg && msg !== ev.message ? msg : t('agent.error.net'), 'ai');

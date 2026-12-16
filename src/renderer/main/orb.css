@@ -17,6 +17,9 @@ html, body { background: transparent; overflow: hidden; }
 .res-a .b-caption { text-wrap: pretty; }
 .res-a .bubble .b-caption { text-align: left; font-size: var(--fs-4); min-height: 0; max-width: none; margin: 0; }
 .res-a .bubble .b-caption:empty { display: none; }
+/* 返事の吹き出しは押せる（押すとパネルが開いて返事が残る）。長い返事は吹き出しの中でスクロールする */
+.res-a .bubble { cursor: pointer; }
+.res-a .bubble .b-caption { max-height: var(--sz-bub-h); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 
 /* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
 .panel {
@@ -42,6 +45,18 @@ html, body { background: transparent; overflow: hidden; }
 .panel .b-wave { left: 0; right: 0; width: 100%; top: calc(var(--sz-stage-sm) / 2 - var(--sz-wave-h) / 2); z-index: -1; }
 .panel .where-slot { height: var(--sz-chip); display: grid; place-items: center; }
 .panel .b-caption { font-size: var(--fs-5); margin: 0; }
+/* 直前の 1 往復：キャラの下の残りの高さに収め、あふれた分はこの欄の中でスクロールする */
+.panel .mid { grid-template-rows: auto auto minmax(0, max-content); }
+.panel .p-log {
+  display: grid; gap: var(--sp-2); justify-items: center; align-self: stretch; width: 100%; min-height: 0;
+  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: var(--sp-2);
+}
+.panel .p-req {
+  margin: 0; max-width: var(--sz-caption); text-align: center; font-size: var(--fs-3); line-height: var(--lh-snug);
+  color: var(--c-human-hi); text-wrap: pretty;
+}
+[data-theme="light"] .panel .p-req { color: var(--c-human); }
+.panel .p-log[data-long] .b-caption, .panel .p-log[data-long] .p-req { text-align: left; justify-self: stretch; }
 .panel > footer { padding: var(--sp-3); display: grid; justify-items: center; min-height: calc(var(--sz-field) + var(--sp-3) * 2); }
 
 /* ---------- 借りる知らせ（星の上。開いた画面のときはその上） ---------- */

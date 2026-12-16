@@ -27,7 +27,11 @@ export function MainApp() {
             <button className="char" type="button" data-char role="switch" aria-checked="true" data-press data-press-scale="--press-stage"
               data-tip data-i18n-label="char.sleep"><canvas data-cv-p /></button>
             <div className="where-slot"><span className="b-where" data-where-p hidden><span data-icon="globe" /><span data-i18n="where.browser" /></span></div>
-            <p className="b-caption" data-cap-p aria-hidden="true" />
+            {/* 直前の 1 往復（人の頼みと AI の返事の全文）。次の頼みまで残し、長ければこの欄の中でスクロールする */}
+            <div className="p-log" data-log>
+              <p className="p-req" data-req-p hidden />
+              <p className="b-caption" data-cap-p aria-hidden="true" />
+            </div>
           </div>
           <footer>
             <form className="b-composer ui-shine" data-comp autoComplete="off">
