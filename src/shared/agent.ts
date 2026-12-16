@@ -1,7 +1,7 @@
 // 単位 B（エージェントの実行と振り分け）の型と IPC。持ち主：単位 B。
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
-/** 登録できるエージェントの種類。Pleiad の backend に倣う */
+/** fireworks は Claude Code ＋ Fireworks の組。直結は openai-compatible を選ぶ。 */
 export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible';
 
 /** エージェント＝エージェント・モデル・接続先の組（Pleiad の委譲の段と同じ考え） */
@@ -23,7 +23,7 @@ export interface AgentProfile {
 export const DEFAULT_AGENT: AgentProfile = {
   id: 'fireworks-ultrafast',
   kind: 'fireworks',
-  label: 'Fireworks Ultra-fast',
+  label: 'Claude Code · Fireworks Ultra-fast',
   model: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast',
   baseUrl: 'https://api.fireworks.ai/inference/v1',
   secretRef: 'FIREWORKS_API_KEY',

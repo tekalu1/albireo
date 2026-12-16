@@ -58,7 +58,7 @@ async function complete(turn: Turn, messages: unknown[]) {
     signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
     body: JSON.stringify({
       model: modelId(profile.model), messages, stream: true,
-      ...(profile.kind === 'fireworks' && { reasoning_effort: 'none' }),
+      ...(base === DEFAULT_AGENT.baseUrl && { reasoning_effort: 'none' }),
       tools: tools.length ? tools.map(({ name, description, inputSchema }) => ({
         type: 'function', function: { name, description, parameters: inputSchema },
       })) : undefined,

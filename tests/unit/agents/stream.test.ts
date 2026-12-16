@@ -22,6 +22,7 @@ const file = join(dir, 'thread.jsonl');
 writeFileSync(file, '{"role":"assistant","text":"前回"}\n{"role":');
 beforeEach(() => {
   events.length = 0;
+  handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'openai-compatible' }]);
   vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
 });
 afterEach(() => {
