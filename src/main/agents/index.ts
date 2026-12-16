@@ -12,6 +12,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { appendMessage, readHistory } from './history';
 import { runOpenAI } from './openai';
+import { testConnection } from './test-connection';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
@@ -170,5 +171,5 @@ export function registerAgent(): void {
     saveSettings({ agents });
     agents.forEach(retry);
   });
-  handle('agent:test', () => ({ ok: false, message: 'agent.error.net' }));
+  handle('agent:test', ({ id }) => testConnection(loadSettings().agents.find(a => a.id === id)));
 }

@@ -56,7 +56,7 @@ export type AgentInvoke = {
   'agent:list': { req: void; res: AgentProfile[] };
   'agent:save': { req: AgentProfile[]; res: void };
   /** 接続を試す（オンボーディングと設定の「試す」） */
-  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string } };
+  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' } };
 };
 
 export type AgentEvents = {

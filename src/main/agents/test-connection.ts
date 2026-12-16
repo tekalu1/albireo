@@ -1,0 +1,63 @@
+import type { AgentInvoke, AgentProfile } from '@shared/agent';
+import { connect, noteFailure, readUsage, retry } from './connections';
+import { AgentError } from './turn';
+
+type TestResult = AgentInvoke['agent:test']['res'];
+
+// 試す候補だけを呼ぶ。履歴や道具を送らず、別の候補への切り替えもしない。
+export async function testConnection(agent: AgentProfile | undefined): Promise<TestResult> {
+  if (!agent) return { ok: false, error: 'model', message: 'agent.error.model' };
+  const signal = AbortSignal.timeout(20_000);
+  try {
+    const { profile, key } = connect(agent);
+    let ms: number;
+    if (!profile.baseUrl) {
+      // 端末の Claude Code の認証は SDK 自身に任せる。
+      const { runClaude } = await import('./claude');
+      const start = performance.now();
+      await runClaude({
+        profile, key, signal, images: [], tools: [], system: 'Reply with OK.',
+        history: [{ id: 'test', at: Date.now(), role: 'user', text: 'Hi' }],
+        delta() {}, runTool: async () => [],
+      });
+      ms = performance.now() - start;
+    } else {
+      const messages = profile.kind !== 'openai-compatible';
+      const native = profile.secretRef === 'ANTHROPIC_API_KEY';
+      const base = messages ? profile.baseUrl.replace(/\/v1$/, '') + '/v1' : profile.baseUrl;
+      const headers = new Headers({ 'Content-Type': 'application/json' });
+      if (messages) headers.set('anthropic-version', '2023-06-01');
+      if (native) headers.set('x-api-key', key);
+      else headers.set('Authorization', 'Bearer ' + key);
+
+      const request = async (path: string, body?: object) => {
+        const response = await fetch(base + path, {
+          signal, headers, redirect: 'error',
+          method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+        });
+        readUsage(profile, response.headers);
+        await response.body?.cancel();
+        if (response.ok) return;
+        if ([401, 403].includes(response.status)) throw new AgentError('key');
+        if ([402, 429].includes(response.status)) throw new AgentError('limit');
+        if (body && [400, 404, 422].includes(response.status)) throw new AgentError('model');
+        throw new AgentError('net');
+      };
+      await request(profile.secretRef === 'OPENROUTER_API_KEY' ? '/key' : '/models');
+      const start = performance.now();
+      await request(messages ? '/messages' : '/chat/completions', {
+        model: profile.model, messages: [{ role: 'user', content: 'Hi' }],
+        ...(profile.secretRef === 'OPENAI_API_KEY' ? { max_completion_tokens: 1 } : { max_tokens: 1 }),
+      });
+      ms = performance.now() - start;
+    }
+    retry(profile);
+    return { ok: true, ms: Math.round(ms) };
+  } catch (error) {
+    const issue = error instanceof AgentError ? error : new AgentError('net');
+    noteFailure(agent, issue);
+    const reason = issue.reason === 'key' || issue.reason === 'noKey' ? 'key' :
+      issue.reason === 'model' || issue.reason === 'limit' ? 'model' : 'net';
+    return { ok: false, error: reason, message: 'agent.error.' + reason };
+  }
+}

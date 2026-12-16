@@ -173,3 +173,31 @@ it('上限に近いキーは同じキーを使う別候補でも飛ばし、別�
   }
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://other.example/v1/chat/completions', DEFAULT_AGENT.baseUrl + '/chat/completions']);
 });
+
+it.each([
+  ['fireworks', '/messages'], ['openai-compatible', '/chat/completions'],
+])('接続試験は %s の鍵、モデルの順に確かめ、道具や会話を送らない', async (kind, path) => {
+  handlers.get('agent:save')!([{ ...first, kind, enabled: false }]);
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({}));
+  vi.stubGlobal('fetch', fetchMock);
+  const result = await handlers.get('agent:test')!({ id: first.id });
+  expect(result).toEqual({ ok: true, ms: expect.any(Number) });
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/models', DEFAULT_AGENT.baseUrl + path]);
+  const body = JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(body.model).toBe(DEFAULT_AGENT.model);
+  expect(body.messages).toEqual([{ role: 'user', content: 'Hi' }]);
+  expect(body.tools).toBeUndefined();
+  expect(events).toEqual([]);
+});
+
+it.each([
+  [401, 200, 'key'], [200, 403, 'key'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
+])('接続試験で HTTP %i → %i なら %s のみを返す', async (key, model, error) => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response('test-only', { status: key }))
+    .mockResolvedValueOnce(new Response('test-only', { status: model }));
+  vi.stubGlobal('fetch', fetchMock);
+  expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toEqual({
+    ok: false, error, message: 'agent.error.' + error,
+  });
+  expect(fetchMock).toHaveBeenCalledTimes(key === 200 ? 2 : 1);
+});
