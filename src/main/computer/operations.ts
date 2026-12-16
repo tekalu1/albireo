@@ -37,8 +37,8 @@ export class Operations {
 }
 
 export function list(items: Element[]) {
-  return items.map(({ n, role, name, fillable, actionable }) => ({
-    n, role, name: name.slice(0,250), click: actionable, fill: fillable,
+  return items.map(({ n, role, name, fillable, actionable, expanded }) => ({
+    n, role, name: name.slice(0,250), click: actionable, fill: fillable, expanded,
   }));
 }
 
@@ -81,6 +81,7 @@ export class Apps {
     signal.throwIfAborted();
     mark(item);
     await this.desktop.act(win, item, signal, text);
+    if (item.expanded !== undefined && text === undefined) return 'ok: menu expanded';
     return 'ok';
   }
 }

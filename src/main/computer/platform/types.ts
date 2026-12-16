@@ -1,7 +1,7 @@
 import type { UiElement } from '@shared/computer';
 
 export interface WindowTarget { hwnd: number; pid: number; title: string }
-export type Element = UiElement & { fillable: boolean };
+export type Element = UiElement & { fillable: boolean; expanded?: boolean };
 export interface Desktop {
   windows(): WindowTarget[];
   elements(win: WindowTarget, signal: AbortSignal): Promise<Element[]>;

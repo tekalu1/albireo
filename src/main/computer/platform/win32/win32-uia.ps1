@@ -26,6 +26,16 @@ public static class Memo {
     if (parent == IntPtr.Zero || !IsChild(root,button)) return false;
     return SendMessageTimeout(parent,0x111,(IntPtr)(GetDlgCtrlID(button)&65535),button,2,800,out result)!=IntPtr.Zero;
   }
+  // The Win32 menu UIA provider calls SetFocus and sends Enter. Use the UIA
+  // access key to address the window's own menu instead (WM_SYSCOMMAND / SC_KEYMENU).
+  [DllImport("user32.dll")] static extern IntPtr GetMenu(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetSubMenu(IntPtr menu, int index);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern bool PostMessage(
+    IntPtr h, uint msg, IntPtr wp, IntPtr lp);
+  public static bool OpenMenu(IntPtr root, int index, char key) {
+    return GetSubMenu(GetMenu(root),index)!=IntPtr.Zero &&
+      PostMessage(root,0x112,(IntPtr)0xf100,(IntPtr)(int)key);
+  }
   public static bool Writable(IntPtr root, IntPtr edit) {
     return IsChild(root, edit) && (GetWindowLong(edit,-16) & 0x820) == 0;
   }
@@ -54,12 +64,18 @@ function inventory($root) {
     if ($b.IsEmpty -or $b.Width -lt 1 -or $b.Height -lt 1) { continue }
     $role = $c.ControlType.ProgrammaticName.Substring(12)
     if ($role -eq 'TitleBar') { $caption = $b; continue }
-    if ($caption -and $caption.IntersectsWith($b)) { continue }
+    # A standard menu bar shares an edge with the caption. Rect.IntersectsWith
+    # treats even that zero-height intersection as part of the title bar.
+    if ($caption -and $caption.IntersectsWith($b) -and $b.Top -lt $caption.Bottom) { continue }
     if ($c.AutomationId -match '^(Minimize|Maximize|Close|Restore|SystemMenu|TitleBar)$') { continue }
     $pattern = $null
     foreach ($p in 'Toggle','Invoke','SelectionItem','ExpandCollapse') {
       $key = 'Is' + $p + 'PatternAvailableProperty'
       if ($e.GetCachedPropertyValue([AutomationElement]::$key)) { $pattern = $p; break }
+    }
+    if ($role -eq 'MenuItem' -and $c.AutomationId -match '^Item \d+$') {
+      if ($pattern -ne 'ExpandCollapse' -or $e.Current.AccessKey -notmatch '^Alt\+[A-Z0-9]$') { continue }
+      $pattern = 'NativeMenu'
     }
     $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
     $edit = $null
@@ -72,8 +88,12 @@ function inventory($root) {
     if (!$name -and !$fill) { continue }
     $n = $items.Count + 1
     $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit }
-    @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
+    $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
        rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
+    if ($pattern -eq 'NativeMenu') {
+      $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
+    }
+    $entry
     if ($n -ge 512) { break }
   }
 }
@@ -99,6 +119,18 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         } else { $e.GetCurrentPattern([ValuePattern]::Pattern).SetValue([string]$q.text) }
       } elseif ($q.op -eq 'click') {
         switch ($it.pattern) {
+          'NativeMenu' {
+            if ($c.AutomationId -notmatch '^Item (\d+)$') { throw 'menu' }
+            $index = [int]$Matches[1] - 1
+            if ($c.AccessKey -notmatch '^Alt\+([A-Z0-9])$') { throw 'menu' }
+            $key = [char]$Matches[1]
+            $p = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern)
+            if ($p.Current.ExpandCollapseState -ne 'Expanded') {
+              if (![Memo]::OpenMenu([IntPtr]([long]$q.hwnd),$index,$key)) { throw 'menu' }
+              for ($i=0; $i -lt 20 -and $p.Current.ExpandCollapseState -ne 'Expanded'; $i++) { Start-Sleep -Milliseconds 20 }
+              if ($p.Current.ExpandCollapseState -ne 'Expanded') { throw 'menu' }
+            }
+          }
           'Invoke' {
             if ($c.NativeWindowHandle -and $c.ClassName -match '^(WindowsForms\d+\.)?Button(\.|$)' -and $c.ControlType -eq [ControlType]::Button) {
               if (![Memo]::Click([IntPtr]([long]$q.hwnd),[IntPtr]$c.NativeWindowHandle)) { throw 'button' }

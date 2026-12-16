@@ -24,7 +24,10 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       const items = await windowsDesktop.elements(win, signal);
       const listed = performance.now();
       expect(api.foreground()).not.toBe(hwnd);
-      expect(items.map(i => i.name)).toEqual(['Memo', 'Check', 'Subject']);
+      expect(items.filter(i => i.role !== 'MenuItem').map(i => i.name)).toEqual(['Memo', 'Check', 'Subject']);
+      expect(items.filter(i => i.role === 'MenuItem')).toEqual([
+        expect.objectContaining({name:'Help', actionable:true, expanded:false}),
+      ]);
       expect(items[0].fillable).toBe(true);
       expect(items[1].actionable).toBe(true);
       await windowsDesktop.act(win, items[0], signal, 'テスト用のメモ');

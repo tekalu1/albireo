@@ -21,6 +21,7 @@ public class TestMemo : Form {
         StartPosition = FormStartPosition.Manual;
         Location = new Point(40,60);
         ClientSize = new Size(350,210);
+        Menu = new MainMenu(new MenuItem[]{new MenuItem("&Help",new MenuItem[]{new MenuItem("About")})});
         var input = new TextBox { Multiline=true, AccessibleName="Memo", Width=300, Height=70, Top=15, Left=20 };
         var button = new Button { Text="Check", Top=95, Left=20 };
         var disabled = new Button { Text="Disabled", Enabled=false, Top=95, Left=120 };
