@@ -382,12 +382,14 @@ body.shot.has-mockbar { padding-top: 0; }
 .ui-scroll::-webkit-scrollbar-thumb { border-radius: var(--r-pill); background: var(--c-scroll); background-clip: padding-box; border: var(--sz-line) solid transparent; }
 .ui-scroll:hover::-webkit-scrollbar-thumb, .ui-scroll[data-scrolling]::-webkit-scrollbar-thumb { background-color: var(--c-scroll-hi); }
 /* 続きがある側だけ、端の 1 行ぶんを薄くする（data-more-up：上／data-more：下。両方同時もある）。棒の帯（右端）は薄くしない */
-.ui-scroll { --ui-fade-t: 0%; --ui-fade-b: 0%; }
+/* 端（欄のいちばん上・下）で 0、--sz-scroll-fade で元の濃さ。半分の濃さになる所を端から 8 割の位置に寄せ（色の中間点）、
+   端に近い切れた行はほぼ見えないままにする */
+.ui-scroll { --ui-fade-t: 0%; --ui-fade-b: 0%; --ui-fade-ease: .8; }
 .ui-scroll[data-more-up] { --ui-fade-t: var(--sz-scroll-fade); }
 .ui-scroll[data-more] { --ui-fade-b: var(--sz-scroll-fade); }
 .ui-scroll[data-more], .ui-scroll[data-more-up] {
-  -webkit-mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent, black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), transparent); /* design-ignore: マスクの濃さで、色ではない */
-  mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent, black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), transparent); /* design-ignore: マスクの濃さで、色ではない */
+  -webkit-mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent 0%, calc(var(--ui-fade-t) * var(--ui-fade-ease)), black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), calc(100% - var(--ui-fade-b) * var(--ui-fade-ease)), transparent 100%); /* design-ignore: マスクの濃さで、色ではない */
+  mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent 0%, calc(var(--ui-fade-t) * var(--ui-fade-ease)), black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), calc(100% - var(--ui-fade-b) * var(--ui-fade-ease)), transparent 100%); /* design-ignore: マスクの濃さで、色ではない */
   -webkit-mask-size: var(--sz-scroll) 100%, 100% 100%; mask-size: var(--sz-scroll) 100%, 100% 100%;
   -webkit-mask-position: right top, left top; mask-position: right top, left top;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
