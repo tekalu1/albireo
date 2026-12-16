@@ -166,7 +166,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
 
   try {
-    appendMessage('user', req.text, req.via);
+    appendMessage('user', req.text, req.via, req.replaceLast);
     const { character, routing } = settings;
     const order = await select(settings, req.text, signal);
     signal.throwIfAborted();

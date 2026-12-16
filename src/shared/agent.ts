@@ -79,7 +79,16 @@ export type AgentStreamEvent =
   | { type: 'error'; turnId: string; message: string };
 
 export type AgentInvoke = {
-  'agent:send': { req: { text: string; via: 'voice' | 'text'; attachments?: string[] }; res: { turnId: string } };
+  'agent:send': {
+    req: {
+      text: string;
+      via: 'voice' | 'text';
+      attachments?: string[];
+      /** 言い足しを含む全文で、直前の発言とその返事（応答中も含む）を置き換える。 */
+      replaceLast?: boolean;
+    };
+    res: { turnId: string };
+  };
   'agent:stop': { req: void; res: void };
   'agent:history': { req: void; res: ChatMessage[] };
   'agent:list': { req: void; res: AgentProfile[] };

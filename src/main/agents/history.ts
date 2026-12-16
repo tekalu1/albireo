@@ -1,6 +1,6 @@
 import { app } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ChatMessage } from '@shared/agent';
 import { AgentError } from './turn';
@@ -25,13 +25,23 @@ export function readHistory(): ChatMessage[] {
   return history;
 }
 
-export function appendMessage(role: 'user' | 'assistant', text: string, via?: ChatMessage['via']): void {
+export function appendMessage(role: 'user' | 'assistant', text: string, via?: ChatMessage['via'], replaceLast = false): void {
   const message: ChatMessage = { id: randomUUID(), role, text, via, at: Date.now() };
   try {
     const messages = readHistory();
-    appendFileSync(file(), prefix + JSON.stringify(message) + '\n');
+    const last = role === 'user' && replaceLast ? messages.findLastIndex(m => m.role === 'user') : -1;
+    if (last >= 0) {
+      // 応答中なら末尾は発言だけ。返事が既に保存されていても、直前の発言からまとめて差し替える。
+      const next = [...messages.slice(0, last), message];
+      const path = file();
+      writeFileSync(path + '.tmp', next.map(m => JSON.stringify(m)).join('\n') + '\n');
+      renameSync(path + '.tmp', path);
+      history = next;
+    } else {
+      appendFileSync(file(), prefix + JSON.stringify(message) + '\n');
+      messages.push(message);
+    }
     prefix = '';
-    messages.push(message);
   } catch {
     history = undefined;
     throw new AgentError('history');
