@@ -92,6 +92,47 @@ export async function pageOf(app, name, timeout = 30_000) {
 /** レンダラーから IPC を呼ぶ（preload の window.albireo.invoke） */
 export const invoke = (page, channel, req) => page.evaluate(([c, r]) => window.albireo.invoke(c, r), [channel, req]);
 
+/**
+ * オンボーディングを IPC で済ませてメインの窓を返す（text の flow は DOM で通しで確かめているので、他の flow はこれで早く入る）。
+ * 鍵は env の ALBIREO_E2E_KEY（op run で渡す。値は出さない）。
+ */
+export async function bootstrap({ exe, userData, key, env = {}, args = [] }) {
+  cleanDir(userData);
+  const app = await launch({ exe, userData, env, args });
+  const ob = await pageOf(app, 'onboarding');
+  await invoke(ob, 'secrets:set', { name: 'FIREWORKS_API_KEY', value: key });
+  await invoke(ob, 'onboarding:finish').catch(() => { /* 窓が閉じて応答が返らないことがある */ });
+  const t = Date.now();
+  while (Date.now() - t < 20_000 && app.windows().some((p) => p.url().includes('onboarding.html') && !p.isClosed())) await sleep(200);
+  const main = await pageOf(app, 'main');
+  await main.waitForSelector('[data-orb]', { state: 'attached', timeout: 15_000 });
+  return { app, main };
+}
+
+/**
+ * 文字で頼んで、end（または error）まで流れを集める。tools は呼ばれた道具の名前。
+ * 返り値：{ text, tools, events, error?, timeout?, ms }
+ */
+export async function ask(main, text, { timeout = 90_000, via = 'text' } = {}) {
+  const t0 = Date.now();
+  const r = await main.evaluate(([q, tm, v]) => new Promise((resolve) => {
+    const events = [];
+    let off = () => {};
+    const done = (x) => { off(); resolve({ events, ...x }); };
+    off = window.albireo.on('agent:stream', (e) => {
+      events.push(e);
+      if (e.type === 'end') done({ text: e.text });
+      else if (e.type === 'error') done({ error: e.message });
+    });
+    window.albireo.invoke('agent:send', { text: q, via: v }).catch((e) => done({ error: String(e) }));
+    setTimeout(() => done({ timeout: true }), tm);
+  }), [text, timeout, via]);
+  r.ms = Date.now() - t0;
+  r.tools = r.events.filter((e) => e.type === 'tool' && e.phase === 'start').map((e) => e.name);
+  r.text ??= r.events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+  return r;
+}
+
 export function cleanDir(dir) {
   if (existsSync(dir)) rmSync(dir, { recursive: true, force: true });
   mkdirSync(dir, { recursive: true });
