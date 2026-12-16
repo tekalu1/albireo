@@ -11,7 +11,7 @@ import { registerTool } from '../tools/registry';
 import { loadContentImage } from './image';
 import { annotationMessage, pickReplace, splitClose } from './logic';
 import { ensureOverlay, hideOverlay, lang, orbInOverlay, overlay, overlayReady, setHit, showOverlay, takeFocus } from './overlay';
-import { runShots } from './shots';
+import { runLive, runShots } from './shots';
 
 const wins = new Map<string, ContentWindowState>();
 const specs = new Map<string, ContentSpec>();
@@ -232,6 +232,7 @@ export function registerContent(): void {
   handle('content:focus', () => takeFocus());
   handle('content:shotReady', ({ name }) => { shotWaiters.get(name)?.(); shotWaiters.delete(name); });
   if (process.env.ALBIREO_E_SHOTS) void app.whenReady().then(() => runShots(process.env.ALBIREO_E_SHOTS!));
+  else if (process.env.ALBIREO_E_LIVE) void app.whenReady().then(() => runLive(process.env.ALBIREO_E_LIVE!));
 }
 
 // 画面写しの合図（shots.ts が待つ）

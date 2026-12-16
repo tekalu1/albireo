@@ -7,8 +7,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sendTo } from '../ipc/handle';
 import { loadPage, secureWebPreferences } from '../windows/pages';
-import { closeContent, openContent, resetContent, setAnnotationSink, waitShotReady } from './index';
-import { setShotWindow } from './overlay';
+import { closeContent, listContent, openContent, resetContent, setAnnotationSink, waitShotReady } from './index';
+import { overlay, setShotWindow } from './overlay';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,6 +38,37 @@ const GROUPS: Record<string, Step[]> = {
     { closed: true }, { act: 'settle' }, { shot: 'closed' },
   ],
 };
+
+/** 本物の重ね窓（透明・焦点を取らない）で、出す・並べる・閉じるを通して撮る（ALBIREO_E_LIVE=<フォルダー>） */
+export async function runLive(dir: string): Promise<void> {
+  mkdirSync(dir, { recursive: true });
+  const log: string[] = [];
+  const flush = () => writeFileSync(join(dir, 'live.txt'), log.join('\n') + '\n');
+  app.on('web-contents-created', (_e, wc) => wc.on('console-message', (ev) => {
+    if (ev.level === 'error' || ev.level === 'warning') { log.push(`console(${wc.getURL().split('?')[0]?.split('/').pop()}): ${ev.message}`); flush(); }
+  }));
+  const snap = async (name: string) => {
+    flush();
+    await sleep(2500);
+    const w = overlay();
+    if (!w) { log.push(`${name}: 重ね窓がありません`); return; }
+    if (!w.isVisible()) { log.push(`${name}: visible=false（窓が無いので隠した）`); return; } // 隠れた窓の capturePage は返らない
+    writeFileSync(join(dir, `live-${name}.png`), (await w.webContents.capturePage()).toPNG());
+    log.push(`${name}: visible=${w.isVisible()} focusable=${w.isFocusable()} bounds=${JSON.stringify(w.getBounds())}`);
+  };
+  try {
+    await sleep(3000);
+    log.push(`open → ${await openContent({ demo: 'sales' })}`); await snap('1-open');
+    log.push(`open → ${await openContent({ demo: 'notes', alongside: true })}`); await snap('2-two');
+    log.push(`list → ${JSON.stringify(listContent().map((w) => w.id))}`);
+    log.push(`close → ${await closeContent()}`); await snap('3-closed');
+  } catch (e) {
+    log.push(`error=${(e as Error).stack}`);
+  } finally {
+    writeFileSync(join(dir, 'live.txt'), log.join('\n') + '\n');
+    app.exit(0);
+  }
+}
 
 export async function runShots(dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
