@@ -1,0 +1,21 @@
+/*
+  コンテンツの窓（content.html）だけで使う大きさ。生の px はこのファイルと土台の tokens.css にだけ書く。
+  窓と中身の大きさ（--sz-cw-w・-half・-h-*・-badge・-pin・-mark ほか）は土台の tokens.css にある。
+  ここに残すのは、モックの机と例の画像（LP の案）だけで使う物。
+*/
+:root {
+  /* モックの机の上の人の文書（撮影の机でだけ使う） */
+  --sz-cw-doc-w: 600px; --sz-cw-doc-h: 688px;
+  --sz-cw-b-top: 328px;      /* モックの机の下の段の上端 */
+  --sz-cw-g-col: 120px;      /* 状態の一覧の見出しの列 */
+
+  /* 書き込む画像（LP の案）。画像そのものの px で組み、窓の大きさに合わせて縮める */
+  --sz-cw-img-w: 1280px; --sz-cw-img-h: 1040px;
+  --sz-cw-lp-nav: 88px;      /* LP の上の帯 */
+  --sz-cw-lp-cta: 56px;      /* LP のボタンの高さ */
+  --sz-cw-lp-h1: 920px;      /* LP の見出しの最大の幅 */
+  --sz-cw-lp-shot-h: 480px;  /* LP の製品の画面の高さ */
+
+  /* 本物の画面の右の列（layout.ts と同じ値。窓の外の余白と窓どうしの間） */
+  --sz-cw-edge: 24px; --sz-cw-gap: 16px; --sz-cw-full-max: 720px;
+}

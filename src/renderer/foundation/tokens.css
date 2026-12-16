@@ -38,6 +38,10 @@
   --sz-desk-w: 1280px; --sz-desk-h: 800px; --sz-app-w: 640px; --sz-app-h: 470px;
   --sz-cal-w: 420px; --sz-cal-h: 330px; --sz-chip: 24px; --sz-toast-w: 360px; --sz-countdown: 28px;
   --sz-card-w: 300px; --sz-thumb-h: 188px; --sz-swatch: 56px; --sz-gallery: 1120px;
+  /* コンテンツの窓（cw）：右の列・中身の大きさ */
+  --sz-cw-w: 560px; --sz-cw-half: 272px; --sz-cw-h-a: 288px; --sz-cw-h-b: 272px; --sz-cw-h-full: 576px;
+  --sz-cw-shot-w: 340px; --sz-cw-list-w: 272px; --sz-cw-badge: 18px; --sz-cw-pin: 22px; --sz-cw-cmt-w: 200px;
+  --sz-cw-zoom-w: 52px; --sz-cw-mark: 2.4px; --sz-cw-sel: 5px; --sz-cw-row: 30px;
 
   /* 時間（色・透明度・遅れ・ループ）。位置・大きさは下のばねで動かす */
   --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
@@ -82,6 +86,7 @@
   --c-on-pri: #0d0d0e;
   --c-human: #7b87ff;
   --c-human-hi: #98a1ff;
+  --c-on-human: #0d0e1f;
   --c-ai: #f2b45c;
   --c-ai-hi: #ffcf86;
   --c-on-ai: #1a1206;
@@ -129,6 +134,7 @@
   --c-on-pri: #f7f7f8;
   --c-human: #4152d9;
   --c-human-hi: #3343c4;
+  --c-on-human: #f7f7ff;
   --c-ai: #8f580b;
   --c-ai-hi: #744606;
   --c-on-ai: #fff8ee;

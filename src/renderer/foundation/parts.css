@@ -219,6 +219,19 @@ input, textarea { font: inherit; color: inherit; }
 .b-ghost .c-fill { fill: var(--c-ai); stroke: var(--c-on-ai); stroke-width: 1.4; stroke-linejoin: round; }
 .b-ghost .c-ring { fill: none; stroke: var(--c-ai); stroke-width: 1.4; opacity: 0; transform-box: fill-box; transform-origin: center; }
 .b-ghost svg { transform-origin: 14% 10%; }
+/* 画面の右・下の端では、名札をカーソルの内側（左・上）へ返す（動かす側が is-flip-x / is-flip-y を付ける） */
+.b-ghost.is-flip-x .tag { left: auto; right: calc(var(--sz-cursor) * .28); }
+.b-ghost.is-flip-y .tag { top: auto; bottom: calc(var(--sz-cursor) * .22); }
+
+/* AI が出す窓の層：人の物 → 窓 50 → 光の枠 55 → 星 60 → AI のカーソル 80 */
+.b-wins { position: absolute; inset: 0; z-index: 50; pointer-events: none; }
+.b-wins > .b-win { pointer-events: auto; }
+.b-wins ~ .b-ophl { z-index: 55; }
+.b-wins ~ .b-ghost { z-index: 80; }
+
+/* 手前に固定したボタン（aria-pressed）：人が決めた印のサファイア */
+.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
+[data-theme="dark"] .ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human-hi); --ink-b: var(--c-human-hi); }
 
 /* WindowFrame：AI が出す窓の枠（中身は後の子） */
 .b-win {
