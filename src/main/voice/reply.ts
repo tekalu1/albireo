@@ -26,10 +26,18 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   let received = false;
   // 文と文の短い間も同じ返事。最後の文まで停止ボタンと割り込み設定を保つ。
   let playing = false;
+  // 返事を出し終えたが、読み上げがまだ鳴り始めていない間（合成待ち）。この間も話している扱いにする
+  let held = false;
   function activity(next: boolean) {
     if (playing === next) return;
     playing = next;
     output.activity(next);
+  }
+  /** 返事の流れが終わり、読み上げも全部鳴り終わったときだけ待機へ戻す（流れの途中・文と文の間では戻さない） */
+  function settle() {
+    if (texts.size || reader) return;
+    if (playing) { held = false; activity(false); }
+    else if (held) { held = false; output.activity(false); }
   }
   const speaker = createSpeaker({
     concurrency: 1,
@@ -44,7 +52,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       end(id: number) { output.play({ type: 'end', id }); },
       fail(id: number) {
         texts.delete(id);
-        if (!texts.size) activity(false);
+        settle();
         output.play({ type: 'fail', id });
         output.error();
       },
@@ -63,12 +71,15 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     }
     current = 0;
     texts.clear();
+    held = false;
     activity(false);
   }
 
   return {
     get playing() { return playing; },
     get queued() { return texts.size > 0; },
+    /** 読み上げが残っている・これから鳴る（話している扱いを保つ） */
+    get pending() { return playing || held || texts.size > 0; },
     stop,
     stream(event: AgentStreamEvent) {
       if (event.type === 'start') {
@@ -87,6 +98,8 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         reader.end();
         reader = undefined;
         turn = undefined;
+        if (!playing && texts.size) held = true;
+        settle();
       }
     },
     meter(id: number, level: number, done = false, wordIndex?: number) {
@@ -98,7 +111,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         current = 0;
         output.level(0);
         output.speaking(text, true);
-        if (!texts.size) activity(false);
+        settle();
         return;
       }
       if (current !== id) {

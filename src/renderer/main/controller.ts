@@ -454,7 +454,8 @@ export function startMain(root: HTMLElement): () => void {
       const next = state === 'muted' ? 'on' : state;
       const apply = () => { S.base = next; setWhere(where ?? null); render(); };
       // 考える・操作する → 待機 は 1 拍待つ。その間に話し始めたら（声の用意の間）、待機を挟まずに話すへ移る
-      if (next === 'on' && (S.view === 'thinking' || S.view === 'operating')) {
+      // 話す → 待機 も同じ（返事を出し終えた知らせと、読み上げが続く知らせが前後して届く間に待機を見せない）
+      if (next === 'on' && (S.view === 'thinking' || S.view === 'operating' || S.view === 'speaking')) {
         S.holdT = setTimeout(() => { S.holdT = 0; apply(); }, ui.sec('--dur-beat') * 1000);
         return;
       }

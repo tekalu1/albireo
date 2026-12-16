@@ -144,8 +144,9 @@ export function registerVoice(): void {
     if (event.type === 'tool') operating = event.phase === 'start';
     else if (event.type !== 'delta') operating = false;
     requests.stream(event);
-    // エージェントが応答を出し終わっても、最後の音が鳴り終わるまで口を動かす。
-    if (event.type === 'end' && reply.playing && !listening) setAppState({ state: 'speaking', where: null });
+    // エージェントが応答を出し終わっても、読み上げが残っている・これから鳴る間は話しているのまま保つ
+    // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。
+    if (event.type === 'end' && reply.pending && !listening) setAppState({ state: 'speaking', where: null });
   });
   const unwatch = onModelsReady(() => sync(!input));
   win.webContents.on('did-start-loading', () => { connected = false; sync(true); });

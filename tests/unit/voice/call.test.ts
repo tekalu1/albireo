@@ -116,6 +116,9 @@ it('返事の文の間は口だけ閉じて待ち、再生位置で字幕を進�
   expect(level).toHaveBeenLastCalledWith(1);
   reply.meter(2, 0.5, false, 1);
   expect(speaking).toHaveBeenLastCalledWith('いい朝ですね。', false, 1);
+  // 返事の流れが終わり、最後の文が鳴り終わってから待機に戻る（流れの途中では戻さない）
+  reply.stream({ type: 'end', turnId: 'one', text: 'おはよう。いい朝ですね。' });
+  expect(activity.mock.calls).toEqual([[true]]);
   reply.meter(2, 0, true);
   expect(activity.mock.calls).toEqual([[true], [false]]);
   expect(reply.playing).toBe(false);
