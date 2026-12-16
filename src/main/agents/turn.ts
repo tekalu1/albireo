@@ -12,6 +12,8 @@ export interface Turn {
   history: ChatMessage[];
   images: string[];
   tools: ToolDef[];
+  /** 最初の推論だけ道具を指定し、結果を得てから通常の応答に戻す。 */
+  firstTool?: 'required' | 'content_open' | 'content_draw';
   signal: AbortSignal;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;

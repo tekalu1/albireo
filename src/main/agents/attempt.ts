@@ -1,4 +1,5 @@
 import type { AgentProfile } from '@shared/agent';
+import { headingReply } from './browser-read';
 import { connect } from './connections';
 import { runOpenAI } from './openai';
 import { AgentError, type Turn } from './turn';
@@ -15,8 +16,9 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
     if (!running && !current.aborted) timer = setTimeout(() => controller.abort(new AgentError('net')), ms);
   }
   // SDK が中断に応じるまで待たずに切り替える。遅れて届いた本文・操作は通さない。
-  const aborted = new Promise<never>((_, reject) => {
-    current.addEventListener('abort', () => reject(current.reason), { once: true });
+  const answered = Symbol('answered');
+  const stopped = new Promise<void>((resolve, reject) => {
+    current.addEventListener('abort', () => current.reason === answered ? resolve() : reject(current.reason), { once: true });
   });
   async function send() {
     const connection = await connect(agent, current);
@@ -25,11 +27,13 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
       kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
     const turn = prepare(connection.profile, current);
+    // SDK や tool_choice を無視する接続先でも、実行前の「出しました」を字幕や音声に流さない。
+    let pending = turn.firstTool;
     await run({
       ...connection, ...turn, signal: current,
       delta(text) {
         current.throwIfAborted();
-        if (!text) return;
+        if (!text || pending) return;
         watch(12_000);
         turn.delta(text);
       },
@@ -37,15 +41,31 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
         current.throwIfAborted();
         running++;
         clearTimeout(timer);
-        try { return await turn.runTool(name, input); }
-        finally { running--; watch(12_000); }
+        try {
+          const result = await turn.runTool(name, input);
+          current.throwIfAborted();
+          if ((pending !== name && pending !== 'required') || !turn.tools.some(tool => tool.name === name) ||
+              result.some(p => p.type === 'text' && p.text === 'Tool failed')) return result;
+          pending = undefined;
+          if ((name === 'browser_open' || name === 'browser_snapshot') && turn.tools.every(t => t.name.startsWith('browser_')) &&
+              result.length === 1 && result[0].type === 'text') {
+            const heading = headingReply(turn.history.at(-1)!.text, result[0].text);
+            if (heading) {
+              turn.delta(heading);
+              // 文字だけで答えが完結したので次の推論を送る前に止める。
+              controller.abort(answered);
+            }
+          }
+          return result;
+        } finally { running--; watch(12_000); }
       },
     });
+    if (pending) throw new AgentError('tool');
   }
   try {
     current.throwIfAborted();
     watch(4000);
-    await Promise.race([aborted, send()]);
+    await Promise.race([stopped, send()]);
   } finally {
     clearTimeout(timer);
     controller.abort();

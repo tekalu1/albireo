@@ -8,7 +8,7 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
-import { withPageText } from '../../../src/main/agents/browser-read';
+import { headingReply, withPageText } from '../../../src/main/agents/browser-read';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -82,9 +82,41 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(readFileSync(file, 'utf8')).not.toContain('test-only');
 });
 
+it('繰り返し窓を頼んでも最初の推論だけ開く操作を必須にし、過去の結果を保存し直さない', async () => {
+  const run = vi.fn(async () => '窓を出しました');
+  for (const name of ['content_draw', 'content_list', 'content_open']) {
+    registerTool({ name, description: name, inputSchema: { type: 'object' }, run });
+  }
+  const mock = vi.fn();
+  vi.stubGlobal('fetch', mock);
+  for (let i = 1; i <= 3; i++) {
+    mock.mockResolvedValueOnce(stream({ content: '先走った返事' }, {
+      tool_calls: [{ index: 0, id: 'open', function: { name: 'content_open', arguments: '{"demo":"lp"}' } }],
+    })).mockResolvedValueOnce(stream({ content: '出しました c' + i }));
+    const { turnId } = sendTurn({ text: '画像の窓を出して', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '出しました c' + i }));
+    const first = JSON.parse(mock.mock.calls.at(-2)![1].body);
+    expect(first.tool_choice).toEqual({ type: 'function', function: { name: 'content_open' } });
+    expect(first.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(['content_draw', 'content_list', 'content_open']);
+    expect(JSON.parse(mock.mock.calls.at(-1)![1].body).tool_choice).toBeUndefined();
+    if (i > 1) expect(first.messages.at(-2).content).toContain('stale.] 出しました c' + (i - 1));
+    expect(first.messages.at(-1).content).toBe('画像の窓を出して');
+    expect(handlers.get('agent:history')!().at(-1).text).toBe('出しました c' + i);
+    expect(run).toHaveBeenCalledTimes(i);
+  }
+});
+
+it('接続先が必須の道具を無視しても、未実行の「出しました」を流さない', async () => {
+  registerTool({ name: 'content_open', description: '開く', inputSchema: {}, run: async () => 'ok' });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream({ content: '出しました' })));
+  sendTurn({ text: '画像の窓を出して', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.tool' }));
+  expect(events.some(e => e.type === 'delta')).toBe(false);
+});
+
 it('注釈の回に渡していない道具は実行せず、一覧をモデルに返し呼び出しと結果を記録する', async () => {
   const run = vi.fn(async () => 'ok');
-  for (const name of ['content_draw', 'content_list', 'content_open']) {
+  for (const name of ['content_draw', 'content_list', 'content_open', 'content_close']) {
     registerTool({ name, description: name, inputSchema: { type: 'object' }, run });
   }
   const folder = join(dir, 'albireo-content');
@@ -92,28 +124,46 @@ it('注釈の回に渡していない道具は実行せず、一覧をモデル�
   const path = join(folder, 'c17-123.png');
   writeFileSync(path, 'test');
   const mock = vi.fn().mockResolvedValueOnce(stream({
-    tool_calls: [{ index: 0, id: 'call', function: { name: 'content_open', arguments: '{}' } }],
+    tool_calls: [{ index: 0, id: 'call', function: { name: 'content_close', arguments: '{}' } }],
   })).mockResolvedValueOnce(stream({ content: '確認' }));
   vi.stubGlobal('fetch', mock);
   const { turnId } = sendTurn({ text: '印をつけて', via: 'text', attachments: [path] });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認' }));
-  const summary = 'この回では使えない道具です。使える道具は content_draw、content_list です。';
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.tool' }));
+  const summary = 'この回では使えない道具です。使える道具は content_draw、content_list、content_open です。';
   expect(JSON.parse(mock.mock.calls[1][1].body).messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'call', content: summary });
   expect(events.filter(e => e.type === 'tool')).toEqual([
-    { type: 'tool', turnId, name: 'content_open', phase: 'start' },
-    { type: 'tool', turnId, name: 'content_open', phase: 'end', summary },
+    { type: 'tool', turnId, name: 'content_close', phase: 'start' },
+    { type: 'tool', turnId, name: 'content_close', phase: 'end', summary },
   ]);
   expect(run).not.toHaveBeenCalled();
 });
 
-it('ブラウザーで見出しを聞いたらタイトルだけ、翻訳を頼まれたら同じページの本文も補う', async () => {
+it('見出しを補えたら文字だけを返し、存在しないという説明を付けない', async () => {
+  const content = JSON.stringify({ headingText: 'Sample heading', title: 'Page title' });
+  registerTool({ name: 'browser_open', description: '開く', inputSchema: {}, run: async () => content });
+  const mock = vi.fn().mockResolvedValueOnce(stream({
+    tool_calls: [{ index: 0, id: 'read', function: { name: 'browser_open', arguments: '{}' } }],
+  }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: 'example.com を開いて、ページの見出しを教えて', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: 'Sample heading' }));
+  expect(mock).toHaveBeenCalledTimes(1);
+  expect(headingReply('Read the page heading', content)).toBe('Sample heading');
+  expect(headingReply('本文を翻訳して、見出しを教えて', content)).toBeUndefined();
+  expect(headingReply('見出しをメモ帳に入力して', content)).toBeUndefined();
+});
+
+it('ブラウザーで見出しを聞いたら見出しかタイトル、翻訳を頼まれたら同じページの本文も補う', async () => {
   const signal = new AbortController().signal;
   const snapshot = { url: 'https://site.test/', headings: [], elements: [] };
   const original = JSON.stringify(snapshot);
   const read = vi.fn(async () => ({ url: snapshot.url, title: 'Title', text: 'Paragraph' }));
   expect(await withPageText('browser_open', original, '見出しの文字だけ答えて', signal, read))
-    .toBe(JSON.stringify({ ...snapshot, title: 'Title' }));
+    .toBe(JSON.stringify({ url: snapshot.url, elements: [], headingText: 'Title', title: 'Title' }));
   expect(read).toHaveBeenLastCalledWith(signal, false);
+  const page = await withPageText('browser_snapshot', original, '見出しを教えて', signal,
+    async () => ({ url: snapshot.url, title: 'Title', heading: 'Heading' }));
+  expect(JSON.parse(String(page)).headingText).toBe('Heading');
   expect(await withPageText('browser_snapshot', original, '本文を訳して', signal, read))
     .toBe(JSON.stringify({ ...snapshot, title: 'Title', text: 'Paragraph' }));
   expect(read).toHaveBeenLastCalledWith(signal, true);

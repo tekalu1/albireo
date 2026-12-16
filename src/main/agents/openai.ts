@@ -61,6 +61,8 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
     signal: deadline,
     body: JSON.stringify({
       model: modelId(model), messages, stream: true,
+      tool_choice: turn.firstTool && turn.firstTool !== 'required'
+        ? { type: 'function', function: { name: turn.firstTool } } : turn.firstTool,
       ...(base === DEFAULT_AGENT.baseUrl && { reasoning_effort: 'none' }),
       tools: tools.length ? tools.map(({ name, description, inputSchema }) => ({
         type: 'function', function: { name, description, parameters: inputSchema },
@@ -107,10 +109,11 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
     })),
   ];
   for (let round = 0; round < 24; round++) {
+    turn.signal.throwIfAborted();
     // 切り替え前の途切れた返事や道具の引数を引き継がない。
     const { text, calls } = infer
       ? await infer((model, deadline) => complete({ ...turn, delta() {} }, messages, model, deadline))
-      : await complete(turn, messages);
+      : await complete(round === 0 ? turn : { ...turn, firstTool: undefined }, messages);
     if (infer && text) turn.delta(text);
     if (!calls.length) return;
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });

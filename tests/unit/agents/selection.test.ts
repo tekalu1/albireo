@@ -21,8 +21,12 @@ it('続けて本文の翻訳を頼まれたら開いているページを読め�
 
 it('窓からの書き込みは送信元の窓にだけ印を返すよう伝える', () => {
   for (const path of ['C:\\Temp\\albireo-content\\c17-123.png', '/tmp/albireo-content/c17-123.png']) {
-    expect(selected('見出しを大きく', [path])).toEqual(['content_draw', 'content_list']);
-    expect(selectTools(tools, '見出しを大きく', [path]).guide).toContain('c17 is open now');
+    expect(selected('見出しを大きく', [path])).toEqual(['content_open', 'content_draw', 'content_list']);
+    const { firstTool, guide } = selectTools(tools, '見出しを大きく', [path]);
+    expect(firstTool).toBe('content_draw');
+    expect(guide).toContain('c17 is open now');
+    expect(guide).toContain('Always call content_draw once');
+    expect(guide).toContain('Begin your reply by saying where you drew the mark');
   }
   expect(selected('これを見て', ['/tmp/c17-123.png'])).toEqual(names);
 });
@@ -40,6 +44,10 @@ it('メモ帳の操作はブラウザーで事前確認せず、追記指定や�
 
 it('窓を開く依頼・複数の操作先・続きの依頼を区別する', () => {
   expect(selected('画像の窓を出して')).toEqual(['content_open', 'content_draw', 'content_list']);
+  expect(selectTools(tools, 'Show an image window').firstTool).toBe('content_open');
+  expect(selectTools(tools, '画像の窓を閉じて').firstTool).toBe('required');
+  expect(selectTools(tools, 'Read the website and show a content window').firstTool).toBe('required');
+  expect(selectTools(tools, 'こんにちは').firstTool).toBeUndefined();
   expect(selected('ブラウザーの見出しをメモ帳に書いて')).toEqual([...browser, 'computer_windows']);
   expect(selected('Read the website and show a content window')).toEqual(names.filter(n => n !== 'computer_windows'));
   expect(selected('続きをお願い')).toEqual(names);

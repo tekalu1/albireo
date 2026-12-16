@@ -177,7 +177,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     appendMessage('user', req.text, req.via, req.replaceLast);
     const history = readHistory().slice(-40);
     const previous = history.slice(0, -1).findLast(m => m.role === 'user');
-    const { tools, guide } = selectTools(listTools(), req.text, req.attachments, previous?.text);
+    const { tools, guide, firstTool } = selectTools(listTools(), req.text, req.attachments, previous?.text);
+    // 保存された履歴はそのままに、モデルが前回の操作結果を今回の成功と取り違えないようにする。
+    const context = firstTool ? history.map(m => m.role === 'assistant'
+      ? { ...m, text: '[Past turn only. Window IDs and results are stale.] ' + m.text } : m) : history;
     const { character, routing } = settings;
     const order = await select(settings, req.text, signal);
     signal.throwIfAborted();
@@ -198,7 +201,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
           const offered = toolsFor(profile, tools, routing.skipAt, toolRunner(desktop, current));
           return {
             system: [instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
-            images, history,
+            images, history: context, firstTool,
             tools: offered, runTool: toolRunner(offered, current),
             delta(text) {
               committed = true;
