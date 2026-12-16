@@ -23,6 +23,8 @@ module.exports = async function afterPack(context) {
     ['out/preload/index.js', path.join(app, 'out', 'preload', 'index.js')],
     ['out/renderer/main.html', path.join(app, 'out', 'renderer', 'main.html')],
     ['agent-browser (win32-x64)', path.join(nm, 'agent-browser', 'bin', 'agent-browser-win32-x64.exe')],
+    // NOTICE が指す声の第三者の表示
+    ['src/main/voice/LICENSE-speech.txt', path.join(app, 'src', 'main', 'voice', 'LICENSE-speech.txt')],
   ];
   const missing = need.filter(([, p]) => !fs.existsSync(p)).map(([n]) => n);
   // .node は koffi と sherpa-onnx のそれぞれが 1 つ以上要る

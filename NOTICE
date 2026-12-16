@@ -26,10 +26,20 @@ This product includes or uses software developed by third parties:
   Instrument Serif, Copyright 2022 The Instrument Serif Project Authors;
   Noto Sans JP and Noto Serif JP, Copyright Google Inc.
   The license texts are in each package's LICENSE file.
+- The voice processing is modified from Pleiad's core/voice and
+  web/voice, Copyright 2026 tekalu, licensed under the Apache License,
+  Version 2.0.
+- Speech recognition uses CohereLabs' Cohere Transcribe 2.0 and Nano.
+  The models are downloaded separately: 2.0 as the GGUF Q4_K version by
+  sakasegawa (Apache License, Version 2.0), and Nano as the int4 ONNX
+  version distributed by Pleiad.
+- Speech inference uses sherpa-onnx-node 2.0.4 (Apache License,
+  Version 2.0) and speech.cpp v0.17.0 (MIT), Copyright (c) 2026
+  Sakasegawa. The notices for speech.cpp, ggml, cpp-httplib and
+  miniaudio are in src/main/voice/LICENSE-speech.txt.
+- Speech synthesis uses Supertone Inc.'s Supertonic 3, converted to int8
+  for sherpa-onnx. The model weights are subject to the BigScience
+  OpenRAIL-M License, including the use restrictions in its
+  Attachment A. The original LICENSE is downloaded with the model.
 - Other npm dependencies are covered by their own licenses
   (see package-lock.json).
-
-Notices for parts copied from Pleiad later (the Supertonic 3 speech
-model (BigScience OpenRAIL-M), Cohere Transcribe
-2.0 (Apache-2.0)) are added here when those parts are added.
-See docs/plan.md.

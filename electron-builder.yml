@@ -21,6 +21,8 @@ files:
   - package.json
   - LICENSE
   - NOTICE
+  # NOTICE が指す声の第三者の表示（speech.cpp・ggml・cpp-httplib・miniaudio）。NOTICE に書いたパスのまま入れる
+  - src/main/voice/LICENSE-speech.txt
   # Agent SDK のオプション依存に含まれる Claude Code は再配布しない。
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
   - "!**/claude.exe"
