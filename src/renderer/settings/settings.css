@@ -114,6 +114,8 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-fld > :last-child { justify-self: end; min-width: 0; }
 .st-fld > .mono { overflow-wrap: anywhere; text-align: right; font-size: var(--fs-1); color: var(--c-ink-2); }
 .st-fld .k { font-size: var(--fs-3); color: var(--c-ink-2); }
+/* 足すときのキー：保存済みの 1 行と「別のキーを入れる」 */
+.st-akey .kv { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); font-size: var(--fs-2); }
 
 /* 足す行 */
 .st-add {

@@ -25,6 +25,11 @@
 /* 伏せたキー（••••••••＋末尾 4 文字） */
 .mask { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--c-ink-2); letter-spacing: var(--ls-wide); white-space: nowrap; }
 
+/* 足すときのキーの欄の 1 行：保存済みのキーを使う（••••••••Q7k2） */
+.st-saved { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; color: var(--c-ink-2); }
+.st-saved > svg, .st-saved > .ico { flex: none; color: var(--c-ink-3); }
+.st-saved .mask { color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
+
 /* 状態の行：✓ つながっています 0.38 秒 · ••••••••Q7k2 */
 .st-stl { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
 .st-stl > * { white-space: nowrap; }

@@ -25,6 +25,7 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-13-again', page: 'onboarding', query: { state: 'again' } },
   { name: 'ob-14-narrow', page: 'onboarding', query: { state: 'agent-routed' }, width: 720, height: 600 },
   { name: 'ob-15-agent-more-opencode', page: 'onboarding', query: { state: 'agent-more', p: 'oc' } },
+  { name: 'ob-16-agent-more-saved', page: 'onboarding', query: { state: 'agent-more', p: 'oc', with: 'or' }, js: BOTTOM('body') },
 ];
 
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
@@ -56,6 +57,7 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('11-char', 'char'),
   set('12-char-tier', 'char-tier'),
   set('13-char-add', 'char-add'),
+  set('22-char-add-saved', 'char-addsaved', { js: `document.querySelector('form[data-aform]')?.scrollIntoView({ block: 'end' })` }),
   set('14-char-drag', 'char-drag'),
   set('15-char-skip', 'char-skip'),
   set('16-char-failed', 'char-failed'),

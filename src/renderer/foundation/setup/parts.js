@@ -117,6 +117,21 @@ export async function verifyKey(c, value, onStage = () => {}) {
   return { ok: true, ms, tail: value.length >= 8 ? value.slice(-4) : "" };
 }
 
+/** 保存済みのキーで確かめる（値は送らず main が保存先から読む）。キー → モデルの応答の 2 段。返り値は verifyKey と同じ形（tail は無し） */
+export async function verifySaved(c, onStage = () => {}) {
+  const api = window.albireo, name = PROV[c].secret;
+  onStage(0);
+  const r1 = await api.invoke("secrets:test", { name }).catch(() => ({ ok: false, error: "net" }));
+  if (!r1.ok) return { ok: false, error: r1.error || "net", stage: 0 };
+  if (!PROV[c].test) return { ok: true, ms: r1.ms };
+  onStage(1);
+  const r2 = await api.invoke("secrets:test", { name, model: PROV[c].test }).catch(() => ({ ok: false, error: "net" }));
+  if (!r2.ok) return { ok: false, error: r2.error || "net", stage: r2.error === "key" ? 0 : 1 };
+  return { ok: true, ms: r2.ms };
+}
+/** 足すときのキーの欄の 1 行：保存済みのキーを使う（••••••••Q7k2） */
+export const savedKey = (tail) => `<span class="st-saved">${A().ui.icon("key", "sm")}<span>${esc(A().i18n.t("pt.key.saved"))}</span>${mask(tail)}</span>`;
+
 /** 設定の lang・theme を画面に当てる */
 export function applyTheme(s) {
   if (!s) return;

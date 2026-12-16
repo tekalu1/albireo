@@ -158,6 +158,9 @@ body { overflow: hidden; }
 .keyf input::placeholder { font-family: var(--font); letter-spacing: 0; color: var(--c-ink-4); }
 .keyf[data-bad] { outline: var(--sz-line) solid var(--c-danger); outline-offset: calc(var(--sz-line) * -1); }
 .kf-row .go { min-width: calc(var(--sz-btn) * 2.4); }
+/* 同じ接続先のキーが保存済み：欄は「保存済みのキーを使う（••••••••Q7k2）」の 1 行。「別のキーを入れる」は右上 */
+.savedf { flex: 1; display: flex; align-items: center; min-width: 0; padding: 0 var(--sp-3); font-size: var(--fs-3); }
+.kf-top .alt { margin-left: auto; }
 .checks { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .checks li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); }
 .checks li[data-s="ok"] { color: var(--c-ink-2); }

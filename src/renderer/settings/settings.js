@@ -7,7 +7,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -268,13 +268,26 @@ function pcBody() {
     <p class="st-sub st-lock">${ic("lock", "sm")}<span>${esc(t("pt.tier.pc.lock"))}</span></p>`;
 }
 const isDup = () => S.tiers[S.tier].some((c) => c.a === S.add.a && c.c === S.add.c);
+// 同じ接続先のキーが保存済みなら、それを使うのが既定（キーの欄は 1 行）。別のキーは「別のキーを入れる」から
+const savedTail = (c) => (S.keys[c].st !== "unset" && S.keys[c].tail) || "";
+const useSaved = () => !!savedTail(S.add.c) && !S.add.own;
+function addKeyFld() {
+  const c = S.add.c, tail = savedTail(c), err = S.add.err;
+  const right = useSaved() ? `${savedKey(tail)}${tb(t("pt.key.other"), 'data-act="aown"', "")}`
+    : tail ? tb(t("pt.key.saved"), 'data-act="asaved"', "")
+    : `<a class="st-link" href="${esc(PROV[c].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}</a>`;
+  return `<div class="st-fld st-akey"><span class="k">${esc(t("st.c.key"))}</span><span class="kv">${right}</span></div>
+    ${useSaved() ? "" : `<input class="ui-field mono" type="password" data-ain aria-label="${esc(f("st.key.field", { name: connName(c) }))}" placeholder="${esc(t("pt.key.ph"))}" spellcheck="false">`}
+    ${err ? `<p class="st-err">${stat("danger", f(ERR[err], { model: PROV[c].test || PROV[c].model, prov: connName(c) }))}</p>` : ""}`;
+}
 function addForm() {
-  const dup = isDup();
+  const dup = isDup(), off = dup || !useSaved();
   return `<form class="st-form" data-aform autocomplete="off">
     <div class="st-fld"><span class="k">${esc(t("st.c.agent"))}</span>${selBtn("aa", t("st.c.agent"), AGENT_NAME[S.add.a])}</div>
     <div class="st-fld"><span class="k">${esc(t("st.c.conn"))}</span>${selBtn("ac", t("st.c.conn"), connName(S.add.c))}</div>
     <div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span><span class="mono">${esc(modelOf(S.add.c))}</span></div>
-    <div class="acts">${dup ? stat("warn", t("st.c.dup")) : ""}${tb(t("st.key.cancel"), 'data-act="acancel"', "")}${tb(t("st.c.addbtn"), `data-act="aadd" type="submit"${dup ? ' aria-disabled="true"' : ""}`, "pri")}</div></form>`;
+    ${addKeyFld()}
+    <div class="acts">${dup ? stat("warn", t("st.c.dup")) : ""}${tb(t("st.key.cancel"), 'data-act="acancel"', "")}${tb(t("st.c.addbtn"), `data-act="aadd" type="submit"${off ? ' aria-disabled="true"' : ""}`, "pri")}</div></form>`;
 }
 function tierBody() {
   if (S.tier === "pc") return pcBody();
@@ -416,11 +429,11 @@ function selDef(id) {
     mic: { cur: S.call.mic, opts: devOpts("mic"), pick: (v) => { saveCall({ mic: v }); if (S.view === "call") startMeter(q(".mic-meter", viewEl("call"))); } },
     spk: { cur: S.call.spk, opts: devOpts("spk"), pick: (v) => saveCall({ spk: v }) },
     skip: { cur: S.skipAt, opts: [80, 85, 90, 95].map((v) => ({ v, label: f("st.skipat.v", { p: v }) })), pick: (v) => { S.skipAt = v; saveTiers(); rerenderTier(); } },
-    aa: { cur: S.add.a, opts: Object.keys(AGENT_NAME).map((v) => ({ v, label: AGENT_NAME[v] })), pick: (v) => { S.add.a = v; if (!AGENT_CONNS[v].includes(S.add.c)) S.add.c = AGENT_CONNS[v][0]; rerenderTier('[data-sel="aa"]'); } },
+    aa: { cur: S.add.a, opts: Object.keys(AGENT_NAME).map((v) => ({ v, label: AGENT_NAME[v] })), pick: (v) => { S.add.a = v; if (!AGENT_CONNS[v].includes(S.add.c)) S.add.c = AGENT_CONNS[v][0]; S.add.own = false; S.add.err = null; rerenderTier('[data-sel="aa"]'); } },
     ac: {
       cur: S.add.c,
       opts: [...AGENT_CONNS[S.add.a].map(keyOpt), { v: "@conn", label: t("st.c.open"), link: true }],
-      pick: (v) => { if (v === "@conn") { go("conn", { hl: S.add.c }); return; } S.add.c = v; rerenderTier('[data-sel="ac"]'); },
+      pick: (v) => { if (v === "@conn") { go("conn", { hl: S.add.c }); return; } S.add.c = v; S.add.own = false; S.add.err = null; rerenderTier('[data-sel="ac"]'); },
     },
   }[id];
 }
@@ -687,9 +700,16 @@ function wireTier() {
     if (a === "rm") removeCand(+b.dataset.i, b);
     if (a === "aopen") openAdd();
     if (a === "acancel") { e.preventDefault(); closeAdd(); }
+    if (a === "aown" || a === "asaved") {
+      S.add.own = a === "aown"; S.add.err = null; ui.sfx("tick");
+      const b2 = rerenderTier();
+      (S.add.own ? q("[data-ain]", b2) : q('[data-act="aown"]', b2))?.focus({ preventScroll: true });
+    }
   }));
   const form = q("form[data-aform]", body);
   if (form) {
+    const ain = q("[data-ain]", form), ok = q('[data-act="aadd"]', form);
+    ain?.addEventListener("input", () => ok.setAttribute("aria-disabled", String(isDup() || !ain.value.trim())));
     form.addEventListener("submit", (e) => { e.preventDefault(); addCand(); });
     form.addEventListener("keydown", (e) => { if (e.key === "Escape" && !M) { e.preventDefault(); e.stopPropagation(); closeAdd(); } });
   }
@@ -760,9 +780,31 @@ async function closeAdd() {
   S.addOpen = false;
   q('[data-act="aopen"]', rerenderTier())?.focus({ preventScroll: true });
 }
-function addCand() {
-  if (isDup()) return;
-  const c = { ...S.add };
+// 足す前に確かめる：保存済みのキーでもモデルの応答（2 段目）まで通す。新しいキーは確かめてから保存する
+async function addCand() {
+  if (isDup() || S.add.busy) return;
+  const form = q("form[data-aform]", viewEl("char")), inp = form && q("[data-ain]", form), ok = form && q('[data-act="aadd"]', form);
+  const id = S.add.c, k = S.keys[id], saved = useSaved(), value = inp?.value.trim() || "";
+  if (!saved && !value) return;
+  S.add.busy = true; S.add.err = null;
+  if (inp) inp.readOnly = true;
+  if (ok) { ok.textContent = t("pt.testing"); ok.setAttribute("aria-disabled", "true"); }
+  say(t("pt.testing"));
+  let r;
+  if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: k.ms || 470, tail: saved ? k.tail : value.slice(-4) }; }
+  else r = saved ? await verifySaved(id) : await verifyKey(id, value);
+  if (inp) inp.value = "";   // 値を画面に残さない
+  S.add.busy = false;
+  if (!r.ok) {
+    S.add.err = r.error;
+    const body = rerenderTier(), st = q("form[data-aform] .st-err .st-stat", body);
+    if (st && !ui.reduce) { const d = ui.num("--sp-1"); ui.animate(st, { x: [0, -d, d, -d / 2, 0] }, { duration: ui.sec("--dur-base") }); }
+    (q("[data-ain]", body) || q('[data-act="aown"]', body))?.focus({ preventScroll: true });
+    ui.sfx("off"); say(f(ERR[r.error], { model: PROV[id].test || PROV[id].model, prov: connName(id) }));
+    return;
+  }
+  Object.assign(k, saved ? { st: "ok", ms: r.ms ?? k.ms } : { st: "ok", tail: r.tail, ms: r.ms });
+  const c = { a: S.add.a, c: S.add.c };
   S.tiers[S.tier].push(c); S.addOpen = false;
   saveTiers();
   const body = rerenderTier();
@@ -1020,7 +1062,7 @@ async function boot() {
 }
 
 // ---------- 画面写しの状態（?state=） ----------
-const STATES = ["root", "call", "call-nogpu", "conn", "conn-unset", "conn-failed", "perm", "perm-mac", "secret", "secret-add", "char", "char-tier", "char-add", "char-drag", "char-skip", "char-failed", "char-pc", "char-look"];
+const STATES = ["root", "call", "call-nogpu", "conn", "conn-unset", "conn-failed", "perm", "perm-mac", "secret", "secret-add", "char", "char-tier", "char-add", "char-addsaved", "char-drag", "char-skip", "char-failed", "char-pc", "char-look"];
 async function preset(v) {
   S = fixture();
   const [b, mod] = v.split("-");
@@ -1031,6 +1073,7 @@ async function preset(v) {
   if (mod === "add" && b === "secret") S.secForm = "key";
   if (mod === "tier") S.tier = "heavy";
   if (mod === "add" && b === "char") { S.addOpen = true; S.add = { a: "cx", c: "oa" }; }
+  if (mod === "addsaved") { S.tier = "light"; S.addOpen = true; S.add = { a: "oc", c: "or" }; }
   if (mod === "skip") { S.usage.an = 92; S.tier = "heavy"; }
   if (mod === "pc") S.tier = "pc";
   setLook(mod === "look" ? "amber" : S.prof.look, true);

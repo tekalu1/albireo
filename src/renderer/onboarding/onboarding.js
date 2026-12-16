@@ -9,7 +9,7 @@
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
-import { addIcons, PROV, PROFILE, profileOf, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { addIcons, PROV, PROFILE, profileOf, savedKey, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -61,7 +61,7 @@ const S = {
   phase: "hello", step: "agent", seen: new Set(["agent"]), again: false,
   name: "Albireo", voice: "soft", look: "gold",
   agents: [], first: form(), add: { open: false, p: "an", ...form() },
-  hint: {}, ms: {},
+  hint: {}, ms: {}, saved: {},
   dl: { stt: dlRow(), op: dlRow() }, dlOn: false,
   mac: { acc: "no", scr: "no" },
   os: "win", gpu: "nvidia",
@@ -196,9 +196,17 @@ function renderForm(root, F, p) {
   const mk = root.querySelector(".lnk"); mk.href = OB[p].url;
   inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: OB[p].prov }));
   const busy = F.st === "verifying";
+  // 足すときに同じ接続先のキーが保存済みなら、それを使うのが既定（欄は 1 行）。「別のキーを入れる」で入力に替える
+  const tail = F === S.add ? savedTail(p) : "", saved = usesSaved(F, p);
+  const sv = root.querySelector(".savedf"), alt = root.querySelector(".alt");
+  if (sv) {
+    sv.hidden = !saved; keyf.hidden = saved; mk.hidden = saved;
+    if (saved && sv.dataset.tail !== tail) { sv.dataset.tail = tail; sv.innerHTML = savedKey(tail); }
+    alt.hidden = !tail || busy; alt.querySelector(".al").textContent = t(saved ? "pt.key.other" : "pt.key.saved");
+  }
   inp.readOnly = busy;
   go.querySelector(".gl").textContent = t(F.st === "failed" ? "pt.key.retry" : "pt.key.test");
-  setDis(go, busy || !inp.value.trim());
+  setDis(go, busy || (!saved && !inp.value.trim()));
   checks.hidden = !(busy || F.st === "failed");
   checks.querySelectorAll("li").forEach((li, i) => {
     const s = F.chk[i] || "wait"; li.dataset.s = s;
@@ -215,12 +223,14 @@ function renderForm(root, F, p) {
   keyf.toggleAttribute("data-bad", failed && (F.fail === "key"));
   if (failed) err.querySelector(".et").textContent = F.fail === "model" ? f("ob.err.model", { model: modelOf(p) }) : F.fail === "net" ? f("ob.err.net", { prov: OB[p].prov }) : F.fail === "gone" ? t("ob.err.gone") : t("ob.err.key");
 }
+const savedTail = (p) => S.saved[OB[p].secret] || "";
+const usesSaved = (F, p) => F === S.add && !!savedTail(p) && !F.own;
 // 状態の行は設定と同じ部品（✓ つながっています 0.38 秒 · ••••••••Q7k2）
 function statusLine(el, p) { el.innerHTML = stl({ st: "ok", ms: S.ms[p], tail: S.hint[p] }); }
 
 // ---------- エージェントの節 ----------
 const agentsEl = $("agents"), addrow = $("addrow"), addp = $("addp"), route = $("route");
-const provSeg = ui.segmented($("provseg"), (v) => { S.add.p = v; S.add.st = "edit"; S.add.fail = null; S.add.chk = [null, null]; $("key1").value = ""; renderAdd(); });
+const provSeg = ui.segmented($("provseg"), (v) => { S.add.p = v; S.add.own = false; S.add.st = "edit"; S.add.fail = null; S.add.chk = [null, null]; $("key1").value = ""; renderAdd(); });
 function renderAgents() {
   $("agent-h").textContent = t(S.again ? "ob.again.h" : "ob.agent.h");
   const ok = connected();
@@ -321,8 +331,9 @@ async function saveAgents() {
 async function verify(which) {
   const F = which === 0 ? S.first : S.add, p = which === 0 ? "fw" : S.add.p;
   const root = which === 0 ? $("kf0") : $("kf1"), inp = root.querySelector("input");
-  const value = inp.value.trim();
-  if (!value || F.st === "verifying") return;
+  // 保存済みのキーを使うときは値を送らない（main が保存先から読む）。モデルの応答（2 段目）は同じく確かめる
+  const saved = usesSaved(F, p), value = saved ? undefined : inp.value.trim();
+  if ((!saved && !value) || F.st === "verifying") return;
   const id = ++S.run, alive = () => id === S.run;
   F.st = "verifying"; F.fail = null; F.chk = ["run", null];
   const rr = () => (which === 0 ? renderAgents() : renderAdd(), renderFoot());
@@ -342,13 +353,17 @@ async function verify(which) {
   }
   F.chk = ["ok", "ok"]; rr();
   try {
-    await api.invoke("secrets:set", { name, value });
+    if (!saved) await api.invoke("secrets:set", { name, value });
     // 確かめたモデルを、初期表示時の古い候補で上書きしない。
     if (p === "fw") S.settings = await api.invoke("settings:get");
   } catch {
     return failed(F, "net", ["ok", "bad"], root, rr);
   }
-  S.hint[p] = value.length >= 8 ? value.slice(-4) : "";
+  const tail = saved ? savedTail(p) : value.length >= 8 ? value.slice(-4) : "";
+  S.saved[name] = tail;
+  // 同じキーを使う行（Claude Code · OpenRouter と OpenCode · OpenRouter など）の末尾 4 文字もそろえる
+  S.agents.forEach((q) => { if (OB[q].secret === name) S.hint[q] = tail; });
+  S.hint[p] = tail;
   S.ms[p] = ms;
   inp.value = "";   // 値を画面に残さない
   await wait("--dur-ob-check", .5); if (!alive()) return;
@@ -401,6 +416,11 @@ async function pasteInto(inp) {
 $("rekey").addEventListener("click", () => { S.first = form(); $("key0").value = ""; renderAgents(); $("key0").focus({ preventScroll: true }); });
 addrow.addEventListener("click", () => openAdd());
 $("addx").addEventListener("click", closeAdd);
+$("kf1").querySelector(".alt").addEventListener("click", () => {
+  S.add.own = !S.add.own; S.add.st = "edit"; S.add.fail = null; S.add.chk = [null, null]; $("key1").value = "";
+  ui.sfx("tick"); renderAdd();
+  (S.add.own ? $("key1") : $("kf1").querySelector(".go")).focus({ preventScroll: true });
+});
 
 // ---------- 名前・声・見た目 ----------
 const nameIn = $("name"), play = $("play");
@@ -633,6 +653,8 @@ function preset(v) {
     if (["done", "more", "routed"].includes(sub)) { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
     if (sub === "routed") { S.agents = ["fw", "an"]; S.hint.an = "m4Xa"; S.ms.an = 610; sayNow(t("ob.say.route")); }
     go("agent", { instant: true }); renderChar(); renderAgents();
+    const w = P.get("with");
+    if (sub === "more" && OB[w]) { S.agents.push(w); S.hint[w] = "9dLe"; S.ms[w] = 540; S.saved[OB[w].secret] = "9dLe"; }
     if (sub === "more") openAdd(true, P.get("p"));
     startDl(); return;
   }
@@ -672,6 +694,7 @@ async function boot() {
     api.invoke("settings:macPerms").catch(() => ({ acc: false, scr: false })),
     api.invoke("onboarding:state").catch(() => ({ again: false })),
     loadDownloads(),
+    SHOT ? [] : api.invoke("secrets:list").then((l) => { S.saved = Object.fromEntries(l.map((x) => [x.name, x.hint])); }).catch(() => {}),
   ]);
   S.settings = settings;
   applyLook(settings);
