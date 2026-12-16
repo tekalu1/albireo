@@ -1,12 +1,144 @@
-// 声（マイク → 文字起こし → エージェント、返事 → 読み上げ → キャラの口）。持ち主：単位 D。
-import { handle } from '../ipc/handle';
+// 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
+import { app, BrowserWindow } from 'electron';
+import { sendTurn, subscribeStream } from '../agents';
+import { setAppState } from '../app-ipc';
+import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-
-let micOn = true;
+import { getMainWindow } from '../windows/main-window';
+import { loadPage, secureWebPreferences } from '../windows/pages';
+import { onModelsReady } from './downloads';
+import { Engines } from './engines';
+import { listen } from './listening';
+import { replies } from './reply';
+import { STT_IDLE_MS } from './stt-model.mjs';
 
 export function registerVoice(): void {
-  micOn = loadSettings().call.micOnAtStart;
-  handle('voice:setMic', ({ on }) => { micOn = on; /* TODO(D) */ });
-  handle('voice:stopSpeaking', () => { /* TODO(D) */ });
-  handle('voice:status', () => ({ micOn, sttReady: false, ttsReady: false }));
+  const win = new BrowserWindow({
+    show: false, focusable: false, skipTaskbar: true, width: 1, height: 1,
+    webPreferences: { ...secureWebPreferences(), backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' },
+  });
+  const engine = new Engines();
+  let micOn = loadSettings().call.micOnAtStart;
+  let off = false, connected = false, capturing = false, listening = false;
+  let epoch = 0;
+  let input: ReturnType<typeof listen> | undefined;
+  let idle: NodeJS.Timeout | undefined;
+  let lastConfig = '';
+  const active = () => connected && !off && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
+  const issue = (key: string) => broadcast('voice:issue', { key });
+  const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
+  const reply = replies(engine, loadSettings, {
+    play: event => sendTo(win, 'voice:play', event),
+    error: () => issue('voice.tts.unavailable'),
+    level: level => broadcast('voice:level', { level }),
+    speaking(text, done) {
+      broadcast('voice:speaking', { text, done });
+      if (!listening) {
+        if (done) idleState();
+        else setAppState({ state: 'speaking', where: null });
+      }
+    },
+  });
+
+  function resetInput() {
+    epoch++;
+    input?.close();
+    input = undefined;
+    capturing = false;
+    broadcast('voice:mic', { level: 0 });
+    if (listening) { listening = false; idleState(); }
+    clearTimeout(idle);
+    idle = setTimeout(() => engine.stopStt(), STT_IDLE_MS);
+    idle.unref();
+  }
+
+  function sync(force = false) {
+    const { lang, call } = loadSettings();
+    const key = JSON.stringify([active(), micOn, lang, call.stt, call.micId]);
+    const send = () => sendTo(win, 'voice:capture', {
+      epoch, enabled: !!input, micId: call.micId, speakerId: call.speakerId,
+    });
+    if (!force && key === lastConfig) { send(); return; }
+    lastConfig = key;
+    resetInput();
+    send();
+    if (!active()) { reply.stop(); return; }
+    void engine.openTts().catch(() => issue('voice.tts.unavailable'));
+    if (!micOn) return;
+    clearTimeout(idle);
+    const start = epoch;
+    void engine.openStt(lang).then(() => {
+      if (epoch !== start || !active() || !micOn) return;
+      input = listen(engine, lang, {
+        start() {
+          listening = true;
+          if (loadSettings().call.barge !== false) reply.stop();
+          setAppState({ state: 'listening', where: null });
+        },
+        discard() {
+          if (listening && !reply.playing) idleState();
+          listening = false;
+        },
+        error: () => issue('voice.stt.unavailable'),
+        transcript(text, final) {
+          broadcast('voice:transcript', { text, final });
+          if (!final) return;
+          listening = false;
+          sendTurn({ text, via: 'voice' });
+        },
+      });
+      epoch++;
+      send();
+    }).catch(() => { if (epoch === start) issue('voice.stt.unavailable'); });
+  }
+
+  handle('voice:setMic', ({ on }) => {
+    const retry = on && !capturing && !!input;
+    micOn = on;
+    sync(retry || (on && !engine.sttReady));
+  });
+  handle('voice:stopSpeaking', () => reply.stop());
+  handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
+  handle('voice:sync', (req, event) => {
+    if (event.sender !== win.webContents) return;
+    const first = !connected;
+    connected = true;
+    off = req.off;
+    sync(first);
+  });
+  handle('voice:device', (req, event) => {
+    if (event.sender !== win.webContents || req.epoch !== epoch) return;
+    capturing = req.active;
+    if (!capturing) issue('voice.mic.unavailable');
+  });
+  handle('voice:input', (req, event) => {
+    if (event.sender !== win.webContents || req.epoch !== epoch || !input) return;
+    broadcast('voice:mic', { level: Math.min(1, req.rms * 5) });
+    if (reply.playing && loadSettings().call.barge === false) return;
+    for (const frame of req.frames) input.push(frame);
+  });
+  handle('voice:output', (req, event) => {
+    if (event.sender === win.webContents) reply.meter(req.id, req.level, req.done);
+  });
+  const unsubscribe = subscribeStream(event => {
+    if (!active()) return;
+    reply.stream(event);
+    // エージェントが応答を出し終わっても、最後の音が鳴り終わるまで口を動かす。
+    if (event.type === 'end' && reply.playing) setAppState({ state: 'speaking', where: null });
+  });
+  const unwatch = onModelsReady(() => sync(true));
+  win.webContents.on('did-start-loading', () => { connected = false; sync(true); });
+  win.on('closed', () => {
+    connected = false;
+    unwatch();
+    unsubscribe();
+    resetInput();
+    clearTimeout(idle);
+    engine.close();
+  });
+  // 本体の窓を閉じた後、見えない窓だけが録音を続けないようにする。
+  const close = () => { if (!win.isDestroyed()) win.destroy(); };
+  app.once('before-quit', close);
+  setImmediate(() => getMainWindow()?.once('closed', close));
+  void loadPage(win, 'voice').catch(close);
 }

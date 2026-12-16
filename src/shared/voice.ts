@@ -1,15 +1,28 @@
 // 単位 D（声）の型と IPC。持ち主：単位 D。
 // マイク → 文字起こし → agent:send（via: 'voice'）、返事 → 読み上げ → キャラの口（voice:level）。
 
+// 音声の窓専用。epoch は停止前の音が遅れて届いたときに捨てるための番号。
+export type Playback =
+  | { type: 'seg' | 'end' | 'fail'; id: number }
+  | { type: 'chunk'; id: number; bytes: Uint8Array }
+  | { type: 'cancel' };
+
 export type VoiceInvoke = {
+  'voice:sync': { req: { off: boolean }; res: void };
+  'voice:input': { req: { epoch: number; rms: number; frames: Uint8Array[] }; res: void };
+  'voice:output': { req: { id: number; level: number; done?: boolean }; res: void };
+  'voice:device': { req: { epoch: number; active: boolean }; res: void };
   /** マイクの ON/OFF（メインの画面のマイクボタン。既定 ON） */
   'voice:setMic': { req: { on: boolean }; res: void };
   /** 読み上げを止める（話している途中で人が話しかけた・止めるを押した） */
   'voice:stopSpeaking': { req: void; res: void };
-  'voice:status': { req: void; res: { micOn: boolean; sttReady: boolean; ttsReady: boolean } };
+  'voice:status': { req: void; res: { micOn: boolean; capturing: boolean; sttReady: boolean; ttsReady: boolean } };
 };
 
 export type VoiceEvents = {
+  'voice:capture': { epoch: number; enabled: boolean; micId?: string; speakerId?: string };
+  'voice:play': Playback;
+  'voice:issue': { key: string };
   /** 再生中の音量 0〜1（キャラの setLevel） */
   'voice:level': { level: number };
   /** マイクの音量 0〜1（キャラの setMic） */
