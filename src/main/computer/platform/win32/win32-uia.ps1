@@ -16,6 +16,16 @@ public static class Memo {
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
     IntPtr h, uint msg, IntPtr wp, string text, uint flags, uint ms, out IntPtr result);
+  // The legacy Button Invoke proxy can activate the form. Deliver BN_CLICKED to its own parent.
+  [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
+    IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr result);
+  public static bool Click(IntPtr root, IntPtr button) {
+    IntPtr result, parent = GetParent(button);
+    if (parent == IntPtr.Zero || !IsChild(root,button)) return false;
+    return SendMessageTimeout(parent,0x111,(IntPtr)(GetDlgCtrlID(button)&65535),button,2,800,out result)!=IntPtr.Zero;
+  }
   public static bool Writable(IntPtr root, IntPtr edit) {
     return IsChild(root, edit) && (GetWindowLong(edit,-16) & 0x820) == 0;
   }
@@ -89,7 +99,11 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         } else { $e.GetCurrentPattern([ValuePattern]::Pattern).SetValue([string]$q.text) }
       } elseif ($q.op -eq 'click') {
         switch ($it.pattern) {
-          'Invoke' { $e.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
+          'Invoke' {
+            if ($c.NativeWindowHandle -and $c.ClassName -match '^(WindowsForms\d+\.)?Button(\.|$)' -and $c.ControlType -eq [ControlType]::Button) {
+              if (![Memo]::Click([IntPtr]([long]$q.hwnd),[IntPtr]$c.NativeWindowHandle)) { throw 'button' }
+            } else { $e.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
+          }
           'Toggle' { $e.GetCurrentPattern([TogglePattern]::Pattern).Toggle() }
           'SelectionItem' { $e.GetCurrentPattern([SelectionItemPattern]::Pattern).Select() }
           'ExpandCollapse' {

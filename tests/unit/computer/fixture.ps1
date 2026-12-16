@@ -5,6 +5,12 @@ using System;
 using System.Windows.Forms;
 using System.Drawing;
 public class TestMemo : Form {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+    protected override void WndProc(ref Message m) {
+        if (m.Msg==33) { m.Result=(IntPtr)3; return; }
+        base.WndProc(ref m);
+    }
     protected override bool ShowWithoutActivation { get { return true; } }
     protected override CreateParams CreateParams {
         get { var p = base.CreateParams; p.ExStyle |= 0x08000000; return p; }
@@ -21,7 +27,7 @@ public class TestMemo : Form {
         var secret = new TextBox { PasswordChar='*', AccessibleName="Password", Top=125, Left=120 };
         Controls.AddRange(new Control[]{input,button,disabled,secret});
         button.Click += (s,e) => { Console.WriteLine("result:" + input.Text); };
-        Shown += (s,e) => { Console.WriteLine(Handle.ToInt64()); };
+        Shown += (s,e) => { SetWindowPos(Handle,(IntPtr)1,0,0,0,0,0x13); Console.WriteLine(Handle.ToInt64()); };
         var timer = new Timer { Interval = 20000 };
         timer.Tick += (s,e) => Close();
         timer.Start();
