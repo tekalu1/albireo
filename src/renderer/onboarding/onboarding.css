@@ -213,7 +213,18 @@ body { overflow: hidden; }
 /* 色の丸は共通の .st-looks.is-lg（foundation/setup/parts.css）。選んだ輪の内側は窓の地の色 */
 .st-looks.is-lg .st-look { --sw-gap: var(--c-bg); }
 
-/* 操作の権限 */
+/* 操作の権限：既定の窓（960×640）でダウンロードの 2 行までスクロールせずに見えるように詰める */
+.flow .body:has(> #p-trust:not([hidden])) { padding-top: var(--sp-3); padding-bottom: var(--sp-2); }
+#p-trust { gap: var(--sp-3); }
+#p-trust .b-setrow, #p-trust .dl { padding-top: var(--sp-1); padding-bottom: var(--sp-1); }
+#p-trust .dl { row-gap: var(--sp-1); }
+#p-trust .lb, #p-trust .sub { line-height: var(--lh-tight); }
+#p-trust .tx { row-gap: var(--sp-0); }
+#p-trust .lab { min-height: 0; }
+/* 右に札の無い行は、空の列の隙間を文に回す（2 行目に 1 文字だけ落ちないように） */
+#p-trust .facts .b-setrow:has(> span:empty:last-child) { grid-template-columns: var(--sz-icon) minmax(0, 1fr); }
+#p-trust .facts .b-setrow > span:empty:last-child { display: none; }
+#p-trust .sub { text-wrap: pretty; }
 .facts .b-setrow, .pm { align-items: start; }
 .facts .b-setrow > .ic, .pm > .ic { padding-top: var(--sp-0); color: var(--c-ink-3); }
 .b-setrow .tx, .dl .tx { display: grid; min-width: 0; }
