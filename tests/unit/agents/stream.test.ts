@@ -202,6 +202,23 @@ it.each([
   expect(events).toEqual([]);
 });
 
+it('初回設定と一覧は実際の経路を示し、一覧を保存しても Claude Code の登録は残る', () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT, next]);
+  const display = handlers.get('agent:fireworks')!;
+  const list = handlers.get('agent:list')!;
+  expect(display()).toMatchObject({ direct: false, label: DEFAULT_AGENT.label, note: '' });
+  findClaude.mockReturnValue(undefined);
+  expect(display()).toMatchObject({
+    claudeInstalled: false, direct: true, label: 'Fireworks Ultra-fast（直接）', note: expect.stringContaining('Claude Code'),
+  });
+  expect(list()).toEqual([{ ...DEFAULT_AGENT, label: display().label }, next]);
+  handlers.get('agent:save')!(list());
+  expect(loadSettings().agents).toEqual([DEFAULT_AGENT, next]);
+  findClaude.mockReturnValue('local/claude.exe');
+  expect(list()[0].label).toBe(DEFAULT_AGENT.label);
+  expect(JSON.stringify(display())).not.toContain('local/claude.exe');
+});
+
 it.each([false, true])('Claude Code 未導入時は元の設定を保ち直結する（直結の登録 %s）', async registered => {
   findClaude.mockReturnValue(undefined);
   const profiles = registered ? [DEFAULT_AGENT, first] : [DEFAULT_AGENT];
@@ -320,15 +337,19 @@ it.each([
 });
 
 it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデルだけが拒否されたら Nexus を試し保存する', async kind => {
-  handlers.get('agent:save')!([{ ...first, kind }, next]);
+  handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind }, next]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(stream({ content: 'Hello' }));
   vi.stubGlobal('fetch', mock);
-  expect(await handlers.get('agent:test')!({ id: first.id })).toMatchObject({ ok: true });
+  expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toMatchObject({ ok: true });
   expect(mock.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body).model)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
   expect(loadSettings().agents.map(a => a.model)).toEqual([NEXUS_MODEL, next.model]);
+  const display = handlers.get('agent:fireworks')!;
+  expect(display()).toMatchObject({ direct: kind === 'openai-compatible', modelName: 'Nexus', note: '' });
   findClaude.mockReturnValue(undefined);
+  expect(display().label).toBe('Fireworks Nexus（直接）');
+  expect(handlers.get('agent:list')!()[0]).toMatchObject({ model: NEXUS_MODEL, label: display().label });
   sendTurn({ text: 'Hi', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
   expect(JSON.parse(mock.mock.calls[3][1].body).model).toBe(NEXUS_MODEL);

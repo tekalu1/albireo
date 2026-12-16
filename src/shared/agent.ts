@@ -19,7 +19,7 @@ export interface AgentProfile {
   enabled: boolean;
 }
 
-/** 既定：Fireworks の Ultra-fast（デモはずっとこれ） */
+/** 登録時の既定。画面の表示は保存したモデルと Claude Code の有無から決める。 */
 export const DEFAULT_AGENT: AgentProfile = {
   id: 'fireworks-ultrafast',
   kind: 'fireworks',
@@ -32,6 +32,23 @@ export const DEFAULT_AGENT: AgentProfile = {
 };
 
 export const NEXUS_MODEL = 'accounts/fireworks/routers/nexus';
+
+export function defaultFireworks(agents: AgentProfile[]) {
+  return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
+}
+
+/** 登録は変えず、実行する経路を表示する。モデルの再確認や言語変更の後も同じ規則を使う。 */
+export function fireworksDisplay(agent: AgentProfile, claudeInstalled: boolean, lang: 'ja' | 'en') {
+  const direct = agent.kind === 'openai-compatible' || !claudeInstalled;
+  const nexus = agent.model === NEXUS_MODEL;
+  const modelName = nexus ? 'Nexus' : agent.model.replace(/^accounts\/fireworks\/routers\//, '');
+  const provider = nexus ? 'Fireworks Nexus' : agent.model === DEFAULT_AGENT.model ? 'Fireworks Ultra-fast' : 'Fireworks';
+  const label = direct ? provider + (lang === 'ja' ? '（直接）' : ' (direct)') : 'Claude Code · ' + provider;
+  const note = claudeInstalled ? '' : lang === 'ja'
+    ? 'Claude Code がないため直接接続します。'
+    : 'Claude Code not installed. Using Fireworks directly.';
+  return { claudeInstalled, direct, provider, label, modelName, note };
+}
 
 /** 鍵が通った後、Fireworks の既定モデルだけが拒否されたら一度だけ Nexus を試す。 */
 export async function probeModel(ref: string | undefined, model: string, request: (model: string) => Promise<number>) {
@@ -66,6 +83,8 @@ export type AgentInvoke = {
   'agent:stop': { req: void; res: void };
   'agent:history': { req: void; res: ChatMessage[] };
   'agent:list': { req: void; res: AgentProfile[] };
+  /** 初回設定では登録前でも既定の経路を表示できる。実行ファイルの場所は返さない。 */
+  'agent:fireworks': { req: void; res: ReturnType<typeof fireworksDisplay> };
   /** API キーの名前 → 週の使用率（0〜100）。週の上限または使用量が不明なら null */
   'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };

@@ -1,7 +1,7 @@
 // 声・文字・コンテンツの窓で 1 本の会話を共有する。
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { DEFAULT_AGENT, type AgentInvoke, type AgentStreamEvent } from '@shared/agent';
+import { DEFAULT_AGENT, defaultFireworks, fireworksDisplay, type AgentInvoke, type AgentStreamEvent } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
@@ -46,7 +46,7 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   return { turnId };
 }
 
-async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
+async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
   if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
     // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
     const routed = routing.tiers && new Set(Object.values(routing.tiers).flat());
@@ -55,7 +55,7 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
     agents = agents.flatMap(a => {
       if (!usesClaude(a)) return [a];
       if (a.secretRef !== 'FIREWORKS_API_KEY' || direct.some(d => d.model === a.model)) return [];
-      return [{ ...a, kind: 'openai-compatible' as const }];
+      return [{ ...a, kind: 'openai-compatible' as const, label: fireworksDisplay(a, false, lang).label }];
     });
     if (!agents.some(a => a.enabled)) throw new AgentError('notInstalled');
   }
@@ -230,11 +230,24 @@ export function registerAgent(): void {
   handle('agent:send', req => sendTurn(req));
   handle('agent:stop', stop);
   handle('agent:history', readHistory);
-  handle('agent:list', () => loadSettings().agents);
+  handle('agent:fireworks', () => {
+    const { agents, lang } = loadSettings();
+    return fireworksDisplay(defaultFireworks(agents), !!findClaude(), lang);
+  });
+  handle('agent:list', () => {
+    const { agents, lang } = loadSettings();
+    const fw = defaultFireworks(agents);
+    return agents.map(a => a === fw ? { ...a, label: fireworksDisplay(a, !!findClaude(), lang).label } : a);
+  });
   handle('agent:usage', () => weeklyUsage(loadSettings().agents));
   handle('agent:save', input => {
     const agents = profiles(input);
-    const settings = saveSettings({ agents, routing: updateTiers(loadSettings(), agents) });
+    const previous = loadSettings();
+    // 一覧を並べ替えて保存するとき、この PC だけの表示名を登録名に書き戻さない。
+    const fw = defaultFireworks(agents);
+    const old = defaultFireworks(previous.agents);
+    if (fw !== DEFAULT_AGENT && fw.label === fireworksDisplay(old, !!findClaude(), previous.lang).label) fw.label = old.label;
+    const settings = saveSettings({ agents, routing: updateTiers(previous, agents) });
     discard?.();
     scheduleVoice();
     agents.forEach(retry);
