@@ -24,7 +24,7 @@ const SHINE: Partial<Record<CharacterState, Shine>> = {
 };
 const WHERE: Record<Exclude<OperatingWhere, null>, [string, string]> = {
   browser: ['globe', 'where.browser'],
-  app: ['calendar', 'where.app'],
+  app: ['window', 'where.app'],
   mouse: ['cursor', 'where.mouse'],
 };
 const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
