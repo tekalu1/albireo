@@ -178,8 +178,8 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 /* PC 操作の段：固定の行（ロックの印。並べ替えと外すは無い） */
 .st-cand.is-fixed { grid-template-columns: var(--sz-btn-sm) var(--sz-set-mk) minmax(0, 1fr); }
 .st-cand.is-fixed > .ico { justify-self: center; width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-ink-3); }
-.st-sub.st-lock { display: flex; align-items: center; gap: var(--sp-1); padding-bottom: var(--sp-2); }
-.st-sub.st-lock .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.st-sub.st-lock { display: flex; align-items: flex-start; gap: var(--sp-1); padding-bottom: var(--sp-2); line-height: var(--lh-snug); }
+.st-sub.st-lock .ico { flex: none; width: var(--sz-icon-sm); height: var(--sz-icon-sm); margin-top: var(--sp-0); }
 
 .st-cand .pct { font-variant-numeric: tabular-nums; }
 .st-cand .pct.is-over { color: var(--c-warn); }

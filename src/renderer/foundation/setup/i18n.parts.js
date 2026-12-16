@@ -32,7 +32,7 @@ window.Albireo.i18n.add({
     "pt.tier.normal": "ふつうの仕事",
     "pt.tier.heavy": "重い仕事",
     "pt.tier.pc": "PC 操作",
-    "pt.tier.pc.lock": "PC 操作はこのモデルに固定",
+    "pt.tier.pc.lock": "PC 操作は Fireworks Ultra-fast の deepseek を使います。Fireworks が使えないときは、登録したほかのエージェントのうち画像を読めるものに切り替えます。",
     "pt.stop.kbd": "Ctrl+Alt+Esc",
   },
   en: {
@@ -66,7 +66,7 @@ window.Albireo.i18n.add({
     "pt.tier.normal": "Normal work",
     "pt.tier.heavy": "Heavy work",
     "pt.tier.pc": "PC control",
-    "pt.tier.pc.lock": "PC control is fixed to this model",
+    "pt.tier.pc.lock": "PC control uses deepseek on Fireworks Ultra-fast. If Fireworks is unavailable, it switches to another agent you added that can read images.",
     "pt.stop.kbd": "Ctrl+Alt+Esc",
   },
 });
