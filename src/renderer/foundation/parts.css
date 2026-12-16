@@ -53,7 +53,7 @@ input, textarea { font: inherit; color: inherit; }
   max-width: var(--sz-tip); padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm);
   background: var(--c-pri); color: var(--c-on-pri);
   font-size: var(--fs-2); line-height: var(--lh-snug); font-weight: var(--fw-medium);
-  display: flex; align-items: center; gap: var(--sp-2); white-space: nowrap;
+  display: flex; align-items: center; gap: var(--sp-2); white-space: normal; overflow-wrap: anywhere;
 }
 .ui-tip kbd { font-family: var(--font-mono); font-size: var(--fs-1); opacity: .62; }
 

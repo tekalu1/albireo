@@ -84,8 +84,6 @@ body.is-gal .vp { display: none; }
 /* 名前は真ん中を省く：前の部分だけが縮み、拡張子は残す */
 .cw > header .ttl .nm .stem { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cw > header .ttl .nm .ext { flex: none; white-space: nowrap; }
-/* ホバーの札：長いファイル名は札の幅で折り返す（土台は 1 行のまま幅で止めるので、はみ出す） */
-.ui-tip { white-space: normal; overflow-wrap: anywhere; }
 /* ソースの表示中は、描画の道具（道具・拡大・目・件数）を隠す。表示に戻すと元どおり */
 .cw.is-src .tools-seg, .cw.is-src .one, .cw.is-src .grp { display: none; }
 .cw > header .ttl .sz { flex: none; font-size: var(--fs-1); font-weight: var(--fw-regular); color: var(--c-ink-4); font-variant-numeric: tabular-nums; }
