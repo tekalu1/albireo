@@ -108,7 +108,8 @@ try {
     return `返事: ${end.text.slice(0, 60)}`;
   });
   await f.step('返事が読み上げられる（voice:speaking が出る・実音は消音）', async () => {
-    await sleep(3000);
+    // 長い返事は最初の 1 文を合成するまで数秒かかる。30 秒まで待つ。
+    for (let t = 0; t < 30 && !(await main.evaluate(() => window.__e2e.speaking.length)); t++) await sleep(1000);
     const n = await main.evaluate(() => window.__e2e.speaking.length);
     if (!n) throw new Error('voice:speaking が来ない');
     return `${n} 件`;
