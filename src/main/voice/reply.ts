@@ -13,7 +13,8 @@ const phrases = {
 interface Output {
   play(event: Playback): void;
   error(): void;
-  speaking(text: string, done: boolean): void;
+  activity(playing: boolean): void;
+  speaking(text: string, done: boolean, wordIndex?: number): void;
   level(value: number): void;
 }
 
@@ -23,6 +24,13 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   let turn: string | undefined;
   let current = 0;
   let received = false;
+  // 文と文の短い間も同じ返事。最後の文まで停止ボタンと割り込み設定を保つ。
+  let playing = false;
+  function activity(next: boolean) {
+    if (playing === next) return;
+    playing = next;
+    output.activity(next);
+  }
   const speaker = createSpeaker({
     concurrency: 1,
     tts: {
@@ -31,10 +39,15 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       },
     },
     send: {
-      seg(id: number, text: string) { texts.set(id, text); output.play({ type: 'seg', id }); },
+      seg(id: number, text: string) { texts.set(id, text); output.play({ type: 'seg', id, text, lang: settings().lang }); },
       chunk(id: number, bytes: Uint8Array) { output.play({ type: 'chunk', id, bytes }); },
       end(id: number) { output.play({ type: 'end', id }); },
-      fail(id: number) { texts.delete(id); output.play({ type: 'fail', id }); output.error(); },
+      fail(id: number) {
+        texts.delete(id);
+        if (!texts.size) activity(false);
+        output.play({ type: 'fail', id });
+        output.error();
+      },
     },
   });
   let reader: ReturnType<typeof createReplyReader> | undefined;
@@ -50,10 +63,11 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     }
     current = 0;
     texts.clear();
+    activity(false);
   }
 
   return {
-    get playing() { return !!current; },
+    get playing() { return playing; },
     stop,
     stream(event: AgentStreamEvent) {
       if (event.type === 'start') {
@@ -74,7 +88,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         turn = undefined;
       }
     },
-    meter(id: number, level: number, done = false) {
+    meter(id: number, level: number, done = false, wordIndex?: number) {
       const text = texts.get(id);
       if (!text) return;
       if (done) {
@@ -83,11 +97,15 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         current = 0;
         output.level(0);
         output.speaking(text, true);
+        if (!texts.size) activity(false);
         return;
       }
       if (current !== id) {
         current = id;
-        output.speaking(text, false);
+        activity(true);
+        output.speaking(text, false, 0);
+      } else if (wordIndex !== undefined && wordIndex > 0) {
+        output.speaking(text, false, wordIndex);
       }
       output.level(Math.max(0, Math.min(1, level)));
     },

@@ -142,7 +142,9 @@ export class Engines {
 
   async synthesize(text: string, settings: Settings, signal: AbortSignal, onChunk: (bytes: Uint8Array) => void) {
     await this.openTts();
-    const { lang, character, call } = settings;
+    const { character, call } = settings;
+    // 英語で話しかけても、日本語で返事が来る場合がある。
+    const lang = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(text) ? 'ja' : settings.lang;
     const preset = { soft: 'F1', calm: 'M2', crisp: 'F3' }[character.voice];
     const voice = call.voiceId?.toUpperCase();
     const id = voice && /^[FM][1-5]$/.test(voice) ? voice : preset;

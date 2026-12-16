@@ -1,4 +1,5 @@
 // 非表示の通話窓。マイクと再生で同じ時計を使い、実際に鳴っている間だけ音量を測る。
+import { Albireo } from '../foundation';
 import { createCapture } from './capture.mjs';
 import { createPlayer } from './player.mjs';
 import { createSendGate } from './send-gate.mjs';
@@ -12,14 +13,26 @@ let current = 0;
 const METER_HZ = 30;
 let meter: number | undefined;
 
+// 字幕と同じ文節に分ける。合成器は語の時刻を返さないので、文の実際の長さを文字数で按分する。
+const ends = new Map<number, number[]>();
+let lastWord = 0;
 function measure() {
   if (!current) return;
   const level = Math.min(1, player.level() * 5);
-  void bridge.invoke('voice:output', { id: current, level });
+  const pos = player.position();
+  const boundaries = ends.get(current);
+  let wordIndex: number | undefined;
+  if (pos?.id === current && pos.total && boundaries) {
+    const progress = pos.elapsed / pos.total;
+    while (lastWord + 1 < boundaries.length && boundaries[lastWord] <= progress) wordIndex = ++lastWord;
+  }
+  void bridge.invoke('voice:output', { id: current, level, wordIndex });
 }
 function finish() {
   clearInterval(meter);
   if (current) void bridge.invoke('voice:output', { id: current, level: 0, done: true });
+  ends.delete(current);
+  lastWord = 0;
   current = 0;
 }
 
@@ -38,14 +51,18 @@ const player = createPlayer({
 
 bridge.on('voice:play', event => {
   switch (event.type) {
-    case 'cancel': player.cancel(); break;
-    case 'seg':
+    case 'cancel': ends.clear(); player.cancel(); break;
+    case 'seg': {
       if (context.state === 'suspended') void context.resume();
+      const words: string[] = Albireo().ui.words(event.text, event.lang);
+      let n = 0;
+      ends.set(event.id, words.map(word => (n += word.length) / event.text.length));
       player.seg(event.id);
       break;
+    }
     case 'chunk': player.chunk(event.id, event.bytes); break;
     case 'end': player.end(event.id); break;
-    case 'fail': player.fail(event.id); break;
+    case 'fail': ends.delete(event.id); player.fail(event.id); break;
   }
 });
 
@@ -80,7 +97,7 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   });
 });
 
-function sync() { void bridge.invoke('voice:sync', undefined); }
+function sync() { void bridge.invoke('voice:sync', { off }); }
 bridge.on('app:state', ({ state }) => {
   if (off === (state === 'off')) return;
   off = state === 'off';

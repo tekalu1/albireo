@@ -3,14 +3,15 @@
 
 // 音声の窓専用。epoch は停止前の音が遅れて届いたときに捨てるための番号。
 export type Playback =
-  | { type: 'seg' | 'end' | 'fail'; id: number }
+  | { type: 'seg'; id: number; text: string; lang: 'ja' | 'en' }
+  | { type: 'end' | 'fail'; id: number }
   | { type: 'chunk'; id: number; bytes: Uint8Array }
   | { type: 'cancel' };
 
 export type VoiceInvoke = {
-  'voice:sync': { req: void; res: void };
+  'voice:sync': { req: { off: boolean }; res: void };
   'voice:input': { req: { epoch: number; rms: number; frames: Uint8Array[] }; res: void };
-  'voice:output': { req: { id: number; level: number; done?: boolean }; res: void };
+  'voice:output': { req: { id: number; level: number; wordIndex?: number; done?: boolean }; res: void };
   'voice:device': { req: { epoch: number; active: boolean }; res: void };
   /** マイクの ON/OFF（メインの画面のマイクボタン。既定 ON） */
   'voice:setMic': { req: { on: boolean }; res: void };

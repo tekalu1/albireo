@@ -65,7 +65,7 @@ it('割り込み後は以前の合成結果・音量・残りの返事を捨て�
     return { audioMs: 1 };
   });
   const reply = replies({ synthesize }, () => ({ lang: 'ja' }) as Settings,
-    { play, level, error: vi.fn(), speaking: vi.fn() });
+    { play, level, error: vi.fn(), speaking: vi.fn(), activity: vi.fn() });
   reply.stream({ type: 'start', turnId: 'one', agentId: 'test' });
   reply.stream({ type: 'delta', turnId: 'one', text: 'はい。次です。' });
   reply.stop();
@@ -77,4 +77,24 @@ it('割り込み後は以前の合成結果・音量・残りの返事を捨て�
   expect(synthesize).toHaveBeenCalledTimes(1);
   expect(play).toHaveBeenLastCalledWith({ type: 'cancel' });
   expect(level).not.toHaveBeenCalled();
+});
+
+it('返事の文の間は口だけ閉じて待ち、再生位置で字幕を進め、最後に待機に戻る', () => {
+  const activity = vi.fn(), speaking = vi.fn(), level = vi.fn();
+  const reply = replies({ synthesize: async () => ({ audioMs: 1000 }) }, () => ({ lang: 'ja' }) as Settings,
+    { play: vi.fn(), level, error: vi.fn(), speaking, activity });
+  reply.stream({ type: 'start', turnId: 'one', agentId: 'test' });
+  reply.stream({ type: 'delta', turnId: 'one', text: 'おはよう。いい朝ですね。' });
+  expect(reply.playing).toBe(false);
+  reply.meter(1, 0.6);
+  reply.meter(1, 0, true);
+  expect(reply.playing).toBe(true);
+  expect(level).toHaveBeenLastCalledWith(0);
+  reply.meter(2, 1.2);
+  expect(level).toHaveBeenLastCalledWith(1);
+  reply.meter(2, 0.5, false, 1);
+  expect(speaking).toHaveBeenLastCalledWith('いい朝ですね。', false, 1);
+  reply.meter(2, 0, true);
+  expect(activity.mock.calls).toEqual([[true], [false]]);
+  expect(reply.playing).toBe(false);
 });
