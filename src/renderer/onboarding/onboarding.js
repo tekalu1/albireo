@@ -9,7 +9,7 @@
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
-import { addIcons, PROV, PROFILE, PC_MODEL, modelOf, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { addIcons, PROV, PROFILE, profileOf, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -22,8 +22,13 @@ const SHOT = P.get("state") && P.get("state") !== "again";   // 画面写しの�
 
 addIcons();
 
-const ADDABLE = ["an", "or", "oa"];
-const nameOf = (p) => `${PROV[p].agent} · ${PROV[p].prov}`;
+// 足せる組は設定と同じ（AGENT_CONNS）：Claude Code＋Anthropic/OpenRouter、Codex＋OpenAI、OpenCode＋OpenRouter。
+// oc は OpenCode・OpenRouter の組（接続先とキーは or と同じ）
+const OB = { ...PROV, oc: { ...PROV.or, mk: "OC", agent: "OpenCode", short: "OpenCode" } };
+const PRO = { ...PROFILE, oc: () => profileOf("oc", "or") };
+const modelOf = (p) => connModel(p === "oc" ? "or" : p);
+const ADDABLE = ["an", "or", "oa", "oc"];
+const nameOf = (p) => `${OB[p].agent} · ${OB[p].prov}`;
 
 // ---------- 要素 ----------
 const ob = $("ob"), side = $("side"), flow = $("flow"), body = $("body"), live = $("live");
@@ -187,9 +192,9 @@ function renderFoot() {
 function renderForm(root, F, p) {
   const inp = root.querySelector("input"), go = root.querySelector(".go"), keyf = root.querySelector(".keyf");
   const checks = root.querySelector(".checks"), err = root.querySelector(".err");
-  root.querySelector(".kl").textContent = f("ob.key.label", { prov: PROV[p].prov });
-  const mk = root.querySelector(".lnk"); mk.href = PROV[p].url;
-  inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: PROV[p].prov }));
+  root.querySelector(".kl").textContent = f("ob.key.label", { prov: OB[p].prov });
+  const mk = root.querySelector(".lnk"); mk.href = OB[p].url;
+  inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: OB[p].prov }));
   const busy = F.st === "verifying";
   inp.readOnly = busy;
   go.querySelector(".gl").textContent = t(F.st === "failed" ? "pt.key.retry" : "pt.key.test");
@@ -208,7 +213,7 @@ function renderForm(root, F, p) {
   const failed = F.st === "failed";
   err.hidden = !failed;
   keyf.toggleAttribute("data-bad", failed && (F.fail === "key"));
-  if (failed) err.querySelector(".et").textContent = F.fail === "model" ? f("ob.err.model", { model: modelOf(p) }) : F.fail === "net" ? f("ob.err.net", { prov: PROV[p].prov }) : F.fail === "gone" ? t("ob.err.gone") : t("ob.err.key");
+  if (failed) err.querySelector(".et").textContent = F.fail === "model" ? f("ob.err.model", { model: modelOf(p) }) : F.fail === "net" ? f("ob.err.net", { prov: OB[p].prov }) : F.fail === "gone" ? t("ob.err.gone") : t("ob.err.key");
 }
 // 状態の行は設定と同じ部品（✓ つながっています 0.38 秒 · ••••••••Q7k2）
 function statusLine(el, p) { el.innerHTML = stl({ st: "ok", ms: S.ms[p], tail: S.hint[p] }); }
@@ -230,7 +235,7 @@ function renderAgents() {
   S.agents.filter((p) => p !== "fw").forEach((p) => {
     let r = agentsEl.querySelector(`.ag[data-p="${p}"]`);
     if (!r) {
-      r = html(`<div class="ag" data-p="${p}"><span class="st-mk" aria-hidden="true">${PROV[p].mk}</span><span class="tx"><span class="nm"></span><span class="md"></span></span>
+      r = html(`<div class="ag" data-p="${p}"><span class="st-mk" aria-hidden="true">${OB[p].mk}</span><span class="tx"><span class="nm"></span><span class="md"></span></span>
         <span class="act"><button class="ui-btn" type="button" data-size="sm" data-icon="close" data-tip></button></span><div class="ag-st"></div></div>`);
       agentsEl.append(r);
       r.querySelector(".act button").addEventListener("click", () => removeAgent(p));
@@ -255,13 +260,13 @@ function renderAdd() {
     b.disabled = used; b.setAttribute("aria-disabled", String(used));
   });
   const p = S.add.p;
-  $("pv-mk").textContent = PROV[p].mk; $("pv-nm").textContent = nameOf(p); $("pv-md").textContent = modelOf(p);
+  $("pv-mk").textContent = OB[p].mk; $("pv-nm").textContent = nameOf(p); $("pv-md").textContent = modelOf(p);
   renderForm($("kf1"), S.add, p);
 }
-function openAdd(instant = false) {
+function openAdd(instant = false, want) {
   const left = ADDABLE.filter((x) => !S.agents.includes(x));
   if (!left.length) return;
-  S.add = { open: true, p: left[0], ...form() }; $("key1").value = "";
+  S.add = { open: true, p: left.includes(want) ? want : left[0], ...form() }; $("key1").value = "";
   addrow.hidden = true;
   renderAdd(); provSeg.pick(S.add.p, true);
   if (!instant) { ui.show(addp, { y: ui.num("--sz-rise") }); ui.sfx("tick"); requestAnimationFrame(() => $("key1").focus({ preventScroll: true })); }
@@ -288,7 +293,7 @@ function renderRoute(stagger = false) {
   if (key === routeKey) return; routeKey = key;
   const tiers = $("tiers");
   const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
-  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${PROV[p].short}</span>`).join(arrow)}</dd></div>`).join("")
+  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${OB[p].short}</span>`).join(arrow)}</dd></div>`).join("")
     + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip mono">${PC_MODEL}</span></dd></div>`;
   ui.mount(tiers);
   if (stagger || was) {
@@ -301,13 +306,13 @@ function renderRoute(stagger = false) {
 async function saveAgents() {
   if (SHOT || !S.settings) return;
   const have = S.settings.agents || [];
-  const ids = new Set(S.agents.map((p) => PROFILE[p]().id));
-  const known = new Set(Object.values(PROFILE).map((mk) => mk().id));
+  const ids = new Set(S.agents.map((p) => PRO[p]().id));
+  const known = new Set(Object.values(PRO).map((mk) => mk().id));
   // オンボーディングで扱わない組（設定の画面で足したもの）はそのまま残す
   const others = have.filter((a) => !known.has(a.id));
   const keep = S.again ? have.filter((a) => known.has(a.id) && !ids.has(a.id)) : [];
-  const agents = [...S.agents.map((p) => have.find((a) => a.id === PROFILE[p]().id) || PROFILE[p]()), ...keep, ...others];
-  const idOf = (p) => PROFILE[p]().id;
+  const agents = [...S.agents.map((p) => have.find((a) => a.id === PRO[p]().id) || PRO[p]()), ...keep, ...others];
+  const idOf = (p) => PRO[p]().id;
   const tiers = { light: order("light").map(idOf), normal: order("normal").map(idOf), heavy: order("heavy").map(idOf) };
   try { S.settings = await api.invoke("settings:set", S.again ? { agents } : { agents, routing: { ...S.settings.routing, tiers } }); } catch { /* 保存できなくても手順は進める */ }
 }
@@ -323,14 +328,14 @@ async function verify(which) {
   const rr = () => (which === 0 ? renderAgents() : renderAdd(), renderFoot());
   rr(); live.textContent = t("pt.testing");
   if (which === 0 && S.woke === false) ch.setState("thinking");
-  const name = PROV[p].secret;
+  const name = OB[p].secret;
   const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
   if (!alive()) return;
   if (!r1.ok) return failed(F, r1.error || "net", ["bad", null], root, rr);
   F.chk = ["ok", "run"]; rr();
   let ms = r1.ms;
-  if (PROV[p].test) {
-    const r2 = await api.invoke("secrets:test", { name, value, model: PROV[p].test }).catch(() => ({ ok: false, error: "net" }));
+  if (OB[p].test) {
+    const r2 = await api.invoke("secrets:test", { name, value, model: OB[p].test }).catch(() => ({ ok: false, error: "net" }));
     if (!alive()) return;
     if (!r2.ok) return failed(F, r2.error || "net", r2.error === "key" ? ["bad", null] : ["ok", "bad"], root, rr);
     ms = r2.ms;
@@ -628,7 +633,7 @@ function preset(v) {
     if (["done", "more", "routed"].includes(sub)) { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
     if (sub === "routed") { S.agents = ["fw", "an"]; S.hint.an = "m4Xa"; S.ms.an = 610; sayNow(t("ob.say.route")); }
     go("agent", { instant: true }); renderChar(); renderAgents();
-    if (sub === "more") openAdd(true);
+    if (sub === "more") openAdd(true, P.get("p"));
     startDl(); return;
   }
   connectFirst(); S.seen = new Set(ORDER);

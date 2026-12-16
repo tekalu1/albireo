@@ -24,6 +24,7 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-12-done', page: 'onboarding', query: { state: 'done' } },
   { name: 'ob-13-again', page: 'onboarding', query: { state: 'again' } },
   { name: 'ob-14-narrow', page: 'onboarding', query: { state: 'agent-routed' }, width: 720, height: 600 },
+  { name: 'ob-15-agent-more-opencode', page: 'onboarding', query: { state: 'agent-more', p: 'oc' } },
 ];
 
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
