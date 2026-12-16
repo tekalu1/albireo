@@ -33,6 +33,9 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-15-agent-more-opencode', page: 'onboarding', query: { state: 'agent-more', p: 'oc' } },
   { name: 'ob-16-agent-more-saved', page: 'onboarding', query: { state: 'agent-more', p: 'oc', with: 'or' }, js: BOTTOM('body') },
   { name: 'ob-17-hello-prefs', page: 'onboarding', query: { state: 'hello' }, wait: 4500, js: PREFS },
+  // 所見 1：Fireworks のアカウント停止（412）。キーは保存して「停止中」で残し、ほかの組を足して先へ進む
+  { name: 'ob-18-agent-stopped', page: 'onboarding', query: { state: 'agent-stopped', fail: 'billing' } },
+  { name: 'ob-19-agent-stopped-added', page: 'onboarding', query: { state: 'agent-stopped', fail: 'billing', with: 'or' }, js: BOTTOM('body') },
 ];
 
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */

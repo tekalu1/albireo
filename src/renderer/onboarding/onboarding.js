@@ -9,8 +9,8 @@
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
-import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, esc, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
-import { defaultFireworks, fireworksDisplay } from "@shared/agent";
+import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, esc, mask, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { defaultFireworks, fireworksDisplay, fireworksIssue } from "@shared/agent";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -181,7 +181,10 @@ function startDl(only) {
 }
 
 // ---------- 足もと ----------
-const connected = () => S.agents.includes("fw") && S.first.st === "done";
+// 先へ進めるのは、つながった組が 1 つ以上あるとき（最初の Fireworks でなくてよい。所見 1）
+const fwOn = () => S.agents.includes("fw") && S.first.st === "done";
+const fwStopped = () => S.agents.includes("fw") && S.first.st === "stopped";
+const connected = () => fwOn() || S.agents.some((p) => p !== "fw");
 function setDis(b, dis) { b.setAttribute("aria-disabled", String(dis)); }
 function renderFoot() {
   back.hidden = S.again || S.step === "agent";
@@ -241,12 +244,14 @@ function renderAgents() {
   $("ag0-route").textContent = note;
   $("ag0-route").hidden = !note;
   $("agent-h").textContent = t(S.again ? "ob.again.h" : "ob.agent.h");
-  const ok = connected();
-  $("ag0-st").hidden = !(ok || (S.again && S.first.st !== "done"));
+  const ok = fwOn(), stopped = fwStopped();
+  $("ag0-st").hidden = !(ok || stopped || (S.again && S.first.st !== "done"));
   if (ok) statusLine($("ag0-st"), "fw");
+  // キーは正しいがアカウントが止まっている：キーは保存済み。理由と直し方の 1 行を出し、戻れば自動で使う
+  else if (stopped) $("ag0-st").innerHTML = `<span class="st-stl">${stat("danger", t("ob.stop"))}${S.hint.fw ? `<span class="sep" aria-hidden="true">·</span>${mask(S.hint.fw)}` : ""}</span><p class="ag-why">${esc(t("ob.stop." + (S.first.issue || "billing")))}</p>`;
   else if (S.again) $("ag0-st").innerHTML = `<span class="st-stl">${stat("danger", t("ob.err.gone"))}</span>`;
-  $("rekey").hidden = !ok || S.again;
-  $("kf0").hidden = ok;
+  $("rekey").hidden = !(ok || stopped) || S.again;
+  $("kf0").hidden = ok || stopped;
   renderForm($("kf0"), S.first, "fw");
   // 足したエージェントの行
   agentsEl.querySelectorAll(".ag[data-p]").forEach((r) => { if (!S.agents.includes(r.dataset.p)) r.remove(); });
@@ -265,7 +270,8 @@ function renderAgents() {
     statusLine(r.querySelector(".ag-st"), p);
   });
   const left = ADDABLE.filter((p) => !S.agents.includes(p));
-  addrow.hidden = !ok || S.again || S.add.open || !left.length;
+  // 最初の組が通らなくても、ほかの組を足せる（確かめている間と、まだ何も試していない間は出さない）
+  addrow.hidden = S.again || S.add.open || !left.length || !(ok || stopped || S.first.st === "failed" || S.agents.length);
   renderAdd();
   renderRoute();
   renderFoot();
@@ -301,18 +307,30 @@ function removeAgent(p) {
 }
 
 // 振り分け：段ごとに左から試す。軽い・ふつうは速い Fireworks を先に、重いは足したものを先に。PC 操作は固定
-function order(tier) { const o = S.agents.filter((p) => p !== "fw"); return tier === "heavy" ? [...o, "fw"] : ["fw", ...o]; }
+// 止まっている Fireworks も段に残す（使えない間は飛ばし、アカウントが戻れば自動で使う）
+function order(tier) {
+  const o = S.agents.filter((p) => p !== "fw");
+  if (!S.agents.includes("fw")) return o;
+  return tier === "heavy" ? [...o, "fw"] : ["fw", ...o];
+}
+// 先頭の印（.first）は最初に使える組に付ける。止まっている組は「停止中」の印付き
+function chips(list) {
+  const off = (p) => p === "fw" && fwStopped();
+  const first = list.find((p) => !off(p));
+  return list.map((p) => off(p)
+    ? `<span class="chip off">${OB[p].short}<span class="cs">${esc(t("ob.stop"))}</span></span>`
+    : `<span class="chip${p === first ? " first" : ""}">${OB[p].short}</span>`).join(`<span class="to">${ui.icon("chev-r", "sm")}</span>`);
+}
 let routeKey = "";
 function renderRoute(stagger = false) {
   const show = S.agents.length >= 2 && !S.again;
-  const key = S.agents.join(",") + A.i18n.lang + fw().modelName;
+  const key = S.agents.join(",") + S.first.st + A.i18n.lang + fw().modelName;
   if (!show) { route.hidden = true; routeKey = ""; return; }
   const was = route.hidden; route.hidden = false;
   if (key === routeKey) return; routeKey = key;
   const tiers = $("tiers");
-  const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
-  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${OB[p].short}</span>`).join(arrow)}</dd></div>`).join("")
-    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip">${esc(fw().provider)}</span><span class="mdl">${esc(fw().modelName)}</span></dd></div>`;
+  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${chips(order(k))}</dd></div>`).join("")
+    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip${fwStopped() ? " off" : ""}">${esc(fw().provider)}${fwStopped() ? `<span class="cs">${esc(t("ob.stop"))}</span>` : ""}</span><span class="mdl">${esc(fw().modelName)}</span></dd></div>`;
   ui.mount(tiers);
   if (stagger || was) {
     const rows = [...tiers.children];
@@ -348,15 +366,31 @@ async function verify(which) {
   rr(); live.textContent = t("pt.testing");
   if (which === 0 && S.woke === false) ch.setState("thinking");
   const name = OB[p].secret;
+  // Fireworks のアカウントが止まっている（402・403・412）：キーは正しいので保存し、組を「停止中」で残す。
+  // キーそのものが違うとき（401 など）は今までどおり保存しない
+  const stoppedOr = async (r, chk) => {
+    const issue = fireworksIssue(name, Number(r.detail?.match(/HTTP (\d+)$/)?.[1]));
+    if (!issue || r.error === "key") return failed(F, r.error || "net", chk, root, rr);
+    try { if (!saved) await api.invoke("secrets:set", { name, value }); } catch { return failed(F, "net", chk, root, rr); }
+    if (!alive()) return;
+    const tail = saved ? savedTail(p) : value.length >= 8 ? value.slice(-4) : "";
+    S.saved[name] = tail; S.hint[p] = tail; inp.value = "";
+    F.st = "stopped"; F.issue = issue; F.chk = [null, null];
+    if (!S.agents.includes("fw")) S.agents.unshift("fw");
+    saveAgents(); rr();
+    if (!S.woke) ch.setState("off");
+    ui.sfx("off");
+    live.textContent = t("ob.stop." + issue);
+  };
   const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
   if (!alive()) return;
-  if (!r1.ok) return failed(F, r1.error || "net", ["bad", null], root, rr);
+  if (!r1.ok) return stoppedOr(r1, ["bad", null]);
   F.chk = ["ok", "run"]; rr();
   let ms = r1.ms;
   if (OB[p].test) {
     const r2 = await api.invoke("secrets:test", { name, value, model: OB[p].test }).catch(() => ({ ok: false, error: "net" }));
     if (!alive()) return;
-    if (!r2.ok) return failed(F, r2.error || "net", r2.error === "key" ? ["bad", null] : ["ok", "bad"], root, rr);
+    if (!r2.ok) return stoppedOr(r2, r2.error === "key" ? ["bad", null] : ["ok", "bad"]);
     ms = r2.ms;
   }
   F.chk = ["ok", "ok"]; rr();
@@ -404,7 +438,11 @@ function onAdded(p) {
   live.textContent = f("ob.added", { name: nameOf(p) });
   ui.hide(addp); ui.sfx("done");
   renderAgents(); renderRoute(true);
-  if (second) say(t("ob.say.route"));
+  // どの組でも、最初につながった瞬間にキャラが目を覚ます（Fireworks が止まっていても）
+  if (!S.woke) {
+    S.woke = true; ch.setState("on"); ui.sfx("on"); ui.bulge(charEl, 1.06);
+    say(f("ob.say.wake", { name: S.name }));
+  } else if (second) say(t("ob.say.route"));
 }
 async function pasteInto(inp) {
   try { const v = (await navigator.clipboard.readText()).trim(); if (v) inp.value = v; } catch { /* 読めなければ欄に焦点だけ */ }
@@ -658,6 +696,12 @@ function preset(v) {
   if (main === "done") { connectFirst(); S.seen = new Set(ORDER); go("trust", { instant: true }); renderChar(); finish(true); return; }
   if (main === "agent") {
     if (sub === "failed") { $("key0").value = "fw_" + "x".repeat(28) + "Q7k2"; S.first.st = "failed"; S.first.fail = P.get("fail") || "key"; S.first.chk = S.first.fail === "model" ? ["ok", "bad"] : ["bad", null]; }
+    // stopped：Fireworks のアカウントが止まっている（fail=billing|payment|plan）。with=or で足した後
+    if (sub === "stopped") {
+      S.agents = ["fw"]; S.first.st = "stopped"; S.first.issue = P.get("fail") || "billing"; S.hint.fw = "Q7k2";
+      const w = P.get("with");
+      if (OB[w]) { S.agents.push(w); S.hint[w] = "9dLe"; S.ms[w] = 540; S.woke = true; ch.setState("on"); sayNow(f("ob.say.wake", { name: S.name })); }
+    }
     if (["done", "more", "routed"].includes(sub)) { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
     if (sub === "routed") { S.agents = ["fw", "an"]; S.hint.an = "m4Xa"; S.ms.an = 610; sayNow(t("ob.say.route")); }
     go("agent", { instant: true }); renderChar(); renderAgents();

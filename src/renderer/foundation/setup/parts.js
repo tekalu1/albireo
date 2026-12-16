@@ -3,7 +3,7 @@
 // - 2 文字の印・状態の一言・伏せたキー・状態の行（✓ つながっています 0.38 秒 · ••••••••Q7k2）・使用率の棒・見た目の色の丸
 // - アイコン（alert・trash・edit・spin・grip・gauge・paste・external・download）は土台の parts.js の束に上げた
 // 見た目は parts.css、言葉は i18n.parts.js（pt.*）。
-import { DEFAULT_AGENT } from "@shared/agent";
+import { DEFAULT_AGENT, fireworksIssue } from "@shared/agent";
 
 const A = () => window.Albireo;
 const t = (k) => A().i18n.t(k);
@@ -104,13 +104,20 @@ export const spin = (svg) => { const ui = A().ui; return svg && !ui.reduce ? ui.
 export async function verifyKey(c, value, onStage = () => {}) {
   const api = window.albireo, name = PROV[c].secret;
   onStage(0);
+  // Fireworks のアカウントが止まっている（402・403・412）：キーは正しいので保存し、issue を付けて返す（所見 1）
+  const stopped = async (r, stage) => {
+    const issue = fireworksIssue(name, Number(r.detail?.match(/HTTP (\d+)$/)?.[1]));
+    if (!issue || r.error === "key") return { ok: false, error: r.error || "net", stage };
+    try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "net", stage }; }
+    return { ok: false, error: r.error || "net", stage, issue, tail: value.length >= 8 ? value.slice(-4) : "" };
+  };
   const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
-  if (!r1.ok) return { ok: false, error: r1.error || "net", stage: 0 };
+  if (!r1.ok) return stopped(r1, 0);
   let ms = r1.ms;
   if (PROV[c].test) {
     onStage(1);
     const r2 = await api.invoke("secrets:test", { name, value, model: PROV[c].test }).catch(() => ({ ok: false, error: "net" }));
-    if (!r2.ok) return { ok: false, error: r2.error || "net", stage: r2.error === "key" ? 0 : 1 };
+    if (!r2.ok) return stopped(r2, r2.error === "key" ? 0 : 1);
     ms = r2.ms;
   }
   try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "net", stage: 1 }; }

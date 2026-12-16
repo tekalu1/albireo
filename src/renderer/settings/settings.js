@@ -571,6 +571,14 @@ async function saveKey(id, inp) {
   if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: 470, tail: value.slice(-4) }; }
   else r = await verifyKey(id, value);
   inp.value = "";
+  // キーは正しいが Fireworks のアカウントが止まっている：キーは保存済み。「利用停止中」で残し、戻れば自動で使う
+  if (!r.ok && r.issue) {
+    Object.assign(k, { st: "failed", tail: r.tail, ms: null, accountIssue: r.issue });
+    S.keyForm = null; S.keyErr = null;
+    cheer(keyChanged(id, '[data-act="test"]'), false);
+    say(t("st.err." + r.issue));
+    return;
+  }
   if (!r.ok) {
     Object.assign(k, prev);
     S.keyErr = { c: id, error: r.error };

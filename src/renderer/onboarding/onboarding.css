@@ -137,6 +137,7 @@ body { overflow: hidden; }
 .ag .md { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ag .act { display: flex; align-items: center; gap: var(--sp-1); }
 .ag > .ag-st, .ag > .kf { grid-column: 2 / -1; min-width: 0; }
+.ag-why { margin: var(--sp-1) 0 0; font-size: var(--fs-2); color: var(--c-ink-2); }
 
 /* 鍵の欄 */
 .kf { display: grid; gap: var(--sp-2); min-width: 0; }
@@ -208,6 +209,9 @@ body { overflow: hidden; }
   background: var(--c-btn); color: var(--c-ink-3); font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap;
 }
 .chip.first { background: var(--c-pri); color: var(--c-on-pri); }
+/* 止まっている組（Fireworks のアカウント停止）：段に残し、「停止中」の印を付ける */
+.chip.off { gap: var(--sp-1); color: var(--c-ink-4); }
+.chip .cs { color: var(--c-danger); font-size: var(--fs-1); }
 /* PC 操作：設定と同じく、読める名前の下に等幅のモデル名 */
 .tier.pc dd { flex-direction: column; align-items: flex-start; }
 .tier .mdl { min-width: 0; padding-left: var(--sp-1); font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
