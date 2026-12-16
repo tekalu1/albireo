@@ -95,10 +95,10 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
   return { text, calls };
 }
 
-export async function runOpenAI(turn: Turn, mode: 'chat' | 'computer' = 'chat'): Promise<void> {
+export async function runOpenAI(turn: Turn, computerResult?: (name: string, content: string) => string | undefined) {
   const forDesktop = () => pcModel(turn.signal,
     error => error instanceof AgentError && (error.reason === 'net' || error.reason === 'model'), turn.profile.model);
-  let infer = mode === 'computer' ? forDesktop() : undefined;
+  let infer = computerResult ? forDesktop() : undefined;
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
     ...turn.history.map(({ role, text }, index) => ({
@@ -131,6 +131,8 @@ export async function runOpenAI(turn: Turn, mode: 'chat' | 'computer' = 'chat'):
         images.push(`data:${part.mime};base64,${part.base64}`);
         return 'image ' + images.length;
       }).join('\n');
+      const result = computerResult?.(call.function.name, content);
+      if (result !== undefined) return result;
       messages.push({ role: 'tool', tool_call_id: call.id, content });
     }
     // Chat Completions は tool の画像を受け取らない。全呼び出しに応答してから画像を渡す。

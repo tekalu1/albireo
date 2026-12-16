@@ -168,6 +168,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
           'Invoke' {
             if ($c.NativeWindowHandle -and $c.ClassName -match '^(WindowsForms\d+\.)?Button(\.|$)' -and $c.ControlType -eq [ControlType]::Button) {
               if (![Memo]::Click([IntPtr]([long]$q.hwnd),[IntPtr]$c.NativeWindowHandle)) { throw 'button' }
+              $reply.delivered = $true
             } else { $e.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
           }
           'Toggle' { $e.GetCurrentPattern([TogglePattern]::Pattern).Toggle() }

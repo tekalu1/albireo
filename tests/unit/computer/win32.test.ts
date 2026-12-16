@@ -37,7 +37,7 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       expect(await windowsDesktop.act(win, items[2], signal, '題')).toMatchObject({matched:true});
       expect(api.foreground()).not.toBe(hwnd);
       const titled = performance.now();
-      await windowsDesktop.act(win, items[1], signal);
+      expect(await windowsDesktop.act(win, items[1], signal)).toMatchObject({delivered:true});
       console.info('UIA ms', { list: listed-start, fill: filled-listed, title:titled-filled, invoke: performance.now()-titled });
       expect((await lines.next()).value).toBe('result:題|テスト用のメモ');
       const after = await windowsDesktop.elements(win, signal);

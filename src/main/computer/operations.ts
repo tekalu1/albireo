@@ -81,6 +81,7 @@ export class Apps {
     signal.throwIfAborted();
     mark(item);
     const result = await this.desktop.act(win, item, signal, text);
+    if (result.delivered) return 'ok: verified click delivered';
     if (result.matched === false) return 'computer.inputUnverified';
     if (result.matched) return 'ok: verified input matches exactly';
     if (result.menu) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
