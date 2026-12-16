@@ -48,12 +48,32 @@ it('途中の字幕を出す。言葉の切れ目を待って一度だけ確定�
   await speak();
   expect(transcript).toHaveBeenCalledWith('こんにちは。', false);
   expect(start).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(750);
   expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true);
   await speak();
   mic.close();
   await vi.advanceTimersByTimeAsync(2000);
   expect(transcript.mock.calls.filter(([, final]) => final)).toHaveLength(1);
+});
+
+it('1秒の間を挟む3文は句点が付いても一度だけ送る。待つのは最後の声から約1.35秒', async () => {
+  vi.useFakeTimers();
+  const transcript = vi.fn();
+  let text = '';
+  const mic = listen({ transcribe: async () => ({ text, model: 'cohere-transcribe-2.0' as const, tookMs: 5 }) }, 'ja',
+    { transcript, start: vi.fn(), discard: vi.fn(), error: vi.fn() });
+  for (text of ['りんごが7個あります。', 'あと3個買うと全部で何個ですか？', '数字だけで答えてください。']) {
+    for (let i = 0; i < 14; i++) {
+      mic.push(new Uint8Array(3200).fill(i < 4 ? 20 : 0));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
+  }
+  await vi.advanceTimersByTimeAsync(300);
+  expect(transcript.mock.calls.filter(([, final]) => final)).toEqual([
+    ['りんごが7個あります。あと3個買うと全部で何個ですか？数字だけで答えてください。', true],
+  ]);
+  mic.close();
 });
 
 it('割り込み後は以前の合成結果・音量・残りの返事を捨てる', async () => {

@@ -1,25 +1,22 @@
 // Pleiad web/voice/turn-hold.mjs（Apache-2.0）から Albireo 用に移植。
 // まとめ待ち（通話モード。承認済み 2026-10-07。docs/specs/web.md）。純粋な状態（DOM・タイマーを持たない。時刻は呼ぶ側が渡す）。
 //
-// ホストは声を短く区切り（約 0.7 秒の無音ごと）、区切るたびに確定の文字を返す。それをそのまま 1 通ずつ送ると、言いよどみ（「で、あのー、」「あ、なんか、」）が何通にも分かれる。
-// ここでは確定を溜めて 1 つの文にし、最後の声から待ち時間（既定 1.2 秒）のあいだ声が戻らず、ホストの確定も出そろったら 1 通として送る。
+// ホストは声を短く区切り（約 0.5 秒の無音ごと）、区切るたびに確定の文字を返す。それをそのまま 1 通ずつ送ると、言いよどみ（「で、あのー、」「あ、なんか、」）が何通にも分かれる。
+// ここでは確定を溜めて 1 つの文にし、最後の声から待ち時間（既定 1.35 秒）のあいだ声が戻らず、ホストの確定も出そろったら 1 通として送る。
 //   声が戻る       待ち時間は最後の声から数え直す（話が続く間は送らない）
 //   確定の待ち     ホストが「まだ文字が出そろっていない」（busy）間は、待ち時間が過ぎても送らない。確定が出たら送る（返事の始まりは、待ち時間と確定の遅い方）
-//   末尾の規則     文が「、」・つなぎ語・助詞で終わっていれば長めに、文末（。・？・〜です・〜して）なら短めに待つ
+//   末尾の規則     文が「、」・つなぎ語・助詞で終わっていれば長めに待つ
 //   言いよどみだけ 「えーと」「あのー」だけの文は送らず、長めに待って、それでも次が無ければ捨てる
-// 区切り（待ち時間）は製品で決めた値（core/voice/settings.mjs の TURN_HOLD_MS。ready の turnHoldMs）。
+// 語尾や次の語頭が小さいと、1 秒の間が音量判定では約 1.3 秒になる。自動で付く句点でも短縮しない。
 export const VOICING_GAP_MS = 350;      // 最後の声からこれだけは「いま話している」（残りの線を満たしたままにする）
 const BUSY_MAX_MS = 20_000;             // ホストの busy が閉じないまま（応答が詰まった）この長さを超えたら、出ている確定だけで送る
 const MIN_HOLD_MS = 500;
 const MAX_HOLD_MS = 3200;
 const LONG_FACTOR = 1.5;
-const SHORT_FACTOR = 0.65;
 const FILLER_FACTOR = 2;
 
 /** 末尾が「まだ続きそう」: 読点・つなぎ語・助詞・言いよどみ */
 const OPEN_END = /(?:[、，,…ー〜]|えーと|えーっと|えっと|ええと|あのー?|その|なんか|まあ|まぁ|で|けど|けれど|けれども|が|から|ので|のに|って|とか|それで|あと|でも|を|は|に|も|と|um|uh|and|but|so|because|then)$/i;
-/** 末尾が文末 */
-const CLOSED_END = /(?:[。．.！!？?]|して|ください|下さい|です|ます|でした|ました|ですか|ますか|だよ|だね|かな|お願い|おねがい)$/i;
 /** 言いよどみだけの文（語の並び）。区切り・空白・記号は読み飛ばす */
 const FILLER_WORD = /^(?:えーと|えーっと|えっと|ええと|えー|あのー?|あー|あぁ|うーん|んー|そのー?|まあ|まぁ|なんか|um+|uh+|er+|erm|hmm+|ah+)$/i;
 const SEPARATORS = /[\s、。，．,.!?！？…~\-]+/u;
@@ -39,7 +36,6 @@ export function holdFor(text, baseMs) {
   if (!t) factor = 1;
   else if (isFillerOnly(t)) factor = FILLER_FACTOR;
   else if (OPEN_END.test(t)) factor = LONG_FACTOR;
-  else if (CLOSED_END.test(t)) factor = SHORT_FACTOR;
   return Math.round(Math.min(MAX_HOLD_MS, Math.max(MIN_HOLD_MS, baseMs * factor)));
 }
 
@@ -58,7 +54,7 @@ export function joinText(a, b) {
  * @param {number} [o.holdMs]  待ち時間の基準（製品で決めた区切り）
  * @param {(a: string, b: string) => string} [o.join]
  */
-export function createTurnHold({ holdMs = 1200, join = joinText } = {}) {
+export function createTurnHold({ holdMs = 1350, join = joinText } = {}) {
   let base = holdMs;
   const entries = new Map();            // utt -> { text, final }
   let lastVoiceAt = -Infinity;          // クライアントが最後に声を聞いた時刻
