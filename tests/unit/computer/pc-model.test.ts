@@ -21,7 +21,8 @@ function desktop(model = DEFAULT_AGENT.model) {
     { name:'computer_elements', description:'一覧', inputSchema:{}, run:vi.fn() },
   ], 85, run);
   const controller = new AbortController();
-  const invoke = () => use.run({task:'押して'}, {turnId:'test',signal:controller.signal,setWhere:vi.fn()});
+  const invoke = (turnId = 'test', input: object = {task:'押して'}) =>
+    use.run(input, {turnId,signal:controller.signal,setWhere:vi.fn()});
   return { run, controller, invoke };
 }
 
@@ -63,6 +64,24 @@ test('アプリが押下を受け取ったら結果をすぐ返し、同じ回�
   expect(await invoke()).toContain('押下通知を受け取った');
   expect(run).toHaveBeenCalledExactlyOnceWith('computer_click',{n:1});
   expect(fetch).toHaveBeenCalledOnce();
+});
+
+test('確認のための再依頼は直前の結果を返す。途中の手と利用者の次の依頼では新たに操作できる', async () => {
+  const {run, invoke} = desktop();
+  run.mockResolvedValue([{type:'text', text:'ok: verified click delivered'}]);
+  const fetch = vi.fn(async () => stream({tool_calls:[
+    {index:0,id:'one',function:{name:'computer_click',arguments:'{"n":1}'}},
+  ]}));
+  vi.stubGlobal('fetch',fetch);
+  const first = invoke('test',{task:'先に押して',more:true});
+  expect(await invoke()).toContain('実行中');
+  expect(await first).toContain('押下通知');
+  expect(await invoke()).toContain('押下通知');
+  expect(await invoke('test',{task:'確認して',more:true})).toContain('操作済み');
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(await invoke('next')).toContain('押下通知');
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(run).toHaveBeenCalledTimes(3);
 });
 
 test('利用者の停止を時間切れとして再試行しない', async () => {

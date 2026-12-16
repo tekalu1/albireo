@@ -27,15 +27,28 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
   if (profile.secretRef === pc.secretRef && profile.model === NEXUS_MODEL) pc.model = NEXUS_MODEL;
   if (!desktop.length || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
   const other = tools.filter(t => !t.name.startsWith('computer_'));
+  // 会話側が確認のため再び呼んでも、入力済みの欄を書き換えたり、メニューを閉じたりしない。
+  let completed: { turnId: string; receipt: string } | undefined;
+  let busy = false;
   other.push({
     name: 'computer_use',
-    description: 'デスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認のために分けて呼ばず、確認済みの操作は繰り返しません。複数の操作は1手ずつ依頼します。Web には browser_* を使います。',
-    inputSchema: { type: 'object', properties: { task: { type: 'string' } }, required: ['task'] },
+    description: 'デスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま報告します。複数の操作は1手ずつ順番に依頼します。Web には browser_* を使います。',
+    inputSchema: {
+      type: 'object', required: ['task'],
+      properties: {
+        task: { type: 'string' },
+        more: { type: 'boolean', description: '利用者の依頼に次の別の操作が残っている途中の手だけ true。結果確認は含めません。' },
+      },
+    },
     async run(input, { turnId, signal }) {
       if (!input || typeof input !== 'object' || !('task' in input) || typeof input.task !== 'string') return 'Missing task';
+      signal.throwIfAborted();
+      if (completed?.turnId === turnId) return 'この依頼は操作済みです。再操作せず結果を報告してください。' + completed.receipt;
+      if (busy) return '前の操作が実行中です。結果を待ってください。';
       const status = availability(pc);
       if ((status.usage ?? 0) >= skipAt) return 'PC 操作の接続先は今使えません。';
       let result = '';
+      busy = true;
       try {
         const receipt = await runOpenAI({
           ...await connect(pc, signal), tools: desktop, images: [], signal, runTool,
@@ -46,12 +59,16 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
         }, computerResult);
-        return receipt ?? result;
+        if (!receipt) return result;
+        if (!('more' in input && input.more === true)) completed = { turnId, receipt };
+        return receipt;
       } catch (error) {
         signal.throwIfAborted();
         // 一時的な通信障害で次の依頼まで PC 操作全体を止めない。利用上限は共有する。
         if (error instanceof AgentError && error.reason === 'limit') noteFailure(pc, error);
         return 'PC 操作を完了できませんでした。';
+      } finally {
+        busy = false;
       }
     },
   });
