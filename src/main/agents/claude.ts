@@ -1,9 +1,16 @@
-import { createSdkMcpServer, query, tool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
+import { Worker } from 'node:worker_threads';
+import {
+  createSdkMcpServer, query, startup, tool,
+  type Options, type SDKUserMessage, type WarmQuery, type SpawnOptions, type SpawnedProcess,
+} from '@anthropic-ai/claude-agent-sdk';
+import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { AgentError, modelId, type Turn } from './turn';
 
-function environment(turn: Turn) {
+type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
+
+function environment(turn: Setup) {
   // Pleiad の claudeCompatVars と同様、別の接続先の認証や追加ヘッダーを混ぜない。
   const env: NodeJS.ProcessEnv = {};
   for (const name of ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
@@ -34,7 +41,7 @@ function environment(turn: Turn) {
 async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
   const previous = turn.history.slice(0, -1).map(({ role, text }) => ({ role, text }));
   const last = turn.history.at(-1)!.text;
-  const text = previous.length ? `これまでの会話（記録）\n${JSON.stringify(previous)}\n今回の依頼\n${last}` : last;
+  const text = previous.length ? `Conversation history:\n${JSON.stringify(previous)}\nLatest user message:\n${last}` : last;
   const images = turn.images.map(url => {
     const [header, data] = url.split(',');
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -46,12 +53,12 @@ async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
   };
 }
 
-function toolServer(turn: Turn) {
-  const tools = turn.tools.map(({ name, description, inputSchema }) => {
+function toolServer(definitions: Turn['tools'], runTool: Turn['runTool']) {
+  const tools = definitions.map(({ name, description, inputSchema }) => {
     const schema = z.fromJSONSchema(inputSchema);
     if (!(schema instanceof z.ZodObject)) throw new AgentError('tool');
     return tool(name, description, schema.shape, async input => {
-      const parts = await turn.runTool(name, input);
+      const parts = await runTool(name, input);
       return {
         content: parts.map(part => part.type === 'text' ? part : {
           type: 'image' as const, mimeType: part.mime, data: part.base64,
@@ -62,28 +69,117 @@ function toolServer(turn: Turn) {
   return createSdkMcpServer({ name: 'albireo', tools });
 }
 
+function spawnInWorker({ command, args, cwd, env, signal }: SpawnOptions): SpawnedProcess {
+  const worker = new Worker(workerPath, {
+    workerData: { command, args, cwd, env }, stdin: true, stdout: true, env: {},
+  });
+  const proc = Object.assign(worker, {
+    exitCode: null as number | null, killed: false,
+    kill(sig: NodeJS.Signals): boolean {
+      if (proc.exitCode !== null) return false;
+      proc.killed = true;
+      worker.postMessage(sig);
+      return true;
+    },
+  });
+  const stop = () => proc.kill('SIGTERM');
+  signal.addEventListener('abort', stop, { once: true });
+  worker.once('exit', code => {
+    proc.exitCode = code;
+    signal.removeEventListener('abort', stop);
+  });
+  return proc as SpawnedProcess;
+}
+
+function options(setup: Setup, abortController: AbortController, runTool: Turn['runTool']): Options {
+  return {
+    model: modelId(setup.profile.model),
+    env: environment(setup), abortController,
+    spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
+    systemPrompt: setup.system, settingSources: [], persistSession: false,
+    includePartialMessages: true, maxTurns: 24, thinking: { type: 'disabled' },
+    tools: [], strictMcpConfig: true,
+    mcpServers: setup.tools.length ? { albireo: toolServer(setup.tools, runTool) } : {},
+    allowedTools: setup.tools.map(t => 'mcp__albireo__' + t.name),
+  };
+}
+
+// 音声用に 1 回分だけ先に起動する。依頼・履歴・道具の実行先は実際の発話まで渡さない。
+interface Spare {
+  controller: AbortController;
+  expiry?: NodeJS.Timeout;
+  matches(turn: Setup): boolean;
+  initializing?: Promise<WarmQuery>;
+  ready?: WarmQuery;
+  runTool?: Turn['runTool'];
+}
+let spare: Spare | undefined;
+
+export function discardVoice(): void {
+  const old = spare;
+  spare = undefined;
+  clearTimeout(old?.expiry);
+  if (old?.ready) old.ready.close();
+  else old?.controller.abort();
+}
+
+function signature({ profile, system, tools }: Setup): string {
+  return JSON.stringify([profile, system, tools.map(t => [t.name, t.description, t.inputSchema])]);
+}
+
+export async function prepareVoice(setup: Setup): Promise<void> {
+  if (spare?.matches(setup)) return;
+  discardVoice();
+  const expected = signature(setup);
+  const next: Spare = {
+    controller: new AbortController(),
+    matches: turn => turn.key === setup.key && signature(turn) === expected,
+  };
+  spare = next;
+  try {
+    next.initializing = startup({
+      initializeTimeoutMs: 10_000,
+      options: options(setup, next.controller, (name, input) => {
+        if (!next.runTool) throw new AgentError('tool');
+        return next.runTool(name, input);
+      }),
+    });
+    const ready = await next.initializing;
+    if (spare !== next) { ready.close(); return; }
+    next.ready = ready;
+    next.expiry = setTimeout(discardVoice, 120_000).unref();
+  } catch {
+    if (spare === next) discardVoice();
+  }
+}
+
 export async function runClaude(turn: Turn): Promise<void> {
-  const abortController = new AbortController();
-  const abort = () => abortController.abort();
   turn.signal.throwIfAborted();
+  // 発話が準備の完了に先行した場合も、同じ起動を二重に始めない。
+  if (spare && !spare.ready && spare.matches(turn)) {
+    await spare.initializing?.catch(() => undefined);
+    turn.signal.throwIfAborted();
+  }
+  const prepared = spare?.ready && spare.matches(turn) ? spare : undefined;
+  if (prepared) {
+    clearTimeout(prepared.expiry);
+    spare = undefined;
+    prepared.runTool = turn.runTool;
+  }
+  const abortController = prepared?.controller ?? new AbortController();
+  const abort = () => abortController.abort();
   turn.signal.addEventListener('abort', abort, { once: true });
   const timeout = setTimeout(abort, 90_000);
   try {
-    const session = query({
-      prompt: prompt(turn),
-      options: {
-        model: modelId(turn.profile.model),
-        env: environment(turn), abortController,
-        systemPrompt: turn.system, settingSources: [], persistSession: false,
-        includePartialMessages: true, maxTurns: 24, thinking: { type: 'disabled' },
-        tools: [], strictMcpConfig: true,
-        mcpServers: turn.tools.length ? { albireo: toolServer(turn) } : {},
-        allowedTools: turn.tools.map(t => 'mcp__albireo__' + t.name),
-      },
-    });
+    const session = prepared?.ready?.query(prompt(turn)) ??
+      query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });
     let streamed = false;
     try {
-      for await (const message of session) {
+      // for await の途中 return は子プロセスの終了を最大 2 秒待つ。
+      // 結果が確定したら finally で非同期の終了処理を始め、読み上げの末尾をすぐ渡す。
+      while (true) {
+        const { value: message, done } = await session.next();
+        if (done) throw new AgentError('net');
         turn.signal.throwIfAborted();
         if (message.type === 'rate_limit_event') {
           const info = message.rate_limit_info;
@@ -111,11 +207,11 @@ export async function runClaude(turn: Turn): Promise<void> {
           return;
         }
       }
-      throw new AgentError('net');
     } finally {
       session.close();
     }
   } finally {
+    if (prepared) prepared.runTool = undefined;
     clearTimeout(timeout);
     turn.signal.removeEventListener('abort', abort);
   }

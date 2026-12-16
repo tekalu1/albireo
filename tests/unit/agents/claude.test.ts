@@ -1,12 +1,13 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT } from '@shared/agent';
-import { runClaude } from '../../../src/main/agents/claude';
+import { discardVoice, prepareVoice, runClaude } from '../../../src/main/agents/claude';
 import { availability } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
 
-const query = vi.hoisted(() => vi.fn());
+const { query, startup } = vi.hoisted(() => ({ query: vi.fn(), startup: vi.fn() }));
+vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
-  ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query,
+  ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query, startup,
 }));
 vi.mock('electron', () => ({ app: {} }));
 
@@ -22,11 +23,78 @@ function turn(): Turn {
   };
 }
 
-function session(events: unknown[]) {
+afterEach(() => {
+  discardVoice();
+  vi.clearAllMocks();
+  vi.useRealTimers();
+});
+
+function session(events: unknown[], start = query) {
   const close = vi.fn();
-  query.mockReturnValueOnce({ close, async *[Symbol.asyncIterator]() { yield* events; } });
+  const messages = (async function* () { yield* events; })();
+  start.mockReturnValueOnce(Object.assign(messages, { close }));
   return close;
 }
+
+const success = { type: 'result', subtype: 'success', result: 'Hello!' };
+
+it('音声の準備では発話を送らず、発話時の履歴を一度だけ送って終了処理を待たずに返す', async () => {
+  const warm = { query: vi.fn(), close: vi.fn() };
+  startup.mockResolvedValueOnce(warm);
+  await Promise.all([prepareVoice(turn()), prepareVoice(turn())]);
+  expect(startup).toHaveBeenCalledOnce();
+  expect(startup.mock.calls[0][0].prompt).toBeUndefined();
+  expect(warm.query).not.toHaveBeenCalled();
+  const req = turn();
+  req.history.push({ id: '2', role: 'user', text: 'Hello!', at: 2 });
+  const close = vi.fn();
+  const cleanup = vi.fn();
+  const messages = (async function* () { yield success; })();
+  warm.query.mockReturnValueOnce(Object.assign(messages, { close, return: cleanup }));
+  await runClaude(req);
+  const { value } = await warm.query.mock.calls[0][0].next();
+  expect(value.message.content[0].text).toMatch(/説明[\s\S]*Latest user message:\nHello!$/);
+  expect(req.delta).toHaveBeenCalledWith('Hello!');
+  expect(query).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+  expect(cleanup).not.toHaveBeenCalled();
+  session([success]);
+  await runClaude(turn());
+  expect(query).toHaveBeenCalledOnce();
+  expect(warm.query).toHaveBeenCalledOnce();
+});
+
+it('準備後に鍵や道具が変わったら流用せず、使われなかったプロセスを期限で閉じる', async () => {
+  vi.useFakeTimers();
+  const warm = { query: vi.fn(), close: vi.fn() };
+  startup.mockResolvedValueOnce(warm);
+  await prepareVoice(turn());
+  for (const change of [{ key: 'other' }, { tools: [] }]) {
+    session([success]);
+    await runClaude({ ...turn(), ...change });
+  }
+  expect(warm.query).not.toHaveBeenCalled();
+  expect(query).toHaveBeenCalledTimes(2);
+  vi.advanceTimersByTime(120_000);
+  expect(warm.close).toHaveBeenCalledOnce();
+});
+
+it('先行起動中に発話が確定しても同じプロセスで送信する', async () => {
+  const warm = { query: vi.fn(), close: vi.fn() };
+  session([success], warm.query);
+  startup.mockResolvedValueOnce(warm);
+  await Promise.all([prepareVoice(turn()), runClaude(turn())]);
+  expect(query).not.toHaveBeenCalled();
+  expect(warm.query).toHaveBeenCalledOnce();
+});
+
+it('先行起動に失敗しても通常の手順で送信できる', async () => {
+  startup.mockRejectedValueOnce(new Error());
+  await prepareVoice(turn());
+  session([success]);
+  await runClaude(turn());
+  expect(query).toHaveBeenCalledOnce();
+});
 
 it('Agent SDK には選んだ接続先と登録した道具だけを渡し、画像と本文を送り、最終文を二重に流さない', async () => {
   const req = turn();

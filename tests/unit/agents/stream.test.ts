@@ -10,7 +10,7 @@ import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agen
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
-vi.mock('electron', () => ({ app: { getPath: () => dir } }));
+vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),
@@ -64,6 +64,8 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(events.map(e => e.type)).toEqual(['start', 'tool', 'tool', 'delta', 'delta', 'end']);
   expect(run).toHaveBeenCalledWith({ city: '東京' }, expect.objectContaining({ turnId }));
   const body = JSON.parse(fetchMock.mock.calls[1][1].body);
+  expect(body.messages[0].content).toContain('language of the latest user message');
+  expect(body.messages[0].content).toContain('live voice conversation');
   expect(body.messages.at(-1)).toEqual({ role: 'tool', content: '12:00', tool_call_id: 'one' });
   expect(body.model).toEqual(DEFAULT_AGENT.model);
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
@@ -80,6 +82,9 @@ it('停止時は通信に中断を伝え、遅れて届いた応答を次の依�
   await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
   handlers.get('agent:stop')!();
   expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+  const system = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+  expect(system).toContain('language of the latest user message');
+  expect(system).not.toContain('live voice conversation');
   const next = sendTurn({ text: '次', via: 'text' });
   resolveLate(stream({ content: '古い' }));
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: next.turnId, text: '次' }));
