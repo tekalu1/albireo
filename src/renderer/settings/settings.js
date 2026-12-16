@@ -7,7 +7,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -40,7 +40,7 @@ function blank() {
     keyForm: null, keyErr: null, failOn: null,
     usage: null, skipAt: 85,   // usage：キーごとの週の使用率（%）。B から届くまでは出さない
     tiers: { light: [{ a: "cc", c: "fw" }], normal: [{ a: "cc", c: "fw" }], heavy: [{ a: "cc", c: "fw" }] },
-    tier: "normal", addOpen: false, add: { a: "cx", c: "or" },
+    tier: "normal", addOpen: false, add: { a: "cx", c: "oa" },
     perm: { ax: true, screen: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null,
@@ -416,11 +416,11 @@ function selDef(id) {
     mic: { cur: S.call.mic, opts: devOpts("mic"), pick: (v) => { saveCall({ mic: v }); if (S.view === "call") startMeter(q(".mic-meter", viewEl("call"))); } },
     spk: { cur: S.call.spk, opts: devOpts("spk"), pick: (v) => saveCall({ spk: v }) },
     skip: { cur: S.skipAt, opts: [80, 85, 90, 95].map((v) => ({ v, label: f("st.skipat.v", { p: v }) })), pick: (v) => { S.skipAt = v; saveTiers(); rerenderTier(); } },
-    aa: { cur: S.add.a, opts: Object.keys(AGENT_NAME).map((v) => ({ v, label: AGENT_NAME[v] })), pick: (v) => { S.add.a = v; rerenderTier('[data-sel="aa"]'); } },
+    aa: { cur: S.add.a, opts: Object.keys(AGENT_NAME).map((v) => ({ v, label: AGENT_NAME[v] })), pick: (v) => { S.add.a = v; if (!AGENT_CONNS[v].includes(S.add.c)) S.add.c = AGENT_CONNS[v][0]; rerenderTier('[data-sel="aa"]'); } },
     ac: {
       cur: S.add.c,
-      opts: [...CONNS.map(keyOpt), { v: "@conn", label: t("st.c.open"), link: true }],
-      pick: (v) => { if (v === "@conn") { go("conn", { hl: "oa" }); return; } S.add.c = v; rerenderTier('[data-sel="ac"]'); },
+      opts: [...AGENT_CONNS[S.add.a].map(keyOpt), { v: "@conn", label: t("st.c.open"), link: true }],
+      pick: (v) => { if (v === "@conn") { go("conn", { hl: S.add.c }); return; } S.add.c = v; rerenderTier('[data-sel="ac"]'); },
     },
   }[id];
 }
@@ -747,8 +747,8 @@ async function removeCand(i, b) {
   say(f("st.c.removed", { name: agName(c) })); ui.sfx("close");
 }
 async function openAdd() {
-  S.addOpen = true; S.add = { a: "cx", c: "or" };
-  if (isDup()) S.add = { a: "cx", c: "an" };
+  S.addOpen = true; S.add = { a: "oc", c: "or" };
+  if (isDup()) S.add = { a: "cx", c: "oa" };
   const body = rerenderTier();
   const form = q("form[data-aform]", body);
   if (!ui.reduce) { const h = form.offsetHeight; ui.animate(form, { height: 0, opacity: 0 }, { duration: 0 }); await ui.move(form, { height: h, opacity: 1 }, "morph", "--dur-base"); form.style.height = ""; }
@@ -983,6 +983,14 @@ function readSecrets(list) {
   S.secrets = list.filter((x) => !CONN_SECRETS.has(x.name) && !x.name.startsWith(LOGIN)).map((x) => ({ n: x.name, tail: x.hint }));
   S.logins = list.filter((x) => x.name.startsWith(LOGIN)).map((x) => ({ site: x.name.slice(LOGIN.length), user: x.user || "" }));
 }
+// キーごとの週の使用率（B の agent:usage。キーの名前 → 0〜100 か null）。null は出さない
+async function readUsage() {
+  const u = await api.invoke("agent:usage").catch(() => null);
+  if (!u) return;
+  S.usage = Object.fromEntries(CONNS.map((c) => [c, u[PROV[c].secret] ?? null]));
+  if (S.view === "char" && !S.addOpen) rerenderTier();
+  if (S.view === "root") render("root");
+}
 async function boot() {
   const [settings, env, perms, secrets] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
@@ -1002,8 +1010,9 @@ async function boot() {
   q("[data-go]", viewEl("root"))?.focus({ preventScroll: true });
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
   CONNS.filter((c) => S.keys[c].st === "ok").forEach((c) => testKey(c, true));
+  readUsage();
   api.on("secrets:changed", (list) => {
-    readSecrets(list);
+    readSecrets(list); readUsage();
     if (S.view === "secret" && !S.secForm && !S.delArm) render("secret");
     if (S.view === "root") render("root");
   });
@@ -1021,7 +1030,7 @@ async function preset(v) {
   if (mod === "mac") S.os = "mac";
   if (mod === "add" && b === "secret") S.secForm = "key";
   if (mod === "tier") S.tier = "heavy";
-  if (mod === "add" && b === "char") { S.addOpen = true; S.add = { a: "cx", c: "or" }; }
+  if (mod === "add" && b === "char") { S.addOpen = true; S.add = { a: "cx", c: "oa" }; }
   if (mod === "skip") { S.usage.an = 92; S.tier = "heavy"; }
   if (mod === "pc") S.tier = "pc";
   setLook(mod === "look" ? "amber" : S.prof.look, true);

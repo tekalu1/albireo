@@ -31,7 +31,9 @@ export const modelOf = (c) => PROV[c].model || t("pt.model.def");
 /** 設定に書く形（AgentProfile）。中身を使うのは B。a はエージェント（cc・cx・oc）、c は接続先 */
 const BASE = { an: "https://api.anthropic.com", or: "https://openrouter.ai/api", oa: "https://api.openai.com/v1" };
 export const AGENT_NAME = { cc: "Claude Code", cx: "Codex", oc: "OpenCode" };
-const KIND = { cc: "claude-code", cx: "openai-compatible", oc: "openai-compatible" };
+const KIND = { cc: "claude-code", cx: "codex", oc: "opencode" };
+/** エージェントごとに使える接続先（B の src/main/agents/connections.ts：Codex は OpenAI、OpenCode は OpenRouter の鍵だけ） */
+export const AGENT_CONNS = { cc: ["fw", "an", "or"], cx: ["oa"], oc: ["or"] };
 const ID = { an: "anthropic", or: "openrouter", oa: "openai" };
 const SLUG = { cc: "claude-code", cx: "codex", oc: "opencode" };
 export function profileOf(a, c) {
@@ -49,7 +51,7 @@ export function pairOf(p) {
   if (!p) return null;
   const c = CONNS.find((k) => PROV[k].secret === p.secretRef);
   if (!c) return null;
-  const a = Object.keys(SLUG).find((x) => profileOf(x, c).id === p.id) || (p.kind === "claude-code" || c === "fw" ? "cc" : "cx");
+  const a = Object.keys(SLUG).find((x) => profileOf(x, c).id === p.id) || { codex: "cx", opencode: "oc" }[p.kind] || (p.kind === "claude-code" || c === "fw" ? "cc" : "cx");
   return { a, c };
 }
 
