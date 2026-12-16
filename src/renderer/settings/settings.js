@@ -7,7 +7,8 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, prefs, wirePrefs, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, modelOf as connModel, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, prefs, wirePrefs, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
+import { defaultFireworks, fireworksDisplay } from "@shared/agent";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -68,8 +69,11 @@ function fixture() {
 }
 S = blank();
 const nm = () => S.prof.name.trim() || "Albireo";
-const connName = (c) => PROV[c].prov;
-const agName = (c) => `${AGENT_NAME[c.a]} · ${connName(c.c)}`;
+let claudeInstalled = true;
+const fw = () => fireworksDisplay(defaultFireworks(base?.agents ?? []), claudeInstalled, A.i18n.lang);
+const connName = (c) => c === "fw" ? fw().provider : PROV[c].prov;
+const modelOf = (c) => c === "fw" ? fw().modelName : connModel(c);
+const agName = (c) => c.c === "fw" ? fw().label : `${AGENT_NAME[c.a]} · ${connName(c.c)}`;
 const allCands = () => TIERS.flatMap((k) => S.tiers[k]);
 const devLabel = (kind, v) => {
   const d = S.devs[kind].find((x) => x.v === v);
@@ -204,7 +208,7 @@ function keyRow(id) {
 }
 function vConn() {
   return sec(t("st.keys"), group(CONNS.map(keyRow).join(""), "data-keys"))
-    + sec(t("st.pc"), group(`<div class="st-item st-wide"><span class="tx"><span class="lb mono">${esc(PC_MODEL)}</span><span class="sub">${esc(connName("fw"))}</span></span></div>`));
+    + sec(t("st.pc"), group(`<div class="st-item st-wide"><span class="tx"><span class="lb mono">${esc(fw().modelName)}</span><span class="sub">${esc(connName("fw"))}</span></span></div>`));
 }
 
 // ---------- 操作の権限 ----------
@@ -252,11 +256,12 @@ function candRow(c, i, tag, n, kst) {
   const u = S.usage?.[c.c];
   const l4 = k.st === "unset" || u == null ? "" : `<span class="l4">${useBar(u, S.skipAt)}<span class="pct${u >= S.skipAt ? " is-over" : ""}">${esc(f("st.c.week", { p: u }))}</span></span>`;
   const who = agName(c);
+  const note = c.c === "fw" ? fw().note : "";
   return `<li class="st-cand" data-i="${i}">
     <button class="st-grip" type="button" data-press aria-label="${esc(f("st.c.grip", { n: i + 1, name: who }))}" data-kbd="st.kbd.reorder" data-tip data-tip-side="left">${ic("grip", "sm")}</button>
     ${mark(c.c, tag === "use" ? "is-use" : "")}
     <span class="bd"><span class="l1"><span class="nm">${esc(who)}</span>${TAG ? stat(TAG[0], t(TAG[1])) : ""}</span>
-      <span class="l2">${esc(modelOf(c.c))}</span><span class="l3">${stl(k, open)}</span>${l4}</span>
+      <span class="l2">${esc(modelOf(c.c))}</span>${note ? `<span class="st-sub">${esc(note)}</span>` : ""}<span class="l3">${stl(k, open)}</span>${l4}</span>
     ${ibtn("close", f("st.c.remove", { name: who }), `data-act="rm" data-i="${i}"${n <= 1 ? ' aria-disabled="true"' : ""}`, "left")}</li>`;
 }
 // PC 操作の段：固定の 1 行（鍵の印）。並べ替え・足す・外すは無い
@@ -264,7 +269,7 @@ function pcBody() {
   return `<div class="st-fits"><span class="k">${esc(t("st.fits"))}</span><span class="st-chip">${esc(t("st.fit.pc"))}</span></div>
     <ol class="st-cands"><li class="st-cand is-fixed">${ic("lock", "sm")}${mark("fw", "is-use")}
       <span class="bd"><span class="l1"><span class="nm">${esc(t("pt.tier.pc"))} · ${esc(connName("fw"))}</span></span>
-        <span class="l2">${esc(PC_MODEL)}</span><span class="l3">${stl(S.keys.fw)}</span></span></li></ol>
+        <span class="l2">${esc(fw().modelName)}</span><span class="l3">${stl(S.keys.fw)}</span></span></li></ol>
     <p class="st-sub st-lock">${ic("lock", "sm")}<span>${esc(t("pt.tier.pc.lock"))}</span></p>`;
 }
 const isDup = () => S.tiers[S.tier].some((c) => c.a === S.add.a && c.c === S.add.c);
@@ -1037,13 +1042,15 @@ async function readUsage() {
   if (S.view === "root") render("root");
 }
 async function boot() {
-  const [settings, env, perms, secrets] = await Promise.all([
+  const [settings, env, perms, secrets, route] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
     api.invoke("settings:macPerms").catch(() => ({ acc: true, scr: true })),
     api.invoke("secrets:list").catch(() => []),
+    api.invoke("agent:fireworks"),
     loadDevices(),
   ]);
+  claudeInstalled = route.claudeInstalled;
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = !!env.gpu;
   S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr;
@@ -1061,7 +1068,14 @@ async function boot() {
     if (S.view === "secret" && !S.secForm && !S.delArm) render("secret");
     if (S.view === "root") render("root");
   });
-  api.on("settings:changed", (s) => { if (!Object.keys(pending).length) base = s; applyTheme(s); });
+  api.on("settings:changed", (s) => {
+    const old = fw();
+    if (!Object.keys(pending).length) base = s;
+    applyTheme(s);
+    if (old.label === fw().label && old.modelName === fw().modelName) return;
+    if (S.view === "char" && !S.addOpen) rerenderTier();
+    if (S.view === "root" || (S.view === "conn" && !S.keyForm)) render(S.view);
+  });
 }
 
 // ---------- 画面写しの状態（?state=） ----------

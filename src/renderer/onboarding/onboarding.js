@@ -9,7 +9,8 @@
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
-import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, esc, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { defaultFireworks, fireworksDisplay } from "@shared/agent";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -26,7 +27,9 @@ addIcons();
 // oc は OpenCode・OpenRouter の組（接続先とキーは or と同じ）
 const OB = { ...PROV, oc: { ...PROV.or, mk: "OC", agent: "OpenCode", short: "OpenCode" } };
 const PRO = { ...PROFILE, oc: () => profileOf("oc", "or") };
-const modelOf = (p) => connModel(p === "oc" ? "or" : p);
+let claudeInstalled = true;
+const fw = () => fireworksDisplay(defaultFireworks(S.settings?.agents ?? []), claudeInstalled, A.i18n.lang);
+const modelOf = (p) => p === "fw" ? fw().modelName : connModel(p === "oc" ? "or" : p);
 const ADDABLE = ["an", "or", "oa", "oc"];
 const nameOf = (p) => `${OB[p].agent} · ${OB[p].prov}`;
 
@@ -232,6 +235,11 @@ function statusLine(el, p) { el.innerHTML = stl({ st: "ok", ms: S.ms[p], tail: S
 const agentsEl = $("agents"), addrow = $("addrow"), addp = $("addp"), route = $("route");
 const provSeg = ui.segmented($("provseg"), (v) => { S.add.p = v; S.add.own = false; S.add.st = "edit"; S.add.fail = null; S.add.chk = [null, null]; $("key1").value = ""; renderAdd(); });
 function renderAgents() {
+  const { label, modelName, note } = fw();
+  $("ag0").querySelector(".nm").textContent = label;
+  $("ag0").querySelector(".md").textContent = modelName;
+  $("ag0-route").textContent = note;
+  $("ag0-route").hidden = !note;
   $("agent-h").textContent = t(S.again ? "ob.again.h" : "ob.agent.h");
   const ok = connected();
   $("ag0-st").hidden = !(ok || (S.again && S.first.st !== "done"));
@@ -297,14 +305,14 @@ function order(tier) { const o = S.agents.filter((p) => p !== "fw"); return tier
 let routeKey = "";
 function renderRoute(stagger = false) {
   const show = S.agents.length >= 2 && !S.again;
-  const key = S.agents.join(",") + A.i18n.lang;
+  const key = S.agents.join(",") + A.i18n.lang + fw().modelName;
   if (!show) { route.hidden = true; routeKey = ""; return; }
   const was = route.hidden; route.hidden = false;
   if (key === routeKey) return; routeKey = key;
   const tiers = $("tiers");
   const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
   tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${OB[p].short}</span>`).join(arrow)}</dd></div>`).join("")
-    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip">${PROV.fw.prov}</span><span class="mdl">${PC_MODEL}</span></dd></div>`;
+    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip">${esc(fw().provider)}</span><span class="mdl">${esc(fw().modelName)}</span></dd></div>`;
   ui.mount(tiers);
   if (stagger || was) {
     const rows = [...tiers.children];
@@ -692,15 +700,18 @@ function applyLook(s) {
 }
 
 async function boot() {
-  const [settings, env, perms, st] = await Promise.all([
+  const [settings, env, perms, st, route] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
     api.invoke("settings:macPerms").catch(() => ({ acc: false, scr: false })),
     api.invoke("onboarding:state").catch(() => ({ again: false })),
+    SHOT ? null : api.invoke("agent:fireworks"),
     loadDownloads(),
     SHOT ? [] : api.invoke("secrets:list").then((l) => { S.saved = Object.fromEntries(l.map((x) => [x.name, x.hint])); }).catch(() => {}),
   ]);
   S.settings = settings;
+  claudeInstalled = route?.claudeInstalled ?? true;
+  renderAgents();
   applyLook(settings);
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = env.gpu ? "nvidia" : "none";
