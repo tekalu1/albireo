@@ -1,0 +1,122 @@
+import { app } from 'electron';
+import { execFile, execFileSync } from 'node:child_process';
+import { mkdir, rename } from 'node:fs/promises';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
+import { loadSettings } from '../store/settings';
+import { STT_2B_MODEL, STT_MODEL } from './stt-model.mjs';
+import { TTS_FILES } from './tts-model.mjs';
+import { download, locate, valid, type Model } from './model-download';
+
+export const nano = STT_MODEL;
+export const gpu = { ...STT_2B_MODEL, dirName: join(STT_2B_MODEL.dirName, STT_2B_MODEL.files[0].sha256) };
+export const tts = { dirName: 'supertonic-3-int8', files: TTS_FILES };
+
+// Pleiad scripts/pack-speech.cjs と同じ Windows x64 Vulkan 版。実行前に展開後の値も確かめる。
+const archive = {
+  file: 'speech-0.17.0-windows-x64-vulkan.zip', bytes: 30189743,
+  url: 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.17.0/speech-0.17.0-windows-x64-vulkan.zip',
+  sha256: 'eafa1bbf43f8d5476fc0c3c11a2d5d1eae0ffb845ca691fc76d449e6df050dda',
+};
+const speech = {
+  bytes: 47804928, sha256: 'e10422efdad5817119dc0038415478c7be38072e60b0d812a939206582875ebb',
+};
+const root = () => join(app.getPath('userData'), 'models');
+const system = (exe: string) => join(process.env.SystemRoot!, 'System32', exe);
+const bin = () => join(root(), 'speech-0.17.0');
+
+export const modelPath = (spec: Model) => locate([root(), join(app.getPath('home'), '.agent-host', 'voice-models')], spec);
+
+export async function speechPath(): Promise<string | undefined> {
+  const local = process.env.LOCALAPPDATA;
+  const candidates = [join(bin(), 'speech.exe'), join(app.getAppPath(), 'bin', 'speech.exe')];
+  if (local) candidates.push(join(local, 'Programs', 'Pleiad', 'resources', 'app', 'bin', 'speech.exe'));
+  for (const exe of candidates) if (await valid(exe, speech)) return exe;
+}
+
+let nvidia: boolean | undefined;
+function hasNvidia(): boolean {
+  if (process.platform !== 'win32' || process.arch !== 'x64') return false;
+  if (nvidia === undefined) {
+    try {
+      const list = execFileSync(system('nvidia-smi.exe'), ['-L'], { windowsHide: true, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+      nvidia = /NVIDIA/i.test(list.toString());
+    } catch { nvidia = false; }
+  }
+  return nvidia;
+}
+
+export function recognitionModel() {
+  const choice = loadSettings().call.stt;
+  return choice === 'cohere-gpu' || (choice === 'auto' && hasNvidia()) ? gpu : nano;
+}
+
+function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0); }
+
+// 初回設定の「文字起こし」1 行には、返事に必要な読み上げと GPU 用の補助も含める。
+function item(model: Model): DownloadItem {
+  return {
+    id: 'stt', owner: 'voice', label: model === gpu ? 'Cohere Transcribe 2.0' : 'Cohere Transcribe 2.0 Nano',
+    bytes: bytes(model) + bytes(tts) + (model === gpu ? archive.bytes : 0),
+  };
+}
+
+export function voiceDownloads(): DownloadItem[] { return [item(recognitionModel())]; }
+
+async function install(model: Model, report: (n: number) => void) {
+  let done = 0;
+  for (const spec of [model, tts]) {
+    if (await modelPath(spec)) {
+      done += bytes(spec);
+      report(done);
+      continue;
+    }
+    const dir = join(root(), spec.dirName);
+    for (const file of spec.files) {
+      await download(dir, file, n => report(done + n));
+      done += file.bytes;
+    }
+  }
+  if (model !== gpu || await speechPath()) return;
+  const dir = bin();
+  const zip = await download(dir, archive, n => report(done + n));
+  const staging = join(dir, 'extract');
+  await mkdir(staging, { recursive: true });
+  await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, 'speech.exe'], { windowsHide: true });
+  const exe = join(staging, 'speech.exe');
+  if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
+  await rename(exe, join(dir, 'speech.exe'));
+}
+
+type Listener = (progress: DownloadProgress) => void;
+const listeners = new Set<Listener>();
+let running: Promise<void> | undefined;
+const ready = new Set<() => void>();
+export function onModelsReady(fn: () => void) { ready.add(fn); return () => ready.delete(fn); }
+
+export function startVoiceDownload(id: string, onProgress: Listener): Promise<void> {
+  if (id !== 'stt') return Promise.reject(new Error('voice.download.unknown'));
+  listeners.add(onProgress);
+  if (running) return running;
+  const model = recognitionModel();
+  const total = item(model).bytes;
+  let received = 0, updated = 0;
+  const emit = (done: boolean, error?: string) => {
+    for (const notify of listeners) notify({ id, received, total, done, ...(error ? { error } : {}) });
+  };
+  running = install(model, n => {
+    received = n;
+    if (Date.now() - updated < 150) return;
+    updated = Date.now();
+    emit(false);
+  }).then(() => {
+    received = total;
+    emit(true);
+    for (const fn of ready) fn();
+  }, (e: NodeJS.ErrnoException) => {
+    emit(false, e.code === 'ENOSPC' ? 'voice.download.space' :
+      e.message === 'voice.download.checksum' ? e.message : 'voice.download.network');
+  }).finally(() => { running = undefined; listeners.clear(); });
+  return running;
+}
