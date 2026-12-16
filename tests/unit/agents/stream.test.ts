@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentStreamEvent } from '@shared/agent';
 import { DEFAULT_AGENT } from '@shared/agent';
+import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 
@@ -200,4 +201,42 @@ it.each([
     ok: false, error, message: 'agent.error.' + error,
   });
   expect(fetchMock).toHaveBeenCalledTimes(key === 200 ? 2 : 1);
+});
+
+it('初回設定の段を更新した直後に順序を反映し、追加・削除を各段に反映する', async () => {
+  const initial = loadSettings().routing;
+  try {
+    handlers.get('agent:save')!([first, next]);
+    const tiers = { light: ['next', 'first'], normal: ['next'], heavy: ['first'] };
+    saveSettings({ routing: { skipAt: 85, tiers } });
+    const mock = vi.fn().mockResolvedValueOnce(stream({ content: '有効' }))
+      .mockResolvedValueOnce(stream({ content: '変更後' }));
+    vi.stubGlobal('fetch', mock);
+    sendTurn({ text: '初回', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '有効' }));
+    expect(events[0]).toMatchObject({ type: 'start', agentId: 'next' });
+    events.length = 0;
+    saveSettings({ routing: { skipAt: 85, tiers: { ...tiers, light: ['first', 'next'] } } });
+    sendTurn({ text: '並べ替え', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '変更後' }));
+    expect(events[0]).toMatchObject({ type: 'start', agentId: 'first' });
+    handlers.get('agent:save')!([first, { ...next, id: 'new' }]);
+    expect(loadSettings().routing.tiers).toEqual({ light: ['first'], normal: ['new'], heavy: ['first'] });
+  } finally { saveSettings({ routing: { ...initial, tiers: initial.tiers } }); }
+});
+
+it('接続試験で鍵を拒否された候補は試し直しに成功するまで直後の振り分けから外す', async () => {
+  handlers.get('agent:save')!([first, next]);
+  const fetchMock = vi.fn().mockResolvedValueOnce(new Response('', { status: 401 }))
+    .mockResolvedValueOnce(stream({ content: '予備' }))
+    .mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(stream({ content: '復帰' }));
+  vi.stubGlobal('fetch', fetchMock);
+  for (const [ok, id, text] of [[false, 'next', '予備'], [true, 'first', '復帰']]) {
+    events.length = 0;
+    expect((await handlers.get('agent:test')!({ id: first.id })).ok).toBe(ok);
+    sendTurn({ text: String(text), via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text }));
+    expect(events[0]).toMatchObject({ agentId: id });
+  }
 });

@@ -122,5 +122,5 @@ export async function runOpenAI(turn: Turn): Promise<void> {
     // Chat Completions は tool の画像を受け取らない。全呼び出しに応答してから画像を渡す。
     if (images.length) messages.push({ role: 'user', content: userContent('道具から返った画像です。', images) });
   }
-  throw new AgentError('limit');
+  throw new AgentError('tool');
 }

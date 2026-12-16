@@ -41,7 +41,7 @@ export function connect(agent: AgentProfile) {
   if (profile.kind === 'claude-code' && !profile.secretRef && !profile.baseUrl) return { profile, key: '' };
   profile.baseUrl = profile.baseUrl?.replace(/\/+$/, '') || endpoints.get(profile.secretRef ?? 'FIREWORKS_API_KEY');
   if (!profile.baseUrl) throw new AgentError('net');
-  const ref = profile.secretRef ?? [...endpoints].find(([, url]) => url === profile.baseUrl)?.[0];
+  const ref = profile.secretRef ?? refForUrl(profile.baseUrl);
   if (!ref) throw new AgentError('noKey');
   const endpoint = endpoints.get(ref);
   if (endpoint && new URL(endpoint).origin !== new URL(profile.baseUrl).origin) throw new AgentError('key');
@@ -53,29 +53,46 @@ export function connect(agent: AgentProfile) {
   return { profile, key };
 }
 
-type Window = { percent: number; until: number };
-const usage = new Map<string, Map<string, Window>>();
-const failed = new Map<string, number>();
+type UsageWindow = { percent: number; until: number };
+const usage = new Map<string, Map<string, UsageWindow>>();
+const failed = new Map<string, { until: number; error: AgentError }>();
+
+function refForUrl(baseUrl: string): string | undefined {
+  const origin = new URL(baseUrl).origin;
+  return [...endpoints].find(([, url]) => new URL(url).origin === origin)?.[0];
+}
+
+function account(profile: AgentProfile): string {
+  if (profile.secretRef) return profile.secretRef;
+  if (!profile.baseUrl) return profile.kind === 'claude-code' ? 'claude-code' : 'FIREWORKS_API_KEY';
+  return (validUrl(profile.baseUrl) && refForUrl(profile.baseUrl)) || profile.id;
+}
 
 export function noteUsage(profile: AgentProfile, window: string, percent: number, until = Date.now() + 60_000) {
-  const ref = profile.secretRef ?? profile.id;
-  const windows = usage.get(ref) ?? new Map<string, Window>();
+  const ref = account(profile);
+  const windows = usage.get(ref) ?? new Map<string, UsageWindow>();
   windows.set(window, { percent, until });
   usage.set(ref, windows);
 }
 
 export function availability(profile: AgentProfile, now = Date.now()): Availability {
-  const windows = usage.get(profile.secretRef ?? profile.id);
+  const windows = usage.get(account(profile));
   let percent = 0;
   windows?.forEach(({ until, percent: value }) => {
     if (until > now) percent = Math.max(percent, value);
   });
-  return { usage: percent, failed: (failed.get(profile.id) ?? 0) > now };
+  return { usage: percent, failed: (failed.get(profile.id)?.until ?? 0) > now };
+}
+
+export function recentFailure(profile: AgentProfile): AgentError | undefined {
+  return availability(profile).failed ? failed.get(profile.id)?.error : undefined;
 }
 
 export function noteFailure(profile: AgentProfile, error: AgentError) {
   if (error.reason === 'limit') noteUsage(profile, 'limit', 100);
-  if (error.reason === 'net') failed.set(profile.id, Date.now() + 30_000);
+  if (['net', 'model', 'key'].includes(error.reason)) {
+    failed.set(profile.id, { until: Date.now() + 30_000, error });
+  }
 }
 
 export function retry(profile: AgentProfile) {

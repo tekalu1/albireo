@@ -1,4 +1,5 @@
 import type { AgentProfile } from '@shared/agent';
+import type { Settings, Tier } from '@shared/settings';
 
 type Level = AgentProfile['level'];
 const primary = ['diagnose', 'choose', 'long_procedure', 'many_parts'] as const;
@@ -63,14 +64,25 @@ export interface Availability {
   failed?: boolean;
 }
 
-type Tier = 'light' | 'normal' | 'heavy';
-export interface Routing {
-  skipAt: number;
-  tiers?: Record<Tier, string[]>;
-  judge?: string;
-}
+export type Routing = Settings['routing'] & { judge?: string };
 
 const tiers: Tier[] = ['light', 'normal', 'heavy'];
+
+// 初回設定で段ごとの並びを保存した後も、登録・削除した候補を反映する。
+export function updateTiers(settings: Settings, agents: AgentProfile[]): Routing {
+  const routing = settings.routing;
+  if (!routing.tiers) return routing;
+  const previous = new Map(settings.agents.map(a => [a.id, a.level]));
+  const unchanged = new Set(agents.filter(a => previous.get(a.id) === a.level).map(a => a.id));
+  const next = { ...routing.tiers };
+  for (const tier of tiers) {
+    next[tier] = next[tier].filter(id => unchanged.has(id));
+    for (const a of agents) {
+      if (!unchanged.has(a.id) && tiers[a.level - 1] === tier) next[tier].push(a.id);
+    }
+  }
+  return { ...routing, tiers: next };
+}
 
 // 指定の段、その上の段、最後に下の段。同じ候補を別の段で試し直さない。
 export function candidates(agents: AgentProfile[], level: Level,
