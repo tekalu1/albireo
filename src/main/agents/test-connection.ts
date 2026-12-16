@@ -11,11 +11,10 @@ export async function testConnection(agent: AgentProfile | undefined): Promise<T
   try {
     const { profile, key } = await connect(agent, signal);
     let ms: number;
-    if (!profile.baseUrl) {
-      // 端末の Claude Code の認証は SDK 自身に任せる。
-      const { runClaude } = await import('./claude');
+    if (!profile.baseUrl || profile.kind === 'codex' || profile.kind === 'opencode') {
+      const run = profile.kind === 'claude-code' ? (await import('./claude')).runClaude : (await import('./cli')).runCli;
       const start = performance.now();
-      await runClaude({
+      await run({
         profile, key, signal, images: [], tools: [], system: 'Reply with OK.',
         history: [{ id: 'test', at: Date.now(), role: 'user', text: 'Hi' }],
         delta() {}, runTool: async () => [],

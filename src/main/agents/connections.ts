@@ -21,11 +21,20 @@ function validUrl(value: string): boolean {
 }
 
 const profileSchema = z.object({
-  id: z.string().trim().min(1), kind: z.enum(['fireworks', 'openai-compatible', 'claude-code']),
+  id: z.string().trim().min(1), kind: z.enum(['fireworks', 'openai-compatible', 'claude-code', 'codex', 'opencode']),
   label: z.string(), model: z.string().trim(), enabled: z.boolean(),
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   baseUrl: z.string().trim().refine(validUrl).optional(),
   secretRef: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).optional(),
+}).transform(profile => {
+  // 専用の種類ができる前に設定画面から登録された組。
+  if (profile.kind === 'openai-compatible') {
+    if (profile.id === 'openai-codex' && profile.secretRef === 'OPENAI_API_KEY') profile.kind = 'codex';
+    if (profile.id === 'openrouter-opencode' && profile.secretRef === 'OPENROUTER_API_KEY') profile.kind = 'opencode';
+  }
+  if (profile.kind === 'codex') profile.secretRef ??= 'OPENAI_API_KEY';
+  if (profile.kind === 'opencode') profile.secretRef ??= 'OPENROUTER_API_KEY';
+  return profile;
 });
 
 export function profiles(input: unknown): AgentProfile[] {
@@ -39,6 +48,8 @@ export async function connect(agent: AgentProfile, signal: AbortSignal) {
   const parsed = profileSchema.safeParse(agent);
   if (!parsed.success) throw new AgentError('model');
   const profile = parsed.data;
+  if ((profile.kind === 'codex' && profile.secretRef !== 'OPENAI_API_KEY') ||
+      (profile.kind === 'opencode' && profile.secretRef !== 'OPENROUTER_API_KEY')) throw new AgentError('key');
   if (profile.kind === 'claude-code' && !profile.secretRef && !profile.baseUrl) return { profile, key: '' };
   profile.baseUrl = profile.baseUrl?.replace(/\/+$/, '') || endpoints.get(profile.secretRef ?? 'FIREWORKS_API_KEY');
   if (!profile.baseUrl) throw new AgentError('net');
@@ -46,6 +57,7 @@ export async function connect(agent: AgentProfile, signal: AbortSignal) {
   if (!ref) throw new AgentError('noKey');
   const endpoint = endpoints.get(ref);
   if (endpoint && new URL(endpoint).origin !== new URL(profile.baseUrl).origin) throw new AgentError('key');
+  if (profile.kind === 'opencode' || profile.kind === 'codex') profile.baseUrl = endpoint;
   const key = getSecret(ref);
   if (!key) throw new AgentError('noKey');
   profile.secretRef = ref;
@@ -105,6 +117,8 @@ function refForUrl(baseUrl: string): string | undefined {
 
 function account(profile: AgentProfile): string {
   if (profile.secretRef) return profile.secretRef;
+  if (profile.kind === 'opencode') return 'OPENROUTER_API_KEY';
+  if (profile.kind === 'codex') return 'OPENAI_API_KEY';
   if (!profile.baseUrl) return profile.kind === 'claude-code' ? 'claude-code' : 'FIREWORKS_API_KEY';
   return (validUrl(profile.baseUrl) && refForUrl(profile.baseUrl)) || profile.id;
 }
@@ -113,9 +127,9 @@ function keyId(key: string) {
   return createHash('sha256').update(key).digest('hex');
 }
 
-export function noteUsage(profile: AgentProfile, window: string, percent: number, until = Date.now() + 60_000, key?: string) {
+export function noteUsage(profile: AgentProfile | string, window: string, percent: number, until = Date.now() + 60_000, key?: string) {
   if (!Number.isFinite(percent)) return;
-  const ref = account(profile);
+  const ref = typeof profile === 'string' ? profile : account(profile);
   const windows = usage.get(ref) ?? new Map<string, UsageWindow>();
   windows.set(window, { percent: Math.max(0, Math.min(100, percent)), until, keyId: key ? keyId(key) : undefined });
   usage.set(ref, windows);
@@ -137,9 +151,8 @@ const routerRef = 'OPENROUTER_API_KEY';
 let lastRouterCheck: { id: string; until: number; pending: Promise<void> } | undefined;
 
 // キーに設定した週ごとの上限だけを使う。月ごとの上限や組織全体の残高とは比較できない。
-export async function refreshRouterUsage(agents: AgentProfile[]): Promise<void> {
-  const profile = agents.find(a => account(a) === routerRef);
-  if (!profile) return;
+export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void> {
+  if (agents && !agents.some(a => account(a) === routerRef)) return;
   const key = getSecret(routerRef);
   if (!key) return;
   const id = keyId(key);
@@ -158,7 +171,7 @@ export async function refreshRouterUsage(agents: AgentProfile[]): Promise<void> 
       const spent = data.limit_remaining != null ? data.limit - data.limit_remaining :
         data.include_byok_in_limit ? undefined : data.usage_weekly;
       if (spent !== undefined && lastRouterCheck?.id === id) {
-        noteUsage(profile, 'seven_day', 100 * spent / data.limit, until, key);
+        noteUsage(routerRef, 'seven_day', 100 * spent / data.limit, until, key);
       }
     } catch { /* 使用率が読めない場合は不明のまま候補に残す */ }
   })();
@@ -167,7 +180,8 @@ export async function refreshRouterUsage(agents: AgentProfile[]): Promise<void> 
 }
 
 export async function weeklyUsage(agents: AgentProfile[]) {
-  await refreshRouterUsage(agents);
+  // 使用率の画面では、まだエージェントに割り当てていない鍵も対象。
+  await refreshRouterUsage();
   const refs = new Set([...endpoints.keys(), ...agents.map(a => a.secretRef).filter((s): s is string => !!s)]);
   return Object.fromEntries([...refs].map(ref => [ref, weekly(ref)]));
 }

@@ -169,7 +169,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
         const connection = await connect(agent, signal);
-        const run = agent.kind === 'openai-compatible' ? runOpenAI : (await import('./claude')).runClaude;
+        const { kind } = connection.profile;
+        const run = kind === 'openai-compatible' ? runOpenAI :
+          kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
         const offered = toolsFor(connection.profile, tools, routing.skipAt, toolRunner(desktop));
         await run({
           ...connection, signal, system, images, history: readHistory().slice(-40),

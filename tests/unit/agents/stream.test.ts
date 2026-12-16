@@ -198,6 +198,18 @@ it.each([
 });
 
 const auto = { ...first, baseUrl: undefined, model: '', secretRef: 'OPENAI_API_KEY' };
+it('Codex の鍵がない場合は既存のログインを使わず、次の候補へ進む', async () => {
+  vi.stubEnv('OPENAI_API_KEY', '');
+  handlers.get('agent:save')!([{ ...auto, kind: 'codex' }, next]);
+  const mock = vi.fn().mockResolvedValueOnce(stream({ content: '予備' }));
+  vi.stubGlobal('fetch', mock);
+  expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: false, error: 'key' });
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '予備' }));
+  expect(events[0]).toMatchObject({ type: 'start', agentId: next.id });
+  expect(mock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+});
+
 it('使用率の通知は週の分だけ返し、期限切れ・鍵の交換・短時間の上限は不明とする', async () => {
   vi.stubEnv(auto.secretRef, 'test-only');
   const get = handlers.get('agent:usage')!;
@@ -218,7 +230,6 @@ it('OpenRouter の週の使用率はキーごとに一度だけ取得し、棒�
   const ref = 'OPENROUTER_API_KEY';
   vi.stubEnv(ref, 'week-test');
   const router = { ...auto, secretRef: ref, model: 'example' };
-  handlers.get('agent:save')!([router, { ...router, id: 'shared' }, next]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({
     data: { limit_reset: 'weekly', limit: 20, limit_remaining: 3 },
   })).mockResolvedValueOnce(stream({ content: 'OK' }));
@@ -227,6 +238,7 @@ it('OpenRouter の週の使用率はキーごとに一度だけ取得し、棒�
   const [usage] = await Promise.all([get(), get()]);
   expect(usage).toEqual({ [ref]: 85, FIREWORKS_API_KEY: null, ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null });
   expect(mock.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/key');
+  handlers.get('agent:save')!([router, { ...router, id: 'shared' }, next]);
   sendTurn({ text: '確認', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end' }));
   expect(events[0]).toMatchObject({ agentId: next.id });

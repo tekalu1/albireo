@@ -2,7 +2,7 @@
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
 /** fireworks は Claude Code ＋ Fireworks の組。直結は openai-compatible を選ぶ。 */
-export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible';
+export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible' | 'codex' | 'opencode';
 
 /** エージェント＝エージェント・モデル・接続先の組（Pleiad の委譲の段と同じ考え） */
 export interface AgentProfile {

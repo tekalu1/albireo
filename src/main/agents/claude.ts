@@ -6,7 +6,7 @@ import {
 import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
-import { AgentError, modelId, type Turn } from './turn';
+import { AgentError, conversation, modelId, type Turn } from './turn';
 
 type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
 
@@ -39,9 +39,7 @@ function environment(turn: Setup) {
 }
 
 async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
-  const previous = turn.history.slice(0, -1).map(({ role, text }) => ({ role, text }));
-  const last = turn.history.at(-1)!.text;
-  const text = previous.length ? `Conversation history:\n${JSON.stringify(previous)}\nLatest user message:\n${last}` : last;
+  const text = conversation(turn);
   const images = turn.images.map(url => {
     const [header, data] = url.split(',');
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
