@@ -137,10 +137,17 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     return async (name, input) => {
       signal.throwIfAborted();
       const tool = allowed.find(item => item.name === name);
-      if (!tool) return toolParts('Unknown tool');
       committed = true;
       start();
       signal.throwIfAborted();
+      if (!tool) {
+        const names = allowed.map(t => t.name).join('、');
+        const summary = 'この回では使えない道具です。' + (names ? '使える道具は ' + names + ' です。' : '使える道具はありません。');
+        emit({ type: 'tool', turnId, name, phase: 'start' });
+        signal.throwIfAborted();
+        emit({ type: 'tool', turnId, name, phase: 'end', summary });
+        return toolParts(summary);
+      }
       speaking = false;
       setAppState({ state: 'operating', where: name.startsWith('browser_') ? 'browser' : 'app' });
       emit({ type: 'tool', turnId, name, phase: 'start' });

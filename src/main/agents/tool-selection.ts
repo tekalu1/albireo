@@ -7,7 +7,7 @@ const pageReference = /ページ|本文|段落|見出し|リンク|\b(?:page|par
 export function selectTools(tools: ToolDef[], text: string, attachments?: string[], previous = '') {
   const source = attachments?.[0]?.match(/(?:^|[/\\])albireo-content[/\\](c\d+)-\d+\.png$/)?.[1];
   if (source) return {
-    tools: tools.filter(t => t.name === 'content_draw'),
+    tools: tools.filter(t => t.name === 'content_draw' || t.name === 'content_list'),
     guide: 'The attachment is a flattened annotation from window ' + source + '. Inspect the attached image. ' +
       'The window ' + source + ' is open now. Window ids mentioned in earlier turns may be stale; use id "' + source + '" exactly. ' +
       'For a requested design change, use content_draw once with that id and normalized coordinates to mark the target. ' +

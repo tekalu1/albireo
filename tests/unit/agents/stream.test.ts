@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -79,6 +79,30 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
   expect(readFileSync(file, 'utf8')).toContain('\n{"id":');
   expect(readFileSync(file, 'utf8')).not.toContain('test-only');
+});
+
+it('注釈の回に渡していない道具は実行せず、一覧をモデルに返し呼び出しと結果を記録する', async () => {
+  const run = vi.fn(async () => 'ok');
+  for (const name of ['content_draw', 'content_list', 'content_open']) {
+    registerTool({ name, description: name, inputSchema: { type: 'object' }, run });
+  }
+  const folder = join(dir, 'albireo-content');
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, 'c17-123.png');
+  writeFileSync(path, 'test');
+  const mock = vi.fn().mockResolvedValueOnce(stream({
+    tool_calls: [{ index: 0, id: 'call', function: { name: 'content_open', arguments: '{}' } }],
+  })).mockResolvedValueOnce(stream({ content: '確認' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: '印をつけて', via: 'text', attachments: [path] });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認' }));
+  const summary = 'この回では使えない道具です。使える道具は content_draw、content_list です。';
+  expect(JSON.parse(mock.mock.calls[1][1].body).messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'call', content: summary });
+  expect(events.filter(e => e.type === 'tool')).toEqual([
+    { type: 'tool', turnId, name: 'content_open', phase: 'start' },
+    { type: 'tool', turnId, name: 'content_open', phase: 'end', summary },
+  ]);
+  expect(run).not.toHaveBeenCalled();
 });
 
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {

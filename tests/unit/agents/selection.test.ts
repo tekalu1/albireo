@@ -2,7 +2,7 @@ import { expect, it } from 'vitest';
 import { selectTools } from '../../../src/main/agents/tool-selection';
 
 const browser = ['browser_open', 'browser_snapshot', 'browser_text', 'browser_click', 'browser_fill', 'browser_press'];
-const names = [...browser, 'computer_windows', 'content_open', 'content_draw'];
+const names = [...browser, 'computer_windows', 'content_open', 'content_draw', 'content_list'];
 const tools = names.map(name => ({ name, description: '', inputSchema: {}, run: async () => '' }));
 const selected = (text: string, paths?: string[]) => selectTools(tools, text, paths).tools.map(t => t.name);
 
@@ -21,14 +21,14 @@ it('続けて本文の翻訳を頼まれたら開いているページを読め�
 
 it('窓からの書き込みは送信元の窓にだけ印を返すよう伝える', () => {
   for (const path of ['C:\\Temp\\albireo-content\\c17-123.png', '/tmp/albireo-content/c17-123.png']) {
-    expect(selected('見出しを大きく', [path])).toEqual(['content_draw']);
-    expect(selectTools(tools, '見出しを大きく', [path]).guide).toContain('c17');
+    expect(selected('見出しを大きく', [path])).toEqual(['content_draw', 'content_list']);
+    expect(selectTools(tools, '見出しを大きく', [path]).guide).toContain('c17 is open now');
   }
   expect(selected('これを見て', ['/tmp/c17-123.png'])).toEqual(names);
 });
 
 it('窓を開く依頼・複数の操作先・続きの依頼を区別する', () => {
-  expect(selected('画像の窓を出して')).toEqual(['content_open', 'content_draw']);
+  expect(selected('画像の窓を出して')).toEqual(['content_open', 'content_draw', 'content_list']);
   expect(selected('ブラウザーの見出しをメモ帳に書いて')).toEqual([...browser, 'computer_windows']);
   expect(selected('Read the website and show a content window')).toEqual(names.filter(n => n !== 'computer_windows'));
   expect(selected('続きをお願い')).toEqual(names);
