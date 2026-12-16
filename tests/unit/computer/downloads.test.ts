@@ -2,7 +2,8 @@ import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test, vi } from 'vitest';
-import { browserExecutable, startComputerDownload } from '../../../src/main/computer/downloads';
+import { browserExecutable } from '../../../src/main/computer/helper';
+import { startComputerDownload } from '../../../src/main/computer/downloads';
 
 const paths = vi.hoisted(() => ({ root:'' }));
 vi.mock('electron', () => ({ app:{ getPath:()=>paths.root, getAppPath:()=>paths.root } }));

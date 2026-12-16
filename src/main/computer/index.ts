@@ -14,7 +14,7 @@ import { askFireworks, choose } from './grounding';
 import { capture, mouseFor } from './platform/win32/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
-import { browserExecutable } from './downloads';
+import { browserExecutable } from './helper';
 import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
@@ -137,13 +137,15 @@ export function registerComputer(): void {
       });
       if (choice.n !== undefined) return apps.act(q.window,choice.n,s,overlay.appMark);
       s.throwIfAborted();
-      ctx.setWhere('mouse');
       const { point, rect } = choice;
       await borrow(mouseFor(win,rect,point,allowed),point,s,{
         stop:stopAll,
         event(ev) {
           broadcast('computer:borrow',ev);
-          if (ev.phase === 'borrowing') overlay.point(point);
+          if (ev.phase === 'borrowing') {
+            ctx.setWhere('mouse');
+            overlay.point(point);
+          }
         },
         escape(fn) {
           if (!globalShortcut.register('Escape',fn)) throw new Error('computer.shortcutUnavailable');

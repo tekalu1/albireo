@@ -46,7 +46,7 @@ export function mouseFor(win: WindowTarget, rect: Rect, point: Point, allowed: (
   return {
     inputTick:api.inputTick, cursor:api.cursor,
     check() {
-      if (!allowed()) return false;
+      if (!allowed() || api.holding()) return false;
       const r = bounds(win);
       return r.x === rect.x && r.y === rect.y && r.w === rect.w && r.h === rect.h &&
         api.rootOf(api.windowAt(point.x,point.y)) === win.hwnd;

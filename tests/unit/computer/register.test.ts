@@ -1,0 +1,85 @@
+import { expect, test, vi } from 'vitest';
+import { clearTools, getTool } from '../../../src/main/tools/registry';
+import { registerComputer } from '../../../src/main/computer';
+
+const fake = vi.hoisted(() => {
+  const keys = new Map<string,()=>void>();
+  return {
+    keys, quit:()=>{}, off:false, enabled:true, stopped:vi.fn(async () => {}),
+    hotkeys:{
+      register(key:string,fn:()=>void) { keys.set(key,fn); return true; },
+      isRegistered:(key:string)=>keys.has(key), unregister:(key:string)=>keys.delete(key),
+    },
+    where:vi.fn(), capture:vi.fn(async () => ({rect:{x:0,y:0,w:100,h:100},png:Buffer.from('sample')})),
+    broadcast:vi.fn(), click:vi.fn(), tick:0, pos:{x:0,y:0},
+  };
+});
+vi.mock('electron',()=>({
+  globalShortcut:fake.hotkeys,app:{once:(_:string,fn:()=>void)=>{fake.quit=fn;}},
+}));
+vi.mock('../../../src/main/agents',()=>({subscribeStream:vi.fn()}));
+vi.mock('../../../src/main/app-ipc',()=>({getAppState:()=>({off:fake.off}),setAppState:vi.fn()}));
+vi.mock('../../../src/main/ipc/handle',()=>({handle:vi.fn(),broadcast:fake.broadcast}));
+vi.mock('../../../src/main/windows/main-window',()=>({
+  getMainWindow:()=>({isDestroyed:()=>false,webContents:{executeJavaScript:fake.stopped}}),
+}));
+vi.mock('../../../src/main/store/secrets',()=>({getSecret:()=>undefined}));
+vi.mock('../../../src/main/store/settings',()=>({loadSettings:()=>({permissions:{borrowMouse:fake.enabled}})}));
+vi.mock('../../../src/main/computer/overlay',()=>({Overlay:class {point(){} clear(){} hideBrowser(){}}}));
+vi.mock('../../../src/main/computer/platform/win32',()=>({
+  windowsDesktop:{windows:()=>[{hwnd:1,pid:2,title:'試験用'}],elements:async()=>[],close(){}},
+}));
+vi.mock('../../../src/main/computer/platform/win32/mouse',()=>({
+  capture:fake.capture,
+  mouseFor:()=>({
+    cursor:()=>fake.pos,inputTick:()=>fake.tick,check:()=>true,
+    move(p:typeof fake.pos){fake.pos=p; return ++fake.tick;},click:fake.click,
+  }),
+}));
+vi.mock('../../../src/main/computer/grounding',async importOriginal=>({
+  ...await importOriginal<typeof import('../../../src/main/computer/grounding')>(),
+  askFireworks:async()=>({x:500,y:500}),
+}));
+vi.mock('node:timers/promises',()=>({
+  setTimeout:(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms)),
+}));
+
+test.runIf(process.platform==='win32')('常時の停止キーと借用中だけの Esc、OFF、借用の禁止、停止の伝達',async () => {
+  vi.useFakeTimers();
+  registerComputer();
+  const ctx = {turnId:'1',signal:new AbortController().signal,setWhere:fake.where};
+  const click = () => getTool('computer_click')!.run({window:1,target:'青い四角'},ctx);
+  try {
+    expect([...fake.keys.keys()]).toEqual(['Control+Alt+Escape']);
+    await getTool('computer_windows')!.run({},ctx);
+    fake.off=true;
+    expect(await click()).toBe('computer.stopped');
+    fake.off=false;
+    fake.enabled=false;
+    expect(await click()).toBe('computer.mouseDisabled');
+    expect(fake.capture).not.toHaveBeenCalled();
+    fake.enabled=true;
+    const first=click();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.keys.has('Escape')).toBe(false);
+    fake.keys.get('Control+Alt+Escape')!();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(await first).toBe('computer.stopped');
+    expect(fake.where).not.toHaveBeenCalled();
+    ctx.turnId='2';
+    const second=click();
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(fake.where).toHaveBeenCalledWith('mouse');
+    expect(fake.pos).toEqual({x:50,y:50});
+    fake.keys.get('Escape')!();
+    expect(fake.keys.has('Escape')).toBe(false);
+    expect(fake.pos).toEqual({x:0,y:0});
+    await vi.advanceTimersByTimeAsync(100);
+    expect(await second).toBe('computer.stopped');
+    expect(fake.click).not.toHaveBeenCalled();
+    expect(fake.stopped).toHaveBeenCalledTimes(2);
+    expect(fake.broadcast.mock.calls.map(([channel,event])=>[channel,event.phase])).toEqual(
+      ['countdown','cancelled','countdown','borrowing','returned'].map(phase=>['computer:borrow',phase]));
+  } finally { fake.quit(); clearTools(); vi.useRealTimers(); }
+  expect(fake.keys.size).toBe(0);
+});

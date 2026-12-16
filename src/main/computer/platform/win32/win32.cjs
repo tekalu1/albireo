@@ -35,6 +35,7 @@ function createWin32(koffi) {
   const dwmapi = koffi.load('dwmapi.dll');
   const f = {
     GetSystemMetrics: user32.func('int __stdcall GetSystemMetrics(int index)'),
+    GetAsyncKeyState: user32.func('int16_t __stdcall GetAsyncKeyState(int key)'),
     GetCursorPos: user32.func('bool __stdcall GetCursorPos(_Out_ CU_POINT *pt)'),
     WindowFromPoint: user32.func('intptr_t __stdcall WindowFromPoint(CU_POINT pt)'),
     GetAncestor: user32.func('intptr_t __stdcall GetAncestor(intptr_t hwnd, uint32_t flags)'),
@@ -158,6 +159,10 @@ function createWin32(koffi) {
       return { x, y, w, h };
     },
     now: () => f.GetTickCount(),
+    // 長押し中のドラッグや修飾キーと AI のクリックを混ぜない。
+    holding() {
+      return [1, 2, 4, 5, 6, 16, 17, 18, 91, 92].some(key => f.GetAsyncKeyState(key) & 0x8000);
+    },
     inputTick() {
       const info = { cbSize: koffi.sizeof(t.LASTINPUTINFO), dwTime: 0 };
       if (!f.GetLastInputInfo(info)) throw new Error('GetLastInputInfo failed');

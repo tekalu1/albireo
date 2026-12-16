@@ -32,9 +32,11 @@ export async function borrow(mouse: Mouse, target: Point, signal: AbortSignal, u
     finished = true;
     clearInterval(timer);
     signal.removeEventListener('abort', finish);
-    release?.();
     try {
+      release?.();
       if (release && expected === target && unchanged()) mouse.move(original);
+    } catch {
+      // 返す先のモニターが外れたときなど、失敗しても入力を繰り返さない。
     } finally {
       ui.event({ phase:release ? 'returned' : 'cancelled' });
     }
