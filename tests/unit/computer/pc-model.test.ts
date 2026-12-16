@@ -42,15 +42,16 @@ test('途中の 503・応答の途切れでは同じ推論だけをやり直し�
   expect(bodies[3].messages.at(-1)).toMatchObject({role:'tool',content:'ok'});
 });
 
-test('時間切れは 1 件ずつ短く区切り、3 件失敗した直後の新しい依頼も実行できる', async () => {
+test('時間切れは 1 件ずつ短く区切り、1 巡で止めて直後の新しい依頼で再開する', async () => {
   const {invoke} = desktop();
   const timeout = vi.spyOn(AbortSignal,'timeout').mockImplementation(() => AbortSignal.abort(new DOMException('','TimeoutError')));
   const fetch = vi.fn(async (_url, {signal}) => { signal.throwIfAborted(); return stream({content:'完了'}); });
   vi.stubGlobal('fetch',fetch);
-  expect(await invoke()).toBe('PC 操作を完了できませんでした。');
+  expect(await invoke()).toContain('接続に失敗');
+  expect(await invoke()).toContain('接続に失敗');
   expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([3500,3500,3500]);
   timeout.mockRestore();
-  expect(await invoke()).toBe('完了');
+  expect(await invoke('next')).toBe('完了');
 });
 
 test('アプリが押下を受け取ったら結果をすぐ返し、同じ回答内の2回目の押下も追加の通信も行わない', async () => {

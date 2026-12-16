@@ -28,7 +28,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
   if (!desktop.length || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
   const other = tools.filter(t => !t.name.startsWith('computer_'));
   // 会話側が確認のため再び呼んでも、入力済みの欄を書き換えたり、メニューを閉じたりしない。
-  let completed: { turnId: string; receipt: string } | undefined;
+  let finished: { turnId: string; reply: string } | undefined;
   let busy = false;
   other.push({
     name: 'computer_use',
@@ -43,7 +43,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
     async run(input, { turnId, signal }) {
       if (!input || typeof input !== 'object' || !('task' in input) || typeof input.task !== 'string') return 'Missing task';
       signal.throwIfAborted();
-      if (completed?.turnId === turnId) return 'この依頼は操作済みです。再操作せず結果を報告してください。' + completed.receipt;
+      if (finished?.turnId === turnId) return finished.reply;
       if (busy) return '前の操作が実行中です。結果を待ってください。';
       const status = availability(pc);
       if ((status.usage ?? 0) >= skipAt) return 'PC 操作の接続先は今使えません。';
@@ -60,13 +60,18 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
           delta(text) { result += text; },
         }, computerResult);
         if (!receipt) return result;
-        if (!('more' in input && input.more === true)) completed = { turnId, receipt };
+        if (!('more' in input && input.more === true)) {
+          finished = { turnId, reply: 'この依頼は操作済みです。再操作せず結果を報告してください。' + receipt };
+        }
         return receipt;
       } catch (error) {
         signal.throwIfAborted();
         // 一時的な通信障害で次の依頼まで PC 操作全体を止めない。利用上限は共有する。
         if (error instanceof AgentError && error.reason === 'limit') noteFailure(pc, error);
-        return 'PC 操作を完了できませんでした。';
+        if (error instanceof AgentError && error.reason === 'tool') return 'PC 操作を完了できませんでした。';
+        // 接続候補を使い切った後に会話側が同じ依頼で何巡も待たないようにする。
+        finished = { turnId, reply: 'PC 操作の接続に失敗しました。この依頼では再試行せずに利用者に伝えてください。' };
+        return finished.reply;
       } finally {
         busy = false;
       }
