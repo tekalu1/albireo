@@ -1,6 +1,6 @@
 // Pleiad core/agent-browser.mjs の専用セッション・常駐デーモン。人の Chrome には接続しない。
 import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { Point } from './grounding';
@@ -42,7 +42,7 @@ export class Browser {
     const socket = join(dir,'socket');
     mkdirSync(socket, { recursive: true });
     Object.assign(this.env, {
-      AGENT_BROWSER_SESSION: 'albireo',
+      AGENT_BROWSER_SESSION: 'albireo-' + createHash('sha256').update(dir).digest('hex').slice(0,12),
       AGENT_BROWSER_SOCKET_DIR: socket,
       AGENT_BROWSER_PROFILE: join(dir,'chrome'),
       AGENT_BROWSER_EXECUTABLE_PATH: browser,
@@ -81,6 +81,8 @@ export class Browser {
     await this.batch(AbortSignal.timeout(4000), ['close']).catch(() => {});
     this.started = false;
   }
+
+  reset() { this.last = undefined; }
 
   async open(url: string, signal: AbortSignal) {
     const u = new URL(url);

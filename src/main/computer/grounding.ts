@@ -54,6 +54,8 @@ export async function choose(goal: Goal, items: Element[], ask: (prompt: string,
     if (!answer.success || !options.some(i => i.n === answer.data.id)) throw new Error('computer.number');
     return { n:answer.data.id };
   }
+  // 名前を持つ入力欄しかなければ、押せる候補の不足を画像の依頼に変えない。
+  if (items.some(i => i.name)) throw new Error('computer.number');
   const { rect, png } = await capture();
   const answer = normalized.safeParse(await ask(instruction +
     'Return only JSON {"x":<int>,"y":<int>} for the center of the target in this screenshot. ' +

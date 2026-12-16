@@ -9,6 +9,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings } from '../store/settings';
 import { borrow } from './borrow';
+import { waitUntil } from './wait';
 import { askFireworks, choose } from './grounding';
 import { capture, mouseFor } from './platform/win32/mouse';
 import { registerTool } from '../tools/registry';
@@ -54,7 +55,11 @@ export function registerComputer(): void {
   }
   registerStop();
   subscribeStream(e => {
-    if (e.type === 'start') ops.start(e.turnId);
+    if (e.type === 'start') {
+      ops.start(e.turnId);
+      apps.reset();
+      session?.reset();
+    }
     if (e.type === 'end' || e.type === 'error') ops.end(e.turnId);
   });
   app.once('before-quit', event => {
@@ -147,6 +152,10 @@ export function registerComputer(): void {
       });
       return 'ok';
     });
+  tool('computer_wait_until', '指定した窓の変化と静止を待つ。until があれば条件を満たしたかも確認する。',
+    z.object({window,until:z.string().min(1).max(500).optional(),timeoutMs:z.number().int().min(500).max(60000).optional()}),
+    async (q,s) => JSON.stringify(await waitUntil(apps.target(q.window),s,q.timeoutMs ?? 10000,
+      () => apps.elements(q.window,s),q.until,q.until ? getSecret('OPENROUTER_API_KEY') : undefined)));
   tool('computer_type', 'アプリの入力欄を番号で選んで内容を置き換える。', z.object({ window, n, text }),
     (q,s) => apps.act(q.window,q.n,s,overlay.appMark,q.text));
 }

@@ -8,15 +8,21 @@ function bounds(win: WindowTarget): Rect {
   return { x:left, y:top, w:right-left, h:bottom-top };
 }
 
-export async function capture(win: WindowTarget) {
-  const { nativeImage } = await import('electron');
+export async function readFrame(win: WindowTarget) {
   const rect = bounds(win);
   const { w, h } = rect;
   if (w < 1 || h < 1 || w*h > 32000000) throw new Error('computer.bounds');
   const { bgra } = await win32().captureRect(win.hwnd,w,h);
+  return { rect, bgra };
+}
+
+export async function capture(win: WindowTarget) {
+  const { nativeImage } = await import('electron');
+  const { rect, bgra } = await readFrame(win);
+  const { w, h } = rect;
   for (let i=3; i<bgra.length; i+=4) bgra[i]=255;
   const png = nativeImage.createFromBitmap(bgra,{width:w,height:h}).toPNG();
-  return { rect, png, bgra };
+  return { rect, png };
 }
 
 // Pleiad desktop/computer/input.cjs: 仮想画面全体の絶対位置で送る。

@@ -47,6 +47,11 @@ export class Apps {
   private last?: { win: WindowTarget; items: Element[] };
   constructor(private desktop: Desktop) {}
 
+  reset() {
+    this.targets = [];
+    this.last = undefined;
+  }
+
   windows() {
     this.last = undefined;
     this.targets = this.desktop.windows();

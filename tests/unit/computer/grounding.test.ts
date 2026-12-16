@@ -26,6 +26,7 @@ test('番号はモデルを通さず、名前なら一覧だけを渡し、失�
   ask.mockResolvedValueOnce({id:9});
   await expect(choose({target:'確認'},[item],ask,capture)).rejects.toThrow();
   await expect(choose({n:99},[],ask,capture)).rejects.toThrow();
+  await expect(choose({target:'確認'},[{...item,actionable:false,fillable:true}],ask,capture)).rejects.toThrow('computer.number');
   expect(capture).not.toHaveBeenCalled();
 });
 

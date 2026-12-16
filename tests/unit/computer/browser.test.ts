@@ -18,6 +18,8 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
     const browser = new Browser(resolve('node_modules/agent-browser/bin/agent-browser-win32-x64.exe'),dir);
     const server = createServer((req,res) => {
       res.setHeader('Content-Type','text/html;charset=utf-8');
+      if (req.url === '/canvas') return res.end(
+        '<canvas width="350" height="120" onclick="this.outerHTML=\'<button>成功</button>\'"></canvas>');
       res.end(req.url?.startsWith('/ok') ? '<button>完了</button>' :
         '<input aria-label="題" oninput="document.links[0].href=this.value"><a href="/fail">次</a>');
     });
@@ -35,6 +37,12 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       expect(next.url).toBe(url+'/ok');
       expect(next.items[0].name).toBe('完了');
       expect(await browser.stream(signal)).toBeGreaterThan(0);
+      expect((await browser.open(url+'/canvas',signal)).items).toEqual([]);
+      const shot = await browser.capture(signal);
+      expect(shot.rect.w).toBeGreaterThan(350);
+      expect(shot.png.readUInt32BE(16)).toBe(shot.rect.w);
+      const clicked = await browser.clickPoint({x:80,y:60},signal);
+      expect(clicked.items[0].name).toBe('成功');
     } finally {
       await browser.close();
       server.close();

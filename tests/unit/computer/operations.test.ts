@@ -30,5 +30,7 @@ test('要素一覧に座標は含めない。違う窓や入力できない欄�
   await expect(apps.act(1,1,signal,vi.fn(),'入力')).rejects.toThrow('computer.number');
   expect(act).not.toHaveBeenCalled();
   await apps.act(1,1,signal,vi.fn());
+  apps.reset();
+  await expect(apps.act(1,1,signal,vi.fn())).rejects.toThrow('computer.window');
   expect(act).toHaveBeenCalledOnce();
 });
