@@ -24,7 +24,7 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 
 .st-views { position: relative; overflow: hidden; }
 .st-view {
-  position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;   /* モックどおり棒は出さない（ホイール・キーでは動く。行の幅を削らない） */
   display: flex; flex-direction: column; gap: var(--sp-5);
   padding: var(--sp-1) var(--sp-3) var(--sp-6); background: var(--c-panel);
 }
@@ -167,7 +167,9 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-cand > .st-mk { align-self: start; margin-left: calc(var(--sp-1) * -1); }
 .st-cand .bd { display: grid; gap: var(--sp-0); min-width: 0; }
 .st-cand .l1 { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.st-cand .nm { font-size: var(--fs-4); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 見出しは省略しない（狭い窓では折り返して全部見せる）。札は縮めない */
+.st-cand .nm { min-width: 0; font-size: var(--fs-4); font-weight: var(--fw-medium); line-height: var(--lh-tight); overflow-wrap: anywhere; }
+.st-cand .l1 > .st-stat { flex: none; }
 .st-cand .l2 { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-cand .l3 { display: flex; min-width: 0; }
 .st-cand .l4 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); }

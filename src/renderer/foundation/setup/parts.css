@@ -28,6 +28,8 @@
 /* 状態の行：✓ つながっています 0.38 秒 · ••••••••Q7k2 */
 .st-stl { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
 .st-stl > * { white-space: nowrap; }
+/* 「· ••••••••Q7k2」は 1 かたまり（末尾 4 文字だけが次の行に行かない） */
+.st-stl .tl { display: inline-flex; align-items: center; column-gap: var(--sp-2); }
 .st-stl .st-stat[data-s="ok"] { color: var(--c-ok); }
 .st-stl .dim { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
 .st-stl .sep { color: var(--c-ink-4); }

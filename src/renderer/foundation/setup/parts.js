@@ -69,7 +69,7 @@ const sep = '<span class="sep" aria-hidden="true">·</span>';
 export function stl(k, extra = "") {
   const st = k.st || "ok";
   const sec = st === "ok" && k.ms != null ? `<span class="dim">${esc(fmt("pt.sec", { s: (k.ms / 1000).toFixed(2) }))}</span>` : "";
-  return `<span class="st-stl">${stat(KEYST[st][0], t(KEYST[st][1]))}${sec}${k.tail && st !== "unset" ? sep + mask(k.tail) : ""}${extra}</span>`;
+  return `<span class="st-stl">${stat(KEYST[st][0], t(KEYST[st][1]))}${sec}${k.tail && st !== "unset" ? `<span class="tl">${sep}${mask(k.tail)}</span>` : ""}${extra}</span>`;
 }
 /** 使用率の棒（v：使用率 0〜100、at：飛ばす使用率） */
 export const useBar = (v, at) => `<span class="st-use${v >= at ? " is-over" : ""}" style="--v:${v / 100};--t:${at / 100}" aria-hidden="true"><i></i><b></b></span>`;

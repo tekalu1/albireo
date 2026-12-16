@@ -29,6 +29,7 @@ const ONBOARDING: Shot[] = [
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
 const VIEW_BOTTOM = (v: string) => `(() => { const e = document.querySelector('.st-view[data-view="${v}"]'); if (e) e.scrollTop = e.scrollHeight; })()`;
 const set = (name: string, state: string, extra: Partial<Shot> = {}): Shot => ({ name: `set-${name}`, page: 'settings', query: { state }, width: 480, height: 720, ...extra });
+const LIGHT = `document.documentElement.dataset.theme = 'light'`;
 // 本物の IPC で開き（分けた userData・キー無し）、名前を変えて保存まで届くかを確かめる（届かなければ NG）
 const SAVE_NAME = `(async () => {
   const w = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -59,6 +60,10 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('16-char-failed', 'char-failed'),
   set('17-char-pc', 'char-pc'),
   set('18-char-look', 'char-look', { js: VIEW_BOTTOM('char') }),
+  // ライト（モックの s-char-light）と、いちばん狭い窓（windows.ts の minWidth 420）
+  set('19-char-light', 'char', { js: LIGHT }),
+  set('20-char-narrow', 'char', { width: 420 }),
+  set('21-char-narrow-light', 'char', { width: 420, js: LIGHT }),
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
