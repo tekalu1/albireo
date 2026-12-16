@@ -43,6 +43,14 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       const after = await windowsDesktop.elements(win, signal);
       expect(after[0].empty).toBe(false);
       expect(JSON.stringify(after)).not.toContain('テスト用のメモ');
+      expect(await windowsDesktop.act(win, after[0], signal, '次の行', 'newLine')).toMatchObject({matched:true,appended:true});
+      expect(await windowsDesktop.act(win, after[0], signal, 'の続き', 'append')).toMatchObject({matched:true,appended:true});
+      expect(await windowsDesktop.act(win, after[1], signal)).toMatchObject({delivered:true});
+      expect((await lines.next()).value).toBe('result:題|テスト用のメモ');
+      expect((await lines.next()).value).toBe('次の行の続き');
+      expect(await windowsDesktop.act(win, after[0], signal, '置換', 'replace')).toMatchObject({matched:true,appended:false});
+      expect(await windowsDesktop.act(win, after[1], signal)).toMatchObject({delivered:true});
+      expect((await lines.next()).value).toBe('result:題|置換');
       expect(api.cursor()).toEqual(cursor);
       expect(api.foreground()).not.toBe(hwnd);
     } finally {

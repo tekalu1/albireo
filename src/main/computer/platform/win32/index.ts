@@ -43,12 +43,16 @@ class Automation {
 
   private start() {
     const exe = join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe');
-    const child = spawn(exe, ['-MTA','-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand', Buffer.from(script,'utf16le').toString('base64')],
+    // スクリプト全体の UTF-16 / Base64 は Windows のコマンド行の上限を超える。最初の行だけで初期化する。
+    const start = '[Console]::InputEncoding=[Text.UTF8Encoding]::new($false); ' +
+      '& ([ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))))';
+    const child = spawn(exe, ['-MTA','-NoLogo','-NoProfile','-NonInteractive','-Command', start],
       { env: helperEnvironment(), windowsHide: true });
     this.worker = child;
     const failed = () => { if (this.worker === child) this.close(); };
     child.on('error', failed).on('exit', failed);
     child.stdin.on('error', failed);
+    child.stdin.write(Buffer.from(script).toString('base64') + '\n');
     child.stderr.resume();
     createInterface({input: child.stdout}).on('line', line => {
       if (this.worker === child) this.pending?.(line);
@@ -86,8 +90,8 @@ export const windowsDesktop: Desktop = {
   async elements(win, signal) {
     return (await worker.request(win, {op: 'list'}, signal)).list ?? [];
   },
-  act(win, item, signal, text) {
-    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text}, signal);
+  act(win, item, signal, text, mode) {
+    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode}, signal);
   },
   close: () => worker.close(),
 };

@@ -2,10 +2,11 @@ import type { UiElement } from '@shared/computer';
 
 export interface WindowTarget { hwnd: number; pid: number; title: string }
 export type Element = UiElement & { fillable: boolean; expanded?: boolean; empty?: boolean };
-export type ActionResult = { matched?: boolean; menu?: string[]; delivered?: boolean };
+export type InputMode = 'append' | 'newLine' | 'replace';
+export type ActionResult = { matched?: boolean; appended?: boolean; menu?: string[]; delivered?: boolean };
 export interface Desktop {
   windows(): WindowTarget[];
   elements(win: WindowTarget, signal: AbortSignal): Promise<Element[]>;
-  act(win: WindowTarget, item: Element, signal: AbortSignal, text?: string): Promise<ActionResult>;
+  act(win: WindowTarget, item: Element, signal: AbortSignal, text?: string, mode?: InputMode): Promise<ActionResult>;
   close(): void;
 }

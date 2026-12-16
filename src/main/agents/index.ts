@@ -10,7 +10,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { toolsFor } from './computer';
+import { desktopInput, toolsFor } from './computer';
 import { selectTools } from './tool-selection';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
@@ -146,7 +146,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       emit({ type: 'tool', turnId, name, phase: 'start' });
       try {
         signal.throwIfAborted();
-        const result = await tool.run(input, {
+        const result = await tool.run(name === 'computer_type' ? desktopInput(input, req.text) : input, {
           turnId, signal,
           setWhere(where) {
             if (!signal.aborted) setAppState({ state: 'operating', where });

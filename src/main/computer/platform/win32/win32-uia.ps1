@@ -1,7 +1,7 @@
 # Based on Pleiad desktop/chrome-os/win32-uia.ps1. Keep element references in this process.
 using namespace System.Windows.Automation
 $ErrorActionPreference = 'Stop'
-[Console]::InputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,WindowsBase,UIAutomationClientsideProviders
 # On some .NET builds the first LoadDefaultProxies throws and leaves legacy controls as Panes.
 $proxies = [UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable
@@ -63,11 +63,20 @@ public static class Memo {
   }
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
     IntPtr h, uint msg, IntPtr wp, StringBuilder text, uint flags, uint ms, out IntPtr result);
-  public static bool Matches(IntPtr root, IntPtr edit, string text) {
-    IntPtr result;
-    var value = new StringBuilder(text.Length+2);
-    return Writable(root,edit) && SendMessageTimeout(edit,13,(IntPtr)value.Capacity,value,2,800,out result)!=IntPtr.Zero
-      && value.ToString()==text;
+  public static string Read(IntPtr root, IntPtr edit) {
+    IntPtr length, count;
+    if (!Writable(root,edit) || SendMessageTimeout(edit,14,IntPtr.Zero,IntPtr.Zero,2,800,out length)==IntPtr.Zero
+      || length.ToInt64()<0 || length.ToInt64()>16777216) throw new InvalidOperationException();
+    var value = new StringBuilder(length.ToInt32()+2);
+    if (SendMessageTimeout(edit,13,(IntPtr)value.Capacity,value,2,800,out count)==IntPtr.Zero
+      || count.ToInt64()!=value.Length || value.Length>=value.Capacity-1) throw new InvalidOperationException();
+    return value.ToString();
+  }
+  public static bool Append(IntPtr root, IntPtr edit, string text) {
+    // EM_SETSEL / EM_REPLACESEL, never replace an existing selection or activate the window.
+    IntPtr result, end=(IntPtr)Int32.MaxValue;
+    return Writable(root,edit) && SendMessageTimeout(edit,0xb1,end,end,2,800,out result)!=IntPtr.Zero
+      && Writable(root,edit) && SendMessageTimeout(edit,0xc2,(IntPtr)1,text,2,800,out result)!=IntPtr.Zero;
   }
 }
 "@
@@ -105,7 +114,7 @@ function inventory($root) {
     }
     $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
     $edit = $null
-    if (!$fill -and $role -in 'Document','Edit' -and $e.Current.ClassName -match '^(WindowsForms\d+\.)?(RichEdit\w*|Edit)(\.|$)') {
+    if ($role -in 'Document','Edit' -and $e.Current.NativeWindowHandle -and $e.Current.ClassName -match '^(WindowsForms\d+\.)?(RichEdit\w*|Edit)(\.|$)') {
       $edit = [IntPtr]$e.Current.NativeWindowHandle
       $fill = [Memo]::Writable([IntPtr]([long]$q.hwnd),$edit)
     }
@@ -113,7 +122,7 @@ function inventory($root) {
     $name = $c.Name
     if (!$name -and !$fill) { continue }
     $n = $items.Count + 1
-    $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit }
+    $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit; document=($role -eq 'Document') }
     $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
        rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
     if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
@@ -142,13 +151,43 @@ while ($null -ne ($line = [Console]::ReadLine())) {
       if (!$c.IsEnabled -or $c.IsOffscreen -or $c.IsPassword -or $c.Name -cne $it.name) { throw 'stale' }
       $reply = @{ok=$true}
       if ($q.op -eq 'fill' -and $it.fill) {
+        $hwnd = [IntPtr]([long]$q.hwnd)
+        $append = $q.mode -in 'append','newLine' -or (!$q.mode -and $it.document)
+        $before = ''
         if ($it.edit) {
-          if ([IntPtr]$c.NativeWindowHandle -ne $it.edit -or ![Memo]::Write([IntPtr]([long]$q.hwnd),$it.edit,[string]$q.text)) { throw 'edit' }
-          $reply.matched = [Memo]::Matches([IntPtr]([long]$q.hwnd),$it.edit,[string]$q.text)
+          if ([IntPtr]$c.NativeWindowHandle -ne $it.edit) { throw 'edit' }
+          if ($append) { $before = [Memo]::Read($hwnd,$it.edit) }
         } else {
           $value = $e.GetCurrentPattern([ValuePattern]::Pattern)
-          $value.SetValue([string]$q.text)
-          try { $reply.matched = $value.Current.Value -ceq [string]$q.text } catch { $reply.matched = $false }
+          if ($append) { $before = $value.Current.Value }
+        }
+        $text = [string]$q.text
+        if ($text.Contains([char]0)) { throw 'nul' }
+        if ($q.mode -eq 'newLine' -and $before.Length -and $before -notmatch '[\r\n]\z' -and $text -notmatch '^[\r\n]') {
+          $text = [Environment]::NewLine + $text
+        }
+        $expected = $before + $text
+        $sent = $true
+        if ($it.edit) {
+          $text = $text -replace '\r\n?|\n',[Environment]::NewLine
+          if ($append) { $sent = [Memo]::Append($hwnd,$it.edit,$text) }
+          else { $sent = [Memo]::Write($hwnd,$it.edit,$text) }
+        } else {
+          if ($append -and $value.Current.Value -cne $before) { throw 'stale' }
+          $value.SetValue($expected)
+        }
+        # Compare locally. Never send the previous document or selection to a model.
+        $reply.matched = $false
+        $reply.appended = $append -and $before.Length -gt 0
+        for ($i=0; $sent -and $i -lt 6; $i++) {
+          if ($i) { Start-Sleep -Milliseconds 40 }
+          try {
+            if ($it.edit) { $actual = [Memo]::Read($hwnd,$it.edit) } else { $actual = $value.Current.Value }
+            if ([string]::Equals(($actual -replace '\r\n?|\n',"`n"),($expected -replace '\r\n?|\n',"`n"))) {
+              $reply.matched = $true
+              break
+            }
+          } catch {}
         }
       } elseif ($q.op -eq 'click') {
         switch ($it.pattern) {

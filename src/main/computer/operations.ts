@@ -1,5 +1,5 @@
 import type { ToolContext } from '@shared/tools';
-import type { Element, Desktop, WindowTarget } from './platform/types';
+import type { Element, Desktop, InputMode, WindowTarget } from './platform/types';
 
 // 1 回の依頼の途中で止めたら、モデルが同じ操作をもう一度提案しても再開しない。
 export class Operations {
@@ -72,7 +72,7 @@ export class Apps {
     return items;
   }
 
-  async act(id: number, n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string) {
+  async act(id: number, n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string, mode?: InputMode) {
     const win = this.target(id);
     const item = this.last?.items.find(i => i.n === n);
     if (win !== this.last?.win || !item || !(text === undefined ? item.actionable : item.fillable)) {
@@ -80,9 +80,10 @@ export class Apps {
     }
     signal.throwIfAborted();
     mark(item);
-    const result = await this.desktop.act(win, item, signal, text);
+    const result = await this.desktop.act(win, item, signal, text, mode);
     if (result.delivered) return 'ok: verified click delivered';
     if (result.matched === false) return 'computer.inputUnverified';
+    if (result.matched && result.appended) return 'ok: verified original and appended text match exactly';
     if (result.matched) return 'ok: verified input matches exactly';
     if (result.menu) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
     return 'ok';

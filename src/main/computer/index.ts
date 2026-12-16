@@ -163,6 +163,8 @@ export function registerComputer(): void {
     z.object({window,until:z.string().min(1).max(500).optional(),timeoutMs:z.number().int().min(500).max(60000).optional()}),
     async (q,s) => JSON.stringify(await waitUntil(apps.target(q.window),s,q.timeoutMs ?? 10000,
       () => apps.elements(q.window,s),q.until,q.until ? getSecret('OPENROUTER_API_KEY') : undefined)));
-  tool('computer_type', 'アプリの入力欄を番号で選んで内容を置き換える。', z.object({ window, n, text }),
-    (q,s) => apps.act(q.window,q.n,s,overlay.appMark,q.text));
+  tool('computer_type', 'アプリの入力欄を番号で選び、入力後に読み戻して照合する。本文には新しい文字列だけを渡す。選択やクリックは不要。',
+    z.object({ window, n, text, mode:z.enum(['append','newLine','replace']).optional()
+      .describe('続きは append、改行して追記は newLine。replace は明示された全文置換のみ。文書の既定は追記。') }),
+    (q,s) => apps.act(q.window,q.n,s,overlay.appMark,q.text,q.mode));
 }

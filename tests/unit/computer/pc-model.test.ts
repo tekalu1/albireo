@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
-import { toolsFor } from '../../../src/main/agents/computer';
+import { desktopInput, toolsFor } from '../../../src/main/agents/computer';
 import { runOpenAI } from '../../../src/main/agents/openai';
 import { askFireworks } from '../../../src/main/computer/grounding';
 
@@ -11,6 +11,13 @@ afterEach(() => {
 });
 
 const normal = 'accounts/fireworks/models/deepseek-v4p1-flash-1214';
+test('利用者の追記指定は言い換えた操作の置換指定より優先し、明示した置換は保つ', () => {
+  const proposed = { window:1, n:2, text:'次の一文', mode:'replace' };
+  expect(desktopInput(proposed,'内容は消さないで、行を変えて次の一文と入力')).toEqual({...proposed,mode:'newLine'});
+  expect(desktopInput(proposed,'続きを書いて')).toEqual({...proposed,mode:'append'});
+  expect(desktopInput(proposed,'全文を置き換えて')).toBe(proposed);
+});
+
 function stream(delta: object, done = true) {
   return new Response('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n' + (done ? 'data: [DONE]\n\n' : ''));
 }

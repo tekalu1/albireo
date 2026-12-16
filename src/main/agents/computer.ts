@@ -4,12 +4,25 @@ import { availability, connect, noteFailure } from './connections';
 import { runOpenAI } from './openai';
 import { AgentError, type Turn } from './turn';
 
+// 会話側が依頼を言い換えたり PC 操作側が mode を省いたりしても、元の追記指定を優先する。
+export function desktopInput(input: unknown, request: string) {
+  if (!input || typeof input !== 'object') return input;
+  if (/改行して|改行し[、,]|行を変え|次の行に|新しい行に|\b(?:on (?:a |the )?(?:new|next) line|add a line)\b/i.test(request)) {
+    return { ...input, mode:'newLine' };
+  }
+  if (/消さず|消さない|追記|書き足|言い足|続き|付け足|末尾に|追加入力|\b(?:append|continue writing)\b/i.test(request)) {
+    return { ...input, mode:'append' };
+  }
+  return input;
+}
+
 // クリックで見た目が変わらないアプリでも、操作をやり直して確かめない。
 // 1 手の結果が出たら同じ応答に残っている操作も実行せず、次の手は会話側で決める。
 function computerResult(name: string, content: string) {
   if (name === 'computer_type') {
+    if (content === 'ok: verified original and appended text match exactly') return '入力後に全文を読み戻し、元の内容が残り、末尾への追記も指定どおり一致したことを確認しました。';
     if (content === 'ok: verified input matches exactly') return '入力完了。入力欄を読み戻し、入力した文字列との一致を確認しました。';
-    if (content === 'computer.inputUnverified' || content === 'ok') return '入力を実行しました。一致は未確認です。再入力しないでください。';
+    if (content === 'computer.inputUnverified' || content === 'ok') return '入力後の読み戻しで期待した全文との一致を確認できませんでした。追記・保存・元の内容の保持を成功と報告せず、再入力もしないでください。';
   }
   if (name === 'computer_click') {
     if (content === 'ok: verified click delivered') return 'ボタンを1回押し、対象アプリが押下通知を受け取ったことを確認しました。再操作は不要です。';
