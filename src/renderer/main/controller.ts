@@ -82,6 +82,8 @@ export function startMain(root: HTMLElement): () => void {
   ];
   const wv = ui.wave($('[data-wave]'));
   const sh = ui.shine(comp);
+  // 返事の欄（パネル）と吹き出しの字幕：細い棒と、続きがあるときだけ下端をフェード
+  const scrolls = [ui.scrollArea(log), ui.scrollArea($('[data-cap]'))];
 
   const S = {
     base: 'on' as CharacterState, // 本体が流した状態
@@ -540,6 +542,7 @@ export function startMain(root: HTMLElement): () => void {
 
   return () => {
     ro.disconnect();
+    scrolls.forEach((s) => s.off());
     offs.forEach((f) => f());
     removeEventListener('keydown', onKey);
     removeEventListener('mousemove', onMove);

@@ -19,7 +19,7 @@ html, body { background: transparent; overflow: hidden; }
 .res-a .bubble .b-caption:empty { display: none; }
 /* 返事の吹き出しは押せる（押すとパネルが開いて返事が残る）。長い返事は吹き出しの中でスクロールする */
 .res-a .bubble { cursor: pointer; }
-.res-a .bubble .b-caption { max-height: var(--sz-bub-h); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+.res-a .bubble .b-caption { max-height: var(--sz-bub-h); } /* 送る・棒・下端のフェードは土台の .ui-scroll（controller で ui.scrollArea） */
 
 /* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
 .panel {
@@ -49,7 +49,7 @@ html, body { background: transparent; overflow: hidden; }
 .panel .mid { grid-template-rows: auto auto minmax(0, max-content); }
 .panel .p-log {
   display: grid; gap: var(--sp-2); justify-items: center; align-self: stretch; width: 100%; min-height: 0;
-  overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-bottom: var(--sp-2);
+  padding-bottom: var(--sp-2); /* 送る・棒・下端のフェードは土台の .ui-scroll */
 }
 .panel .p-req {
   margin: 0; max-width: var(--sz-caption); text-align: center; font-size: var(--fs-3); line-height: var(--lh-snug);

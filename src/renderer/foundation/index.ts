@@ -29,6 +29,8 @@ export interface AlbireoUi {
   shine(el: Element): { set(o: Record<string, unknown>): void; speed(v: number): void };
   caption(el: Element, text: string, o?: { who?: 'ai' | 'human'; live?: boolean }): { push(i: number): void; light(i: number): void; all(): void };
   clearCaption(el: Element): Promise<void>;
+  /** 中で送れる欄：細い棒（.ui-scroll）と、下に続きがあるときの下端のフェード */
+  scrollArea(el: HTMLElement): { update(): void; off(): void };
   sfx(name: string): void;
   swapIcon(btn: Element, name: string): void;
   move(el: Element, kf: Record<string, unknown>, kind?: string, fade?: string): Promise<unknown>;

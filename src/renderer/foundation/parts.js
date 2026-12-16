@@ -343,6 +343,25 @@
   }
   function clearCaption(el) { return fade(el, { opacity: 0 }, "--dur-fade").then(() => { el.textContent = ""; el.style.opacity = ""; }); }
 
+  /** 中で送れる欄（.ui-scroll）の印を保つ。送っている間は data-scrolling、下に続きがあれば data-more。
+   *  中身が変わったとき・大きさが変わったときも見直す。返り値は見直し（update）と後始末（off） */
+  function scrollArea(el) {
+    el.classList.add("ui-scroll");
+    let t = 0;
+    const update = () => { el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
+    const onScroll = () => {
+      el.setAttribute("data-scrolling", ""); clearTimeout(t);
+      t = setTimeout(() => el.removeAttribute("data-scrolling"), sec("--dur-scroll-idle") * 1000);
+      update();
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    const ro = new ResizeObserver(update); ro.observe(el);
+    const mo = new MutationObserver(() => requestAnimationFrame(update));
+    mo.observe(el, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden"] });
+    update();
+    return { update, off() { clearTimeout(t); el.removeEventListener("scroll", onScroll); ro.disconnect(); mo.disconnect(); } };
+  }
+
   /** 音声の再生の代わり。語ごとに音節のふくらみを作り、onLevel(0〜1) と onWord(i) を呼ぶ */
   function speak(text, { lang, onLevel, onWord, rate = 1 } = {}) {
     const ws = words(text, lang);
@@ -576,7 +595,7 @@
   window.Albireo = Object.assign(window.Albireo || {}, {
     ui: {
       params, reduce, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
-      show, hide, bulge, swapIcon, shine, segmented, switchEl, meter, caption, clearCaption, speak, words, wave,
+      show, hide, bulge, swapIcon, shine, segmented, switchEl, meter, caption, clearCaption, scrollArea, speak, words, wave,
       emerge, retract, rel, spot, unspot, ghostTo, ghostClick, ghostSVG, sfx, setSound, get soundOn() { return soundOn; },
       setTheme, mockBar, clamp01, lerp, animate, stagger,
     },
