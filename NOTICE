@@ -13,11 +13,16 @@ This product includes or uses software developed by third parties:
   (@anthropic-ai/claude-agent-sdk). Use of the SDK and Claude is subject to
   Anthropic's terms.
 - The animation library is motion (MIT).
+- sshh12/windows-computer-use-mcp (MIT), Copyright (c) 2026 sshh12.
+- Jason26214/omni-computer-use (MIT), Copyright (c) 2026 Jason26214.
+  Both Windows projects are credited in
+  src/main/computer/platform/win32/LICENSE-windows-computer-use.md.
+- koffi (MIT), Copyright (C) 2026 Niels Martignène.
+- agent-browser by Vercel Labs (Apache License, Version 2.0).
 - Other npm dependencies are covered by their own licenses
   (see package-lock.json).
 
-Notices for parts copied from Pleiad later (computer use derived from
-sshh12/windows-computer-use-mcp and Jason26214/omni-computer-use (MIT),
-the Supertonic 3 speech model (BigScience OpenRAIL-M), Cohere Transcribe
+Notices for parts copied from Pleiad later (the Supertonic 3 speech
+model (BigScience OpenRAIL-M), Cohere Transcribe
 2.0 (Apache-2.0)) are added here when those parts are added.
 See docs/plan.md.
