@@ -1,0 +1,40 @@
+# Albireo の配布（Windows x64・NSIS・署名なし・自動更新なし）。手本は Pleiad の electron-builder.yml。
+# `npm run dist:win` が out/（electron-vite の出力）を固めて release/ に Albireo-<版>-win-x64.exe を作る。
+appId: dev.albireo.desktop
+productName: Albireo
+artifactName: Albireo-${version}-${os}-${arch}.${ext}
+# asar は使わない（Pleiad と同じ。koffi・sherpa-onnx・agent-browser・Claude Code の実行ファイルを展開済みで読む）
+asar: false
+afterPack: ./scripts/after-pack.cjs
+# ネイティブ（koffi・sherpa-onnx）は N-API の prebuild をそのまま Electron で読む。ソースからの作り直しはしない
+npmRebuild: false
+# asar を有効にしても読めるように、.node は外に置く指定を残す（今は asar: false で全部が展開済み）
+asarUnpack:
+  - node_modules/koffi/**/*.node
+  - node_modules/@koromix/**/*.node
+  - node_modules/sherpa-onnx-*/**/*.node
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - LICENSE
+  - NOTICE
+  # Windows x64 だけを配る。ほかの OS の agent-browser・ビルド用のソース・文書は要らない
+  - "!node_modules/agent-browser/bin/agent-browser-{darwin,linux}*"
+  - "!node_modules/koffi/{doc,vendor,lib}/**"
+  - "!node_modules/**/*.{md,markdown,map,pdb}"
+  - "!node_modules/.cache/**"
+win:
+  icon: build/icon.ico
+  executableName: Albireo
+  target:
+    - target: nsis
+      arch: [x64]
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  deleteAppDataOnUninstall: false
+  include: build/installer.nsh
