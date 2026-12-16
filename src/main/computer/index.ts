@@ -18,7 +18,7 @@ import { browserExecutable } from './helper';
 import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
-import { windowsDesktop } from './platform/win32';
+import { win32, windowsDesktop } from './platform/win32';
 
 export function registerComputer(): void {
   const ops = new Operations();
@@ -47,11 +47,22 @@ export function registerComputer(): void {
   handle('computer:stop', stop);
   const shortcut = 'Control+Alt+Escape';
   let retry: NodeJS.Timeout | undefined;
+  let fallback: NodeJS.Timeout | undefined;
   function registerStop() {
-    if (!globalShortcut.register(shortcut, stopAll)) {
-      if (!retry) console.warn('computer.shortcutUnavailable');
-      retry = setTimeout(registerStop, 5000);
+    if (globalShortcut.register(shortcut, stopAll)) {
+      clearInterval(fallback);
+      return;
     }
+    if (!retry) console.warn('computer.shortcutUnavailable');
+    if (process.platform === 'win32' && !fallback) {
+      let pressed = false;
+      fallback = setInterval(() => {
+        const down = win32().stopPressed();
+        if (down && !pressed) stopAll();
+        pressed = down;
+      }, 20);
+    }
+    retry = setTimeout(registerStop, 5000);
   }
   registerStop();
   subscribeStream(e => {
@@ -65,6 +76,7 @@ export function registerComputer(): void {
   app.once('before-quit', event => {
     stop();
     clearTimeout(retry);
+    clearInterval(fallback);
     if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
     overlay.hideBrowser();
     desktop.close();

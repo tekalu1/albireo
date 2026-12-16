@@ -5,9 +5,9 @@ import { registerComputer } from '../../../src/main/computer';
 const fake = vi.hoisted(() => {
   const keys = new Map<string,()=>void>();
   return {
-    keys, quit:()=>{}, off:false, enabled:true, stopped:vi.fn(async () => {}),
+    keys, quit:()=>{}, off:false, enabled:true, stopped:vi.fn(async () => {}), stopPressed:vi.fn(()=>false),
     hotkeys:{
-      register(key:string,fn:()=>void) { keys.set(key,fn); return true; },
+      register(key:string,fn:()=>void):boolean { keys.set(key,fn); return true; },
       isRegistered:(key:string)=>keys.has(key), unregister:(key:string)=>keys.delete(key),
     },
     where:vi.fn(), capture:vi.fn(async () => ({rect:{x:0,y:0,w:100,h:100},png:Buffer.from('sample')})),
@@ -27,6 +27,7 @@ vi.mock('../../../src/main/store/secrets',()=>({getSecret:()=>undefined}));
 vi.mock('../../../src/main/store/settings',()=>({loadSettings:()=>({permissions:{borrowMouse:fake.enabled}})}));
 vi.mock('../../../src/main/computer/overlay',()=>({Overlay:class {point(){} clear(){} hideBrowser(){}}}));
 vi.mock('../../../src/main/computer/platform/win32',()=>({
+  win32:()=>({stopPressed:fake.stopPressed}),
   windowsDesktop:{windows:()=>[{hwnd:1,pid:2,title:'試験用'}],elements:async()=>[],close(){}},
 }));
 vi.mock('../../../src/main/computer/platform/win32/mouse',()=>({
@@ -82,4 +83,31 @@ test.runIf(process.platform==='win32')('常時の停止キーと借用中だけ�
       ['countdown','cancelled','countdown','borrowing','returned'].map(phase=>['computer:borrow',phase]));
   } finally { fake.quit(); clearTools(); vi.useRealTimers(); }
   expect(fake.keys.size).toBe(0);
+});
+
+test.runIf(process.platform==='win32')('停止キーが競合したら登録できるまで同時押しを検知する', async () => {
+  vi.useFakeTimers();
+  const warn=vi.spyOn(console,'warn').mockImplementation(()=>{});
+  const register=vi.spyOn(fake.hotkeys,'register').mockReturnValueOnce(false);
+  fake.stopped.mockClear();
+  clearTools();
+  try {
+    registerComputer();
+    expect(fake.keys.size).toBe(0);
+    fake.stopPressed.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.stopped).toHaveBeenCalledTimes(1);
+    fake.stopPressed.mockReturnValue(false);
+    await vi.advanceTimersByTimeAsync(4900);
+    expect([...fake.keys.keys()]).toEqual(['Control+Alt+Escape']);
+    fake.stopPressed.mockClear();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(fake.stopPressed).not.toHaveBeenCalled();
+  } finally {
+    fake.quit();
+    clearTools();
+    register.mockRestore();
+    warn.mockRestore();
+    vi.useRealTimers();
+  }
 });
