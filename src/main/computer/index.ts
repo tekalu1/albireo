@@ -14,6 +14,7 @@ import { capture, mouseFor } from './platform/win32/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
 import { browserExecutable } from './downloads';
+import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
 import { windowsDesktop } from './platform/win32';
@@ -31,7 +32,8 @@ export function registerComputer(): void {
     }
     return session;
   };
-  const stop = () => ops.stop();
+  const overlay = new Overlay();
+  const stop = () => { ops.stop(); overlay.clear(); };
   // まず同期的にマウスを解放。星・キャラと同じ経路で発話・エージェントも一緒に止める。
   const stopAll = () => {
     stop();
@@ -43,17 +45,28 @@ export function registerComputer(): void {
   };
   handle('computer:stop', stop);
   const shortcut = 'Control+Alt+Escape';
-  const registered = globalShortcut.register(shortcut, stopAll);
-  if (!registered) console.warn('computer.shortcutUnavailable');
+  let retry: NodeJS.Timeout | undefined;
+  function registerStop() {
+    if (!globalShortcut.register(shortcut, stopAll)) {
+      if (!retry) console.warn('computer.shortcutUnavailable');
+      retry = setTimeout(registerStop, 5000);
+    }
+  }
+  registerStop();
   subscribeStream(e => {
     if (e.type === 'start') ops.start(e.turnId);
     if (e.type === 'end' || e.type === 'error') ops.end(e.turnId);
   });
-  app.once('before-quit', () => {
+  app.once('before-quit', event => {
     stop();
-    if (registered) globalShortcut.unregister(shortcut);
+    clearTimeout(retry);
+    if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
+    overlay.hideBrowser();
     desktop.close();
-    void session?.close();
+    if (session) {
+      event.preventDefault();
+      void session.close().finally(() => app.quit());
+    }
   });
 
   function tool<S extends z.ZodObject>(name: string, description: string, schema: S,
@@ -78,7 +91,12 @@ export function registerComputer(): void {
   const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askFireworks(getSecret('FIREWORKS_API_KEY'),s,prompt,png);
   const show = ({url, items}: Awaited<ReturnType<Browser['snapshot']>>) =>
     JSON.stringify({ url, elements: list(items) });
-  const mark = () => {};
+  tool('browser_show', '人が見たいときに専用ブラウザーの映像を表示する。visible=false で裏に戻す。',
+    z.object({visible:z.boolean()}), async (q,s) => {
+      if (q.visible) await overlay.showBrowser(await browser().stream(s));
+      else overlay.hideBrowser();
+      return 'ok';
+    });
 
   tool('browser_open', '専用ブラウザーの裏の窓で URL を開き、操作できる要素を番号で返す。',
     z.object({ url: z.string() }), async (q,s) => show(await browser().open(q.url,s)));
@@ -87,13 +105,14 @@ export function registerComputer(): void {
   tool('browser_click', '専用ブラウザーのリンクやボタンを n で押す。番号が無ければ target で指定する。',
     z.object(goal), async (q,s) => {
       const b = browser();
-      if (q.n !== undefined) return show(await b.act(q.n,s,mark));
+      if (q.n !== undefined) return show(await b.act(q.n,s,overlay.browserMark));
       const choice = await choose(q,(await b.snapshot(s)).items,ask(s),() => b.capture(s));
-      if (choice.n !== undefined) return show(await b.act(choice.n,s,mark));
+      if (choice.n !== undefined) return show(await b.act(choice.n,s,overlay.browserMark));
+      overlay.point(choice.point,true);
       return show(await b.clickPoint(choice.point,s));
     });
   tool('browser_fill', '専用ブラウザーの入力欄を番号で指定して内容を置き換える。',
-    z.object({ n, text }), async (q,s) => show(await browser().act(q.n,s,mark,q.text)));
+    z.object({ n, text }), async (q,s) => show(await browser().act(q.n,s,overlay.browserMark,q.text)));
   tool('browser_press', '専用ブラウザー内で送信・移動する。', z.object({ key:
     z.enum(['Enter','Tab','Escape','ArrowDown','ArrowUp','PageUp','PageDown']) }),
     async (q,s) => show(await browser().press(q.key,s)));
@@ -104,19 +123,23 @@ export function registerComputer(): void {
     z.object({ window }), async (q,s) => JSON.stringify(list(await apps.elements(q.window,s))));
   tool('computer_click', 'アプリのボタンを n で直接押す。番号が無ければ target に目的を書く。直接押せる候補がないときだけマウスを借りる。',
     z.object({ window,...goal }), async (q,s,ctx) => {
-      if (q.n !== undefined) return apps.act(q.window,q.n,s,mark);
+      if (q.n !== undefined) return apps.act(q.window,q.n,s,overlay.appMark);
       const win = apps.target(q.window);
       const allowed = () => !getAppState().off && loadSettings().permissions.borrowMouse;
       const choice = await choose(q,await apps.elements(q.window,s),ask(s),async () => {
         if (!allowed()) throw new Error('computer.mouseDisabled');
         return capture(win);
       });
-      if (choice.n !== undefined) return apps.act(q.window,choice.n,s,mark);
+      if (choice.n !== undefined) return apps.act(q.window,choice.n,s,overlay.appMark);
       s.throwIfAborted();
       ctx.setWhere('mouse');
       const { point, rect } = choice;
       await borrow(mouseFor(win,rect,point,allowed),point,s,{
-        stop:stopAll, event:ev => broadcast('computer:borrow',ev),
+        stop:stopAll,
+        event(ev) {
+          broadcast('computer:borrow',ev);
+          if (ev.phase === 'borrowing') overlay.point(point);
+        },
         escape(fn) {
           if (!globalShortcut.register('Escape',fn)) throw new Error('computer.shortcutUnavailable');
           return () => globalShortcut.unregister('Escape');
@@ -125,5 +148,5 @@ export function registerComputer(): void {
       return 'ok';
     });
   tool('computer_type', 'アプリの入力欄を番号で選んで内容を置き換える。', z.object({ window, n, text }),
-    (q,s) => apps.act(q.window,q.n,s,mark,q.text));
+    (q,s) => apps.act(q.window,q.n,s,overlay.appMark,q.text));
 }
