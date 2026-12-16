@@ -64,20 +64,26 @@ function item(model: Model): DownloadItem {
 
 export function voiceDownloads(): DownloadItem[] { return [item(recognitionModel())]; }
 
-async function install(model: Model, report: (n: number) => void) {
+async function installModel(spec: Model, report: (n: number) => void) {
+  if (await modelPath(spec)) { report(bytes(spec)); return; }
+  const dir = join(root(), spec.dirName);
   let done = 0;
-  for (const spec of [model, tts]) {
-    if (await modelPath(spec)) {
-      done += bytes(spec);
-      report(done);
-      continue;
-    }
-    const dir = join(root(), spec.dirName);
-    for (const file of spec.files) {
-      await download(dir, file, n => report(done + n));
-      done += file.bytes;
-    }
+  for (const file of spec.files) {
+    await download(dir, file, n => report(done + n));
+    done += file.bytes;
   }
+}
+
+// 初回の声選びは文字起こしの取得完了より早い。小さい読み上げモデルから用意する。
+let preparingVoice: Promise<void> | undefined;
+export const waitForVoice = () => preparingVoice;
+
+async function install(model: Model, report: (n: number) => void) {
+  preparingVoice = installModel(tts, report);
+  try { await preparingVoice; } finally { preparingVoice = undefined; }
+  const offset = bytes(tts);
+  await installModel(model, n => report(offset + n));
+  const done = offset + bytes(model);
   if (model !== gpu || await speechPath()) return;
   const dir = bin();
   const zip = await download(dir, archive, n => report(done + n));

@@ -10,6 +10,7 @@ import { loadPage, secureWebPreferences } from '../windows/pages';
 import { onModelsReady } from './downloads';
 import { Engines } from './engines';
 import { listen } from './listening';
+import { registerPreviews } from './preview';
 import { replies } from './reply';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
@@ -28,6 +29,7 @@ export function registerVoice(): void {
   let lastConfig = '';
   const active = () => connected && !off && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
   const issue = (key: string) => broadcast('voice:issue', { key });
+  const previewing = registerPreviews(engine, issue);
   const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
   const reply = replies(engine, loadSettings, {
     play: event => sendTo(win, 'voice:play', event),
@@ -118,7 +120,7 @@ export function registerVoice(): void {
   handle('voice:input', (req, event) => {
     if (win.isDestroyed() || event.sender !== win.webContents || req.epoch !== epoch || !active() || !input) return;
     broadcast('voice:mic', { level: Math.min(1, req.rms * 5) });
-    if (reply.playing && loadSettings().call.barge === false) return;
+    if (previewing() || (reply.playing && loadSettings().call.barge === false)) return;
     for (const frame of req.frames) input.push(frame);
   });
   handle('voice:output', (req, event) => {

@@ -1,6 +1,14 @@
 // 単位 D（声）の型と IPC。持ち主：単位 D。
 // マイク → 文字起こし → agent:send（via: 'voice'）、返事 → 読み上げ → キャラの口（voice:level）。
 
+import type { Settings, VoiceKind } from './settings';
+
+export interface VoicePreview {
+  text: string;
+  voice: VoiceKind;
+  speed?: Settings['call']['speed'];
+}
+
 // 音声の窓専用。epoch は停止前の音が遅れて届いたときに捨てるための番号。
 export type Playback =
   | { type: 'seg'; id: number; text: string; lang: 'ja' | 'en' }
@@ -9,6 +17,9 @@ export type Playback =
   | { type: 'cancel' };
 
 export type VoiceInvoke = {
+  /** 初回設定でもマイクを開かず、保存前の選択で見本を合成する。24 kHz、16 bit、モノラル。 */
+  'voice:preview': { req: VoicePreview; res: Uint8Array | null };
+  'voice:previewEnd': { req: void; res: void };
   'voice:sync': { req: { off: boolean }; res: void };
   'voice:input': { req: { epoch: number; rms: number; frames: Uint8Array[] }; res: void };
   'voice:output': { req: { id: number; level: number; wordIndex?: number; done?: boolean }; res: void };

@@ -30,7 +30,7 @@ settings セッティング package パッケージ version バージョン alph
 stable ステーブル fix フィックス feature フィーチャー hotfix ホットフィックス action アクション
 actions アクションズ workflow ワークフロー bot ボット agent エージェント chat チャット
 Slack スラック Notion ノーション Claude クロード Codex コーデックス
-ChatGPT チャットジーピーティー Pleiad プレイアド VSCode ブイエスコード PowerShell パワーシェル
+Albireo アルビレオ ChatGPT チャットジーピーティー Pleiad プレイアド VSCode ブイエスコード PowerShell パワーシェル
 terminal ターミナル shell シェル bash バッシュ curl カール webhook ウェブフック
 CI シーアイ PR ピーアール API エーピーアイ UI ユーアイ URL ユーアールエル
 OK オーケー ID アイディー CSS シーエスエス HTML エイチティーエムエル SQL エスキューエル
