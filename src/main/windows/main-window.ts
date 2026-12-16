@@ -42,6 +42,7 @@ export function createMainWindow(): BrowserWindow {
 }
 
 export function setMainMode(m: MainWindowMode): void {
+  if (m !== mode) reported = null;
   mode = m;
   if (!win) return;
   win.setBounds(boundsFor(m));
@@ -50,3 +51,27 @@ export function setMainMode(m: MainWindowMode): void {
 }
 
 export const getMainWindow = (): BrowserWindow | null => win;
+
+// 窓の中の星の場所（orb.css：右下から --sp-5＝24 の隙間に --sz-orb＝64 の星）
+const ORB_INSET = 24;
+const ORB_SIZE = 64;
+/** 画面の中のキャラの位置（星か、開いた画面のキャラ）。画面が報告した値があればそれを使う */
+let reported: Electron.Rectangle | null = null;
+
+/** 画面（renderer）が測った、窓の中の星（またはキャラ）の四角を受ける。app-ipc が呼ぶ */
+export function reportOrbRect(r: Electron.Rectangle | null): void {
+  reported = r;
+}
+
+/**
+ * 星の位置（画面の座標・DIP）。E のコンテンツの窓が「星から出る・星へ戻る」の出どころに使う。
+ * 星の形のときは右下の星、開いた画面のときはパネルの中のキャラの四角を返す。窓が無ければ、置くはずの場所。
+ */
+export function getOrbBounds(): Electron.Rectangle {
+  const b = win && !win.isDestroyed() ? win.getBounds() : boundsFor(mode);
+  if (reported) return { x: b.x + reported.x, y: b.y + reported.y, width: reported.width, height: reported.height };
+  return { x: b.x + b.width - ORB_INSET - ORB_SIZE, y: b.y + b.height - ORB_INSET - ORB_SIZE, width: ORB_SIZE, height: ORB_SIZE };
+}
+
+/** いまの形（星か開いた画面か） */
+export const getMainMode = (): MainWindowMode => mode;
