@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
 import { getSecret } from '../store/secrets';
-import { AgentError, checkBilling, modelId } from './turn';
+import { AgentError, checkResponseError, modelId } from './turn';
 import type { Availability } from './routing';
 
 const endpoints = new Map([
@@ -191,7 +191,11 @@ export function availability(profile: AgentProfile, now = Date.now()): Availabil
   const windows = usage.get(ref);
   if (windows?.has('seven_day')) weekly(ref);
   let percent = 0;
-  windows?.forEach(({ until, percent: value }) => {
+  windows?.forEach(({ until, percent: value, keyId: id }, window) => {
+    if (window === 'limit' && id && id !== keyId(getSecret(ref) ?? '')) {
+      windows.delete(window);
+      return;
+    }
     if (until > now) percent = Math.max(percent, value);
   });
   return { usage: percent, failed: !!recentFailure(profile, now) };
@@ -204,11 +208,26 @@ export function recentFailure(profile: AgentProfile, now = Date.now()): AgentErr
   failed.delete(profile.id);
 }
 
+// 登録順と実際の試行順は異なる。全候補を飛ばす再送でも直前の失敗を先に伝える。
+export function recentFailures(agents: AgentProfile[]) {
+  const enabled = new Map(agents.filter(a => a.enabled).map(a => [a.id, a]));
+  const errors: AgentError[] = [];
+  for (const id of failed.keys()) {
+    const agent = enabled.get(id);
+    const error = agent && recentFailure(agent);
+    if (error) errors.push(error);
+  }
+  return errors;
+}
+
 export function noteFailure(profile: AgentProfile, error: AgentError) {
-  if (error.reason === 'limit') noteUsage(profile, 'limit', 100);
-  if (['net', 'model', 'key', 'billing'].includes(error.reason)) {
-    const id = error.accountIssue ? keyId(getSecret(account(profile)) ?? '') : undefined;
-    failed.set(profile.id, { until: Date.now() + 30_000, error, keyId: id });
+  const limited = error.reason === 'limit';
+  if (limited || ['net', 'model', 'key', 'billing'].includes(error.reason)) {
+    const key = error.accountIssue || limited ? getSecret(account(profile)) : undefined;
+    const until = Date.now() + (limited ? 60_000 : 30_000);
+    if (limited) noteUsage(profile, 'limit', 100, until, key);
+    failed.delete(profile.id);
+    failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined });
   }
 }
 
@@ -230,9 +249,8 @@ export function readUsage(profile: AgentProfile, headers: Headers) {
 export async function checkChat(profile: AgentProfile, response: Response) {
   readUsage(profile, response.headers);
   if (response.ok) return;
-  await response.body?.cancel();
-  checkBilling(profile, response.status);
+  await checkResponseError(profile, response);
   if (response.status === 401) throw new AgentError('key');
-  if (response.status === 429 || response.status === 402) throw new AgentError('limit');
+  if (response.status === 402) throw new AgentError('limit');
   throw new AgentError(response.status >= 500 ? 'net' : 'model');
 }

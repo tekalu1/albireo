@@ -56,16 +56,35 @@ export class AgentError extends Error {
   }
 }
 
-export function checkBilling(profile: AgentProfile, status: number) {
+// Nexus の同じ上限でも直結は 429、Anthropic 互換は 402 + "5-hour usage cap"。
+// 本文はここで分類にだけ使い、返す例外に含めない。412 はアカウント停止を優先する。
+const usageLimit = /(?:usage|rate)[\s_-]*(?:limit|cap)|上限/i;
+const imageError = /(?:could not|cannot|unable to|failed to) (?:process|decode|read|load) (?:the |this |an? )?image|(?:invalid|unsupported)[ _-]image|画像を処理でき/i;
+
+export function checkProviderError(profile: AgentProfile, status: number, detail = '') {
+  if (status === 429 || (status !== 412 && usageLimit.test(detail))) throw new AgentError('limit');
   const issue = fireworksIssue(profile.secretRef, status);
   if (issue) throw new AgentError('billing', issue);
+  if (imageError.test(detail)) throw new AgentError('image');
+}
+
+export async function checkResponseError(profile: AgentProfile, response: Response) {
+  const { status } = response;
+  // 429 と 412 は本文を待たずに次へ進む。中継先のエラーでは本文にだけ画像の失敗理由がある。
+  if ([400, 402, 403, 413, 415, 422, 502].includes(status)) {
+    checkProviderError(profile, status, await response.text().catch(() => ''));
+  } else {
+    await response.body?.cancel();
+    checkProviderError(profile, status);
+  }
 }
 
 // プロセスの全文（ヘッダーや鍵を含む場合がある）は返さない。
 export function cliError(value: unknown) {
   const message = JSON.stringify(value) ?? '';
   if (/\b40[13]\b|unauthorized|authentication|invalid.api.key/i.test(message)) return new AgentError('key');
-  if (/\b(402|429)\b|rate.limit|quota|insufficient.credit/i.test(message)) return new AgentError('limit');
+  if (usageLimit.test(message) || /\b(402|429)\b|quota|insufficient.credit/i.test(message)) return new AgentError('limit');
+  if (imageError.test(message)) return new AgentError('image');
   if (/model.not.found|invalid.model|unsupported.model|unknown.model/i.test(message)) return new AgentError('model');
   return new AgentError('net');
 }

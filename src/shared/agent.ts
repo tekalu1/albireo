@@ -85,7 +85,7 @@ export type AgentStreamEvent =
   | { type: 'delta'; turnId: string; text: string }
   | { type: 'tool'; turnId: string; name: string; phase: 'start' | 'end'; summary?: string }
   | { type: 'end'; turnId: string; text: string }
-  | { type: 'error'; turnId: string; message: string };
+  | { type: 'error'; turnId: string; message: string; supplement?: string };
 
 export type AgentInvoke = {
   'agent:send': {
@@ -107,7 +107,7 @@ export type AgentInvoke = {
   'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
   /** 接続を試す（オンボーディングと設定の「試す」） */
-  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' } };
+  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' } };
 };
 
 export type AgentEvents = {

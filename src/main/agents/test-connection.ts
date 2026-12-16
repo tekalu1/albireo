@@ -1,6 +1,6 @@
 import { probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
 import { connect, noteFailure, readUsage, retry } from './connections';
-import { AgentError, checkBilling } from './turn';
+import { AgentError, checkProviderError, checkResponseError } from './turn';
 import { findClaude, usesClaude } from './claude-path';
 
 type TestResult = AgentInvoke['agent:test']['res'];
@@ -39,14 +39,16 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
           method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
         });
         readUsage(profile, response.headers);
-        await response.body?.cancel();
+        // 403 の判定だけは probeModel による Nexus の試行後に行う。
+        if (!response.ok && response.status !== 403) await checkResponseError(profile, response);
+        else await response.body?.cancel();
         return response.status;
       };
       const check = (status: number, stage: 'key' | 'model') => {
         if (status >= 200 && status < 300) return;
-        checkBilling(profile, status);
+        if (status === 403) checkProviderError(profile, status);
         if (status === 401 || (status === 403 && stage === 'key')) throw new AgentError('key');
-        if ([402, 429].includes(status)) throw new AgentError('limit');
+        if (status === 402) throw new AgentError('limit');
         if (stage === 'model' && [400, 403, 404, 422].includes(status)) throw new AgentError('model');
         throw new AgentError('net');
       };
@@ -67,9 +69,9 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
   } catch (error) {
     const issue = error instanceof AgentError ? error : new AgentError('net');
     noteFailure(agent, issue);
-    if (issue.reason === 'billing') return { ok: false, error: 'billing', message: issue.message };
+    if (issue.reason === 'billing' || issue.reason === 'limit') return { ok: false, error: issue.reason, message: issue.message };
     const reason = issue.reason === 'key' || issue.reason === 'noKey' ? 'key' :
-      issue.reason === 'model' || issue.reason === 'limit' ? 'model' : 'net';
+      issue.reason === 'model' ? 'model' : 'net';
     return { ok: false, error: reason, message: 'agent.error.' + reason };
   }
 }

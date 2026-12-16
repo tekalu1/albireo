@@ -49,10 +49,10 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.payment': 'Fireworks のプランが利用できません。Fireworks の Billing で支払い状況を確認してください。',
       'agent.error.plan': '今の Fireworks のプランではこのモデルを使えません。Billing でプランを確認してください。',
       'agent.error.net': 'AI につながりませんでした。少し置いてもう一度どうぞ。',
-      'agent.error.limit': 'AI の使える量を超えました。少し置いてもう一度どうぞ。',
+      'agent.error.limit': '利用上限に達しました。しばらくするとまた使えます。ほかに使えるエージェントがあれば自動で切り替えます。',
       'agent.error.tool': '操作の途中でうまくいきませんでした。',
       'agent.error.history': '会話の記録を読めませんでした。',
-      'agent.error.image': '画像を読めませんでした。',
+      'agent.error.image': '画像を処理できませんでした。別の画像でお試しください。',
       'btn.send.over': '今の作業を止めて送る',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
       'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
@@ -66,10 +66,10 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.payment': 'Your Fireworks plan is inactive. Check your payment status in Fireworks Billing.',
       'agent.error.plan': 'Your Fireworks plan does not include this model. Check your plan in Fireworks Billing.',
       'agent.error.net': "Couldn't reach the AI. Try again in a moment.",
-      'agent.error.limit': 'AI usage limit reached. Try again in a moment.',
+      'agent.error.limit': 'Usage limit reached. It will reset after a while. If another agent is available, we’ll switch automatically.',
       'agent.error.tool': 'Something went wrong during the action.',
       'agent.error.history': "Couldn't read the conversation history.",
-      'agent.error.image': "Couldn't read the image.",
+      'agent.error.image': "Couldn't process the image. Try a different image.",
       'btn.send.over': 'Stop the current task and send',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
@@ -498,7 +498,9 @@ export function startMain(root: HTMLElement): () => void {
       }
       if (ev.type === 'error') {
         const msg = t(ev.message);
-        showCap(msg && msg !== ev.message ? msg : t('agent.error.net'), 'ai');
+        const primary = msg && msg !== ev.message ? msg : t('agent.error.net');
+        const extra = ev.supplement && t(ev.supplement);
+        showCap(extra && extra !== ev.supplement ? primary + ' ' + extra : primary, 'ai');
         if (!busy()) clearLater();
       }
     }),

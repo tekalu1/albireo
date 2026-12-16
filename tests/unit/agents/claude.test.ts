@@ -51,6 +51,20 @@ it.each([
   expect(close).toHaveBeenCalledOnce();
 });
 
+it.each([
+  { type: 'assistant', error: 'unknown', message: { content: [{ text: 'API Error: 402 billing_error Your Nexus plan’s rolling 5-hour usage cap has been reached.' }] } },
+  { type: 'assistant', error: 'billing_error', message: { content: [{ text: 'usage_limit_reached' }] } },
+  { type: 'assistant', error: 'billing_error', message: { content: [{ text: 'Rate limit reached' }] } },
+  { type: 'assistant', error: 'billing_error', message: { content: [{ text: '利用上限に達しました' }] } },
+  { type: 'system', subtype: 'api_retry', error_status: 402, usage_limit: { resets_at: 1234 } },
+])('利用上限の印があれば支払い停止にせず直ちに次の候補へ移る（%#）', async message => {
+  const req = turn();
+  const close = session([message, success]);
+  await expect(runClaude(req)).rejects.toMatchObject({ reason: 'limit', message: 'agent.error.limit' });
+  expect(req.delta).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
   const req = turn();
   const close = session([{ type: 'system', subtype: 'api_retry', error_status: 503 }, success]);

@@ -37,6 +37,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.useRealTimers();
+  noteUsage(DEFAULT_AGENT, 'limit', 0);
   handlers.get('agent:stop')!();
   clearTools();
   vi.unstubAllEnvs();
@@ -262,15 +263,67 @@ it.each([[412, 'billing'], [402, 'payment'], [403, 'plan']] as const)(
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
   });
 
-it('最初の Fireworks が停止中で、別の候補も通信に失敗したら Billing の案内を残す', async () => {
+it('全候補の失敗時も、全候補を飛ばす再送時も、最後の通信失敗を主にして Fireworks の停止を添える', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'test-only');
-  handlers.get('agent:save')!([first, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  // 登録順の逆に試す（段 1 の first → 段 2 の next）。
+  handlers.get('agent:save')!([{ ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }, first]);
   const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 412 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   vi.stubGlobal('fetch', mock);
-  sendTurn({ text: '確認', via: 'text' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.billing' }));
+  for (const text of ['確認', '再送']) {
+    const { turnId } = sendTurn({ text, via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toEqual({
+      type: 'error', turnId, message: 'agent.error.net', supplement: 'agent.error.billing',
+    }));
+  }
   expect(mock).toHaveBeenCalledTimes(2);
+});
+
+it('412 の後の画像処理失敗は本文に出し、エラーの生データを渡さず、次の文字の依頼を妨げない', async () => {
+  vi.stubEnv('OTHER_API_KEY', 'test-only');
+  handlers.get('agent:save')!([first, { ...next, secretRef: 'OTHER_API_KEY', baseUrl: 'https://other.example/v1' }]);
+  const mock = vi.fn().mockResolvedValueOnce(new Response('Account suspended: usage limit', { status: 412 }))
+    .mockResolvedValueOnce(Response.json({ error: { metadata: { raw: 'Could not process image. private details' } } }, { status: 400 }))
+    .mockResolvedValueOnce(stream({ content: '復帰' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: '画像を確認', via: 'text', attachments: ['data:image/png;base64,YQ=='] });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({
+    type: 'error', turnId, message: 'agent.error.image', supplement: 'agent.error.billing',
+  }));
+  expect(JSON.stringify(events)).not.toContain('private details');
+  sendTurn({ text: 'こんにちは', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
+  expect(mock).toHaveBeenCalledTimes(3);
+});
+
+it.each([402, 429, 200])('Nexus の上限（HTTP %i）を支払いと混同せず、別のキーで返事を続ける', async status => {
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  handlers.get('agent:save')!([{ ...first, model: NEXUS_MODEL }, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  const data = { error: { type: 'billing_error', message: '5-hour usage cap reached', code: 'usage_limit_reached' } };
+  const mock = vi.fn().mockResolvedValueOnce(status === 200 ? new Response('data: ' + JSON.stringify(data) + '\n\n') : Response.json(data, { status }))
+    .mockResolvedValueOnce(stream({ content: 'OK' }));
+  vi.stubGlobal('fetch', mock);
+  vi.mocked(broadcast).mockClear();
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'OK' }));
+  expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
+  expect(broadcast).not.toHaveBeenCalledWith('agent:fireworksIssue', 'payment');
+  expect(mock).toHaveBeenCalledTimes(2);
+});
+
+it('Nexus の利用上限は接続試験でも会話でも limit のまま伝え、鍵の交換で復帰する', async () => {
+  handlers.get('agent:save')!([{ ...first, model: NEXUS_MODEL }]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(Response.json({ error: { type: 'billing_error', message: '5-hour usage cap reached' } }, { status: 402 }));
+  vi.stubGlobal('fetch', mock);
+  expect(await handlers.get('agent:test')!({ id: first.id })).toEqual({ ok: false, error: 'limit', message: 'agent.error.limit' });
+  const { turnId } = sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'error', turnId, message: 'agent.error.limit' }));
+  expect(mock).toHaveBeenCalledTimes(2);
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-replaced');
+  mock.mockResolvedValueOnce(stream({ content: '復帰' }));
+  sendTurn({ text: '再確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
 });
 
 it('接続に失敗したら次の候補に移り、直後の依頼でも失敗した候補を飛ばす', async () => {

@@ -1,7 +1,7 @@
 import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
 import { pcModel } from './pc-model';
 import { checkChat } from './connections';
-import { AgentError, modelId, type Turn } from './turn';
+import { AgentError, checkProviderError, modelId, type Turn } from './turn';
 
 interface ToolCall {
   id: string;
@@ -26,7 +26,7 @@ function userContent(text: string, images: string[]) {
 }
 
 // TCP の区切りと UTF-8 の文字・イベントの区切りは一致しない。
-async function* choices(response: Response): AsyncGenerator<Choice> {
+async function* choices(response: Response, profile: Turn['profile']): AsyncGenerator<Choice> {
   if (!response.body) throw new AgentError('net');
   const decoder = new TextDecoder();
   let buffer = '';
@@ -41,7 +41,10 @@ async function* choices(response: Response): AsyncGenerator<Choice> {
       if (data === '[DONE]') return;
       if (!data) continue;
       const event = JSON.parse(data);
-      if (event.error) throw new AgentError('net');
+      if (event.error) {
+        checkProviderError(profile, Number(event.error.code ?? event.error.status), JSON.stringify(event.error));
+        throw new AgentError('net');
+      }
       const choice: Choice | undefined = event.choices?.[0];
       if (!choice) continue;
       if (choice.finish_reason) finished = true;
@@ -73,7 +76,7 @@ async function complete(turn: Turn, messages: unknown[],
 
   let text = '';
   const calls: ToolCall[] = [];
-  for await (const { delta, finish_reason } of choices(response)) {
+  for await (const { delta, finish_reason } of choices(response, profile)) {
     signal.throwIfAborted();
     if (delta?.content) {
       text += delta.content;
