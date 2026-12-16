@@ -15,10 +15,14 @@ md += '人の前面の窓・キー入力・マウスには触れていません�
 md += `実行: ${new Date().toISOString().slice(0, 19).replace('T', ' ')} UTC${process.argv[2] ? ` / ${process.argv[2]}` : ''}\n\n`;
 md += '再実行: `op run --env-file=<鍵の op 参照だけのファイル> -- node tests/e2e/run-all.mjs [インストーラー]`（鍵は `ALBIREO_E2E_KEY`。値は書かない）\n\n';
 md += '## 結果の一覧\n\n| 流れ | 結果 | 手順 | 時間 |\n|---|---|---|---|\n';
+// 手で書いた所見（docs/verify/findings.md）があれば、一覧の後ろに付ける
+const findings = join(ROOT, 'docs', 'verify', 'findings.md');
+const tail = existsSync(findings) ? `\n${readFileSync(findings, 'utf8').trim()}\n` : '';
 for (const f of flows) {
   const ng = f.steps.filter((s) => !s.ok).length;
   md += `| ${cell(f.title)}（\`${f.id}\`） | ${f.ok ? '通った' : `失敗 ${ng}`} | ${f.steps.length} | ${(f.ms / 1000).toFixed(0)} 秒 |\n`;
 }
+md += tail;
 for (const f of flows) {
   md += `\n## ${f.title}（${f.id}）：${f.ok ? '通った' : '失敗あり'}\n\n| # | 確かめ | 結果 | 時間 | 中身 |\n|---|---|---|---|---|\n`;
   f.steps.forEach((s, i) => { md += `| ${i + 1} | ${cell(s.name)} | ${s.ok ? 'OK' : 'NG'} | ${(s.ms / 1000).toFixed(1)}s | ${cell(s.detail)} |\n`; });

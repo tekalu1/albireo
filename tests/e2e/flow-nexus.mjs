@@ -27,7 +27,10 @@ try {
   await f.step('話しかけると Nexus 経由で返事が来る', async () => {
     const r = await ask(main, '「Nexus で届いた」とだけ答えてください。', { timeout: 120_000 });
     await f.shot(main, '60-nexus-reply');
-    if (r.error) throw new Error(`error: ${r.error}`);
+    if (r.error) {
+      if (/payment|limit|billing/.test(r.error)) f.notes.push('Nexus の鍵が使用上限・支払いの状態を返した（本体は Anthropic 互換の入口で 402 を受けて「payment」と出す）。鍵の状態は Fireworks の API を直接叩いて確かめる。上限は時間が経つと戻る。');
+      throw new Error(`error: ${r.error}`);
+    }
     if (r.timeout) throw new Error('120 秒で終わらない');
     if (!r.text.trim()) throw new Error('返事が空');
     return `返事: ${r.text.replace(/\s+/g, ' ').slice(0, 60)} / ${r.ms}ms`;

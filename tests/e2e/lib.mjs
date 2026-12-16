@@ -101,6 +101,8 @@ export async function bootstrap({ exe, userData, key, env = {}, args = [] }) {
   const app = await launch({ exe, userData, env, args });
   const ob = await pageOf(app, 'onboarding');
   await invoke(ob, 'secrets:set', { name: 'FIREWORKS_API_KEY', value: key });
+  // OpenRouter の鍵（ALBIREO_E2E_OR_KEY）があれば、Fireworks を先頭のまま 2 つ目の接続先として足す（Fireworks が止まっていても返事が通るかを確かめるため）
+  if (process.env.ALBIREO_E2E_OR_KEY) await addFallback(ob, process.env.ALBIREO_E2E_OR_KEY);
   await invoke(ob, 'onboarding:finish').catch(() => { /* 窓が閉じて応答が返らないことがある */ });
   const t = Date.now();
   while (Date.now() - t < 20_000 && app.windows().some((p) => p.url().includes('onboarding.html') && !p.isClosed())) await sleep(200);
@@ -110,15 +112,36 @@ export async function bootstrap({ exe, userData, key, env = {}, args = [] }) {
 }
 
 /**
+ * 2 つ目の接続先として OpenRouter（OpenAI 互換・claude-haiku-4.5）を足す。Fireworks は無効にせず先頭のまま。
+ * 鍵の値は渡された変数から本体の保管庫へ入れるだけで、表示・記録しない。返り値は「id:on/off」の並び。
+ */
+export async function addFallback(page, orKey, model = 'anthropic/claude-haiku-4.5') {
+  if (!orKey) throw new Error('ALBIREO_E2E_OR_KEY が無い');
+  await invoke(page, 'secrets:set', { name: 'OPENROUTER_API_KEY', value: orKey });
+  const s = await invoke(page, 'settings:get');
+  const agents = s.agents.map((a) => ({
+    id: a.id, kind: a.kind, label: a.label, model: a.model, enabled: a.enabled, level: a.level,
+    ...(a.baseUrl ? { baseUrl: a.baseUrl } : {}), ...(a.secretRef ? { secretRef: a.secretRef } : {}),
+  }));
+  const mine = agents.find((a) => a.id === 'or-verify');
+  if (mine) { mine.enabled = true; mine.model = model; }
+  else agents.push({ id: 'or-verify', kind: 'openai-compatible', label: 'OpenRouter 検証', model, enabled: true, level: 1, baseUrl: 'https://openrouter.ai/api/v1', secretRef: 'OPENROUTER_API_KEY' });
+  await invoke(page, 'agent:save', agents);
+  return agents.map((a) => `${a.id}:${a.enabled ? 'on' : 'off'}`);
+}
+
+/**
  * 文字で頼んで、end（または error）まで流れを集める。tools は呼ばれた道具の名前。
  * 返り値：{ text, tools, events, error?, timeout?, ms }
  */
 export async function ask(main, text, { timeout = 90_000, via = 'text' } = {}) {
   const t0 = Date.now();
   const r = await main.evaluate(([q, tm, v]) => new Promise((resolve) => {
-    const events = [];
-    let off = () => {};
-    const done = (x) => { off(); resolve({ events, ...x }); };
+    const events = [], issues = [];
+    let off = () => {}, off2 = () => {};
+    const done = (x) => { off(); off2(); resolve({ events, issues, ...x }); };
+    // Fireworks の口座の状態（402/403/412）の通知。値は種類だけ
+    off2 = window.albireo.on('agent:fireworksIssue', (i) => issues.push(i));
     off = window.albireo.on('agent:stream', (e) => {
       events.push(e);
       if (e.type === 'end') done({ text: e.text });
