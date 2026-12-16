@@ -18,6 +18,10 @@ if (results.install === 0) {
 }
 node('report.mjs', installer);
 const un = join(dir, 'Uninstall Albireo.exe');
-if (existsSync(un)) spawnSync(un, ['/S', '/currentuser'], { stdio: 'ignore' });
+if (existsSync(un)) {
+  spawnSync(un, ['/S', '/currentuser'], { stdio: 'ignore' });
+  // NSIS の消す側は自分を一時フォルダーへ写して先に戻る。入れた先が消えるまで待つ（次の入れ直しが EPERM にならないように）
+  for (let t = 0; t < 60 && existsSync(join(dir, 'Albireo.exe')); t++) await new Promise((r) => setTimeout(r, 1000));
+}
 console.log(JSON.stringify(results));
 process.exit(Object.values(results).every((c) => c === 0) ? 0 : 1);

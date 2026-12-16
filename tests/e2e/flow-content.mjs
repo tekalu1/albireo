@@ -82,7 +82,7 @@ try {
       window.albireo.on('agent:stream', (e) => { window.__ann.events.push(e); if (e.type === 'end' || e.type === 'error') window.__ann.done = true; });
     });
     const res = await invoke(overlay, 'content:sendAnnotation', {
-      id: w.id, png: PNG, count: 1, note: 'ここを直してください',
+      id: w.id, png: PNG, count: 1, note: 'これは通しの確かめです。道具は使わず、「受け取りました」とだけ答えてください。',
       comments: [{ no: 1, text: '見出しをもっと大きく', x: 0.3, y: 0.2, w: 0, h: 0 }],
     });
     if (!res?.ok) throw new Error(`送れない: ${JSON.stringify(res)}`);

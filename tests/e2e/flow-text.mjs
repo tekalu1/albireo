@@ -30,7 +30,7 @@ try {
     await ob.waitForFunction(() => !!window.albireo && document.querySelector('#next') && document.querySelector('#next').getAttribute('aria-disabled') !== 'true', null, { timeout: 40_000 });
     await f.shot(ob, '03-onboarding-key-ok');
     const list = await invoke(ob, 'secrets:list');
-    return `secrets:list = ${JSON.stringify(list).slice(0, 120)}`;
+    return `secrets:list の名前 = ${list.map((x) => x.name).join(', ')}（値と末尾の文字は出さない）`;
   });
   await f.step('次へ → 名前・声・見た目', async () => {
     await ob.click('#next');
