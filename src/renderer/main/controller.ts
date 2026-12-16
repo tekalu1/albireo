@@ -6,6 +6,7 @@
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import type { Settings } from '@shared/settings';
 import { Albireo, type CharacterHandle } from '../foundation';
+import { liveSettings } from '../foundation/live-settings';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
@@ -49,6 +50,8 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': '操作の途中でうまくいきませんでした。',
       'agent.error.history': '会話の記録を読めませんでした。',
       'agent.error.image': '画像を読めませんでした。',
+      'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
+      'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
     },
     en: {
       'kbd.stop': 'Ctrl Alt Esc',
@@ -60,6 +63,8 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': 'Something went wrong during the action.',
       'agent.error.history': "Couldn't read the conversation history.",
       'agent.error.image': "Couldn't read the image.",
+      'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
+      'greet.ready': 'All set. Click me or just talk whenever you need me.',
     },
   });
   ui.mount(root);
@@ -412,21 +417,34 @@ export function startMain(root: HTMLElement): () => void {
     }),
     bridge.on('computer:borrow', ({ phase, seconds }) => onBorrow(phase, seconds)),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
-    bridge.on('settings:changed', (s) => applySettings(s, false)),
+    // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
+    bridge.on('win:contentFx', ({ kind, left }) => {
+      const home = S.panel ? charEl : orb;
+      if (kind === 'emerge') { ui.bulge(home, 1.08); chs.forEach((c) => c.setLook(-0.2, -0.7)); }
+      else { ui.bulge(home, 1.12); if (left === 0) chs.forEach((c) => c.setLook(0, 0)); }
+    }),
+    // オンボーディングの終わり（案 A）：星の横の吹き出しで挨拶を引き継ぐ
+    bridge.on('win:greet', ({ again }) => {
+      if (S.off) return;
+      showCap(t(again ? 'greet.ready' : 'greet.done'), 'ai');
+      ui.bulge(S.panel ? charEl : orb, 1.08);
+      cancelClear();
+      S.clearT = setTimeout(() => { S.clearT = 0; if (!busy() && S.view !== 'listening') void clearCap(); }, ui.sec('--dur-beat') * 6 * 1000);
+    }),
   ];
 
-  // ---------- 設定（音・言語・テーマ・マイクの既定） ----------
-  const mq = matchMedia('(prefers-color-scheme: light)');
-  let theme: Settings['theme'] = 'dark';
-  const applyTheme = () => { document.documentElement.dataset.theme = theme === 'system' ? (mq.matches ? 'light' : 'dark') : theme; };
-  mq.addEventListener('change', applyTheme);
-  function applySettings(s: Settings, first: boolean) {
-    ui.setSound(s.sound !== false);
-    if (s.lang && s.lang !== A.i18n.lang) A.i18n.setLang(s.lang);
-    if (s.theme && !ui.params.get('theme')) { theme = s.theme; applyTheme(); }
-    if (first) setMuted(!(s.call?.micOnAtStart ?? true), { silent: true });
-  }
-  bridge.invoke('settings:get', undefined).then((s) => applySettings(s, true)).catch(() => undefined);
+  // ---------- 設定（音・言語・テーマ・見た目の色・名前・大きさ・マイクの既定） ----------
+  const offSettings = liveSettings({
+    onApply: (s: Settings, first) => {
+      if (first) setMuted(!(s.call?.micOnAtStart ?? true), { silent: true });
+      const size = s.character?.size || 'm';
+      if (document.documentElement.dataset.size !== size) {
+        document.documentElement.dataset.size = size;
+        requestAnimationFrame(reportHome); // 星の大きさが変わったら、本体へ場所を知らせ直す
+      }
+    },
+    onLook: () => chs.forEach((c) => c.refreshTheme()),
+  });
 
   S.view = '' as CharacterState; // 最初の 1 回は必ず見た目を当てる
   render();
@@ -448,7 +466,7 @@ export function startMain(root: HTMLElement): () => void {
     removeEventListener('keydown', onKey);
     removeEventListener('mousemove', onMove);
     document.documentElement.removeEventListener('mouseleave', onLeave);
-    mq.removeEventListener('change', applyTheme);
+    offSettings();
     chs.forEach((c) => c.destroy());
     cancelClear(); endBorrow(false);
   };

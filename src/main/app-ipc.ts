@@ -1,5 +1,5 @@
 // アプリ全体の IPC（app: / win:）。持ち主：単位 A。
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
 import { reportOrbRect, setMainHit, setMainMode } from './windows/main-window';
@@ -19,7 +19,34 @@ export function setAppState(next: { state?: CharacterState; where?: OperatingWhe
 /** いまの状態（OFF なら off） */
 export const getAppState = (): { state: CharacterState; where: OperatingWhere; off: boolean } => ({ state: off ? 'off' : state, where, off });
 
+/** 外の URL（http/https）はいつものブラウザーへ渡す。アプリの窓は新しく開かず、アプリの窓の中で外へ移らない */
+function openOutside(url: string): void {
+  if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+}
+
+/** アプリ自身のページか（dev は Vite のサーバー、build は同梱のファイル） */
+function isAppUrl(url: string): boolean {
+  const dev = process.env['ELECTRON_RENDERER_URL'];
+  if (dev) {
+    try { return new URL(url).origin === new URL(dev).origin; } catch { return false; }
+  }
+  return url.startsWith('file:');
+}
+
+/** 全部の窓（あとで作るものも）に守りを付ける。窓より先に呼ぶ */
+function guardNavigation(): void {
+  app.on('web-contents-created', (_e, wc) => {
+    wc.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+    wc.on('will-navigate', (e, url) => {
+      if (isAppUrl(url)) return;
+      e.preventDefault();
+      openOutside(url);
+    });
+  });
+}
+
 export function registerApp(): void {
+  guardNavigation();
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, userData: app.getPath('userData') }));
   handle('win:setMainMode', ({ mode }) => setMainMode(mode));
   handle('win:open', ({ page }) => openPageWindow(page));

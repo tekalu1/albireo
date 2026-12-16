@@ -1,7 +1,7 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
 import { BrowserWindow, screen } from 'electron';
 import { loadPage, secureWebPreferences } from '../windows/pages';
-import { getMainWindow } from '../windows/main-window';
+import { getMainWindow, getPanelBounds } from '../windows/main-window';
 
 type Page = 'settings' | 'onboarding';
 const open = new Map<string, BrowserWindow>();
@@ -11,16 +11,18 @@ const SIZE: Record<Page, { width: number; height: number; minWidth: number; minH
   onboarding: { width: 960, height: 640, minWidth: 720, minHeight: 560 },
 };
 
-// 設定は案 A：パネル（メインの窓の右下。右から 32・下から 24、幅 380）の左に、隙間 12 で板を出す。
+// 設定は案 A：パネル（A の getPanelBounds()）の左に、隙間 12 で板を出す。
 // 窓は板（--sz-set-w 432）＋影の余白（--sp-5 24）×2。板の下端はパネルの下端にそろえる。
-const SHEET = { w: 432, pad: 24, gap: 12, panelRight: 32, panelW: 380, maxH: 720 };
+const SHEET = { w: 432, pad: 24, gap: 12, maxH: 720 };
 function sheetBounds(): { x: number; y: number; width: number; height: number } {
   const main = getMainWindow();
   const wa = (main && !main.isDestroyed() ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay()).workArea;
+  const panel = getPanelBounds();
   const width = SHEET.w + SHEET.pad * 2;
-  const height = Math.min(SHEET.maxH, wa.height);
-  const sheetRight = wa.x + wa.width - SHEET.panelRight - SHEET.panelW - SHEET.gap;
-  return { x: Math.max(wa.x, sheetRight + SHEET.pad - width), y: wa.y + wa.height - height, width, height };
+  const bottom = Math.min(wa.y + wa.height, panel.y + panel.height + SHEET.pad);
+  const height = Math.min(SHEET.maxH, bottom - wa.y);
+  const sheetRight = panel.x - SHEET.gap;
+  return { x: Math.max(wa.x, sheetRight + SHEET.pad - width), y: bottom - height, width, height };
 }
 
 /** A の win:open からも呼ばれる（返り値は void のまま） */

@@ -12,6 +12,7 @@ import { loadContentImage } from './image';
 import { annotationMessage, pickReplace, splitClose } from './logic';
 import { ensureOverlay, hideOverlay, lang, orbInOverlay, overlay, overlayReady, setHit, showOverlay, takeFocus } from './overlay';
 import { runLive, runShots } from './shots';
+import { getMainWindow, onOrbMove } from '../windows/main-window';
 
 const wins = new Map<string, ContentWindowState>();
 const specs = new Map<string, ContentSpec>();
@@ -26,12 +27,21 @@ function changed(): void {
   if (!wins.size) setTimeout(() => { if (!wins.size) hideOverlay(); }, 0);
 }
 
+/** 星（A のメインの窓）に、窓が出た・戻ったことを知らせる（星がふくらみ、窓のほうを見る） */
+function starFx(kind: 'emerge' | 'retract'): void {
+  const m = getMainWindow();
+  if (m && !m.isDestroyed()) sendTo(m, 'win:contentFx', { kind, left: wins.size });
+}
+
 function forget(id: string): void {
+  const had = wins.has(id);
   wins.delete(id);
   specs.delete(id);
   closing.get(id)?.();
   closing.delete(id);
   changed();
+  // 画面の側は星へ戻る動きを終えてから content:closed を送る（＝星に着いた）
+  if (had) starFx('retract');
 }
 
 /** 画面の側が閉じる動きを終えるまで待つ（来なければ時間で切る） */
@@ -82,6 +92,7 @@ export async function openContent(input: OpenInput): Promise<string> {
   if (replace) { wins.delete(replace); specs.delete(replace); }
   showOverlay();
   sendTo(win, 'content:open', { spec, pinned: false, replace });
+  starFx('emerge');
   changed();
   const head = `窓を出しました（id: ${id}・${kind}）。`;
   return replace ? `${head}固定していない窓 ${replace} と入れ替えました。` : head;
@@ -96,8 +107,10 @@ export async function closeContent(id?: string): Promise<string> {
     const done = waitClosed(c);
     sendTo(w, 'content:close', { id: c });
     await done;
+    const timedOut = wins.has(c); // 画面から content:closed が来ず、時間で切った（forget を通っていない）
     wins.delete(c);
     specs.delete(c);
+    if (timedOut) starFx('retract');
   }
   for (const k of keep) if (w) sendTo(w, 'content:pinTouch', { id: k });
   changed();
@@ -221,6 +234,8 @@ async function sendAnnotation(req: AnnotationSend) {
 
 export function registerContent(): void {
   registerTools();
+  // 星の場所が変わった（開閉・星の大きさ・画面の大きさ）→ 窓の出どころ（.cw-orb）を置き直す
+  onOrbMove(() => { const w = overlay(); if (w) sendTo(w, 'content:orb', orbInOverlay()); });
   handle('content:list', () => list());
   handle('content:get', ({ id }) => specs.get(id) ?? null);
   handle('content:ready', () => { overlayReady(); return { orb: orbInOverlay() }; });

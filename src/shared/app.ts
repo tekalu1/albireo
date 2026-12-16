@@ -33,4 +33,11 @@ export type AppEvents = {
   /** 全体の状態が変わった（エージェント・声・PC 操作の結果を本体がまとめて流す。キャラと入力の縁の光はこれで動く） */
   'app:state': { state: CharacterState; where: OperatingWhere };
   'win:mainMode': { mode: MainWindowMode };
+  /**
+   * コンテンツの窓（E）が星から出る・星へ戻る。星（開いていればキャラ）がふくらみ、出ている間は窓のほうを見る。
+   * left：戻った後に残っている窓の数（0 なら前を向き直す）
+   */
+  'win:contentFx': { kind: 'emerge' | 'retract'; left: number };
+  /** オンボーディングが終わって本物の星に渡った。星の横の吹き出しで挨拶する（again：2 回目のとき） */
+  'win:greet': { again: boolean };
 };

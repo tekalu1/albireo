@@ -1,0 +1,6 @@
+/*
+  メインの窓だけの値。設定の「星の大きさ」（character.size：小・中・大）。中は土台の --sz-orb（64）のまま。
+  html の data-size に当てる（controller.ts。ui.num('--sz-orb') が html から読むため）。窓（main-window.ts の 464×680）は大でも入る。
+*/
+:root[data-size="s"] { --sz-orb: 52px; --sz-orb-hover: 60px; }
+:root[data-size="l"] { --sz-orb: 80px; --sz-orb-hover: 88px; }

@@ -5,7 +5,8 @@ import { app, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import type { AgentProfile } from '@shared/agent';
 import type { EnvInfo, MacPerm } from '@shared/settings';
-import { broadcast, handle } from '../ipc/handle';
+import { broadcast, handle, sendTo } from '../ipc/handle';
+import { getMainWindow } from '../windows/main-window';
 import { loadSettings, saveSettings } from '../store/settings';
 import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
 import { listDownloads, startDownload } from './downloads';
@@ -79,9 +80,13 @@ export function registerSettings(): void {
     return [{ kind: 'claude-code', found: !!path, ...(path ? { path } : {}) }];
   });
   handle('onboarding:finish', () => {
+    const again = loadSettings().onboarded;
     const s = saveSettings({ onboarded: true });
     broadcast('settings:changed', s);
     closePageWindow('onboarding');
+    // 本物の星（A）が横の吹き出しで挨拶を引き継ぐ（オンボーディングの最後の一言と同じ）
+    const m = getMainWindow();
+    if (m && !m.isDestroyed()) sendTo(m, 'win:greet', { again });
   });
 
   // 画面写し（ALBIREO_SHOT_DIR）：各状態を見えない窓で撮って終わる

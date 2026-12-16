@@ -6,8 +6,9 @@
 import { app, type BrowserWindow } from 'electron';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { broadcast } from './ipc/handle';
+import { broadcast, sendTo } from './ipc/handle';
 import { setAppState } from './app-ipc';
+import { loadSettings } from './store/settings';
 import { setMainMode } from './windows/main-window';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -150,6 +151,26 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await shot(shotsA, 'ix-panel-typing');
     await js(`(() => { const i = document.querySelector('[data-inp]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     setMainMode('orb'); await reset();
+
+    // --- 設定の見た目の色・名前・大きさがその場で効く／オンボーディングの後の挨拶／コンテンツの窓が出るときの星 ---
+    // 保存はしない（この窓へだけ settings:changed を送り、最後に本物の設定を送り直す）
+    const real = loadSettings();
+    sendTo(win, 'settings:changed', { ...real, character: { ...real.character, look: 'plat', name: 'ベガ', size: 'l' } });
+    await sleep(900);
+    await shot(shotsA, 'set-orb-platinum-l');
+    sendTo(win, 'win:greet', { again: false });
+    await sleep(1400);
+    await shot(shotsA, 'set-orb-greet');
+    setMainMode('panel'); await sleep(1400);
+    await shot(shotsA, 'set-panel-platinum-name');
+    sendTo(win, 'settings:changed', { ...real, character: { ...real.character, look: 'amber', size: 's' } });
+    setMainMode('orb'); await reset();
+    sendTo(win, 'win:contentFx', { kind: 'emerge', left: 1 });
+    await sleep(500);
+    await shot(shotsA, 'set-orb-amber-s-emerge');
+    sendTo(win, 'win:contentFx', { kind: 'retract', left: 0 });
+    sendTo(win, 'settings:changed', real);
+    await sleep(600); await reset();
 
     // --- 文字を送って、スタブの返事が字幕に出る ---
     await js(`${M}.theme('dark'); document.body.style.background = ''`);

@@ -11,6 +11,7 @@ const SIZE = { w: 464, h: 680 };
 const RES_RIGHT = 32;
 const RES_BOTTOM = 24;
 const ORB_SIZE = 64;
+const PANEL = { w: 380, h: 520 }; // tokens.css の --sz-panel-w・--sz-panel-h
 
 let win: BrowserWindow | null = null;
 let mode: MainWindowMode = 'orb';
@@ -46,7 +47,7 @@ export function createMainWindow(): BrowserWindow {
   void loadPage(win, 'main');
   win.on('closed', () => { win = null; });
   // 画面の大きさ・タスクバーが変わったら角へ置き直す
-  const replace = () => { if (win && !win.isDestroyed()) win.setBounds(bounds()); };
+  const replace = () => { if (win && !win.isDestroyed()) { win.setBounds(bounds()); orbMoved(); } };
   screen.on('display-metrics-changed', replace);
   screen.on('display-added', replace);
   screen.on('display-removed', replace);
@@ -75,9 +76,33 @@ export const getMainWindow = (): BrowserWindow | null => win;
 /** 画面の中のキャラの位置（星か、開いた画面のキャラ）。画面が報告した値があればそれを使う */
 let reported: Electron.Rectangle | null = null;
 
+const orbMoves = new Set<() => void>();
+/** 星の場所（getOrbBounds の値）が変わったら呼ぶ。E のコンテンツの窓が content:orb で出どころを置き直す */
+export function onOrbMove(fn: () => void): () => void {
+  orbMoves.add(fn);
+  return () => orbMoves.delete(fn);
+}
+let lastOrb = '';
+function orbMoved(): void {
+  const key = JSON.stringify(getOrbBounds());
+  if (key === lastOrb) return;
+  lastOrb = key;
+  for (const fn of orbMoves) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
+}
+
 /** 画面（renderer）が測った、窓の中の星（またはキャラ）の四角を受ける。app-ipc が呼ぶ */
 export function reportOrbRect(r: Electron.Rectangle | null): void {
   reported = r;
+  orbMoved();
+}
+
+/**
+ * 開いたメインの画面（パネル）の四角（画面の座標・DIP）。閉じていても、開いたときに出る場所を返す。
+ * F の設定の窓が、パネルの左に板を並べるのに使う（orb.css の .res-a：右から --sp-6・下から --sp-5、--sz-panel-w × --sz-panel-h）
+ */
+export function getPanelBounds(): Electron.Rectangle {
+  const b = win && !win.isDestroyed() ? win.getBounds() : bounds();
+  return { x: b.x + b.width - RES_RIGHT - PANEL.w, y: b.y + b.height - RES_BOTTOM - PANEL.h, width: PANEL.w, height: PANEL.h };
 }
 
 /**

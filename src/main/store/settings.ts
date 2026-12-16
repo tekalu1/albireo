@@ -26,11 +26,20 @@ let cache: Settings | null = null;
 export function loadSettings(path = settingsPath()): Settings {
   if (cache) return cache;
   try {
-    cache = existsSync(path) ? mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(path, 'utf8'))) : structuredClone(DEFAULT_SETTINGS);
+    cache = existsSync(path) ? mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(path, 'utf8'))) : firstSettings();
   } catch {
-    cache = structuredClone(DEFAULT_SETTINGS);
+    cache = firstSettings();
   }
   return cache!;
+}
+
+/** 初回（保存が無いとき）の設定。言葉は OS に合わせる（ja なら ja、ほかは en）。保存済みの設定は変えない */
+function firstSettings(): Settings {
+  const s = structuredClone(DEFAULT_SETTINGS);
+  let loc = '';
+  try { loc = app.getLocale?.() ?? ''; } catch { /* 起動前・試験では既定のまま */ }
+  if (loc) s.lang = loc.toLowerCase().startsWith('ja') ? 'ja' : 'en';
+  return s;
 }
 
 export function saveSettings(patch: Partial<Settings>, path = settingsPath()): Settings {
