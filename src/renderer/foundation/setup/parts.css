@@ -136,3 +136,7 @@
   display: inline-grid; place-items: center; height: var(--sz-chip); padding: 0 var(--sp-2); border-radius: var(--r-sm);
   background: var(--c-btn); color: var(--c-ink-2); font-family: var(--font-mono); font-size: var(--fs-1); font-weight: var(--fw-bold);
 }
+
+/* 明暗・言葉の切り替え（設定の見出しの右・オンボーディングのあいさつの右上） */
+.pt-prefs { display: inline-flex; align-items: center; gap: var(--sp-1); }
+.pt-lg button { padding: 0 var(--sp-2); }

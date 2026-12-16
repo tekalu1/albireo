@@ -7,6 +7,12 @@ import { loadPage, secureWebPreferences } from '../windows/pages';
 
 /** js：撮る前にページで走らせる（下まで送るなど。人の入力は使わない） */
 type Shot = { name: string; page: 'onboarding' | 'settings'; query: Record<string, string>; wait?: number; width?: number; height?: number; js?: string };
+const PREFS = `(async () => {
+  document.querySelector('.pt-th').click();
+  document.querySelector('.pt-lg [data-v="en"]').click();
+  localStorage.removeItem('albireo.theme'); localStorage.removeItem('albireo.lang');
+  await new Promise((r) => setTimeout(r, 900));
+})()`;
 const BOTTOM = (id: string) => `(() => { const e = document.getElementById(${JSON.stringify(id)}); if (e) e.scrollTop = e.scrollHeight; })()`;
 
 const ONBOARDING: Shot[] = [
@@ -26,6 +32,7 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-14-narrow', page: 'onboarding', query: { state: 'agent-routed' }, width: 720, height: 600 },
   { name: 'ob-15-agent-more-opencode', page: 'onboarding', query: { state: 'agent-more', p: 'oc' } },
   { name: 'ob-16-agent-more-saved', page: 'onboarding', query: { state: 'agent-more', p: 'oc', with: 'or' }, js: BOTTOM('body') },
+  { name: 'ob-17-hello-prefs', page: 'onboarding', query: { state: 'hello' }, wait: 4500, js: PREFS },
 ];
 
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
@@ -67,6 +74,7 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('19-char-light', 'char', { js: LIGHT }),
   set('20-char-narrow', 'char', { width: 420 }),
   set('21-char-narrow-light', 'char', { width: 420, js: LIGHT }),
+  set('23-root-prefs', 'root', { js: PREFS }),
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

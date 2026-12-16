@@ -14,7 +14,7 @@
 }
 html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; color: var(--c-ink); }
 
-.st-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); }
+.st-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); }
 .st-back-slot { width: 0; height: var(--sz-btn); display: grid; place-items: center; }
 .st-back-slot > .ui-btn { grid-area: 1 / 1; }
 .st-title {

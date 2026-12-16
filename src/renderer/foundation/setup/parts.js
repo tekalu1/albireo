@@ -130,6 +130,27 @@ export async function verifySaved(c, onStage = () => {}) {
   return { ok: true, ms: r2.ms };
 }
 /** 足すときのキーの欄の 1 行：保存済みのキーを使う（••••••••Q7k2） */
+// 明暗・言葉の切り替え（設定の窓の見出しの右・オンボーディングのあいさつの右上）。
+// 押すとこの窓にすぐ当て、save で settings:set に書く（main が settings:changed で全部の窓に配る）
+export const prefs = () => `<span class="pt-prefs"><button class="ui-btn pt-th" type="button" data-size="sm" data-tip data-tip-side="bottom"></button>`
+  + `<span class="ui-seg pt-lg" role="group" data-i18n-label="pt.lang"><button type="button" data-v="ja" data-i18n="pt.lang.ja"></button><button type="button" data-v="en" data-i18n="pt.lang.en"></button></span></span>`;
+export function wirePrefs(el, save) {
+  const { ui, i18n: I } = A(), root = document.documentElement;
+  const th = el.querySelector(".pt-th"), lg = el.querySelector(".pt-lg");
+  const light = () => root.dataset.theme === "light";
+  lg.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === I.lang)));
+  ui.mount(el);
+  const seg = ui.segmented(lg, (v) => { if (v === I.lang) return; I.setLang(v); save({ lang: v }); });
+  const sync = (anim) => {
+    const ic = light() ? "moon" : "sun";
+    if (th.dataset.icon !== ic) { th.dataset.icon = ic; if (anim) ui.swapIcon(th, ic); else { th.__albIcon = ""; ui.mount(el); } }
+    th.setAttribute("aria-label", I.t(light() ? "pt.theme.dark" : "pt.theme.light"));
+    seg.pick(I.lang, true);
+  };
+  th.addEventListener("click", () => { const t = light() ? "dark" : "light"; ui.setTheme(t); sync(true); save({ theme: t }); });
+  new MutationObserver(() => sync(true)).observe(root, { attributes: true, attributeFilter: ["data-theme", "lang"] });
+  sync(false);
+}
 export const savedKey = (tail) => `<span class="st-saved">${A().ui.icon("key", "sm")}<span>${esc(A().i18n.t("pt.key.saved"))}</span>${mask(tail)}</span>`;
 
 /** 設定の lang・theme を画面に当てる */

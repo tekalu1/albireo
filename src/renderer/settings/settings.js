@@ -7,7 +7,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, prefs, wirePrefs, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -979,6 +979,9 @@ async function closeWin() {
   window.close();
 }
 $("close").addEventListener("click", () => closeWin());
+// 明暗・言葉（見出しの右）。節は増やさない。押すとこの窓にすぐ当て、保存で全部の窓に配る
+$("prefs").innerHTML = prefs();
+wirePrefs($("prefs"), (p) => save(p));
 $("back").addEventListener("click", () => go("root", { back: true }));
 document.addEventListener("keydown", (e) => {
   if ((e.ctrlKey || e.metaKey) && e.key === ",") { e.preventDefault(); closeWin(); return; }

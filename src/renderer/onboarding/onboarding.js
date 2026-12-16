@@ -9,7 +9,7 @@
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
-import { addIcons, PROV, PROFILE, profileOf, savedKey, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
+import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, PC_MODEL, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -304,7 +304,7 @@ function renderRoute(stagger = false) {
   const tiers = $("tiers");
   const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
   tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${OB[p].short}</span>`).join(arrow)}</dd></div>`).join("")
-    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip mono">${PC_MODEL}</span></dd></div>`;
+    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip">${PROV.fw.prov}</span><span class="mdl">${PC_MODEL}</span></dd></div>`;
   ui.mount(tiers);
   if (stagger || was) {
     const rows = [...tiers.children];
@@ -675,6 +675,10 @@ addEventListener("albireo:lang", () => {
   routeKey = ""; renderAgents(); renderChar(); renderTrust(); renderSteps(true);
   if (S.phase === "done") sayNow(S.again ? t("ob.say.ready") : t("ob.say.done"), bcap);
 });
+// 明暗・言葉（あいさつの画面の右上。デモを英語で始められるように）。画面写しでは書かない
+$("prefs").innerHTML = prefs();
+wirePrefs($("prefs"), (p) => { if (!SHOT) api.invoke("settings:set", p).then((s) => { S.settings = s; }).catch(() => {}); });
+api.on("settings:changed", (s) => { if (!SHOT) applyTheme(s); });   // 設定の窓で変えた明暗・言葉もここに効かせる
 // 字の形（Web フォント）が後から来ると手順の幅が変わる。印を置き直す
 document.fonts?.ready.then(() => renderSteps(true));
 new ResizeObserver(() => { if (!flow.hidden) renderSteps(true); }).observe(steps.querySelector("ol"));
