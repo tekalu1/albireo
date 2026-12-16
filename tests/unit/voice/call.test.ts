@@ -37,7 +37,7 @@ it('取り込みは 48 → 16 kHz、読み上げは 44.1 → 24 kHz にし、音
 it('途中の字幕を出す。言葉の切れ目を待って一度だけ確定し、ミュートで残りを捨てる', async () => {
   vi.useFakeTimers();
   const transcript = vi.fn(), start = vi.fn();
-  const mic = listen({ transcribe: async () => ({ text: 'こんにちは。', model: 'test', tookMs: 5 }) }, 'ja',
+  const mic = listen({ transcribe: async () => ({ text: 'こんにちは。', model: 'cohere-transcribe-2.0' as const, tookMs: 5 }) }, 'ja',
     { transcript, start, discard: vi.fn(), error: vi.fn() });
   const speak = async () => {
     for (let i = 0; i < 10; i++) {
