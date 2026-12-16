@@ -18,7 +18,13 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const web = browserRequest.test(text) || (pageReference.test(text) && browserRequest.test(previous));
   const content = /content_|(?:画像|コンテンツ|表|説明|文書)の窓|窓に(?:表|画像|印)|\b(?:content|image) window\b/i.test(text);
   const desktop = /computer_|デスクトップ|メモ帳|アプリ|パソコン|\b(?:desktop|notepad|excel|word|app|pc)\b/i.test(text);
-  if (!web && !content) return { tools, guide: '' };
+  if (!web && !content) return {
+    tools,
+    guide: desktop ? 'For desktop app actions use computer tools, never browser tools. ' +
+      'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
+      'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +
+      'Report only confirmed results. When asked to read a menu, give all returned labels in order.' : '',
+  };
   return {
     tools: tools.filter(t => (web && t.name.startsWith('browser_')) ||
       (content && t.name.startsWith('content_')) || (desktop && t.name.startsWith('computer_'))),

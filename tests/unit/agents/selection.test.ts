@@ -27,6 +27,14 @@ it('窓からの書き込みは送信元の窓にだけ印を返すよう伝え�
   expect(selected('これを見て', ['/tmp/c17-123.png'])).toEqual(names);
 });
 
+it('メモ帳の操作はブラウザーで事前確認せず、追記指定や項目の順序を保つよう伝える', () => {
+  const {guide} = selectTools(tools, 'メモ帳の内容を消さず、次の行に追記して');
+  expect(guide).toContain('never browser tools');
+  expect(guide).toContain('append or newline');
+  expect(selectTools(tools, 'メモ帳のファイルメニューを開いて読んで').guide).toContain('all returned labels in order');
+  expect(selectTools(tools, 'ブラウザーの見出しをメモ帳に書いて').guide).not.toContain('never browser tools');
+});
+
 it('窓を開く依頼・複数の操作先・続きの依頼を区別する', () => {
   expect(selected('画像の窓を出して')).toEqual(['content_open', 'content_draw', 'content_list']);
   expect(selected('ブラウザーの見出しをメモ帳に書いて')).toEqual([...browser, 'computer_windows']);
