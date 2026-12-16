@@ -2,7 +2,7 @@ import { app, globalShortcut } from 'electron';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { ToolContext } from '@shared/tools';
-import { subscribeStream } from '../agents';
+import { askComputer, subscribeStream } from '../agents';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
@@ -10,7 +10,7 @@ import { getSecret } from '../store/secrets';
 import { loadSettings } from '../store/settings';
 import { borrow } from './borrow';
 import { waitUntil } from './wait';
-import { askFireworks, choose } from './grounding';
+import { choose } from './grounding';
 import { capture, mouseFor } from './platform/win32/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
@@ -98,7 +98,7 @@ export function registerComputer(): void {
   const window = number.describe('computer_windows の窓番号');
   const n = number.describe('直前の一覧の要素番号');
   const goal = { n:n.optional(), target:z.string().min(1).max(500).optional().describe('番号がない時だけ。押す対象の説明') };
-  const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askFireworks(getSecret('FIREWORKS_API_KEY'),s,prompt,png);
+  const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askComputer(s,prompt,png);
   const show = ({url, items, headings}: Awaited<ReturnType<Browser['snapshot']>>) =>
     JSON.stringify({ url, headings, elements: list(items) });
   tool('browser_show', '人が見たいときに専用ブラウザーの映像を表示する。visible=false で裏に戻す。',

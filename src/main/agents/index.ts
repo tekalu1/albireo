@@ -21,6 +21,8 @@ import { attempt } from './attempt';
 import { testConnection } from './test-connection';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
+export { askComputer } from './pc-model';
+
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 let active: AbortController | undefined;
 
@@ -96,7 +98,7 @@ function instructions(character: Settings['character'], via: 'voice' | 'text' | 
 let closed = false;
 let discard: (() => void) | undefined;
 async function prepareClaude() {
-  const { agents, character, onboarded, routing } = loadSettings();
+  const { agents, character, onboarded } = loadSettings();
   if (closed || !onboarded || process.env.ALBIREO_SMOKE_DIR) return;
   const agent = agents.find(a => a.enabled);
   if (agent?.kind !== 'fireworks' || agent.model !== DEFAULT_AGENT.model || agent.secretRef !== 'FIREWORKS_API_KEY') return;
@@ -105,7 +107,7 @@ async function prepareClaude() {
   const claude = await import('./claude');
   if (closed) return;
   discard = claude.discardVoice;
-  const tools = toolsFor(connection.profile, listTools(), routing.skipAt, async () => { throw new AgentError('tool'); });
+  const tools = toolsFor(connection.profile, listTools(), async () => { throw new AgentError('tool'); });
   await claude.prepareVoice({ ...connection, tools, system: instructions(character, 'auto') });
 }
 
@@ -198,7 +200,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
         await attempt(agent, signal, (profile, current) => {
-          const offered = toolsFor(profile, tools, routing.skipAt, toolRunner(desktop, current));
+          const offered = toolsFor(profile, tools, toolRunner(desktop, current));
           return {
             system: [instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
             images, history: context, firstTool,

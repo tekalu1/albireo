@@ -1,6 +1,10 @@
 import { expect, test, vi } from 'vitest';
-import { askFireworks, choose, pixels } from '../../../src/main/computer/grounding';
+import { askComputer } from '../../../src/main/agents/pc-model';
+import { choose, pixels } from '../../../src/main/computer/grounding';
 import { absolute } from '../../../src/main/computer/platform/win32/mouse';
+
+vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({agents:[], routing:{skipAt:85}}) }));
+vi.mock('../../../src/main/store/secrets', () => ({ getSecret: (name:string) => process.env[name] }));
 
 const rect = { x:-1920, y:10, w:1920, h:1080 };
 const item = { n:2, name:'確認', role:'button', actionable:true, fillable:false, rect };
@@ -34,13 +38,13 @@ test('直接押せる候補がない場合だけ原寸画像を 1 回使う', as
   const png = Buffer.from('test');
   const ask = vi.fn(async () => ({x:500,y:500}));
   const result = await choose({target:'青い四角'},[],ask,async () => ({png,rect}));
-  expect(ask).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('1000'),png);
+  expect(ask).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('青い四角'),png);
   expect(result.point).toEqual({x:-960,y:550});
 });
 
 test.runIf(process.env.ALBIREO_GROUNDING === '1')('Fireworks の番号回答と専用画像の座標回答', async () => {
   const signal = AbortSignal.timeout(30000);
-  const ask = (q:string,png?:Buffer) => askFireworks(process.env.FIREWORKS_API_KEY,signal,q,png);
+  const ask = (q:string,png?:Buffer) => askComputer(signal,q,png);
   const start = performance.now();
   const result = await choose({target:'確認'},[{...item,n:1,name:'戻る'},item],ask,vi.fn());
   expect(result.n).toBe(2);

@@ -2,8 +2,6 @@
 // 3 段：1. ブラウザーは裏で（DOM・CDP） 2. アプリは要素で直接（Windows UIA / Mac AX） 3. 本物のマウスは人が手を止めた隙だけ借りる。
 // 要素が取れる所は画像を送らずに一覧と番号で答えさせる。座標は要素が取れないときだけ（0〜1000 の正規化）。
 
-import { DEFAULT_AGENT, NEXUS_MODEL } from './agent';
-
 export type OperateLayer = 'browser' | 'element' | 'mouse';
 
 export interface UiElement {
@@ -35,27 +33,3 @@ export type ComputerEvents = {
   /** マウスを借りる知らせ（countdown 秒数え、then 借りる。returned で返した） */
   'computer:borrow': { phase: 'countdown' | 'borrowing' | 'returned' | 'cancelled'; seconds?: number };
 };
-
-const models = [DEFAULT_AGENT.model, 'accounts/fireworks/models/deepseek-v4p1-flash-1214', NEXUS_MODEL];
-
-// 会話からの PC 操作と、要素番号・座標の判定で共通。やり直すのは推論だけ。
-// 接続から本文の読み切りまでを計り、UI Automation や人の操作を待つ時間は含めない。
-export function pcModel(signal: AbortSignal, transient: (error: unknown) => boolean, initial = DEFAULT_AGENT.model) {
-  let index = models.indexOf(initial);
-  if (index < 0) throw new Error('computer.model');
-  return async function infer<T>(request: (model: string, attempt: AbortSignal) => Promise<T>): Promise<T> {
-    for (;;) {
-      signal.throwIfAborted();
-      const attempt = AbortSignal.any([signal, AbortSignal.timeout(3500)]);
-      try {
-        const result = await request(models[index], attempt);
-        attempt.throwIfAborted();
-        return result;
-      } catch (error) {
-        signal.throwIfAborted();
-        if (index === models.length - 1 || !(attempt.aborted || error instanceof TypeError || transient(error))) throw error;
-        index++;
-      }
-    }
-  };
-}

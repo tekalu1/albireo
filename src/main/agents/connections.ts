@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
 import { getSecret } from '../store/secrets';
-import { AgentError, modelId } from './turn';
+import { AgentError, checkBilling, modelId } from './turn';
 import type { Availability } from './routing';
 
 const endpoints = new Map([
@@ -115,7 +115,7 @@ function refForUrl(baseUrl: string): string | undefined {
   return [...endpoints].find(([, url]) => new URL(url).origin === origin)?.[0];
 }
 
-function account(profile: AgentProfile): string {
+export function account(profile: AgentProfile): string {
   if (profile.secretRef) return profile.secretRef;
   if (profile.kind === 'opencode') return 'OPENROUTER_API_KEY';
   if (profile.kind === 'codex') return 'OPENAI_API_KEY';
@@ -225,4 +225,14 @@ export function readUsage(profile: AgentProfile, headers: Headers) {
     }
   }
   if (headers.get('x-ratelimit-over-limit') === 'yes') noteUsage(profile, 'limit', 100);
+}
+
+export async function checkChat(profile: AgentProfile, response: Response) {
+  readUsage(profile, response.headers);
+  if (response.ok) return;
+  await response.body?.cancel();
+  checkBilling(profile, response.status);
+  if (response.status === 401) throw new AgentError('key');
+  if (response.status === 429 || response.status === 402) throw new AgentError('limit');
+  throw new AgentError(response.status >= 500 ? 'net' : 'model');
 }

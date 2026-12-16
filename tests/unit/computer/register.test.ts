@@ -19,7 +19,7 @@ const fake = vi.hoisted(() => {
 vi.mock('electron',()=>({
   globalShortcut:fake.hotkeys,app:{once:(_:string,fn:()=>void)=>{fake.quit=fn;}},
 }));
-vi.mock('../../../src/main/agents',()=>({subscribeStream:vi.fn()}));
+vi.mock('../../../src/main/agents',()=>({subscribeStream:vi.fn(),askComputer:async()=>({x:500,y:500})}));
 vi.mock('../../../src/main/app-ipc',()=>({getAppState:()=>({off:fake.off}),setAppState:vi.fn()}));
 vi.mock('../../../src/main/ipc/handle',()=>({
   handle:(name:string,fn:()=>void)=>fake.ipc.set(name,fn),broadcast:fake.broadcast,
@@ -37,10 +37,6 @@ vi.mock('../../../src/main/computer/platform/win32/mouse',()=>({
     cursor:()=>fake.pos,inputTick:()=>fake.tick,check:()=>true,
     move(p:typeof fake.pos){fake.pos=p; return ++fake.tick;},click:fake.click,
   }),
-}));
-vi.mock('../../../src/main/computer/grounding',async importOriginal=>({
-  ...await importOriginal<typeof import('../../../src/main/computer/grounding')>(),
-  askFireworks:async()=>({x:500,y:500}),
 }));
 vi.mock('node:timers/promises',()=>({
   setTimeout:(ms:number)=>new Promise<void>(resolve=>setTimeout(resolve,ms)),

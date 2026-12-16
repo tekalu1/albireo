@@ -1,7 +1,7 @@
-import { DEFAULT_AGENT } from '@shared/agent';
-import { pcModel } from '@shared/computer';
-import { readUsage } from './connections';
-import { AgentError, checkBilling, modelId, type Turn } from './turn';
+import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
+import { pcModel } from './pc-model';
+import { checkChat } from './connections';
+import { AgentError, modelId, type Turn } from './turn';
 
 interface ToolCall {
   id: string;
@@ -51,7 +51,7 @@ async function* choices(response: Response): AsyncGenerator<Choice> {
   if (!finished) throw new AgentError('net');
 }
 
-async function complete(turn: Turn, messages: unknown[], model = turn.profile.model,
+async function complete(turn: Turn, messages: unknown[],
   deadline = AbortSignal.any([turn.signal, AbortSignal.timeout(60_000)])) {
   const { profile, key, tools, signal } = turn;
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
@@ -60,7 +60,7 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     signal: deadline,
     body: JSON.stringify({
-      model: modelId(model), messages, stream: true,
+      model: modelId(profile.model), messages, stream: true,
       tool_choice: turn.firstTool && turn.firstTool !== 'required'
         ? { type: 'function', function: { name: turn.firstTool } } : turn.firstTool,
       ...(base === DEFAULT_AGENT.baseUrl && { reasoning_effort: 'none' }),
@@ -69,14 +69,7 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
       })) : undefined,
     }),
   });
-  readUsage(profile, response.headers);
-  if (!response.ok) {
-    await response.body?.cancel();
-    checkBilling(profile, response.status);
-    if (response.status === 401) throw new AgentError('key');
-    if (response.status === 429 || response.status === 402) throw new AgentError('limit');
-    throw new AgentError(response.status >= 500 ? 'net' : 'model');
-  }
+  await checkChat(profile, response);
 
   let text = '';
   const calls: ToolCall[] = [];
@@ -99,8 +92,7 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
 }
 
 export async function runOpenAI(turn: Turn, computerResult?: (name: string, content: string) => string | undefined) {
-  const forDesktop = () => pcModel(turn.signal,
-    error => error instanceof AgentError && (error.reason === 'net' || error.reason === 'model'), turn.profile.model);
+  const forDesktop = () => pcModel(turn.signal, turn);
   let infer = computerResult ? forDesktop() : undefined;
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
@@ -111,9 +103,10 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
   for (let round = 0; round < 24; round++) {
     turn.signal.throwIfAborted();
     // 切り替え前の途切れた返事や道具の引数を引き継がない。
+    const current = round === 0 ? turn : { ...turn, firstTool: undefined };
     const { text, calls } = infer
-      ? await infer((model, deadline) => complete({ ...turn, delta() {} }, messages, model, deadline))
-      : await complete(round === 0 ? turn : { ...turn, firstTool: undefined }, messages);
+      ? await infer((connection, deadline) => complete({ ...current, ...connection, delta() {} }, messages, deadline))
+      : await complete(current, messages);
     if (infer && text) turn.delta(text);
     if (!calls.length) return;
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
@@ -126,7 +119,7 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
       catch { throw new AgentError('tool'); }
       const parts = await turn.runTool(call.function.name, input);
       // Fireworks 直結で会話している場合は、PC の道具を使った後から適用する。
-      if (!infer && turn.profile.baseUrl === DEFAULT_AGENT.baseUrl && turn.profile.model === DEFAULT_AGENT.model &&
+      if (!infer && turn.profile.baseUrl === DEFAULT_AGENT.baseUrl && [DEFAULT_AGENT.model, NEXUS_MODEL].includes(turn.profile.model) &&
           call.function.name.startsWith('computer_') && call.function.name !== 'computer_use') {
         infer = forDesktop();
       }
