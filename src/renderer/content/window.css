@@ -26,6 +26,27 @@ body.is-live .desk { position: fixed; inset: 0; width: auto; height: auto; backg
 .pin.is-pt.is-flip { align-items: flex-end; }
 .pin .no { color: var(--c-on-human); }
 
+/* ---------- 書き込み：⋮（ほかの操作）。いつも出し、中にコピーと表示／ソース ---------- */
+.cw .more { display: inline-grid; }
+.cw-menu {
+  position: absolute; right: var(--sp-2); top: var(--sp-1); z-index: 5; display: grid; gap: var(--sp-0); min-width: var(--sz-cw-cmt-w);
+  padding: var(--sp-1); border-radius: var(--r-md); background: var(--c-raised); box-shadow: var(--sh-pop);
+}
+.cw-menu[hidden] { display: none; }
+.cw-menu button {
+  --h: 0; display: flex; align-items: center; gap: var(--sp-2); height: var(--sz-btn-sm); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-hover) calc(var(--h) * 100%), transparent); color: var(--c-ink); font: inherit; font-size: var(--fs-3);
+  text-align: left; white-space: nowrap; cursor: pointer; outline: none;
+}
+.cw-menu button:focus-visible { box-shadow: 0 0 0 var(--sz-ring) var(--c-focus); }
+.cw-menu button .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-ink-2); }
+/* ソース：送る中身（画像の名前・大きさ・印・コメント）を文字で見る */
+.cw-src {
+  position: absolute; inset: 0; z-index: 4; margin: 0; padding: var(--sp-3) var(--sp-4); overflow: auto; background: var(--c-bg); color: var(--c-ink-2);
+  font-family: var(--font-mono); font-size: var(--fs-2); line-height: var(--lh-body); white-space: pre-wrap; user-select: text;
+}
+.cw-src[hidden] { display: none; }
+
 /* ---------- 表：一番よい列 ---------- */
 .tb thead th.best { font-weight: var(--fw-bold); }
 

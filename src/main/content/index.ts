@@ -1,6 +1,6 @@
 // コンテンツの窓（AI が出して説明する。複数・AI が閉じる・固定したものは閉じない・線とコメントを AI に渡す）。持ち主：単位 E。
 // 道具 content_open / content_close / content_list / content_draw を registerTool で登録する（@shared/content の CONTENT_TOOLS）。
-import { app } from 'electron';
+import { app, clipboard, ClipboardItem } from 'electron';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -232,6 +232,18 @@ async function sendAnnotation(req: AnnotationSend) {
   return { ok: true, turnId };
 }
 
+/** ⋮ のコピー。文字ならそのまま、無ければ透明な窓の rect を撮って画像で置く */
+async function copyContent(req: { id: string; rect?: { x: number; y: number; width: number; height: number }; text?: string }) {
+  if (!wins.has(req.id)) return { ok: false };
+  if (typeof req.text === 'string') { await clipboard.writeText(req.text); return { ok: true }; }
+  const w = overlay(), r = req.rect;
+  if (!w || !r || r.width < 1 || r.height < 1) return { ok: false };
+  const img = await w.webContents.capturePage({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
+  if (img.isEmpty()) return { ok: false };
+  await clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(img.toPNG())], { type: 'image/png' }) })]);
+  return { ok: true };
+}
+
 export function registerContent(): void {
   registerTools();
   // 星の場所が変わった（開閉・星の大きさ・画面の大きさ）→ 窓の出どころ（.cw-orb）を置き直す
@@ -243,6 +255,7 @@ export function registerContent(): void {
   handle('content:max', ({ id, max }) => { const w = wins.get(id); if (w) { w.max = max; changed(); } });
   handle('content:closed', ({ id }) => forget(id));
   handle('content:sendAnnotation', (req) => sendAnnotation(req));
+  handle('content:copy', (req) => copyContent(req));
   handle('content:hit', ({ over }) => setHit(over));
   handle('content:focus', () => takeFocus());
   handle('content:shotReady', ({ name }) => { shotWaiters.get(name)?.(); shotWaiters.delete(name); });

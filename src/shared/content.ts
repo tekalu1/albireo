@@ -101,6 +101,8 @@ export type ContentInvoke = {
   'content:hit': { req: { over: boolean }; res: void };
   /** 人が窓を押した（文字を打てるように、透明な窓に焦点を渡す） */
   'content:focus': { req: void; res: void };
+  /** ⋮ のコピー：text があれば文字を、無ければ rect（透明な窓の中の px）を撮ってクリップボードへ */
+  'content:copy': { req: { id: string; rect?: Rect; text?: string }; res: { ok: boolean } };
   /** 画面写し（ALBIREO_E_SHOTS のとき）：準備ができた合図 */
   'content:shotReady': { req: { name: string }; res: void };
 };

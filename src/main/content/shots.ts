@@ -9,6 +9,7 @@ import { sendTo } from '../ipc/handle';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import { closeContent, listContent, openContent, resetContent, setAnnotationSink, waitShotReady } from './index';
 import { overlay, setShotWindow } from './overlay';
+import { loadSettings } from '../store/settings';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -27,7 +28,12 @@ const GROUPS: Record<string, Step[]> = {
   table: [{ open: { demo: 'quotes' } }, { act: 'settle' }, { shot: 'table' }],
   annotate: [
     { open: { demo: 'lp' } }, { act: 'settle' }, { act: 'annotate' }, { shot: 'annotate' },
-    { act: 'max' }, { shot: 'max' }, { act: 'send' }, { shot: 'sent' },
+    // 目で書き込みを隠す → 戻す。⋮ を開く → ソースを見る → 表示に戻す
+    { act: 'eye' }, { shot: 'annotate-off' }, { act: 'eye' },
+    { act: 'more' }, { shot: 'annotate-menu' }, { act: 'src' }, { shot: 'annotate-src' }, { act: 'more' }, { act: 'src' },
+    { act: 'max' }, { shot: 'max' }, { act: 'max' },
+    // 送る → Albireo が見出しとボタンを直す途中（金の枠と、カーソルの名札）で止めて撮る
+    { act: 'hold=fix,send' }, { act: '' }, { shot: 'fixed' }, { act: 'go=fix' }, { act: 'settle' }, { shot: 'sent' },
   ],
   many: [
     { open: { demo: 'sales' } }, { act: 'settle' }, { act: 'pin' },
@@ -38,6 +44,92 @@ const GROUPS: Record<string, Step[]> = {
     { closed: true }, { act: 'settle' }, { shot: 'closed' },
   ],
 };
+
+/**
+ * 本物の重ね窓で、書き込みの窓の目・Esc・設定の反映を確かめる。
+ * 入力は webContents.sendInputEvent（その窓の画面にだけ届く。OS のマウス・キーは使わない）。
+ * 結果は「ok 〜」「ng 〜」で log に残す（ng があれば content-live.mjs が落とす）。
+ */
+async function liveAnnotate(log: string[], snap: (name: string) => Promise<void>): Promise<void> {
+  log.push(`open → ${await openContent({ demo: 'lp', alongside: true })}`);
+  const id = listContent().at(-1)?.id ?? '';
+  await snap('3-lp');
+  const w = overlay();
+  if (!w) { log.push('ng 重ね窓がありません'); return; }
+  const wc = w.webContents;
+  const js = <T>(code: string): Promise<T> => wc.executeJavaScript(code) as Promise<T>;
+  const root = `document.querySelector('.cw[data-id="${id}"]')`;
+  const box = (sel: string) => js<{ x: number; y: number; w: number; h: number } | null>(
+    `(() => { const e = ${root}?.querySelector(${JSON.stringify(sel)}); if (!e) return null; const r = e.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+  const mouse = async (x: number, y: number, kind: 'mouseDown' | 'mouseUp' | 'mouseMove', down = false) => {
+    wc.sendInputEvent({ type: kind, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: down ? ['leftbuttondown'] : [] });
+    await sleep(30);
+  };
+  const click = async (sel: string) => {
+    const b = await box(sel);
+    if (!b) throw new Error(`${sel} がありません`);
+    const x = b.x + b.w / 2, y = b.y + b.h / 2;
+    await mouse(x, y, 'mouseMove'); await mouse(x, y, 'mouseDown'); await mouse(x, y, 'mouseUp');
+    await sleep(400);
+  };
+  const check = (ok: boolean, what: string) => log.push(`${ok ? 'ok' : 'ng'} ${what}`);
+
+  // 目：印が無いうちは押せない（モックと同じ）。四角を 1 つ書いてから押す
+  check(await js<boolean>(`${root}.querySelector('.eye').getAttribute('aria-disabled') === 'true'`), '目は印が無いうちは aria-disabled');
+  // 出てくる動き（星から広がる・ほかの窓が場所を空ける）が終わるまで待つ：道具のボタンが本来の大きさで、続けて 2 回同じ場所
+  let last = '';
+  for (let i = 0; i < 60; i++) {
+    const b = await box('.tools-seg [data-v="rect"]');
+    const now = b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)}` : '';
+    if (b && b.w >= 20 && now === last) break;
+    last = now;
+    await sleep(250);
+  }
+  await click('.tools-seg [data-v="rect"]');
+  const c = await box('.canvas');
+  if (!c) throw new Error('.canvas がありません');
+  const x0 = c.x + c.w * 0.3, y0 = c.y + c.h * 0.3, x1 = c.x + c.w * 0.55, y1 = c.y + c.h * 0.5;
+  await mouse(x0, y0, 'mouseMove'); await mouse(x0, y0, 'mouseDown');
+  for (let i = 1; i <= 6; i++) await mouse(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, 'mouseMove', true);
+  await mouse(x1, y1, 'mouseUp'); await sleep(400);
+  const marks = await js<number>(`${root}.querySelectorAll('.ov [data-mk] > *').length`);
+  check(marks > 0, `四角を書けた（印 ${marks}）`);
+  check(await js<boolean>(`${root}.querySelector('.eye').getAttribute('aria-disabled') === 'false'`), '印を書くと目が押せる');
+  await click('.eye');
+  check(await js<boolean>(`${root}.querySelector('.ov').classList.contains('is-off')`), '目を押すと書き込みが隠れる');
+  await snap('4-eye-off');
+  await click('.eye');
+  check(await js<boolean>(`!${root}.querySelector('.ov').classList.contains('is-off')`), 'もう一度押すと戻る');
+
+  // 設定の反映：settings:changed を送ると、明暗・言葉がその場で変わる（設定の保存はしない）
+  const before = await js<{ th: string; lang: string }>(`({ th: document.documentElement.dataset.theme, lang: window.Albireo.i18n.lang })`);
+  const flip = { theme: before.th === 'light' ? 'dark' : 'light', lang: before.lang === 'ja' ? 'en' : 'ja' };
+  wc.send('settings:changed', { ...loadSettings(), ...flip });
+  await sleep(600);
+  const after = await js<{ th: string; lang: string; send: string }>(`({ th: document.documentElement.dataset.theme, lang: window.Albireo.i18n.lang, send: ${root}.querySelector('[data-act="send"]').getAttribute('aria-label') ?? '' })`);
+  check(after.th === flip.theme && after.lang === flip.lang, `設定の変更がその場で効く（${before.th}/${before.lang} → ${after.th}/${after.lang}・送るボタン「${after.send}」）`);
+  await snap('5-settings');
+  wc.send('settings:changed', { ...loadSettings(), theme: before.th, lang: before.lang });
+  await sleep(400);
+
+  // Esc：選んでいる印があれば、まず選択を外す。次の Esc で、いちばん上の固定していない窓（この窓）を閉じる
+  await click('.tools-seg [data-v="select"]');
+  await mouse((x0 + x1) / 2, y0, 'mouseMove'); await mouse((x0 + x1) / 2, y0, 'mouseDown'); await mouse((x0 + x1) / 2, y0, 'mouseUp');
+  await sleep(300);
+  const selBefore = await js<number>(`${root}.querySelectorAll('.ov [data-sel] > *').length`);
+  const esc = async () => {
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    await sleep(500);
+  };
+  await esc();
+  const selAfter = await js<number>(`${root}.querySelectorAll('.ov [data-sel] > *').length`);
+  const still = listContent().some((x) => x.id === id);
+  check(selBefore > 0 && selAfter === 0 && still, `Esc は先に選択を外す（選択 ${selBefore} → ${selAfter}・窓は残る ${still}）`);
+  await esc();
+  await sleep(2000);
+  check(!listContent().some((x) => x.id === id), `次の Esc でいちばん上の固定していない窓を閉じる（残り ${JSON.stringify(listContent().map((x) => x.id))}）`);
+}
 
 /** 本物の重ね窓（透明・焦点を取らない）で、出す・並べる・閉じるを通して撮る（ALBIREO_E_LIVE=<フォルダー>） */
 export async function runLive(dir: string): Promise<void> {
@@ -61,7 +153,8 @@ export async function runLive(dir: string): Promise<void> {
     log.push(`open → ${await openContent({ demo: 'sales' })}`); await snap('1-open');
     log.push(`open → ${await openContent({ demo: 'notes', alongside: true })}`); await snap('2-two');
     log.push(`list → ${JSON.stringify(listContent().map((w) => w.id))}`);
-    log.push(`close → ${await closeContent()}`); await snap('3-closed');
+    await liveAnnotate(log, snap);
+    log.push(`close → ${await closeContent()}`); await snap('6-closed');
   } catch (e) {
     log.push(`error=${(e as Error).stack}`);
   } finally {

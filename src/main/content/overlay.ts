@@ -97,6 +97,8 @@ export function setHit(over: boolean): void {
 /** 人が窓を押した：文字を打てるように焦点を渡す */
 export function takeFocus(): void {
   if (!win || win.isDestroyed()) return;
+  // 本物の窓の確かめ（ALBIREO_E_LIVE）では、人の前面の窓から焦点を取らない
+  if (process.env.ALBIREO_E_LIVE) return;
   win.setFocusable(true);
   win.focus();
 }

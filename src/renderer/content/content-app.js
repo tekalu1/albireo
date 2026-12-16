@@ -3,8 +3,11 @@
 // - 窓は星から出て、星へ戻る。複数並ぶ（置き場所は layout.ts）
 // - AI が閉じるときは、AI のカーソルが ✕ を押してから星へ戻す。人が固定した窓は閉じず、ピンを指す
 // - 人は画像に線とコメントを書いて AI に渡せる（content:sendAnnotation）
-// - Esc 1 つでどこでも止める形にはしない（止めるのは A の星）
+// - Esc は窓に焦点があるときだけ：書き込みの途中（コメント・選択）→ ⋮ の一覧 → いちばん上の固定していない窓を閉じる。
+//   Esc 1 つでどこでも止める形にはしない（止めるのは A の星）
 // ?shot=1 のときは、モックと同じ机（1280×800）に置いて撮る（人の手は rcur で動かす）。
+import { liveSettings } from "../foundation/live-settings";
+
 (() => {
   const A = window.Albireo, { ui } = A, CW = A.cw;
   const bridge = window.albireo;
@@ -329,8 +332,100 @@
     $('[data-act="max"]', el)?.addEventListener("click", () => setMax(w, !w.max));
     if (w.spec.kind === "annotate") {
       $("header", el).addEventListener("dblclick", (e) => { if (!e.target.closest("button, input")) setMax(w, !w.max); });
+      wireMore(w);
     }
   }
+
+  // ---------- ⋮（ほかの操作）：コピーと、表示／ソース ----------
+  /** ソース：AI に渡す中身（画像の名前・大きさ・印・コメント・ひとこと）を文字で */
+  function srcText(w) {
+    const r = Math.round, st = w.an?.state, img = w.spec.image;
+    const pos = (m) => (m.w ? `x ${r(m.x)}  y ${r(m.y)}  w ${r(m.w)}  h ${r(m.h)}` : `x ${r(m.px)}  y ${r(m.py)}`);
+    const one = (m) => (m.type === "pen" ? `${t("cw.mark.pen")}  ${m.pts.length} pts`
+      : m.type === "rect" ? `${t("cw.mark.rect")}  ${pos(m)}`
+        : `${t("cw.mark.cmt")} ${m.no}  ${pos(m)}\n     ${m.text || ""}`);
+    const marks = st?.marks || [];
+    const L = [`${t("cw.src.file")}: ${$(".ttl .nm", w.el).textContent}`,
+      `${t("cw.src.size")}: ${$(".ttl .sz", w.el).textContent}${img?.bytes ? `  (${Math.max(1, r(img.bytes / 1024))} KB)` : ""}`,
+      "", `${t("cw.src.marks")}:`,
+      ...(marks.length ? marks.map((m, i) => `  ${i + 1}. ${one(m)}`) : [`  ${t("cw.src.none")}`])];
+    const note = $(".foot .ui-field", w.el)?.value.trim();
+    if (note) L.push("", `${t("cw.src.note")}: ${note}`);
+    return L.join("\n");
+  }
+  function wireMore(w) {
+    const el = w.el, more = $('[data-act="more"]', el), menu = $(".cw-menu", el), cv = $(".canvas", el);
+    if (!more || !menu) return;
+    const items = $$("button", menu), [bCopy, bSrc] = items;
+    const src = document.createElement("pre");
+    src.className = "cw-src"; src.hidden = true; src.tabIndex = 0;
+    cv.append(src);
+    const isSrc = () => !src.hidden;
+    const labels = () => {
+      $("span", bCopy).dataset.i18n = isSrc() ? "cw.m.copy.src" : "cw.m.copy.img";
+      $("span", bSrc).dataset.i18n = isSrc() ? "cw.m.view" : "cw.m.src";
+      A.i18n.apply(menu);
+    };
+    const swap = (b, ic) => { const s = $(".ico", b); if (s) s.outerHTML = ui.icon(ic, "sm"); };
+    const open = () => {
+      if (!menu.hidden) return;
+      labels(); swap(bSrc, isSrc() ? "image" : "code");
+      more.setAttribute("aria-expanded", "true");
+      ui.show(menu, { y: 0, scale: .97 });
+      bCopy.focus({ preventScroll: true });
+    };
+    const close = (back) => {
+      more.setAttribute("aria-expanded", "false");
+      if (back) more.focus({ preventScroll: true });
+      return menu.hidden ? Promise.resolve() : ui.hide(menu, { y: 0, scale: .97 });
+    };
+    w.menu = { open, close, isOpen: () => !menu.hidden && more.getAttribute("aria-expanded") === "true" };
+    more.addEventListener("click", () => (w.menu.isOpen() ? close() : open()));
+    items.forEach((b, i) => {
+      b.addEventListener("pointerenter", () => ui.fade(b, { "--h": 1 }, "--dur-fast"));
+      b.addEventListener("pointerleave", () => ui.fade(b, { "--h": 0 }, "--dur-fast"));
+      b.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+      });
+    });
+    const setSrc = (on) => {
+      if (on) { src.textContent = srcText(w); ui.show(src, { y: 0, scale: 1 }); } else ui.hide(src, { y: 0, scale: 1 });
+      el.classList.toggle("is-src", on);
+    };
+    w.setSrc = setSrc;
+    // 書き込みが変わったら、ソースも書き直す
+    new MutationObserver(() => { if (isSrc()) src.textContent = srcText(w); }).observe($(".ov [data-mk]", el), { childList: true });
+    $(".foot .ui-field", el)?.addEventListener("input", () => { if (isSrc()) src.textContent = srcText(w); });
+    bSrc.addEventListener("click", async () => { const on = !isSrc(); await close(); setSrc(on); });
+    bCopy.addEventListener("click", async () => {
+      const text = isSrc() ? srcText(w) : undefined;
+      await close();
+      let rect;
+      if (text === undefined) { await frame(); await frame(); const r = cv.getBoundingClientRect(); rect = { x: r.left, y: r.top, width: r.width, height: r.height }; }
+      const res = await inv("content:copy", { id: w.spec.id, rect, text });
+      if (!res?.ok && bridge) return;
+      ui.sfx("tick");
+      more.dataset.i18nLabel = "cw.m.copied"; A.i18n.apply(more.parentElement); ui.swapIcon(more, "check");
+      await wait("--dur-slow", 3);
+      more.dataset.i18nLabel = "cw.t.more"; A.i18n.apply(more.parentElement); ui.swapIcon(more, "more");
+    });
+  }
+  // ⋮ の外を押したら畳む
+  addEventListener("pointerdown", (e) => {
+    for (const w of W.values()) if (w.menu?.isOpen() && !(e.target instanceof Element && e.target.closest(".cw-menu, [data-act=\"more\"]") && w.el.contains(e.target))) w.menu.close();
+  }, true);
+
+  // ---------- Esc：いちばん上の、固定していない窓を閉じる（窓に焦点があるときだけ届く） ----------
+  // 書き込みの途中の Esc（コメントの確定・選択の解除・一覧を畳む）は cw-annot.js が先に取る（defaultPrevented）
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || e.repeat) return;
+    const menu = [...W.values()].find((w) => w.menu?.isOpen());
+    if (menu) { e.preventDefault(); menu.menu.close(true); return; }
+    if (e.target instanceof Element && e.target.matches("input, textarea, [contenteditable]")) return;
+    const z = (w) => +w.el.style.zIndex || 0;
+    const top = [...W.values()].filter((w) => !w.closing && !w.pinned).sort((a, b) => z(b) - z(a) || b.order - a.order)[0];
+    if (top) { e.preventDefault(); closeByHuman(top); }
+  });
 
   async function doOpen({ spec, pinned, replace }) {
     const { el, size } = await build(spec);
@@ -444,7 +539,27 @@
     const res = await inv("content:sendAnnotation", { id: w.spec.id, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, comments, note: out.note, count: out.count });
     w.sent = res;
     say(out.comments === 2 ? t("cw.line.got") : t("cw.line.gotn").replace("{n}", out.count));
+    if (w.spec.demo === "lp") enqueue(() => respond(w));
     return res;
+  }
+  /** デモの LP：受け取った書き込みどおりに、Albireo が見出しとボタンを直す（モックの respond と同じ動き）。
+   *  枠は AI の色（金）、名札は AI のカーソルの 1 つだけ */
+  async function respond(w) {
+    const h = $(".lp h1", w.el), cta = $(".lp .cta", w.el);
+    if (!h || !cta) return;
+    setMode("thinking"); await wait("--dur-beat", .8);
+    if (w.closing) return;
+    setMode("operating");
+    await aiClick(h);
+    await ui.fade(h, { opacity: 0 }, "--dur-fast");
+    h.dataset.i18n = "cw.lp.h1b"; A.i18n.apply(h.parentElement);
+    await ui.fade(h, { opacity: 1 }, "--dur-base");
+    await aiClick(cta);
+    ui.fade(cta, { "--on": 1 }, "--dur-slow");
+    await wait("--dur-beat", .6);
+    await mark("fix");
+    aiOff(); setMode("speaking"); ui.sfx("done"); say(t("cw.line.fixed"));
+    await wait("--dur-beat", 1);
   }
 
   // ---------- AI が閉じる・固定した窓を指す ----------
@@ -532,6 +647,11 @@
       if (m) await w.an.typeInto(m, t("cw.c2"));
       await wait("--dur-beat", .5);
     },
+    /** 書き込みを隠す「目」を押す */
+    async eye() { const w = first("annotate"); if (w) { await handClick($(".eye", w.el)); await ui.move(rcur, REST(), "glide"); await wait("--dur-beat", .5); } },
+    /** ⋮ を開く・ソースを見る */
+    async more() { const w = first("annotate"); if (w) { await handClick($('[data-act="more"]', w.el)); await wait("--dur-beat", .5); } },
+    async src() { const w = first("annotate"); if (w) { await handClick($('.cw-menu [data-m="src"]', w.el)); await ui.move(rcur, REST(), "glide"); await wait("--dur-beat", .5); } },
     async max() { const w = first("annotate"); if (w) { await handClick($('[data-act="max"]', w.el)); await wait("--dur-slow", 2); } },
     async send() {
       const w = first("annotate"); if (!w) return;
@@ -560,6 +680,8 @@
 
   // ---------- 用意ができた ----------
   addEventListener("albireo:lang", () => CW.weeks(document));
+  // 設定で明暗・言葉を変えたら、開いている窓にもその場で当てる（A の共通の口 liveSettings。撮影の窓は ?theme= のまま）
+  if (!SHOT) liveSettings();
   inv("content:ready").then((r) => { if (r?.orb) placeOrb(r.orb); relayout(); });
   window.__albireoContent = { W, relayout, md };
 })();

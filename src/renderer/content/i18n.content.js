@@ -64,6 +64,9 @@ window.Albireo.i18n.add({
     "cw.t.more": "ほかの操作", "cw.file": "lp-draft.png", "cw.file.sz": "1280×1040",
     "cw.line.gotn": "{n} 件、受け取りました。", "cw.sh.wkn": "{n} 週",
     "cw.mark.n": "印 {n}", "cw.sum": "合計", "cw.img": "画像",
+    "cw.m.copy": "コピー", "cw.m.copy.img": "印ごと画像をコピー", "cw.m.copy.src": "ソースをコピー", "cw.m.copied": "コピーしました",
+    "cw.m.src": "ソースを見る", "cw.m.view": "表示に戻す",
+    "cw.src.file": "ファイル", "cw.src.size": "大きさ", "cw.src.from": "場所", "cw.src.marks": "印", "cw.src.note": "ひとこと", "cw.src.none": "（まだ印はありません）",
   },
   en: {
     "cw.pd.ttl": "Weekly report", "cw.pd.h": "Last week",
@@ -121,5 +124,8 @@ window.Albireo.i18n.add({
     "cw.t.more": "More", "cw.file": "lp-draft.png", "cw.file.sz": "1280×1040",
     "cw.line.gotn": "Got {n}.", "cw.sh.wkn": "Wk {n}",
     "cw.mark.n": "Mark {n}", "cw.sum": "Total", "cw.img": "Image",
+    "cw.m.copy": "Copy", "cw.m.copy.img": "Copy image with markup", "cw.m.copy.src": "Copy source", "cw.m.copied": "Copied",
+    "cw.m.src": "View source", "cw.m.view": "Back to view",
+    "cw.src.file": "File", "cw.src.size": "Size", "cw.src.from": "From", "cw.src.marks": "Marks", "cw.src.note": "Note", "cw.src.none": "(no marks yet)",
   },
 });

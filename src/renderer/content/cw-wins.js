@@ -18,12 +18,15 @@
     more: '<circle class="fill" cx="6" cy="12" r="1.5"/><circle class="fill" cx="12" cy="12" r="1.5"/><circle class="fill" cx="18" cy="12" r="1.5"/>',
     restore: '<rect x="4.5" y="8.5" width="11" height="11" rx="1.6"/><path d="M8.5 8.5V6a1.5 1.5 0 0 1 1.5-1.5h8A1.5 1.5 0 0 1 19.5 6v8a1.5 1.5 0 0 1-1.5 1.5h-2.5"/>',
     "pin-on": '<path class="fill" d="M9.5 4h5l-.8 5.5L17 13H7l3.3-3.5z"/><path d="M12 13v7"/>',
+    copy: '<rect x="8.5" y="8.5" width="11" height="11" rx="2"/><path d="M15.5 8.5V6A1.5 1.5 0 0 0 14 4.5H6A1.5 1.5 0 0 0 4.5 6v8A1.5 1.5 0 0 0 6 15.5h2.5"/>',
+    code: '<path d="M9 7.5L4.5 12 9 16.5M15 7.5l4.5 4.5-4.5 4.5"/>',
   };
   CW.icons = () => {
     ui.sprite();
     const s = document.getElementById("albireo-icons");
-    if (s.querySelector("#i-pencil")) return;
-    s.insertAdjacentHTML("beforeend", Object.entries(ICONS).map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join(""));
+    // 土台へ上がったものは土台の形を使い、無いものだけ足す（1 つで判定すると、上がった後に残りが足されない）
+    const add = Object.entries(ICONS).filter(([k]) => !document.getElementById(`i-${k}`));
+    if (add.length) s.insertAdjacentHTML("beforeend", add.map(([k, v]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${v}</symbol>`).join(""));
   };
 
   // 窓の見出しの小さなボタン
@@ -101,8 +104,12 @@
     id: "wAn", kind: "image", icon: "image", slot: "full",
     ttl: '<span class="ttl"><span class="nm" data-i18n="cw.file"></span><span class="sz" data-i18n="cw.file.sz"></span></span>',
     head: CW.annotHead(),
-    tools: btn("more", "more", "cw.t.more").replace('class="ui-btn"', 'class="ui-btn more"') + btn("max", "max", "cw.t.max"),
-    body: `<div class="an"><div class="canvas" tabindex="0" data-tool="select">`
+    tools: btn("more", "more", "cw.t.more", ' aria-haspopup="menu" aria-expanded="false"').replace('class="ui-btn"', 'class="ui-btn more"') + btn("max", "max", "cw.t.max"),
+    // ⋮ の中：コピーと、表示／ソースの切り替え（線の色は固定なので、色の選択は置かない）
+    body: `<div class="cw-menu" role="menu" hidden>`
+      + `<button type="button" role="menuitem" data-m="copy">${ui.icon("copy", "sm")}<span data-i18n="cw.m.copy.img"></span></button>`
+      + `<button type="button" role="menuitem" data-m="src">${ui.icon("code", "sm")}<span data-i18n="cw.m.src"></span></button></div>`
+      + `<div class="an"><div class="canvas" tabindex="0" data-tool="select">`
       + `<div class="layer" data-theme="light"><div class="stage">${CW.lp()}</div>`
       + `<svg class="ov" viewBox="0 0 1280 1040"><g data-am></g><g data-mk></g><g data-sel></g></svg></div>`
       + `<div class="pins" data-theme="light"></div>`

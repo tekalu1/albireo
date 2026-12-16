@@ -282,7 +282,9 @@
       const key = e.key.toLowerCase(), map = { v: "select", h: "hand", p: "pen", r: "rect", c: "cmt" };
       if (map[key] && !e.ctrlKey && !e.metaKey) { setTool(map[key]); e.preventDefault(); }
       if ((e.key === "Delete" || e.key === "Backspace") && S.sel) { remove(S.sel); e.preventDefault(); }
-      if (e.key === "Escape" && S.sel) { select(null); e.stopPropagation(); }
+      // Esc は書き込みの途中のものが先（選択を外す）。何も無ければ窓の Esc（閉じる）へ回す
+      if (e.key === "Escape" && S.sel) { select(null); e.preventDefault(); e.stopPropagation(); }
+      else if (e.key === "Escape" && !list.hidden) { setList(false); e.preventDefault(); e.stopPropagation(); }
     });
 
     // ---------- 見出しのボタン ----------
