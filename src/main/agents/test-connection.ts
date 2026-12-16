@@ -9,7 +9,7 @@ export async function testConnection(agent: AgentProfile | undefined): Promise<T
   if (!agent) return { ok: false, error: 'model', message: 'agent.error.model' };
   const signal = AbortSignal.timeout(20_000);
   try {
-    const { profile, key } = connect(agent);
+    const { profile, key } = await connect(agent, signal);
     let ms: number;
     if (!profile.baseUrl) {
       // 端末の Claude Code の認証は SDK 自身に任せる。
@@ -43,7 +43,9 @@ export async function testConnection(agent: AgentProfile | undefined): Promise<T
         if (body && [400, 404, 422].includes(response.status)) throw new AgentError('model');
         throw new AgentError('net');
       };
-      await request(profile.secretRef === 'OPENROUTER_API_KEY' ? '/key' : '/models');
+      // 空欄の場合は connect で取得した一覧が鍵の確認も兼ねる。OpenRouter の一覧は公開。
+      if (profile.secretRef === 'OPENROUTER_API_KEY') await request('/key');
+      else if (agent.model.trim()) await request('/models');
       const start = performance.now();
       await request(messages ? '/messages' : '/chat/completions', {
         model: profile.model, messages: [{ role: 'user', content: 'Hi' }],

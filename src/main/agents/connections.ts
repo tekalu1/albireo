@@ -34,7 +34,7 @@ export function profiles(input: unknown): AgentProfile[] {
 }
 
 // 接続先を指定しなかったときだけ、キーの種類から補う。独自の URL に既定のキーを渡さない。
-export function connect(agent: AgentProfile) {
+export async function connect(agent: AgentProfile, signal: AbortSignal) {
   const parsed = profileSchema.safeParse(agent);
   if (!parsed.success) throw new AgentError('model');
   const profile = parsed.data;
@@ -48,9 +48,49 @@ export function connect(agent: AgentProfile) {
   const key = getSecret(ref);
   if (!key) throw new AgentError('noKey');
   profile.secretRef = ref;
-  profile.model = modelId(profile.model) || (ref === 'OPENAI_API_KEY' ? 'gpt-5-mini' : '');
-  if (!profile.model) throw new AgentError('model');
+  profile.model = modelId(profile.model) || await discoverModel(profile, key, signal);
   return { profile, key };
+}
+
+// モデル一覧は順不同。音声・画像・コード専用やプレビュー版は自動で選ばない。
+async function discoverModel(profile: AgentProfile, key: string, signal: AbortSignal): Promise<string> {
+  const ref = profile.secretRef;
+  const router = ref === 'OPENROUTER_API_KEY';
+  const anthropic = ref === 'ANTHROPIC_API_KEY';
+  if (!router && !anthropic && ref !== 'OPENAI_API_KEY') throw new AgentError('model');
+  const base = profile.baseUrl!.replace(/\/v1$/, '');
+  try {
+    const response = await fetch(base + '/v1/models', {
+      method: 'GET', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      headers: anthropic ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key },
+    });
+    readUsage(profile, response.headers);
+    if (!response.ok) {
+      await response.body?.cancel();
+      if ([401, 403].includes(response.status)) throw new AgentError('key');
+      if ([402, 429].includes(response.status)) throw new AgentError('limit');
+      throw new AgentError('model');
+    }
+    const { data } = await response.json() as { data?: unknown };
+    const gpt = /^gpt-\d+(?:\.\d+)*o?(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$/;
+    const claude = /^claude-(?:opus|sonnet|haiku)-\d+(?:[.-]\d+)*$/;
+    const choices = z.array(z.object({
+      id: z.string(), created: z.number().optional(), created_at: z.string().optional(),
+      shutdown_date: z.string().nullish(),
+    }).nullable().catch(null)).parse(data).filter(m => m !== null).filter(({ id, shutdown_date }) => {
+      if (shutdown_date) return false;
+      if (!router) return (anthropic ? claude : gpt).test(id);
+      const [provider, name] = id.split('/');
+      return (provider === 'anthropic' && claude.test(name)) || (provider === 'openai' && gpt.test(name));
+    });
+    const date = (m: typeof choices[number]) => m.created ?? (Date.parse(m.created_at ?? '') / 1000 || 0);
+    choices.sort((a, b) => date(b) - date(a) || b.id.localeCompare(a.id, 'en', { numeric: true }));
+    if (choices.length) return choices[0].id;
+  } catch (error) {
+    signal.throwIfAborted();
+    if (error instanceof AgentError) throw error;
+  }
+  throw new AgentError('model');
 }
 
 type UsageWindow = { percent: number; until: number };

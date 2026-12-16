@@ -135,7 +135,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       // 直前の候補と同じキーが上限を超えた場合にも再試行しない。
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
-        const connection = connect(agent);
+        const connection = await connect(agent, signal);
         const run = agent.kind === 'openai-compatible' ? runOpenAI : (await import('./claude')).runClaude;
         const offered = toolsFor(connection.profile, tools, routing.skipAt, toolRunner(desktop));
         await run({

@@ -191,6 +191,40 @@ it.each([
   expect(events).toEqual([]);
 });
 
+const auto = { ...first, baseUrl: undefined, model: '', secretRef: 'OPENAI_API_KEY' };
+it.each([
+  ['OPENAI_API_KEY', 'https://api.openai.com/v1', 'gpt-9.2', 'gpt-8-mini', 'gpt-10-audio'],
+  ['ANTHROPIC_API_KEY', 'https://api.anthropic.com/v1', 'claude-sonnet-9', 'claude-opus-8', 'claude-image-9'],
+  ['OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1', 'anthropic/claude-opus-9', 'openai/gpt-8', 'openai/gpt-9-codex'],
+])('モデル未指定なら %s の一覧から最新の汎用モデルを試す', async (secretRef, base, model, older, special) => {
+  vi.stubEnv(secretRef, 'test-only');
+  const native = secretRef === 'ANTHROPIC_API_KEY';
+  handlers.get('agent:save')!([{ ...auto, secretRef, kind: native ? 'claude-code' : auto.kind }]);
+  const data = [older, model, special].map((id, i) => native
+    ? { id, created_at: new Date(i * 1000).toISOString() } : { id, created: i });
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({ data })).mockImplementation(() => Response.json({}));
+  vi.stubGlobal('fetch', mock);
+  expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: true });
+  expect(mock.mock.calls[0]).toMatchObject([base + '/models', { method: 'GET' }]);
+  expect(JSON.parse(mock.mock.calls.at(-1)![1].body).model).toBe(model);
+});
+
+it('未指定のまま送っても一覧を使い、汎用モデルを取得できなければ入力を求める', async () => {
+  vi.stubEnv(auto.secretRef, 'test-only');
+  handlers.get('agent:save')!([auto]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-12' }] }))
+    .mockResolvedValueOnce(stream({ content: 'OK' })).mockResolvedValueOnce(Response.json({ data: [{ id: 'gpt-image-1' }] }))
+    .mockRejectedValueOnce(new Error()).mockResolvedValueOnce(new Response('', { status: 401 }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'OK' }));
+  expect(JSON.parse(mock.mock.calls[1][1].body).model).toBe('gpt-12');
+  for (const error of ['model', 'model', 'key']) {
+    expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: false, error });
+  }
+  expect(mock).toHaveBeenCalledTimes(5);
+});
+
 it.each([
   [401, 200, 'key'], [200, 403, 'key'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
 ])('接続試験で HTTP %i → %i なら %s のみを返す', async (key, model, error) => {
