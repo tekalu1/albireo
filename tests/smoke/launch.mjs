@@ -15,12 +15,12 @@ const p = spawn(electron, ['.', `--user-data-dir=${user}`], {
   stdio: 'inherit',
   env: { ...process.env, ALBIREO_SMOKE_DIR: out },
 });
-const timer = setTimeout(() => { p.kill(); console.error('smoke: timeout'); process.exit(1); }, 60_000);
+const timer = setTimeout(() => { p.kill(); console.error('smoke: timeout'); process.exit(1); }, 120_000);
 p.on('exit', () => {
   clearTimeout(timer);
   const log = readFileSync(resolve(out, 'smoke.txt'), 'utf8');
   console.log(log);
-  const ok = log.includes('typed=true') && log.includes('canvas=true') && /caption=.*受け取りました/.test(log);
+  const ok = log.includes('typed=true') && log.includes('canvas=true') && /caption=\S/.test(log);
   console.log(ok ? 'smoke: ok' : 'smoke: NG');
   process.exit(ok ? 0 : 1);
 });

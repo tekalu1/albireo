@@ -1,31 +1,140 @@
-// 起動の煙試験（tests/smoke/launch.mjs が ALBIREO_SMOKE_DIR を付けて起動する）。
-// 星の窓を撮り、メインの画面に開いて撮り、文字を送って返事が来るのを待って撮り、終わる。人の前面の窓は触らない。
+// 起動の煙試験（tests/smoke/launch.mjs が ALBIREO_SMOKE_DIR を付けて起動する）。持ち主：単位 A。
+// 1. 状態ごとの見た目を、ダーク・ライトで撮る（docs/shots/A/）。B・C・D はスタブなので、本体から
+//    app:state・voice:level・voice:mic・voice:transcript・voice:speaking・computer:borrow をモックの値で流して作る。
+// 2. 文字を送って、スタブの返事が字幕に出るのを確かめる（smoke.txt）。
+// 撮るのは自前の窓の capturePage だけ。人の前面の窓・OS の入力は触らない。
 import { app, type BrowserWindow } from 'electron';
-import { writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { broadcast } from './ipc/handle';
+import { setAppState } from './app-ipc';
 import { setMainMode } from './windows/main-window';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+const LINES = {
+  req: '来週の火曜の 10 時に、会議室を 1 時間とっておいて。',
+  ack: 'わかりました。予約のページで、火曜の 10 時を探しますね。',
+  done: '取れました。火曜 10 時、会議室 B です。',
+};
+
 export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
-  const shot = async (name: string) => writeFileSync(join(dir, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+  const shotsA = resolve(dir, '..', 'A');
+  rmSync(shotsA, { recursive: true, force: true });
+  mkdirSync(shotsA, { recursive: true });
+  const js = <T = unknown>(code: string) => win.webContents.executeJavaScript(code) as Promise<T>;
+  const M = 'window.__albireoMain';
+  const shot = async (to: string, name: string) => writeFileSync(join(to, `${name}.png`), (await win.webContents.capturePage()).toPNG());
   const log: string[] = [];
+  /** 状態を作る前に、待機・星の形に戻す */
+  const reset = async () => {
+    await js(`${M}.stopAll(); ${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true }); ${M}.onBorrow('cancelled')`);
+    setAppState({ state: 'on', where: null });
+    broadcast('voice:level', { level: 0 });
+    broadcast('voice:mic', { level: 0 });
+    await sleep(900);
+  };
+  /** 話している途中の字幕（何語目まで話したか）と口の開き */
+  const speaking = async (text: string, word: number, level: number) => {
+    broadcast('voice:speaking', { text });
+    await sleep(120);
+    broadcast('voice:speaking', { text, wordIndex: word });
+    broadcast('voice:level', { level });
+  };
   try {
     await new Promise<void>((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', () => r()) : r()));
     await sleep(1500);
-    await shot('01-orb');
+    await shot(dir, '01-orb');
+
+    for (const theme of ['dark', 'light'] as const) {
+      // 撮るときだけ、後ろに机（モックの .desk と同じ色）を敷く。製品の窓は透明のまま
+      await js(`${M}.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
+      const p = (n: string) => `${theme}-${n}`;
+
+      // --- 星の形 ---
+      setMainMode('orb'); await reset();
+      await shot(shotsA, p('orb-on'));
+      setAppState({ state: 'operating', where: 'browser' });
+      await speaking(LINES.ack, 4, 0.5);
+      await sleep(900);
+      await shot(shotsA, p('orb-operating'));
+      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      setAppState({ state: 'operating', where: 'mouse' });
+      await sleep(1200);
+      await shot(shotsA, p('orb-borrow'));
+      broadcast('computer:borrow', { phase: 'returned' });
+      await sleep(400);
+      await shot(shotsA, p('orb-borrow-back'));
+
+      // --- 開いた画面：状態 7 つ ---
+      await reset();
+      setMainMode('panel');
+      await sleep(1400);
+      await shot(shotsA, p('panel-on'));
+
+      setAppState({ state: 'listening', where: null });
+      broadcast('voice:transcript', { text: LINES.req.slice(0, 14), final: false });
+      broadcast('voice:mic', { level: 0.7 });
+      await sleep(250);
+      broadcast('voice:transcript', { text: LINES.req, final: false });
+      broadcast('voice:mic', { level: 0.6 });
+      await sleep(900);
+      await shot(shotsA, p('panel-listening'));
+
+      broadcast('voice:mic', { level: 0 });
+      broadcast('voice:transcript', { text: LINES.req, final: true });
+      setAppState({ state: 'thinking', where: null });
+      await sleep(900);
+      await shot(shotsA, p('panel-thinking'));
+
+      setAppState({ state: 'operating', where: 'browser' });
+      await speaking(LINES.ack, 3, 0.55);
+      await sleep(900);
+      await shot(shotsA, p('panel-operating'));
+
+      setAppState({ state: 'speaking', where: null });
+      await speaking(LINES.done, 3, 0.7);
+      await sleep(900);
+      await shot(shotsA, p('panel-speaking'));
+
+      await reset();
+      await js(`${M}.setMuted(true, { silent: true })`);
+      await sleep(900);
+      await shot(shotsA, p('panel-muted'));
+
+      await js(`${M}.setMuted(false, { silent: true }); ${M}.setOff(true, { silent: true })`);
+      await sleep(1200);
+      await shot(shotsA, p('panel-off'));
+      await js(`${M}.setOff(false, { silent: true })`);
+      await sleep(600);
+
+      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      setAppState({ state: 'operating', where: 'mouse' });
+      await sleep(1200);
+      await shot(shotsA, p('panel-borrow'));
+      await reset();
+    }
+
+    // --- 文字を送って、スタブの返事が字幕に出る ---
+    await js(`${M}.theme('dark'); document.body.style.background = ''`);
     setMainMode('panel');
-    await sleep(1500);
-    await shot('02-panel');
-    const typed = await win.webContents.executeJavaScript(`(() => {
+    await sleep(1200);
+    await shot(dir, '02-panel');
+    const typed = await js<boolean>(`(() => {
       const i = document.querySelector('.panel input'); if (!i) return false;
       i.value = 'こんにちは'; i.form.requestSubmit(); return true; })()`);
     log.push(`typed=${typed}`);
-    await sleep(2000);
-    const cap = await win.webContents.executeJavaScript(`document.querySelector('.panel .b-caption')?.textContent || ''`);
+    let cap = '';
+    // 返事（鍵があれば本物、無ければ「キーがまだありません」）が AI の字幕で出るまで待つ
+    for (let i = 0; i < 100 && !cap; i++) {
+      await sleep(150);
+      cap = await js<string>(`(() => { const c = document.querySelector('.panel .b-caption');
+        return c && c.dataset.who === 'ai' ? c.textContent || '' : ''; })()`);
+    }
     log.push(`caption=${cap}`);
-    await shot('03-reply');
-    const hasCanvas = await win.webContents.executeJavaScript(`!!document.querySelector('.panel canvas')?.getContext`);
+    await sleep(500);
+    await shot(dir, '03-reply');
+    const hasCanvas = await js<boolean>(`!!document.querySelector('.panel canvas')?.getContext`);
     log.push(`canvas=${hasCanvas}`);
     writeFileSync(join(dir, 'smoke.txt'), log.join('\n') + '\n');
   } catch (e) {

@@ -1,31 +1,36 @@
 // 案 A：画面の右下の角の小さな星。押すとその場でメインの画面（小）に開く。持ち主：単位 A。
-// 1 枚の透明な窓を、星（orb）とメインの画面（panel）の大きさで切り替える。
+// 1 枚の透明な窓を、大きさを変えずに置く（開閉のばねで窓が揺れないように）。
+// 窓は星・吹き出し・開いた画面・借りる知らせが入る大きさで、何も無い所のクリックは下の窓へ通す（win:hit）。
 import { BrowserWindow, screen } from 'electron';
 import type { MainWindowMode } from '@shared/app';
 import { loadPage, secureWebPreferences } from './pages';
 
-// tokens.css の --sz-orb（64）・--sz-panel-w/h（380×520）に、影とキャラのはみ出しの余白を足した大きさ
-const SIZE: Record<MainWindowMode, { w: number; h: number }> = {
-  orb: { w: 112, h: 112 },
-  panel: { w: 428, h: 568 },
-};
-const EDGE = 16; // 作業領域の端からの隙間
+// 中身の位置は orb.css：.res は窓の右から --sp-6（32）・下から --sp-5（24）。
+// 幅＝32 ＋ パネル 380 ＋ 左の影の余白 52。高さ＝24 ＋ パネル 520 ＋ 隙間 12 ＋ 知らせ 56 ＋ 上の影の余白 68
+const SIZE = { w: 464, h: 680 };
+const RES_RIGHT = 32;
+const RES_BOTTOM = 24;
+const ORB_SIZE = 64;
 
 let win: BrowserWindow | null = null;
 let mode: MainWindowMode = 'orb';
+let hit = false;
 
-function boundsFor(m: MainWindowMode): Electron.Rectangle {
+function bounds(): Electron.Rectangle {
   const wa = screen.getPrimaryDisplay().workArea;
-  const { w, h } = SIZE[m];
-  return { x: wa.x + wa.width - w - EDGE, y: wa.y + wa.height - h - EDGE, width: w, height: h };
+  return { x: wa.x + wa.width - SIZE.w, y: wa.y + wa.height - SIZE.h, width: SIZE.w, height: SIZE.h };
 }
 
 export function createMainWindow(): BrowserWindow {
   win = new BrowserWindow({
-    ...boundsFor(mode),
+    ...bounds(),
     frame: false,
     transparent: true,
     resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
     hasShadow: false,
@@ -35,26 +40,38 @@ export function createMainWindow(): BrowserWindow {
     webPreferences: secureWebPreferences(),
   });
   win.setAlwaysOnTop(true, 'floating');
+  // 最初は全部を下へ通す。画面がポインターの下に部品を見つけたら win:hit で受ける
+  win.setIgnoreMouseEvents(true, { forward: true });
   win.once('ready-to-show', () => win?.showInactive());
   void loadPage(win, 'main');
   win.on('closed', () => { win = null; });
+  // 画面の大きさ・タスクバーが変わったら角へ置き直す
+  const replace = () => { if (win && !win.isDestroyed()) win.setBounds(bounds()); };
+  screen.on('display-metrics-changed', replace);
+  screen.on('display-added', replace);
+  screen.on('display-removed', replace);
   return win;
 }
 
 export function setMainMode(m: MainWindowMode): void {
   if (m !== mode) reported = null;
   mode = m;
-  if (!win) return;
-  win.setBounds(boundsFor(m));
+  if (!win || win.isDestroyed()) return;
+  // 開いたら入力欄にすぐ打てるように窓へ焦点を移す。閉じたら焦点を手放す（人の作業へ戻す）
   if (m === 'panel') win.focus();
+  else if (win.isFocused()) win.blur();
   win.webContents.send('win:mainMode', { mode: m });
+}
+
+/** 画面が「ポインターの下に部品がある」と言ったときだけクリックを受ける */
+export function setMainHit(on: boolean): void {
+  if (on === hit || !win || win.isDestroyed()) return;
+  hit = on;
+  win.setIgnoreMouseEvents(!on, { forward: true });
 }
 
 export const getMainWindow = (): BrowserWindow | null => win;
 
-// 窓の中の星の場所（orb.css：右下から --sp-5＝24 の隙間に --sz-orb＝64 の星）
-const ORB_INSET = 24;
-const ORB_SIZE = 64;
 /** 画面の中のキャラの位置（星か、開いた画面のキャラ）。画面が報告した値があればそれを使う */
 let reported: Electron.Rectangle | null = null;
 
@@ -68,9 +85,9 @@ export function reportOrbRect(r: Electron.Rectangle | null): void {
  * 星の形のときは右下の星、開いた画面のときはパネルの中のキャラの四角を返す。窓が無ければ、置くはずの場所。
  */
 export function getOrbBounds(): Electron.Rectangle {
-  const b = win && !win.isDestroyed() ? win.getBounds() : boundsFor(mode);
+  const b = win && !win.isDestroyed() ? win.getBounds() : bounds();
   if (reported) return { x: b.x + reported.x, y: b.y + reported.y, width: reported.width, height: reported.height };
-  return { x: b.x + b.width - ORB_INSET - ORB_SIZE, y: b.y + b.height - ORB_INSET - ORB_SIZE, width: ORB_SIZE, height: ORB_SIZE };
+  return { x: b.x + b.width - RES_RIGHT - ORB_SIZE, y: b.y + b.height - RES_BOTTOM - ORB_SIZE, width: ORB_SIZE, height: ORB_SIZE };
 }
 
 /** いまの形（星か開いた画面か） */
