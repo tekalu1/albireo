@@ -1,0 +1,131 @@
+/*
+  オンボーディングと設定で共通の部品（2 か所で別々に作らない）。持ち主：単位 F（土台の parts.css に上げてほしい）。
+  - 札 .st-tag・状態の一言 .st-stat・状態の行 .st-stl・伏せたキー .mask・2 文字の印 .st-mk
+  - 文字のボタン .st-tbtn・文字のリンク .st-link・選ぶボタン .st-sel と一覧 .st-menu
+  - 使用率の棒 .st-use・見た目の色の丸 .st-looks/.st-look・キーの印 .kbd
+  値は tokens.css と tokens.parts.css の変数だけ。動きは CSS に書かず、JS（motion.dev）が --h・--p・--f・--o を動かす。
+*/
+
+/* 札（「既定」） */
+.st-tag {
+  display: inline-flex; align-items: center; height: var(--sz-set-tag); padding: 0 var(--sp-2); border-radius: var(--r-pill);
+  background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-1); font-weight: var(--fw-medium); white-space: nowrap; flex: none;
+}
+
+/* 状態の一言（小さな印＋文字） */
+.st-stat { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-2); color: var(--c-ink-2); white-space: nowrap; flex: none; }
+.st-stat .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.st-stat[data-s="ok"] .ico { color: var(--c-ok); }
+.st-stat[data-s="busy"] .ico { color: var(--c-ai); }
+.st-stat[data-s="warn"] { color: var(--c-warn); }
+.st-stat[data-s="danger"] { color: var(--c-danger); }
+.st-stat[data-s="use"] { color: var(--c-ai); font-weight: var(--fw-medium); }
+.st-stat[data-s="skip"] { color: var(--c-ink-3); }
+
+/* 伏せたキー（••••••••＋末尾 4 文字） */
+.mask { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--c-ink-2); letter-spacing: var(--ls-wide); white-space: nowrap; }
+
+/* 状態の行：✓ つながっています 0.38 秒 · ••••••••Q7k2 */
+.st-stl { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
+.st-stl > * { white-space: nowrap; }
+.st-stl .st-stat[data-s="ok"] { color: var(--c-ok); }
+.st-stl .dim { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.st-stl .sep { color: var(--c-ink-4); }
+.st-stl .mask { color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
+
+/* 接続先の 2 文字の印。使う候補だけ塗る（.is-use）。足す行は .is-add */
+.st-mk {
+  display: grid; place-items: center; flex: none; width: var(--sz-set-mk); height: var(--sz-set-mk); border-radius: var(--r-sm);
+  background: var(--c-raised-2); color: var(--c-ink-2);
+  font-family: var(--font-mono); font-size: var(--fs-1); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight);
+}
+[data-theme="light"] .st-mk { background: var(--c-btn); }
+.st-mk.is-add { background: var(--c-btn); color: var(--c-ink); }
+.st-mk.is-use, [data-theme="light"] .st-mk.is-use { background: var(--c-pri); color: var(--c-on-pri); }
+
+/* 文字のボタン（ui-btn の色の変数をそのまま使う） */
+.ui-btn.st-tbtn {
+  width: auto; height: var(--sz-btn-sm); padding: 0 var(--sp-3);
+  display: inline-flex; align-items: center; gap: var(--sp-1);
+  font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap;
+}
+.ui-btn.st-tbtn .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.ui-btn.st-tbtn[data-variant="danger"] { --bg-a: var(--c-btn); --bg-b: var(--c-btn-hi); --bg-c: var(--c-btn-hi); --ink-a: var(--c-danger); --ink-b: var(--c-danger); }
+
+/* 文字のリンク（別の節・外のページへ） */
+.st-link {
+  --h: 0; --f: 0; display: inline-flex; align-items: center; border-radius: var(--r-xs); outline: none;
+  color: color-mix(in srgb, var(--c-ink) calc(var(--h) * 100%), var(--c-ink-2));
+  text-decoration: underline; text-underline-offset: var(--sp-0);
+  text-decoration-color: color-mix(in srgb, var(--c-ink-2) calc(var(--h) * 100%), var(--c-ink-4));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+
+/* 選ぶボタン（押すと下に一覧） */
+.st-sel {
+  --h: 0; --p: 0; --f: 0; --o: 0;
+  display: inline-flex; align-items: center; gap: var(--sp-1); max-width: var(--sz-set-sel); min-width: 0;
+  height: var(--sz-btn-sm); padding: 0 var(--sp-2) 0 var(--sp-3); border-radius: var(--r-pill);
+  font-size: var(--fs-3); color: var(--c-ink); outline: none;
+  background: color-mix(in srgb, var(--c-btn-hi) calc(max(var(--h), var(--p), var(--o)) * 100%), var(--c-btn));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.st-sel .v { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-sel .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-ink-3); }
+.st-sel[aria-disabled="true"] { opacity: .38; cursor: default; }
+
+/* 一覧（ポップアップ） */
+.st-menu {
+  position: fixed; left: 0; top: 0; z-index: 900; min-width: var(--sz-set-menu); max-width: calc(100vw - var(--sp-4));
+  padding: var(--sp-1); border-radius: var(--r-md); display: grid; gap: var(--sp-0);
+  background: var(--c-glass); box-shadow: var(--sh-pop);
+  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+  transform-origin: top right;
+}
+.st-menu.is-up { transform-origin: bottom right; }
+.st-opt {
+  display: grid; grid-template-columns: var(--sz-icon-sm) minmax(0, 1fr); gap: var(--sp-2); align-items: center;
+  min-height: var(--sz-btn-sm); padding: var(--sp-1) var(--sp-3) var(--sp-1) var(--sp-2); border-radius: var(--r-sm);
+  font-size: var(--fs-3); color: var(--c-ink); cursor: pointer; user-select: none;
+}
+.st-opt .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.st-opt .tx { display: grid; min-width: 0; }
+.st-opt .tx > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-opt .sub { font-size: var(--fs-1); color: var(--c-ink-3); }
+.st-opt[aria-selected="false"] .ico { visibility: hidden; }
+.st-opt.is-hl { background: var(--c-hover); }
+.st-opt[aria-disabled="true"] { opacity: .38; cursor: default; }
+.st-opt.is-link { color: var(--c-ink-2); margin-top: var(--sp-1); }
+.st-opt.is-link .ico { visibility: visible; color: var(--c-ink-3); }
+
+/* 使用率の棒（縦の線は飛ばす使用率） */
+.st-use { position: relative; display: inline-block; width: var(--sz-set-use); height: var(--sz-set-use-h); border-radius: var(--r-pill); background: var(--c-btn-hi); }
+.st-use > i { position: absolute; left: 0; top: 0; bottom: 0; width: calc(var(--v) * 100%); border-radius: inherit; background: var(--c-ink-3); }
+.st-use.is-over > i { background: var(--c-warn); }
+.st-use > b { position: absolute; left: calc(var(--t) * 100%); top: calc(var(--sz-set-use-h) * -1); bottom: calc(var(--sz-set-use-h) * -1); width: var(--sz-line); background: var(--c-ink-2); }
+
+/* 見た目の色の丸（玉は自分の data-look の --art-topaz を塗る）。
+   --sw は丸の大きさ、--sw-gap は選んだ印の輪の内側の色（置いた面の色に合わせる） */
+.st-looks { display: flex; gap: var(--sp-1); }
+.st-look {
+  --h: 0; --p: 0; --f: 0; --sw: var(--sz-set-sw); --sw-gap: var(--c-panel);
+  display: grid; justify-items: center; gap: var(--sp-1); padding: var(--sp-1) var(--sp-2);
+  border-radius: var(--r-md); outline: none; font-size: var(--fs-2); font-weight: var(--fw-medium);
+  color: color-mix(in srgb, var(--c-ink) calc(var(--h) * 100%), var(--c-ink-3));
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(var(--h) * 100%), transparent));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.st-looks.is-lg { gap: var(--sp-2); }
+.st-looks.is-lg .st-look { --sw: var(--sz-swatch); gap: var(--sp-2); padding: var(--sp-2) var(--sp-3) var(--sp-1); }
+.st-look[aria-checked="true"] { color: var(--c-ink); }
+.st-look .sw {
+  width: var(--sw); height: var(--sw); border-radius: var(--r-pill);
+  background: radial-gradient(circle at 32% 28%, rgb(var(--set-sw-hi) / .55), transparent 42%), rgb(var(--art-topaz));
+}
+.st-look[aria-checked="true"] .sw { box-shadow: 0 0 0 var(--sp-0) var(--sw-gap), 0 0 0 calc(var(--sp-0) + var(--sz-ring)) var(--c-ink-2); }
+
+/* キーの印（Ctrl+Alt+Esc） */
+.kbd {
+  display: inline-grid; place-items: center; height: var(--sz-chip); padding: 0 var(--sp-2); border-radius: var(--r-sm);
+  background: var(--c-btn); color: var(--c-ink-2); font-family: var(--font-mono); font-size: var(--fs-1); font-weight: var(--fw-bold);
+}

@@ -1,0 +1,11 @@
+/*
+  キャラの見た目の 3 色（金・白金・琥珀。O-14）。オンボーディングと設定とで共通に、ここに 1 回だけ置く。
+  data-look を付けた要素の中で、キャラ（createCharacter）と色の丸（.st-look .sw）が --art-topaz・--art-white を読む。
+  持ち主：単位 F（土台に上げてほしい。親に頼むこと）
+*/
+[data-look="gold"] { --art-topaz: 242 180 92; --art-white: 255 246 232; }
+[data-theme="light"] [data-look="gold"] { --art-topaz: 170 100 12; --art-white: 40 30 22; }
+[data-look="plat"] { --art-topaz: 236 228 210; --art-white: 255 252 246; }
+[data-theme="light"] [data-look="plat"] { --art-topaz: 112 106 94; --art-white: 36 34 30; }
+[data-look="amber"] { --art-topaz: 232 128 52; --art-white: 255 236 214; }
+[data-theme="light"] [data-look="amber"] { --art-topaz: 178 76 16; --art-white: 48 26 12; }

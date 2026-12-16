@@ -7,7 +7,8 @@
 // - ダウンロードは onboarding:downloads（C・D の口を F が束ねたもの）。「はじめる」の後に裏で始める。
 // - ?state=again：2 回目の起動で使えるエージェントが無いとき（O-22）。ほかの ?state= は画面写し用（保存しない）。
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
-import { DEFAULT_AGENT } from "@shared/agent";
+// 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（settings/common/parts.js）。
+import { addIcons, PROV, PROFILE, PC_MODEL, modelOf, stl, stat, looks, wireLooks, applyTheme } from "../settings/common/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -18,38 +19,10 @@ const wait = (name = "--dur-beat", k = 1) => new Promise((r) => setTimeout(r, ui
 const html = (s) => { const d = document.createElement("template"); d.innerHTML = s.trim(); return d.content.firstElementChild; };
 const SHOT = P.get("state") && P.get("state") !== "again";   // 画面写しの状態（保存しない）
 
-// ---------- 土台に無いアイコン（土台に上げたい） ----------
-const MORE = {
-  plus: '<path d="M12 5v14M5 12h14"/>',
-  paste: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/>',
-  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
-  external: '<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
-  spin: '<path d="M12 4a8 8 0 1 1-8 8"/>',
-  download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
-};
-ui.sprite();
-$("albireo-icons").insertAdjacentHTML("beforeend", Object.entries(MORE).map(([k, d]) => `<symbol id="i-${k}" viewBox="0 0 24 24">${d}</symbol>`).join(""));
+addIcons();
 
-// ---------- エージェント（エージェント・モデル・接続先の組） ----------
-// secret：キーの名前（src/shared/settings.ts の SecretName）。test：確かめに使うモデル（無ければキーだけ）
-const PROV = {
-  fw: { mk: "FW", agent: "Claude Code", prov: "Fireworks Ultra-fast", short: "Fireworks", model: "deepseek-v4p1-flash-1214-ultrafast", url: "https://fireworks.ai/account/api-keys", secret: "FIREWORKS_API_KEY", test: DEFAULT_AGENT.model },
-  an: { mk: "AN", agent: "Claude Code", prov: "Anthropic", short: "Anthropic", model: "claude-opus-5-5", url: "https://console.anthropic.com/settings/keys", secret: "ANTHROPIC_API_KEY", test: "claude-opus-5-5" },
-  or: { mk: "OR", agent: "Claude Code", prov: "OpenRouter", short: "OpenRouter", model: "anthropic/claude-sonnet-5-5", url: "https://openrouter.ai/settings/keys", secret: "OPENROUTER_API_KEY", test: "anthropic/claude-sonnet-5-5" },
-  oa: { mk: "OA", agent: "Codex", prov: "OpenAI", short: "OpenAI", model: "", url: "https://platform.openai.com/api-keys", secret: "OPENAI_API_KEY", test: "" },
-};
-/** 設定に書く形（AgentProfile）。中身を使うのは B */
-const PROFILE = {
-  fw: () => DEFAULT_AGENT,
-  an: () => ({ id: "anthropic-claude-code", kind: "claude-code", label: "Claude Code · Anthropic", model: PROV.an.model, baseUrl: "https://api.anthropic.com", secretRef: PROV.an.secret, level: 3, enabled: true }),
-  or: () => ({ id: "openrouter-claude-code", kind: "claude-code", label: "Claude Code · OpenRouter", model: PROV.or.model, baseUrl: "https://openrouter.ai/api", secretRef: PROV.or.secret, level: 3, enabled: true }),
-  oa: () => ({ id: "openai-codex", kind: "openai-compatible", label: "Codex · OpenAI", model: "", baseUrl: "https://api.openai.com/v1", secretRef: PROV.oa.secret, level: 3, enabled: true }),
-};
 const ADDABLE = ["an", "or", "oa"];
-const PC_MODEL = PROV.fw.model;
-const modelOf = (p) => PROV[p].model || t("ob.model.def");
 const nameOf = (p) => `${PROV[p].agent} · ${PROV[p].prov}`;
-const mask = (p) => `••••••••${S.hint[p] || ""}`;
 
 // ---------- 要素 ----------
 const ob = $("ob"), side = $("side"), flow = $("flow"), body = $("body"), live = $("live");
@@ -63,7 +36,6 @@ const STEP_IC = { agent: "plug", char: "star", trust: "shield" };
 
 ui.mount();
 document.querySelectorAll(".steps .st").forEach((b) => ui.bind(b, { scale: ui.num("--press-chip") }));
-document.querySelectorAll(".look").forEach((b) => ui.bind(b, { scale: ui.num("--press-chip") }));
 document.querySelectorAll(".keyf").forEach((k) => {
   k.addEventListener("focusin", () => ui.fade(k, { "--f": 1 }));
   k.addEventListener("focusout", () => ui.fade(k, { "--f": 0 }));
@@ -218,7 +190,7 @@ function renderForm(root, F, p) {
   inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: PROV[p].prov }));
   const busy = F.st === "verifying";
   inp.readOnly = busy;
-  go.querySelector(".gl").textContent = t(F.st === "failed" ? "ob.key.retry" : "ob.key.check");
+  go.querySelector(".gl").textContent = t(F.st === "failed" ? "pt.key.retry" : "pt.key.test");
   setDis(go, busy || !inp.value.trim());
   checks.hidden = !(busy || F.st === "failed");
   checks.querySelectorAll("li").forEach((li, i) => {
@@ -236,12 +208,8 @@ function renderForm(root, F, p) {
   keyf.toggleAttribute("data-bad", failed && (F.fail === "key"));
   if (failed) err.querySelector(".et").textContent = F.fail === "model" ? f("ob.err.model", { model: modelOf(p) }) : F.fail === "net" ? f("ob.err.net", { prov: PROV[p].prov }) : F.fail === "gone" ? t("ob.err.gone") : t("ob.err.key");
 }
-function statusLine(el, p) {
-  el.classList.remove("bad");
-  const ms = S.ms[p];
-  const sec = ms == null ? "" : `<span class="dim">${f("ob.st.sec", { s: (ms / 1000).toFixed(2) })}</span>`;
-  el.innerHTML = `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.st.ok")}</span>${sec}<span class="msk"><span class="sep">·</span>${mask(p)}</span>`;
-}
+// 状態の行は設定と同じ部品（✓ つながっています 0.38 秒 · ••••••••Q7k2）
+function statusLine(el, p) { el.innerHTML = stl({ st: "ok", ms: S.ms[p], tail: S.hint[p] }); }
 
 // ---------- エージェントの節 ----------
 const agentsEl = $("agents"), addrow = $("addrow"), addp = $("addp"), route = $("route");
@@ -251,7 +219,7 @@ function renderAgents() {
   const ok = connected();
   $("ag0-st").hidden = !(ok || (S.again && S.first.st !== "done"));
   if (ok) statusLine($("ag0-st"), "fw");
-  else if (S.again) { const st = $("ag0-st"); st.classList.add("bad"); st.innerHTML = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.err.gone")}</span>`; }
+  else if (S.again) $("ag0-st").innerHTML = `<span class="st-stl">${stat("danger", t("ob.err.gone"))}</span>`;
   $("rekey").hidden = !ok || S.again;
   $("kf0").hidden = ok;
   renderForm($("kf0"), S.first, "fw");
@@ -260,8 +228,8 @@ function renderAgents() {
   S.agents.filter((p) => p !== "fw").forEach((p) => {
     let r = agentsEl.querySelector(`.ag[data-p="${p}"]`);
     if (!r) {
-      r = html(`<div class="ag" data-p="${p}"><span class="mk" aria-hidden="true">${PROV[p].mk}</span><span class="tx"><span class="nm"></span><span class="md"></span></span>
-        <span class="act"><button class="ui-btn" type="button" data-size="sm" data-icon="close" data-tip></button></span><p class="stl"></p></div>`);
+      r = html(`<div class="ag" data-p="${p}"><span class="st-mk" aria-hidden="true">${PROV[p].mk}</span><span class="tx"><span class="nm"></span><span class="md"></span></span>
+        <span class="act"><button class="ui-btn" type="button" data-size="sm" data-icon="close" data-tip></button></span><div class="ag-st"></div></div>`);
       agentsEl.append(r);
       r.querySelector(".act button").addEventListener("click", () => removeAgent(p));
       ui.mount(r);
@@ -269,7 +237,7 @@ function renderAgents() {
     }
     r.querySelector(".nm").textContent = nameOf(p); r.querySelector(".md").textContent = modelOf(p);
     r.querySelector(".act button").setAttribute("aria-label", f("ob.key.remove", { name: nameOf(p) }));
-    statusLine(r.querySelector(".stl"), p);
+    statusLine(r.querySelector(".ag-st"), p);
   });
   const left = ADDABLE.filter((p) => !S.agents.includes(p));
   addrow.hidden = !ok || S.again || S.add.open || !left.length;
@@ -318,8 +286,8 @@ function renderRoute(stagger = false) {
   if (key === routeKey) return; routeKey = key;
   const tiers = $("tiers");
   const arrow = `<span class="to">${ui.icon("chev-r", "sm")}</span>`;
-  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("ob.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${PROV[p].short}</span>`).join(arrow)}</dd></div>`).join("")
-    + `<div class="tier pc"><dt>${t("ob.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("ob.tier.pc.lock")}"></span></dt><dd><span class="chip mono">${PC_MODEL}</span></dd></div>`;
+  tiers.innerHTML = ["light", "normal", "heavy"].map((k) => `<div class="tier"><dt>${t("pt.tier." + k)}</dt><dd>${order(k).map((p, i) => `<span class="chip${i === 0 ? " first" : ""}">${PROV[p].short}</span>`).join(arrow)}</dd></div>`).join("")
+    + `<div class="tier pc"><dt>${t("pt.tier.pc")}<span class="ic" tabindex="0" data-tip data-icon="lock" data-icon-size="sm" aria-label="${t("pt.tier.pc.lock")}"></span></dt><dd><span class="chip mono">${PC_MODEL}</span></dd></div>`;
   ui.mount(tiers);
   if (stagger || was) {
     const rows = [...tiers.children];
@@ -351,7 +319,7 @@ async function verify(which) {
   const id = ++S.run, alive = () => id === S.run;
   F.st = "verifying"; F.fail = null; F.chk = ["run", null];
   const rr = () => (which === 0 ? renderAgents() : renderAdd(), renderFoot());
-  rr(); live.textContent = t("ob.st.verifying");
+  rr(); live.textContent = t("pt.testing");
   if (which === 0 && S.woke === false) ch.setState("thinking");
   const name = PROV[p].secret;
   const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
@@ -429,6 +397,10 @@ $("addx").addEventListener("click", closeAdd);
 const RATE = { soft: .9, calm: .8, crisp: 1.15 };
 const nameIn = $("name"), play = $("play");
 const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; preview(); });
+// 見た目の色の丸は設定と同じ部品（大きい丸）
+$("looks").innerHTML = looks(S.look, { lg: true, label: t("pt.look") });
+ui.mount($("looks"));
+const lookSel = wireLooks($("looks").firstElementChild, (v) => { S.look = v; renderChar(); ui.bulge(charEl, 1.05); ui.sfx("tick"); });
 function renderChar() {
   if (nameIn.value !== S.name) nameIn.value = S.name;
   const shown = S.name.trim() || "Albireo";
@@ -437,10 +409,10 @@ function renderChar() {
   $("stop-sub").textContent = f("ob.t.stop.sub", { name: shown });
   $("name-msg").hidden = !!S.name.trim();
   nameIn.toggleAttribute("data-bad", !S.name.trim());
-  document.querySelectorAll(".look").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.v === S.look)));
+  lookSel.set(S.look);
   if (ob.dataset.look !== S.look) { ob.dataset.look = S.look; ch.refreshTheme(); cho.refreshTheme(); }
   play.setAttribute("aria-pressed", String(S.preview));
-  play.querySelector(".pl").dataset.i18n = S.preview ? "ob.voice.stop" : "ob.voice.play"; A.i18n.apply(play);
+  play.querySelector(".pl").dataset.i18n = S.preview ? "pt.voice.stop" : "pt.voice.play"; A.i18n.apply(play);
   const pi = play.querySelector(".pi"), want = S.preview ? "stop" : "play";
   if (pi.dataset.icon !== want) { pi.dataset.icon = want; ui.mount(play); }
   renderFoot();
@@ -455,15 +427,6 @@ async function preview() {
 }
 play.addEventListener("click", () => { if (S.preview) { stopSpeech(); S.preview = false; renderChar(); ch.setState("on"); } else preview(); });
 nameIn.addEventListener("input", () => { S.name = nameIn.value; renderChar(); });
-document.querySelectorAll(".look").forEach((b) => b.addEventListener("click", () => {
-  S.look = b.dataset.v; renderChar(); ui.bulge(charEl, 1.05); ui.sfx("tick");
-}));
-$("p-char").querySelector(".looks").addEventListener("keydown", (e) => {
-  const L = ["gold", "plat", "amber"], d = e.key === "ArrowRight" || e.key === "ArrowDown" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 0;
-  if (!d) return; e.preventDefault();
-  S.look = L[(L.indexOf(S.look) + d + L.length) % L.length]; renderChar();
-  document.querySelector(`.look[data-v="${S.look}"]`).focus(); ui.sfx("tick");
-});
 
 // ---------- 操作の権限・ダウンロード・Mac の許可 ----------
 function renderTrust() {
@@ -688,9 +651,7 @@ new ResizeObserver(() => { if (!flow.hidden) renderSteps(true); }).observe(steps
 
 function applyLook(s) {
   if (!s) return;
-  if (s.lang && s.lang !== A.i18n.lang) A.i18n.setLang(s.lang);
-  const theme = s.theme === "system" ? (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark") : s.theme;
-  if (theme && document.documentElement.dataset.theme !== theme) document.documentElement.dataset.theme = theme;
+  applyTheme(s);
   S.name = s.character?.name || "Albireo";
   S.voice = s.character?.voice || "soft";
   S.look = s.character?.look || "gold";

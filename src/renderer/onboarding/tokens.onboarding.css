@@ -4,7 +4,6 @@
 */
 :root {
   --sz-flow-w: 480px;     /* 右の手順の列の幅（広い窓。キャラは左の残りの真ん中） */
-  --sz-ob-mark: 32px;     /* エージェントの行の頭の文字の印 */
   --sz-spark: 6px;        /* キャラが現れる前の光の点 */
   --sz-spark-glow: 28px;  /* 光の点のにじみ */
   --sz-dl-bar: 4px;       /* ダウンロードの進み具合の棒の太さ */
@@ -13,14 +12,6 @@
   --dur-ob-dl: 16000ms;   /* モックのダウンロードの長さ（文字起こし。補助はこの 1/5） */
   --dur-ob-check: 700ms;  /* 鍵・モデルを確かめる 1 つ分の長さ（モック） */
   --press-ob-row: .985;   /* 幅の広い行を押したときの縮み（設定の --press-row と同じ値） */
-  --ob-sw-hi: 255 255 255; /* 見た目の見本の玉の照り（ライト・ダークとも同じ） */
 }
 
-/* 見た目（キャラの本体の色）。既定は tokens.css のトパーズ（金）。character.js は祖先の --art-* を読む。
-   見本の玉は自分の data-look を持つので、金も明示して上の .ob の値を打ち消す */
-[data-look="gold"] { --art-topaz: 242 180 92; --art-white: 255 246 232; }
-[data-theme="light"] [data-look="gold"] { --art-topaz: 170 100 12; --art-white: 40 30 22; }
-[data-look="plat"] { --art-topaz: 236 228 210; --art-white: 255 252 246; }
-[data-theme="light"] [data-look="plat"] { --art-topaz: 112 106 94; --art-white: 36 34 30; }
-[data-look="amber"] { --art-topaz: 232 128 52; --art-white: 255 236 214; }
-[data-theme="light"] [data-look="amber"] { --art-topaz: 178 76 16; --art-white: 48 26 12; }
+/* 見た目の 3 色は settings/common/tokens.looks.css に 1 回だけ置く（設定と共通） */
