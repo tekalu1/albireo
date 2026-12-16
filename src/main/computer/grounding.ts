@@ -1,8 +1,6 @@
 import { z } from 'zod';
 import { DEFAULT_AGENT } from '@shared/agent';
-import type { UiElement } from '@shared/computer';
-import { pcModel } from '../agents/pc-model';
-import { AgentError } from '../agents/turn';
+import { pcModel, type UiElement } from '@shared/computer';
 import type { Element } from './platform/types';
 
 export type Rect = UiElement['rect'];
@@ -18,11 +16,14 @@ export function pixels(rect: Rect, point: Point): Point {
   return { x:rect.x + Math.round(x * (rect.w-1) / 1000), y:rect.y + Math.round(y * (rect.h-1) / 1000) };
 }
 
+class ModelUnavailable extends Error {}
+
 export async function askFireworks(key: string | undefined, signal: AbortSignal, text: string, image?: Buffer) {
   if (!key) throw new Error('computer.key');
   const content: unknown[] = [{type:'text', text}];
   if (image) content.push({type:'image_url', image_url:{ url:'data:image/png;base64,' + image.toString('base64') }});
-  const reply = await pcModel(signal)(async (model, attempt) => {
+  const infer = pcModel(signal, error => error instanceof ModelUnavailable);
+  const reply = await infer(async (model, attempt) => {
     const res = await fetch(DEFAULT_AGENT.baseUrl + '/chat/completions', {
       method:'POST', redirect:'error', headers:{ Authorization:'Bearer ' + key, 'Content-Type':'application/json' },
       signal:attempt,
@@ -33,7 +34,7 @@ export async function askFireworks(key: string | undefined, signal: AbortSignal,
     });
     if (!res.ok) {
       await res.body?.cancel();
-      if (res.status >= 500 || res.status === 408 || res.status === 403) throw new AgentError('net');
+      if (res.status >= 500 || res.status === 408 || res.status === 403) throw new ModelUnavailable();
       throw new Error('computer.fireworks');
     }
     return await res.json() as {choices?: { message: { content:string } }[]};

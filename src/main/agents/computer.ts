@@ -2,7 +2,6 @@ import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import { availability, connect, noteFailure } from './connections';
 import { runOpenAI } from './openai';
-import { pcModel } from './pc-model';
 import { AgentError, type Turn } from './turn';
 
 // O-11。画面の読み取りとデスクトップの操作は Fireworks 直結に限る。
@@ -41,7 +40,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number
             '依頼された操作が成功したら再確認・再実行せずすぐ終了します。computer.windowChanged なら窓を選び直します。',
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
-        }, pcModel(signal, pc.model));
+        }, 'computer');
         return result;
       } catch (error) {
         signal.throwIfAborted();

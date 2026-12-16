@@ -1,6 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
 import { toolsFor } from '../../../src/main/agents/computer';
+import { runOpenAI } from '../../../src/main/agents/openai';
 import { askFireworks } from '../../../src/main/computer/grounding';
 
 vi.mock('../../../src/main/store/secrets', () => ({ getSecret: () => 'test-only' }));
@@ -72,6 +73,24 @@ test('Nexus 用の鍵で設定済みなら初めから Nexus にだけつなぐ'
   vi.stubGlobal('fetch',fetch);
   expect(await desktop(NEXUS_MODEL).invoke()).toBe('完了');
   expect(JSON.parse(fetch.mock.calls[0][1].body).model).toBe(NEXUS_MODEL);
+});
+
+test('Claude Code を使わない直結でも PC 操作を始めた後の 503 は操作を重ねずに切り替える', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(stream({tool_calls:[{index:0,id:'one',function:{name:'computer_click',arguments:'{"window":1,"n":2}'}}]}))
+    .mockResolvedValueOnce(new Response('',{status:503}))
+    .mockResolvedValueOnce(stream({content:'完了'}));
+  vi.stubGlobal('fetch',fetch);
+  const runTool = vi.fn(async () => [{type:'text' as const, text:'ok'}]);
+  const delta = vi.fn();
+  await runOpenAI({
+    profile:{...DEFAULT_AGENT,kind:'openai-compatible'}, key:'test-only', signal:new AbortController().signal,
+    system:'', history:[{role:'user',text:'押して',at:0,id:'test'}], images:[], delta, runTool,
+    tools:[{name:'computer_click', description:'ボタン', inputSchema:{}, run:vi.fn()}],
+  });
+  expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body).model)).toEqual([DEFAULT_AGENT.model,DEFAULT_AGENT.model,normal]);
+  expect(runTool).toHaveBeenCalledExactlyOnceWith('computer_click',{window:1,n:2});
+  expect(delta).toHaveBeenCalledExactlyOnceWith('完了');
 });
 
 test('一覧と座標の推論も同じ順で切り替え、Fireworks の外に送らない', async () => {

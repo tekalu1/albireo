@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT } from '@shared/agent';
+import { pcModel } from '@shared/computer';
 import { readUsage } from './connections';
-import { pcModel } from './pc-model';
 import { AgentError, modelId, type Turn } from './turn';
 
 interface ToolCall {
@@ -95,7 +95,10 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
   return { text, calls };
 }
 
-export async function runOpenAI(turn: Turn, infer?: ReturnType<typeof pcModel>): Promise<void> {
+export async function runOpenAI(turn: Turn, mode: 'chat' | 'computer' = 'chat'): Promise<void> {
+  const forDesktop = () => pcModel(turn.signal,
+    error => error instanceof AgentError && (error.reason === 'net' || error.reason === 'model'), turn.profile.model);
+  let infer = mode === 'computer' ? forDesktop() : undefined;
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
     ...turn.history.map(({ role, text }, index) => ({
@@ -121,7 +124,7 @@ export async function runOpenAI(turn: Turn, infer?: ReturnType<typeof pcModel>):
       // Fireworks 直結で会話している場合は、PC の道具を使った後から適用する。
       if (!infer && turn.profile.baseUrl === DEFAULT_AGENT.baseUrl && turn.profile.model === DEFAULT_AGENT.model &&
           call.function.name.startsWith('computer_') && call.function.name !== 'computer_use') {
-        infer = pcModel(turn.signal);
+        infer = forDesktop();
       }
       const content = parts.map(part => {
         if (part.type === 'text') return part.text;
