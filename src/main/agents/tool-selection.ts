@@ -10,8 +10,8 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
     tools: tools.filter(t => t.name === 'content_draw' || t.name === 'content_list'),
     guide: 'The attachment is a flattened annotation from window ' + source + '. Inspect the attached image. ' +
       'The window ' + source + ' is open now. Window ids mentioned in earlier turns may be stale; use id "' + source + '" exactly. ' +
-      'For a requested design change, use content_draw once with that id and normalized coordinates to mark the target. ' +
-      'State the concrete proposed change in your reply. Marks do not edit the source image or page. Never claim the original changed.',
+      'Always call content_draw once with that id and normalized coordinates to mark the target before replying, even for content suggestions. ' +
+      'Begin your reply by saying where you drew the mark, then state the concrete proposed change.Marks do not edit the source image or page. Never claim the original changed.',
   };
 
   // 明示された操作先で絞る。複合依頼や短い続きの依頼で、必要な道具を消さない。

@@ -554,7 +554,8 @@ import { liveSettings } from "../foundation/live-settings";
     const res = await inv("content:sendAnnotation", { id: w.spec.id, rect: { x: r.left, y: r.top, width: r.width, height: r.height }, comments, note: out.note, count: out.count });
     w.sent = res;
     say(out.comments === 2 ? t("cw.line.got") : t("cw.line.gotn").replace("{n}", out.count));
-    if (w.spec.demo === "lp") enqueue(() => respond(w));
+    // 本物の AI に送った回は AI が線で答える。デモの「見出しを直す」演出は、AI のいない画面写しのときだけ
+    if (w.spec.demo === "lp" && !res?.turnId) enqueue(() => respond(w));
     return res;
   }
   /** デモの LP：受け取った書き込みどおりに、Albireo が見出しとボタンを直す（モックの respond と同じ動き）。

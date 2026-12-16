@@ -203,9 +203,12 @@
       ui.sfx("send"); ui.bulge(send, 1.12);
       // Albireo：印が見えているうちに、画像と印を撮って渡す
       if (onBeforeSend) { S.sel = null; S.edit = null; draw(); await fit(true); await onBeforeSend(out); }
-      await Promise.all([ui.fade(ov, { opacity: 0 }, "--dur-base"), ui.fade(pins, { opacity: 0 }, "--dur-base")]);
+      // 人の印だけを消す。.ov には AI の線（[data-am]）も載るので、層ごと薄めない。
+      // 戻すのも motion で置き直す（style を空にするだけだと、終わりの 0 が後から書き戻されて AI の線ごと見えなくなっていた）
+      const human = [gMk, gSel, pins];
+      await Promise.all(human.map((el) => ui.fade(el, { opacity: 0 }, "--dur-base")));
       S.marks = []; S.sel = null; S.edit = null; note.value = ""; draw();
-      ov.style.opacity = ""; pins.style.opacity = "";
+      human.forEach((el) => ui.animate(el, { opacity: 1 }, { duration: 0 }));
       onSend?.(out);
       return out;
     }
