@@ -12,10 +12,11 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   sound: true,
   onboarded: false,
-  call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic' },
+  call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true },
   agents: [DEFAULT_AGENT],
+  routing: { skipAt: 85 },
   permissions: { borrowMouse: true },
-  character: { name: 'Albireo' },
+  character: { name: 'Albireo', look: 'gold', voice: 'soft', persona: 'polite', note: '', size: 'm' },
 };
 
 export const settingsPath = (): string => join(app.getPath('userData'), 'settings.json');

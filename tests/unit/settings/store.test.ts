@@ -1,0 +1,100 @@
+// 単位 F：設定の保存・鍵の保存・鍵の確かめの分け方の単体試験。
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+// safeStorage は偽物（文字を逆に並べて base64）。本物の DPAPI は試験で使わない
+vi.mock('electron', () => ({
+  app: { getPath: () => tmpdir(), getGPUInfo: async () => ({}) },
+  safeStorage: {
+    isEncryptionAvailable: () => true,
+    encryptString: (s: string) => Buffer.from(`enc:${[...s].reverse().join('')}`),
+    decryptString: (b: Buffer) => [...b.toString().slice(4)].reverse().join(''),
+  },
+  shell: {},
+  systemPreferences: {},
+  BrowserWindow: { getAllWindows: () => [] },
+  ipcMain: { handle: () => {} },
+}));
+
+const { DEFAULT_SETTINGS, loadSettings, resetSettingsCache, saveSettings } = await import('../../../src/main/store/settings');
+const { deleteSecret, getSecret, hasSecret, listSecrets, maskHint, setSecret } = await import('../../../src/main/store/secrets');
+const { classify } = await import('../../../src/main/settings/keytest');
+const { hasUsableAgent } = await import('../../../src/main/settings/index');
+
+let dir = '';
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'albireo-f-')); resetSettingsCache(); });
+afterEach(() => { rmSync(dir, { recursive: true, force: true }); resetSettingsCache(); });
+
+describe('設定の保存', () => {
+  it('無ければ既定を返し、保存したものを読み直せる', () => {
+    const p = join(dir, 'settings.json');
+    expect(loadSettings(p).character.name).toBe('Albireo');
+    saveSettings({ character: { ...DEFAULT_SETTINGS.character, name: 'ベガ', look: 'amber' }, routing: { skipAt: 90 } }, p);
+    resetSettingsCache();
+    const s = loadSettings(p);
+    expect(s.character.name).toBe('ベガ');
+    expect(s.character.look).toBe('amber');
+    expect(s.routing.skipAt).toBe(90);
+    expect(s.call.speed).toBe('mid'); // 触っていない節は既定のまま
+  });
+  it('古いファイル（新しい項目が無い）でも既定で埋まる', () => {
+    const p = join(dir, 'settings.json');
+    saveSettings({ character: { name: 'X' } as never }, p);
+    resetSettingsCache();
+    const s = loadSettings(p);
+    expect(s.character.name).toBe('X');
+    expect(s.character.look).toBe('gold');
+    expect(s.routing.skipAt).toBe(85);
+  });
+  it('既定の名前は Albireo（「（仮）」を付けない）', () => {
+    expect(DEFAULT_SETTINGS.character.name).toBe('Albireo');
+  });
+});
+
+describe('鍵の保存', () => {
+  it('ファイルに平文を書かず、画面には末尾 4 文字だけ', () => {
+    const p = join(dir, 'secrets.json');
+    setSecret('FIREWORKS_API_KEY', '  fw_abcdefgh1234  ', undefined, p);
+    const raw = readFileSync(p, 'utf8');
+    expect(raw).not.toContain('fw_abcdefgh1234');
+    expect(listSecrets(p)).toEqual([{ name: 'FIREWORKS_API_KEY', hint: '1234', updatedAt: expect.any(Number) }]);
+    expect(getSecret('FIREWORKS_API_KEY', p)).toBe('fw_abcdefgh1234'); // 前後の空白は落とす
+    expect(hasSecret('FIREWORKS_API_KEY', p)).toBe(true);
+    deleteSecret('FIREWORKS_API_KEY', p);
+    expect(listSecrets(p)).toEqual([]);
+  });
+  it('ログイン情報はユーザー名も持つ', () => {
+    const p = join(dir, 'secrets.json');
+    setSecret('login:github.com', 'password-xyz9', 'me', p);
+    expect(listSecrets(p)[0]).toMatchObject({ name: 'login:github.com', user: 'me', hint: 'xyz9' });
+  });
+  it('空の値は保存しない・短い値は末尾も出さない', () => {
+    const p = join(dir, 'secrets.json');
+    expect(() => setSecret('X', '   ', undefined, p)).toThrow();
+    expect(maskHint('abc1234')).toBe('');
+    expect(maskHint('abcd1234')).toBe('1234');
+  });
+});
+
+describe('鍵を確かめた結果の分け方', () => {
+  it('401・403 はキー、モデルの段の 404 はモデル、ほかはつながらない', () => {
+    expect(classify(200, 'key')).toBeNull();
+    expect(classify(401, 'key')).toBe('key');
+    expect(classify(403, 'model')).toBe('key');
+    expect(classify(404, 'model')).toBe('model');
+    expect(classify(404, 'key')).toBe('net');
+    expect(classify(503, 'model')).toBe('net');
+  });
+});
+
+describe('2 回目の起動でエージェントの手順を出すか（O-22）', () => {
+  const fw = DEFAULT_SETTINGS.agents[0];
+  it('鍵のあるエージェントが 1 つでもあれば出さない', () => {
+    expect(hasUsableAgent([fw], () => true)).toBe(true);
+    expect(hasUsableAgent([fw], () => false)).toBe(false);
+    expect(hasUsableAgent([{ ...fw, enabled: false }], () => true)).toBe(false);
+    expect(hasUsableAgent([{ ...fw, secretRef: undefined }], () => false)).toBe(true);
+  });
+});

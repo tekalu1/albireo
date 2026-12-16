@@ -7,6 +7,11 @@ import type { AgentProfile } from './agent';
 export type Lang = 'ja' | 'en';
 export type Theme = 'dark' | 'light' | 'system';
 
+/** キャラの見た目（3 色。O-14） */
+export type Look = 'gold' | 'plat' | 'amber';
+/** キャラの声の型（3 つ。D が読み上げの声に当てる） */
+export type VoiceKind = 'soft' | 'calm' | 'crisp';
+
 export interface Settings {
   version: 1;
   lang: Lang;
@@ -24,35 +29,83 @@ export interface Settings {
     /** 読み上げ（既定は Pleiad の通話と同じ Supertonic-3 int8・sherpa-onnx） */
     tts: 'supertonic';
     voiceId?: string;
+    /** マイク・スピーカーの機器（navigator.mediaDevices の deviceId。空なら既定の機器） */
+    micId?: string;
+    speakerId?: string;
+    /** 話す速さ */
+    speed: 'slow' | 'mid' | 'fast';
+    /** 話している途中で人が話したら止める（割り込み） */
+    barge: boolean;
   };
+  /** 並び順が優先の順。level が段（1 軽い・2 ふつう・3 重い） */
   agents: AgentProfile[];
+  /** 振り分け：使った量（%）がこれを超えた候補は飛ばして次へ */
+  routing: { skipAt: number };
   permissions: {
     /** 操作は常に全許可。人が選べるのは「本物のマウスを借りてよいか」だけ（設定のモック） */
     borrowMouse: boolean;
   };
   character: {
     name: string;
+    look: Look;
+    voice: VoiceKind;
+    /** 話し方 */
+    persona: 'polite' | 'casual' | 'short';
+    /** 話し方のメモ（人が書く。B がシステムの指示に足す） */
+    note: string;
+    /** 星の大きさ */
+    size: 's' | 'm' | 'l';
   };
 }
 
 /** 秘密の名前。値は src/main/store/secrets.ts が safeStorage で暗号化して持つ。レンダラーには値を返さない */
-export type SecretName = 'FIREWORKS_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | (string & {});
+export type SecretName = 'FIREWORKS_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | 'OPENAI_API_KEY' | (string & {});
 
 export interface SecretMeta {
   name: string;
   /** 末尾 4 文字だけ（画面の確かめ用）。全体は返さない */
   hint: string;
   updatedAt: number;
+  /** ログイン情報のときのユーザー名（名前は `login:<サイト>`） */
+  user?: string;
 }
+
+/** 鍵を試した結果。error は key（鍵が違う）・model（モデルが使えない）・net（つながらない） */
+export interface KeyTestResult {
+  ok: boolean;
+  ms?: number;
+  error?: 'key' | 'model' | 'net';
+  /** 人に見せない細かい理由（記録用。鍵の値は入れない） */
+  detail?: string;
+}
+
+export interface EnvInfo {
+  /** process.platform（win32・darwin・linux） */
+  platform: string;
+  /** NVIDIA の GPU があるか（文字起こしの既定を決める） */
+  gpu: boolean;
+}
+
+export type MacPerm = 'acc' | 'scr';
 
 export type SettingsInvoke = {
   'settings:get': { req: void; res: Settings };
   'settings:set': { req: Partial<Settings>; res: Settings };
+  'settings:env': { req: void; res: EnvInfo };
+  /** Mac の許可（アクセシビリティ・画面収録）。Mac 以外は両方 true */
+  'settings:macPerms': { req: void; res: Record<MacPerm, boolean> };
+  'settings:openMacPerm': { req: { k: MacPerm }; res: void };
   'secrets:list': { req: void; res: SecretMeta[] };
-  'secrets:set': { req: { name: SecretName; value: string }; res: void };
+  'secrets:set': { req: { name: SecretName; value: string; user?: string }; res: void };
   'secrets:delete': { req: { name: SecretName }; res: void };
+  /**
+   * 鍵を試す。value があればその値で（保存の前に確かめる）、無ければ保存した値で。
+   * model を渡すと、そのモデルが使えるかも確かめる
+   */
+  'secrets:test': { req: { name: SecretName; value?: string; model?: string }; res: KeyTestResult };
 };
 
 export type SettingsEvents = {
   'settings:changed': Settings;
+  'secrets:changed': SecretMeta[];
 };

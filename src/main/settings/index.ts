@@ -1,7 +1,48 @@
 // 設定・秘密情報・オンボーディングの IPC。持ち主：単位 F。
-import { handle, broadcast } from '../ipc/handle';
+// 起動のとき：まだオンボーディングを終えていなければ開く。終えていても、使えるエージェントが無ければ
+// エージェントの手順だけ（?state=again）で開く（O-01・O-22）。
+import { app, shell, systemPreferences } from 'electron';
+import { execFile } from 'node:child_process';
+import type { AgentProfile } from '@shared/agent';
+import type { EnvInfo, MacPerm } from '@shared/settings';
+import { broadcast, handle } from '../ipc/handle';
 import { loadSettings, saveSettings } from '../store/settings';
-import { deleteSecret, listSecrets, setSecret } from '../store/secrets';
+import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
+import { listDownloads, startDownload } from './downloads';
+import { testKey } from './keytest';
+import { closePageWindow, openPageWindow } from './windows';
+
+/** 使えるエージェントがあるか（鍵が要るものは鍵があるか。Claude Code は手元の認証を使う） */
+export function hasUsableAgent(agents: AgentProfile[], has: (name: string) => boolean = hasSecret): boolean {
+  return agents.some((a) => a.enabled && (!a.secretRef || has(a.secretRef)));
+}
+
+let env: EnvInfo | null = null;
+async function getEnv(): Promise<EnvInfo> {
+  if (env) return env;
+  let gpu = false;
+  try {
+    const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId?: number }[] };
+    gpu = !!info.gpuDevice?.some((d) => d.vendorId === 0x10de); // NVIDIA
+  } catch { /* 取れなければ GPU なしとして Nano を選ぶ */ }
+  env = { platform: process.platform, gpu };
+  return env;
+}
+
+function macPerms(): Record<MacPerm, boolean> {
+  if (process.platform !== 'darwin') return { acc: true, scr: true };
+  return {
+    acc: systemPreferences.isTrustedAccessibilityClient(false),
+    scr: systemPreferences.getMediaAccessStatus('screen') === 'granted',
+  };
+}
+
+function findOnPath(cmd: string): Promise<string | undefined> {
+  return new Promise((r) => {
+    execFile(process.platform === 'win32' ? 'where' : 'which', [cmd], { timeout: 3000, windowsHide: true }, (err, out) =>
+      r(err ? undefined : String(out).split(/\r?\n/)[0]?.trim() || undefined));
+  });
+}
 
 export function registerSettings(): void {
   handle('settings:get', () => loadSettings());
@@ -10,8 +51,41 @@ export function registerSettings(): void {
     broadcast('settings:changed', s);
     return s;
   });
+  handle('settings:env', () => getEnv());
+  handle('settings:macPerms', () => macPerms());
+  handle('settings:openMacPerm', ({ k }) => {
+    if (process.platform !== 'darwin') return;
+    if (k === 'acc') systemPreferences.isTrustedAccessibilityClient(true);
+    void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${k === 'acc' ? 'Privacy_Accessibility' : 'Privacy_ScreenCapture'}`);
+  });
+
   handle('secrets:list', () => listSecrets());
-  handle('secrets:set', ({ name, value }) => setSecret(name, value));
-  handle('secrets:delete', ({ name }) => deleteSecret(name));
-  // TODO(F): onboarding:downloads / startDownload / detectAgents / finish
+  handle('secrets:set', ({ name, value, user }) => {
+    setSecret(name, value, user);
+    broadcast('secrets:changed', listSecrets());
+  });
+  handle('secrets:delete', ({ name }) => {
+    deleteSecret(name);
+    broadcast('secrets:changed', listSecrets());
+  });
+  handle('secrets:test', ({ name, value, model }) => testKey(name, value ?? getSecret(name), model));
+
+  handle('onboarding:state', () => ({ again: loadSettings().onboarded }));
+  handle('onboarding:downloads', () => listDownloads());
+  handle('onboarding:startDownload', ({ id }) => { void startDownload(id, (p) => broadcast('onboarding:progress', p)); });
+  handle('onboarding:detectAgents', async () => {
+    const path = await findOnPath('claude');
+    return [{ kind: 'claude-code', found: !!path, ...(path ? { path } : {}) }];
+  });
+  handle('onboarding:finish', () => {
+    const s = saveSettings({ onboarded: true });
+    broadcast('settings:changed', s);
+    closePageWindow('onboarding');
+  });
+
+  // 煙試験（ALBIREO_SMOKE_DIR）の間は開かない（星の窓の試験を邪魔しない）
+  if (process.env.ALBIREO_SMOKE_DIR) return;
+  const s = loadSettings();
+  if (!s.onboarded) openPageWindow('onboarding');
+  else if (!hasUsableAgent(s.agents)) openPageWindow('onboarding', { state: 'again' });
 }
