@@ -3,7 +3,8 @@
 // エージェントの手順だけ（?state=again）で開く（O-01・O-22）。
 import { app, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
-import type { AgentProfile } from '@shared/agent';
+import { createHash } from 'node:crypto';
+import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
 import type { EnvInfo, MacPerm } from '@shared/settings';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { getMainWindow } from '../windows/main-window';
@@ -47,6 +48,15 @@ function findOnPath(cmd: string): Promise<string | undefined> {
 }
 
 export function registerSettings(): void {
+  // 入力中の鍵を試しただけでは保存しない。同じ鍵を保存した時点で成功したモデルを反映する。
+  let pending: { hash: string; model: string } | undefined;
+  const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+  function saveFireworksModel(model: string) {
+    const { agents } = loadSettings();
+    const next = agents.map(a => a.secretRef === DEFAULT_AGENT.secretRef && a.model !== model &&
+      (a.model === DEFAULT_AGENT.model || a.model === NEXUS_MODEL) ? { ...a, model } : a);
+    if (next.some((a, i) => a !== agents[i])) broadcast('settings:changed', saveSettings({ agents: next }));
+  }
   handle('settings:get', () => loadSettings());
   handle('settings:set', (patch) => {
     const s = saveSettings(patch);
@@ -64,13 +74,26 @@ export function registerSettings(): void {
   handle('secrets:list', () => listSecrets());
   handle('secrets:set', ({ name, value, user }) => {
     setSecret(name, value, user);
+    if (name === DEFAULT_AGENT.secretRef) {
+      if (pending?.hash === hash(value)) saveFireworksModel(pending.model);
+      pending = undefined;
+    }
     broadcast('secrets:changed', listSecrets());
   });
   handle('secrets:delete', ({ name }) => {
     deleteSecret(name);
+    if (name === DEFAULT_AGENT.secretRef) pending = undefined;
     broadcast('secrets:changed', listSecrets());
   });
-  handle('secrets:test', ({ name, value, model }) => testKey(name, value ?? getSecret(name), model));
+  handle('secrets:test', async ({ name, value, model }) => {
+    const key = value ?? getSecret(name);
+    const result = await testKey(name, key, model);
+    if (key && name === DEFAULT_AGENT.secretRef && model === DEFAULT_AGENT.model && result.ok && result.model) {
+      if (value) pending = { hash: hash(key), model: result.model };
+      else if (key === getSecret(name)) saveFireworksModel(result.model);
+    }
+    return result;
+  });
 
   handle('onboarding:state', () => ({ again: loadSettings().onboarded }));
   handle('onboarding:downloads', () => listDownloads());

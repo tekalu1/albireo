@@ -336,6 +336,8 @@ async function verify(which) {
   F.chk = ["ok", "ok"]; rr();
   try {
     await api.invoke("secrets:set", { name, value });
+    // 確かめたモデルを、初期表示時の古い候補で上書きしない。
+    if (p === "fw") S.settings = await api.invoke("settings:get");
   } catch {
     return failed(F, "net", ["ok", "bad"], root, rr);
   }

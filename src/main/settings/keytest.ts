@@ -1,6 +1,7 @@
 // 鍵を試す（設定の「試す」・オンボーディングの「確かめる」）。持ち主：単位 F。
 // 鍵の値はログにもエラーの文にも入れない。返すのは ok と、どこで落ちたか（key・model・net）だけ。
 import type { KeyTestResult, SecretName } from '@shared/settings';
+import { probeModel } from '@shared/agent';
 
 type Provider = {
   /** 鍵が通るかを見る（軽い GET） */
@@ -45,27 +46,34 @@ export const PROVIDERS: Record<string, Provider> = {
 /** HTTP の状態を、人に見せる 3 つの理由に分ける */
 export function classify(status: number, stage: 'key' | 'model'): KeyTestResult['error'] | null {
   if (status >= 200 && status < 300) return null;
-  if (status === 401 || status === 403) return 'key';
+  if (status === 401) return 'key';
+  if (status === 403) return stage;
   if (stage === 'model' && (status === 400 || status === 404 || status === 422)) return 'model';
   return 'net';
 }
 
-export async function testKey(name: SecretName, value: string | undefined, model?: string): Promise<KeyTestResult> {
+export async function testKey(name: SecretName, value: string | undefined, model?: string): Promise<KeyTestResult & { model?: string }> {
   const p = PROVIDERS[name];
   if (!p) return { ok: false, error: 'net', detail: `unknown provider for ${name}` };
   if (!value) return { ok: false, error: 'key', detail: 'no key' };
   const t0 = Date.now();
   try {
     const r1 = await p.key(value);
+    await r1.body?.cancel();
     const e1 = classify(r1.status, 'key');
     if (e1) return { ok: false, error: e1, detail: `key HTTP ${r1.status}` };
     if (model && p.model) {
       // 速さはモデルの応答だけを測る（画面の「0.38 秒」）
       const t1 = Date.now();
-      const r2 = await p.model(value, model);
+      const send = p.model;
+      const r2 = await probeModel(name, model, async candidate => {
+        const response = await send(value, candidate);
+        await response.body?.cancel();
+        return response.status;
+      });
       const e2 = classify(r2.status, 'model');
       if (e2) return { ok: false, error: e2, detail: `model HTTP ${r2.status}` };
-      return { ok: true, ms: Date.now() - t1 };
+      return { ok: true, ms: Date.now() - t1, model: r2.model };
     }
     return { ok: true, ms: Date.now() - t0 };
   } catch (e) {

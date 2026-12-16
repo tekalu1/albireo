@@ -20,7 +20,7 @@ vi.mock('electron', () => ({
 
 const { DEFAULT_SETTINGS, loadSettings, resetSettingsCache, saveSettings } = await import('../../../src/main/store/settings');
 const { deleteSecret, getSecret, hasSecret, listSecrets, maskHint, setSecret } = await import('../../../src/main/store/secrets');
-const { classify } = await import('../../../src/main/settings/keytest');
+const { classify, testKey } = await import('../../../src/main/settings/keytest');
 const { hasUsableAgent } = await import('../../../src/main/settings/index');
 
 let dir = '';
@@ -79,13 +79,24 @@ describe('鍵の保存', () => {
 });
 
 describe('鍵を確かめた結果の分け方', () => {
-  it('401・403 はキー、モデルの段の 404 はモデル、ほかはつながらない', () => {
+  it('401 はキー、403 は拒否された段、モデルの段の 404 はモデル、ほかはつながらない', () => {
     expect(classify(200, 'key')).toBeNull();
     expect(classify(401, 'key')).toBe('key');
-    expect(classify(403, 'model')).toBe('key');
+    expect(classify(403, 'key')).toBe('key');
+    expect(classify(403, 'model')).toBe('model');
     expect(classify(404, 'model')).toBe('model');
     expect(classify(404, 'key')).toBe('net');
     expect(classify(503, 'model')).toBe('net');
+  });
+  it.each([200, 403])('既定モデルが 403 のとき Nexus が %i ならその結果を返す', async status => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(new Response(null, { status }));
+    try {
+      const outcome = await testKey('FIREWORKS_API_KEY', 'test-only', DEFAULT_SETTINGS.agents[0].model);
+      const model = 'accounts/fireworks/routers/nexus';
+      expect(JSON.parse(String(request.mock.calls[2][1]?.body)).model).toBe(model);
+      expect(outcome).toMatchObject(status === 200 ? { ok: true, model } : { ok: false, error: 'model' });
+    } finally { request.mockRestore(); }
   });
 });
 
