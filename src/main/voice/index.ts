@@ -1,7 +1,7 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow } from 'electron';
 import { sendTurn, subscribeStream } from '../agents';
-import { setAppState } from '../app-ipc';
+import { getAppState, setAppState } from '../app-ipc';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
@@ -19,12 +19,12 @@ export function registerVoice(): void {
   });
   const engine = new Engines();
   let micOn = loadSettings().call.micOnAtStart;
-  let off = false, connected = false, capturing = false, listening = false;
+  let connected = false, capturing = false, listening = false;
   let epoch = 0;
   let input: ReturnType<typeof listen> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let lastConfig = '';
-  const active = () => connected && !off && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
+  const active = () => connected && !getAppState().off && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
   const issue = (key: string) => broadcast('voice:issue', { key });
   const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
   const reply = replies(engine, loadSettings, {
@@ -82,7 +82,7 @@ export function registerVoice(): void {
         error: () => issue('voice.stt.unavailable'),
         transcript(text, final) {
           broadcast('voice:transcript', { text, final });
-          if (!final) return;
+          if (!final || !active()) return;
           listening = false;
           sendTurn({ text, via: 'voice' });
         },
@@ -98,27 +98,26 @@ export function registerVoice(): void {
     sync(retry || (on && !engine.sttReady));
   });
   handle('voice:stopSpeaking', () => reply.stop());
-  handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
-  handle('voice:sync', (req, event) => {
-    if (event.sender !== win.webContents) return;
+  handle('voice:status', () => ({ micOn: micOn && !getAppState().off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
+  handle('voice:sync', (_req, event) => {
+    if (win.isDestroyed() || event.sender !== win.webContents) return;
     const first = !connected;
     connected = true;
-    off = req.off;
     sync(first);
   });
   handle('voice:device', (req, event) => {
-    if (event.sender !== win.webContents || req.epoch !== epoch) return;
+    if (win.isDestroyed() || event.sender !== win.webContents || req.epoch !== epoch) return;
     capturing = req.active;
     if (!capturing) issue('voice.mic.unavailable');
   });
   handle('voice:input', (req, event) => {
-    if (event.sender !== win.webContents || req.epoch !== epoch || !input) return;
+    if (win.isDestroyed() || event.sender !== win.webContents || req.epoch !== epoch || !active() || !input) return;
     broadcast('voice:mic', { level: Math.min(1, req.rms * 5) });
     if (reply.playing && loadSettings().call.barge === false) return;
     for (const frame of req.frames) input.push(frame);
   });
   handle('voice:output', (req, event) => {
-    if (event.sender === win.webContents) reply.meter(req.id, req.level, req.done);
+    if (!win.isDestroyed() && event.sender === win.webContents) reply.meter(req.id, req.level, req.done);
   });
   const unsubscribe = subscribeStream(event => {
     if (!active()) return;
@@ -126,7 +125,7 @@ export function registerVoice(): void {
     // エージェントが応答を出し終わっても、最後の音が鳴り終わるまで口を動かす。
     if (event.type === 'end' && reply.playing) setAppState({ state: 'speaking', where: null });
   });
-  const unwatch = onModelsReady(() => sync(true));
+  const unwatch = onModelsReady(() => sync(!input));
   win.webContents.on('did-start-loading', () => { connected = false; sync(true); });
   win.on('closed', () => {
     connected = false;

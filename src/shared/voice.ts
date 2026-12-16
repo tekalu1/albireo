@@ -8,7 +8,7 @@ export type Playback =
   | { type: 'cancel' };
 
 export type VoiceInvoke = {
-  'voice:sync': { req: { off: boolean }; res: void };
+  'voice:sync': { req: void; res: void };
   'voice:input': { req: { epoch: number; rms: number; frames: Uint8Array[] }; res: void };
   'voice:output': { req: { id: number; level: number; done?: boolean }; res: void };
   'voice:device': { req: { epoch: number; active: boolean }; res: void };

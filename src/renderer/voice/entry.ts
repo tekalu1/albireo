@@ -80,7 +80,7 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   });
 });
 
-function sync() { void bridge.invoke('voice:sync', { off }); }
+function sync() { void bridge.invoke('voice:sync', undefined); }
 bridge.on('app:state', ({ state }) => {
   if (off === (state === 'off')) return;
   off = state === 'off';
