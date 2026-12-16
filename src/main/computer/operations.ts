@@ -85,7 +85,8 @@ export class Apps {
     if (result.matched === false) return 'computer.inputUnverified';
     if (result.matched && result.appended) return 'ok: verified original and appended text match exactly';
     if (result.matched) return 'ok: verified input matches exactly';
-    if (result.menu) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
+    if (result.menu?.length) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
+    if (result.menu) return 'computer.menuUnverified';
     return 'ok';
   }
 }

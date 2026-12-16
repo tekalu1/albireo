@@ -38,7 +38,8 @@ test('要素一覧に座標は含めない。違う窓や入力できない欄�
 test('入力の照合結果と展開したメニューの項目を返す。入力の不一致を成功扱いしない', async () => {
   const signal = new AbortController().signal;
   const act = vi.fn().mockResolvedValueOnce({matched:true}).mockResolvedValueOnce({matched:false})
-    .mockResolvedValueOnce({matched:true,appended:true}).mockResolvedValueOnce({menu:['About']});
+    .mockResolvedValueOnce({matched:true,appended:true}).mockResolvedValueOnce({menu:['About']})
+    .mockResolvedValueOnce({menu:[]});
   const rect = {x:1,y:2,w:3,h:4};
   const apps = new Apps({
     windows: () => [{hwnd:1, pid:9, title:'memo'}],
@@ -55,4 +56,5 @@ test('入力の照合結果と展開したメニューの項目を返す。入�
   expect(await apps.act(1,1,signal,vi.fn(),'追加','newLine')).toBe('ok: verified original and appended text match exactly');
   expect(act.mock.calls[2].slice(-2)).toEqual(['追加','newLine']);
   expect(await apps.act(1,2,signal,vi.fn())).toBe('ok: verified menu expanded {"name":"Help","items":["About"]}');
+  expect(await apps.act(1,2,signal,vi.fn())).toBe('computer.menuUnverified');
 });

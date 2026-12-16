@@ -131,7 +131,7 @@ export function registerComputer(): void {
     z.object({}), async () => JSON.stringify(apps.windows()));
   tool('computer_elements', '窓を前面に出さず直接操作できる要素の一覧を返す。',
     z.object({ window }), async (q,s) => JSON.stringify(list(await apps.elements(q.window,s))));
-  tool('computer_click', 'アプリのボタンを n で直接押す。番号が無ければ target に目的を書く。直接押せる候補がないときだけマウスを借りる。',
+  tool('computer_click', 'アプリのボタンを n で直接押す。メニューバーでは展開して項目の一覧も返す。番号が無ければ target に目的を書く。直接押せる候補がないときだけマウスを借りる。',
     z.object({ window,...goal }), async (q,s,ctx) => {
       if (q.n !== undefined) return apps.act(q.window,q.n,s,overlay.appMark);
       const win = apps.target(q.window);

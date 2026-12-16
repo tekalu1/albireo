@@ -74,6 +74,21 @@ test('アプリが押下を受け取ったら結果をすぐ返し、同じ回�
   expect(fetch).toHaveBeenCalledOnce();
 });
 
+test('展開済みのメニューの項目を順に渡し、読めないときは推測も再クリックもさせない', async () => {
+  const {run, invoke} = desktop();
+  const data = '{"name":"ファイル","items":["開く","保存","終了"]}';
+  run.mockResolvedValueOnce([{type:'text', text:'ok: verified menu expanded ' + data}])
+    .mockResolvedValueOnce([{type:'text', text:'computer.menuUnverified'}]);
+  const fetch = vi.fn(async () => stream({tool_calls:[
+    {index:0,id:'one',function:{name:'computer_click',arguments:'{"n":1}'}},
+  ]}));
+  vi.stubGlobal('fetch',fetch);
+  expect(await invoke()).toContain(data);
+  expect(await invoke('next')).toContain('メニュー項目を確認できませんでした');
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
 test('確認のための再依頼は直前の結果を返す。途中の手と利用者の次の依頼では新たに操作できる', async () => {
   const {run, invoke} = desktop();
   run.mockResolvedValue([{type:'text', text:'ok: verified click delivered'}]);

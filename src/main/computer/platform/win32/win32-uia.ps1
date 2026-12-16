@@ -19,6 +19,10 @@ public static class Memo {
     IntPtr h, uint msg, IntPtr wp, string text, uint flags, uint ms, out IntPtr result);
   // The legacy Button Invoke proxy can activate the form. Deliver BN_CLICKED to its own parent.
   [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr h);
+  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint cmd);
+  public static bool OwnedBy(IntPtr popup, IntPtr root) {
+    return popup!=IntPtr.Zero && GetWindow(popup,4)==root; // GW_OWNER
+  }
   [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
     IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr result);
@@ -111,6 +115,13 @@ function inventory($root) {
     if ($role -eq 'MenuItem' -and $c.AutomationId -match '^Item \d+$') {
       if ($pattern -ne 'ExpandCollapse' -or $e.Current.AccessKey -notmatch '^Alt\+[A-Z0-9]$') { continue }
       $pattern = 'NativeMenu'
+    } elseif ($role -eq 'MenuItem' -and $pattern -in 'Invoke','ExpandCollapse') {
+      # WinUI offers both Invoke and ExpandCollapse. Only the menu bar opens a
+      # list here. Invoking a command inside it would perform a different action.
+      $parent = [TreeWalker]::ControlViewWalker.GetParent($e)
+      if ($e.Current.ClassName -like '*MenuBarItem' -or ($parent -and $parent.Current.ControlType -eq [ControlType]::MenuBar)) {
+        $pattern = 'MenuBarItem'
+      }
     }
     $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
     $edit = $null
@@ -126,11 +137,47 @@ function inventory($root) {
     $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
        rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
     if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
-    if ($pattern -eq 'NativeMenu') {
+    if ($pattern -in 'NativeMenu','MenuBarItem' -and $e.GetCachedPropertyValue([AutomationElement]::IsExpandCollapsePatternAvailableProperty)) {
       $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
     }
     $entry
     if ($n -ge 512) { break }
+  }
+}
+$menuType = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Menu)
+$menuItemType = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::MenuItem)
+function menuLabels($container) {
+  foreach ($menu in $container.FindAll([TreeScope]::Subtree,$menuType)) {
+    if ($menu.Current.IsOffscreen) { continue }
+    $labels = foreach ($entry in $menu.FindAll([TreeScope]::Descendants,$menuItemType)) {
+      $info = $entry.Current
+      if (!$info.IsOffscreen -and $info.Name) { $info.Name }
+    }
+    if ($labels) { return $labels }
+  }
+}
+function openMenuBarItem($root,$item) {
+  $expand = $null
+  if ($item.TryGetCurrentPattern([ExpandCollapsePattern]::Pattern,[ref]$expand)) {
+    if ($expand.Current.ExpandCollapseState -ne 'Expanded') { $expand.Expand() }
+  } else {
+    $item.GetCurrentPattern([InvokePattern]::Pattern).Invoke()
+  }
+  $sameProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty,[int]$q.pid)
+  for ($i=0; $i -lt 15; $i++) {
+    if ($i) { Start-Sleep -Milliseconds 40 }
+    try {
+      if ($expand -and $expand.Current.ExpandCollapseState -ne 'Expanded') { continue }
+      # Notepad exposes MenuFlyout in the same UIA tree, even with a separate HWND.
+      $names = menuLabels $root
+      if ($names) { return $names }
+      if ($i % 3 -ne 2) { continue }
+      foreach ($win in [AutomationElement]::RootElement.FindAll([TreeScope]::Children,$sameProcess)) {
+        if (![Memo]::OwnedBy([IntPtr]$win.Current.NativeWindowHandle,[IntPtr]([long]$q.hwnd))) { continue }
+        $names = menuLabels $win
+        if ($names) { return $names }
+      }
+    } catch [ElementNotAvailableException] {}
   }
 }
 while ($null -ne ($line = [Console]::ReadLine())) {
@@ -191,6 +238,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
       } elseif ($q.op -eq 'click') {
         switch ($it.pattern) {
+          'MenuBarItem' {
+            $reply.menu = @(openMenuBarItem $root $e)
+          }
           'NativeMenu' {
             if ($c.AutomationId -notmatch '^Item (\d+)$') { throw 'menu' }
             $index = [int]$Matches[1] - 1

@@ -25,10 +25,11 @@ function computerResult(name: string, content: string) {
     if (content === 'computer.inputUnverified' || content === 'ok') return '入力後の読み戻しで期待した全文との一致を確認できませんでした。追記・保存・元の内容の保持を成功と報告せず、再入力もしないでください。';
   }
   if (name === 'computer_click') {
+    if (content === 'computer.menuUnverified') return 'メニュー項目を確認できませんでした。項目を推測したり再度押したりしないでください。';
     if (content === 'ok: verified click delivered') return 'ボタンを1回押し、対象アプリが押下通知を受け取ったことを確認しました。再操作は不要です。';
     if (content === 'ok') return 'クリックを1回実行しました。画面の変化は未確認です。再度押さないでください。';
     const menu = 'ok: verified menu expanded ';
-    if (content.startsWith(menu)) return 'メニューの展開を確認しました。表示項目（データ） ' + content.slice(menu.length);
+    if (content.startsWith(menu)) return 'メニューの展開を確認しました。読み上げを求められたら全項目を表示順にそのまま答えてください。表示項目（データ） ' + content.slice(menu.length);
   }
 }
 
