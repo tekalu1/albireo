@@ -49,10 +49,12 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
 async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
   if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
     // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
-    const direct = agents.some(a => a.enabled && a.kind === 'openai-compatible' && a.secretRef === 'FIREWORKS_API_KEY');
+    const routed = routing.tiers && new Set(Object.values(routing.tiers).flat());
+    const direct = agents.filter(a => a.enabled && (!routed || routed.has(a.id)) &&
+      a.kind === 'openai-compatible' && a.secretRef === 'FIREWORKS_API_KEY');
     agents = agents.flatMap(a => {
       if (!usesClaude(a)) return [a];
-      if (direct || a.secretRef !== 'FIREWORKS_API_KEY') return [];
+      if (a.secretRef !== 'FIREWORKS_API_KEY' || direct.some(d => d.model === a.model)) return [];
       return [{ ...a, kind: 'openai-compatible' as const }];
     });
     if (!agents.some(a => a.enabled)) throw new AgentError('notInstalled');
@@ -238,5 +240,16 @@ export function registerAgent(): void {
     agents.forEach(retry);
     broadcast('settings:changed', settings);
   });
-  handle('agent:test', ({ id }) => testConnection(loadSettings().agents.find(a => a.id === id)));
+  handle('agent:test', ({ id }) => {
+    const agent = loadSettings().agents.find(a => a.id === id);
+    return testConnection(agent, (model, key) => {
+      // 試験中に削除・変更された候補や交換された鍵には結果を適用しない。
+      const { agents } = loadSettings();
+      const current = agents.find(a => a.id === id);
+      if (!current || current.model !== agent?.model || current.secretRef !== agent.secretRef ||
+          current.baseUrl !== agent.baseUrl || key !== getSecret('FIREWORKS_API_KEY')) return;
+      const settings = saveSettings({ agents: agents.map(a => a === current ? { ...a, model } : a) });
+      broadcast('settings:changed', settings);
+    });
+  });
 }

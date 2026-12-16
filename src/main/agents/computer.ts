@@ -1,4 +1,4 @@
-import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
+import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import { availability, connect, noteFailure } from './connections';
 import { runOpenAI } from './openai';
@@ -9,6 +9,7 @@ import { AgentError, type Turn } from './turn';
 export function toolsFor(profile: AgentProfile, tools: ToolDef[], skipAt: number, runTool: Turn['runTool']): ToolDef[] {
   const desktop = tools.filter(t => t.name.startsWith('computer_'));
   const pc = { ...DEFAULT_AGENT, kind: 'openai-compatible' as const, id: 'pc-fireworks' };
+  if (profile.secretRef === pc.secretRef && profile.model === NEXUS_MODEL) pc.model = NEXUS_MODEL;
   if (!desktop.length || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
   const other = tools.filter(t => !t.name.startsWith('computer_'));
   other.push({

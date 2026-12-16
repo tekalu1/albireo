@@ -1,4 +1,4 @@
-import type { AgentInvoke, AgentProfile } from '@shared/agent';
+import { probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
 import { connect, noteFailure, readUsage, retry } from './connections';
 import { AgentError } from './turn';
 import { findClaude, usesClaude } from './claude-path';
@@ -6,7 +6,7 @@ import { findClaude, usesClaude } from './claude-path';
 type TestResult = AgentInvoke['agent:test']['res'];
 
 // 試す候補だけを呼ぶ。履歴や道具を送らず、別の候補への切り替えもしない。
-export async function testConnection(agent: AgentProfile | undefined): Promise<TestResult> {
+export async function testConnection(agent: AgentProfile | undefined, saveModel: (model: string, key: string) => void): Promise<TestResult> {
   if (!agent) return { ok: false, error: 'model', message: 'agent.error.model' };
   if (usesClaude(agent) && !findClaude()) {
     return { ok: false, error: 'net', message: 'agent.error.notInstalled' };
@@ -40,21 +40,26 @@ export async function testConnection(agent: AgentProfile | undefined): Promise<T
         });
         readUsage(profile, response.headers);
         await response.body?.cancel();
-        if (response.ok) return;
-        if ([401, 403].includes(response.status)) throw new AgentError('key');
-        if ([402, 429].includes(response.status)) throw new AgentError('limit');
-        if (body && [400, 404, 422].includes(response.status)) throw new AgentError('model');
+        return response.status;
+      };
+      const check = (status: number, stage: 'key' | 'model') => {
+        if (status >= 200 && status < 300) return;
+        if (status === 401 || (status === 403 && stage === 'key')) throw new AgentError('key');
+        if ([402, 429].includes(status)) throw new AgentError('limit');
+        if (stage === 'model' && [400, 403, 404, 422].includes(status)) throw new AgentError('model');
         throw new AgentError('net');
       };
       // 空欄の場合は connect で取得した一覧が鍵の確認も兼ねる。OpenRouter の一覧は公開。
-      if (profile.secretRef === 'OPENROUTER_API_KEY') await request('/key');
-      else if (agent.model.trim()) await request('/models');
+      if (profile.secretRef === 'OPENROUTER_API_KEY') check(await request('/key'), 'key');
+      else if (agent.model.trim()) check(await request('/models'), 'key');
       const start = performance.now();
-      await request(messages ? '/messages' : '/chat/completions', {
-        model: profile.model, messages: [{ role: 'user', content: 'Hi' }],
+      const result = await probeModel(profile.secretRef, profile.model, model => request(messages ? '/messages' : '/chat/completions', {
+        model, messages: [{ role: 'user', content: 'Hi' }],
         ...(profile.secretRef === 'OPENAI_API_KEY' ? { max_completion_tokens: 1 } : { max_tokens: 1 }),
-      });
+      }));
+      check(result.status, 'model');
       ms = performance.now() - start;
+      if (result.model !== profile.model) saveModel(result.model, key);
     }
     retry(profile);
     return { ok: true, ms: Math.round(ms) };

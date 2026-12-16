@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentStreamEvent } from '@shared/agent';
-import { DEFAULT_AGENT } from '@shared/agent';
+import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
 import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
@@ -306,15 +306,41 @@ it('未指定のまま送っても一覧を使い、汎用モデルを取得で�
 });
 
 it.each([
-  [401, 200, 'key'], [200, 403, 'key'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
+  [401, 200, 'key'], [403, 200, 'key'], [200, 403, 'model'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
 ])('接続試験で HTTP %i → %i なら %s のみを返す', async (key, model, error) => {
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response('test-only', { status: key }))
+    .mockResolvedValueOnce(new Response('test-only', { status: model }))
     .mockResolvedValueOnce(new Response('test-only', { status: model }));
   vi.stubGlobal('fetch', fetchMock);
   expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toEqual({
     ok: false, error, message: 'agent.error.' + error,
   });
-  expect(fetchMock).toHaveBeenCalledTimes(key === 200 ? 2 : 1);
+  expect(fetchMock).toHaveBeenCalledTimes(key !== 200 ? 1 : model === 403 ? 3 : 2);
+  expect(loadSettings().agents[0].model).toBe(DEFAULT_AGENT.model);
+});
+
+it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデルだけが拒否されたら Nexus を試し保存する', async kind => {
+  handlers.get('agent:save')!([{ ...first, kind }, next]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(stream({ content: 'Hello' }));
+  vi.stubGlobal('fetch', mock);
+  expect(await handlers.get('agent:test')!({ id: first.id })).toMatchObject({ ok: true });
+  expect(mock.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body).model)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
+  expect(loadSettings().agents.map(a => a.model)).toEqual([NEXUS_MODEL, next.model]);
+  findClaude.mockReturnValue(undefined);
+  sendTurn({ text: 'Hi', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
+  expect(JSON.parse(mock.mock.calls[3][1].body).model).toBe(NEXUS_MODEL);
+});
+
+it('手で選んだモデルの 403 はモデルエラーとして扱い、Nexus に替えない', async () => {
+  handlers.get('agent:save')!([next]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(new Response(null, { status: 403 }));
+  vi.stubGlobal('fetch', mock);
+  expect(await handlers.get('agent:test')!({ id: next.id })).toMatchObject({ ok: false, error: 'model' });
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(loadSettings().agents[0].model).toBe(next.model);
 });
 
 it('初回設定の段を更新した直後に順序を反映し、追加・削除を各段に反映する', async () => {

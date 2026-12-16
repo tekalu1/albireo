@@ -31,6 +31,18 @@ export const DEFAULT_AGENT: AgentProfile = {
   enabled: true,
 };
 
+export const NEXUS_MODEL = 'accounts/fireworks/routers/nexus';
+
+/** 鍵が通った後、Fireworks の既定モデルだけが拒否されたら一度だけ Nexus を試す。 */
+export async function probeModel(ref: string | undefined, model: string, request: (model: string) => Promise<number>) {
+  let status = await request(model);
+  if (status === 403 && ref === DEFAULT_AGENT.secretRef && model === DEFAULT_AGENT.model) {
+    model = NEXUS_MODEL;
+    status = await request(model);
+  }
+  return { status, model };
+}
+
 export type Role = 'user' | 'assistant' | 'tool' | 'system';
 export interface ChatMessage {
   id: string;

@@ -68,7 +68,7 @@ async function complete(turn: Turn, messages: unknown[]) {
   readUsage(profile, response.headers);
   if (!response.ok) {
     await response.body?.cancel();
-    if (response.status === 401 || response.status === 403) throw new AgentError('key');
+    if (response.status === 401) throw new AgentError('key');
     if (response.status === 429 || response.status === 402) throw new AgentError('limit');
     throw new AgentError(response.status >= 500 ? 'net' : 'model');
   }
