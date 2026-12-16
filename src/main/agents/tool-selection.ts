@@ -11,15 +11,19 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   };
 
   // 明示された操作先で絞る。複合依頼や短い続きの依頼で、必要な道具を消さない。
-  const web = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i.test(text);
+  const url = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b/i.test(text);
+  const web = url || /ブラウザ|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i.test(text);
   const content = /content_|(?:画像|コンテンツ|表|説明|文書)の窓|窓に(?:表|画像|印)|\b(?:content|image) window\b/i.test(text);
   const desktop = /computer_|デスクトップ|メモ帳|アプリ|パソコン|\b(?:desktop|notepad|excel|word|app|pc)\b/i.test(text);
   if (!web && !content) return { tools, guide: '' };
+  const headingsOnly = url && /見出し(?:だけ|のみ)|\bonly (?:the )?headings?\b|\bheadings? only\b/i.test(text)
+    && !content && !desktop && !/クリック|押し|入力|検索|表示して|click|fill|search|show/i.test(text);
   return {
-    tools: tools.filter(t => (web && t.name.startsWith('browser_')) ||
+    tools: tools.filter(t => (web && (headingsOnly ? t.name === 'browser_open' : t.name.startsWith('browser_'))) ||
       (content && t.name.startsWith('content_')) || (desktop && t.name.startsWith('computer_'))),
     guide: web ? 'Use browser tools first for web tasks. Open a domain with browser_open (https:// by default). ' +
-      'It already returns headings and elements. If that answers the request, reply immediately without more tools. ' +
+      'When asked for headings, use them directly. An empty array is a valid result: say there are no headings, ' +
+      'and if a title is provided identify it as the page title. Do not retry or take another snapshot to check headings. ' +
       'Only use browser_show if asked to show the browser.' : '',
   };
 }

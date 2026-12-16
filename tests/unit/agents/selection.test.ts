@@ -5,7 +5,12 @@ const names = ['browser_open', 'browser_snapshot', 'computer_windows', 'content_
 const tools = names.map(name => ({ name, description: '', inputSchema: {}, run: async () => '' }));
 const selected = (text: string, paths?: string[]) => selectTools(tools, text, paths).tools.map(t => t.name);
 
-it.each(['example.com を開いて見出しだけ答えて', 'Open https://test.example and read the heading', 'ブラウザーで検索して'])(
+it.each(['example.com を開いて見出しだけ答えて', 'Open https://test.example and read only the headings'])(
+  '見出しだけなら開いた結果で答える (%s)', text => {
+    expect(selected(text)).toEqual(['browser_open']);
+  });
+
+it.each(['Open https://test.example and read the heading', 'ブラウザーで検索して'])(
   'Web の依頼では PC 操作を渡さない (%s)', text => {
     expect(selected(text)).toEqual(['browser_open', 'browser_snapshot']);
   });
