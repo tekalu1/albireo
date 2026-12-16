@@ -30,6 +30,8 @@ try {
     await ob.press('#key0', 'Enter');
     const r = await ob.waitForFunction(() => {
       const n = document.querySelector('#next');
+      const s = document.querySelector('#ag0-st');
+      if (s && !s.hidden && s.offsetParent && s.textContent.includes('停止中')) return 'stopped';
       if (n && n.getAttribute('aria-disabled') !== 'true' && !n.hidden) return 'ok';
       const e = document.querySelector('#kf0 .et');
       if (e && e.textContent.trim() && getComputedStyle(e).display !== 'none' && e.offsetParent) return 'fail';
@@ -43,11 +45,26 @@ try {
     const add = await ob.evaluate(() => { const a = document.querySelector('#addrow'); return !!a && !a.hidden; });
     const list = await invoke(ob, 'secrets:list');
     if (r === 'ok') return `通った。secrets:list の名前 = ${list.map((x) => x.name).join(', ')}（値と末尾の文字は出さない）`;
+    if (r === 'stopped') return `停止中と出た（キーは保存済み）／次へ=${adv ? '押せる' : '押せない（ほかのエージェントを足すまで）'}／足す行=${add ? '出る' : '出ない'}`;
     f.notes.push(`Fireworks のキーの確かめが通らない（${r}）。表示: 「${et.slice(0, 60)}」。次へ=${adv ? '押せる' : '押せない'}、エージェントを足す行=${add ? '出る' : '出ない'}。`
       + ' キーが通らないとオンボーディングを先へ進められず、2 つ目のエージェント（OpenRouter）も足せない（持ち場: F・B）。以降は IPC で進める。');
     return `通らない（${r}）。表示: 「${et.slice(0, 60)}」／次へ=${adv ? '押せる' : '押せない'}／足す行=${add ? '出る' : '出ない'}`;
   });
-  if (fwOk) {
+  const stopped = !fwOk && await ob.evaluate(() => /停止中/.test(document.querySelector('#ag0-st')?.textContent || ''));
+  if (stopped) {
+    // 停止中でも画面から OpenRouter を足して先へ進める（IPC で飛ばさない）
+    await f.step('停止中のまま「エージェントを足す」で OpenRouter を足す', async () => {
+      if (!process.env.ALBIREO_E2E_OR_KEY) throw new Error('ALBIREO_E2E_OR_KEY が無い');
+      await ob.click('#addrow');
+      await ob.waitForSelector('#addp', { state: 'visible', timeout: 10_000 });
+      await ob.click('#provseg [data-v="or"]');
+      await ob.fill('#key1', process.env.ALBIREO_E2E_OR_KEY);
+      await ob.press('#key1', 'Enter');
+      await ob.waitForSelector('#agents .ag[data-p="or"]', { state: 'attached', timeout: 60_000 });
+      await sleep(1500);
+    });
+  }
+  if (fwOk || stopped) {
     await f.step('次へ → 名前・声・見た目', async () => {
       await ob.click('#next');
       await ob.waitForSelector('#name', { state: 'visible', timeout: 10_000 });

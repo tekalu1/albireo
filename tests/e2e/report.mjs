@@ -4,7 +4,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ROOT } from './lib.mjs';
 
-const ORDER = ['install', 'text', 'voice', 'browser', 'desktop', 'content', 'nexus'];
+const ORDER = ['install', 'onboard', 'text', 'voice', 'browser', 'desktop', 'content', 'nexus'];
 const dir = join(ROOT, 'docs', 'verify', 'results');
 const flows = ORDER.map((id) => join(dir, `${id}.json`)).filter(existsSync).map((p) => JSON.parse(readFileSync(p, 'utf8')));
 const cell = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\r?\n/g, ' ');

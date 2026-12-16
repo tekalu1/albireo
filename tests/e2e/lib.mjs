@@ -46,6 +46,11 @@ export class Flow {
   async shot(page, name) {
     const file = `${this.id}-${name}.png`;
     try {
+      // 画面に出る鍵の末尾 4 文字（••••••••abcd）は、写しに残さない
+      await page.evaluate(() => {
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (/•{3,}\S{4}/.test(n.nodeValue)) n.nodeValue = n.nodeValue.replace(/(•{3,})\S{4}/g, '$1••••');
+      }).catch(() => {});
       await page.screenshot({ path: join(this.shotDir, file) });
       this.shots.push(file);
     } catch (e) {

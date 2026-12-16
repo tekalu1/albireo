@@ -14,7 +14,7 @@ const node = (file, ...args) => spawnSync(process.execPath, [join(ROOT, 'tests',
 const results = {};
 results.install = node('flow-install.mjs', installer, dir);
 if (results.install === 0) {
-  for (const id of ['text', 'voice', 'browser', 'desktop', 'content']) results[id] = node(`flow-${id}.mjs`, exe);
+  for (const id of ['onboard', 'text', 'voice', 'browser', 'desktop', 'content']) results[id] = node(`flow-${id}.mjs`, exe);
 }
 node('report.mjs', installer);
 const un = join(dir, 'Uninstall Albireo.exe');
