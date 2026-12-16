@@ -2,10 +2,14 @@
 import { Albireo } from '../foundation';
 import { createCapture } from './capture.mjs';
 import { createPlayer } from './player.mjs';
+import { speakerSelector } from './sink';
 import { createSendGate } from './send-gate.mjs';
 
 const bridge = window.albireo;
 const context = new AudioContext();
+const selectSpeaker = speakerSelector(context);
+let outputId = '';
+let outputChange = 0;
 let capture: ReturnType<typeof createCapture> | undefined;
 let inputEpoch = -1;
 let off = false;
@@ -72,8 +76,16 @@ function stopMic() {
 }
 
 bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
-  const audio = context as AudioContext & { setSinkId?: (id: string) => Promise<void> };
-  void audio.setSinkId?.(speakerId ?? '').catch(() => audio.setSinkId?.('')).catch(() => {});
+  const target = speakerId ?? '';
+  if (target !== outputId) {
+    outputId = target;
+    const change = ++outputChange;
+    player.pause();
+    void selectSpeaker(target).catch(() => {
+      // 通話は指定機器が使えなければ既定に戻す。試験音は別の機器へ流さない。
+      if (change === outputChange && target) { outputId = ''; return selectSpeaker(); }
+    }).catch(() => {}).finally(() => { if (change === outputChange) player.resume(); });
+  }
   if (epoch === inputEpoch) return;
   inputEpoch = epoch;
   stopMic();

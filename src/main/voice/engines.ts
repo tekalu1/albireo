@@ -5,6 +5,7 @@ import type { Lang, Settings } from '@shared/settings';
 import { gpu, modelPath, nano, recognitionModel, speechPath, tts } from './downloads';
 import { openGpu, childOptions } from './stt-speech.mjs';
 import { reading, speechParts } from './reading.mjs';
+import { speechOptions } from './preferences';
 import workerPath from './sherpa-worker.mjs?modulePath';
 
 type Request =
@@ -145,11 +146,7 @@ export class Engines {
     const { character, call } = settings;
     // 英語で話しかけても、日本語で返事が来る場合がある。
     const lang = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(text) ? 'ja' : settings.lang;
-    const preset = { soft: 'F1', calm: 'M2', crisp: 'F3' }[character.voice];
-    const voice = call.voiceId?.toUpperCase();
-    const id = voice && /^[FM][1-5]$/.test(voice) ? voice : preset;
-    const sid = (id[0] === 'M' ? 5 : 0) + Number(id[1]) - 1;
-    const speed = { slow: 0.85, mid: 1, fast: 1.2 }[call.speed];
+    const { sid, speed } = speechOptions(character.voice, call.speed);
     let bytes = 0;
     for (const part of lang === 'ja' ? speechParts(text).map(reading) : [text]) {
       signal.throwIfAborted();

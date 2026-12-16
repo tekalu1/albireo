@@ -57,7 +57,7 @@ export function createCapture({ context, deviceId = "", onFrame, track = null, M
 
   let stopped = false;
   async function open() {
-    const constraints = { audio: { ...(deviceId ? { deviceId: { ideal: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
+    const constraints = { audio: { ...(deviceId ? { deviceId: { exact: deviceId } } : {}), echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } };
     // 使用中・不明は 1 回だけ 400ms 後に黙ってやり直す（負荷時に取り合いで落ちる）。権限拒否・機器なしは直し方が違うのでやり直さない
     for (let attempt = 0; ; attempt++) {
       if (stopped) throw new CaptureError('unavailable');
