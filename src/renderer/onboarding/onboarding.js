@@ -8,6 +8,7 @@
 // - ?state=again：2 回目の起動で使えるエージェントが無いとき（O-22）。ほかの ?state= は画面写し用（保存しない）。
 // 秒・px は書かない（tokens.css と tokens.onboarding.css から読む。tools/lint-ui.py）。
 // 接続先の表・印・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
+import { previewVoice } from "../voice/preview";
 import { addIcons, PROV, PROFILE, PC_MODEL, modelOf, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
@@ -65,12 +66,13 @@ const S = {
 
 // ---------- 話す（字幕・声の大きさ・波） ----------
 function stopSpeech() { S.speech?.stop(); S.speech = null; ch.setLevel(0); cho.setLevel(0); wv.set(0); }
-async function say(text, { el = cap, rate = 1, who = ch } = {}) {
+async function say(text, { el = cap, voice, who = ch } = {}) {
   stopSpeech();
   el.style.opacity = "";
   const c = ui.caption(el, text, { who: "ai" });
   live.textContent = text;
-  const sp = ui.speak(text, { rate, onLevel: (v) => { who.setLevel(v); if (who === ch) wv.set(v, "ai"); }, onWord: (i) => c.light(i) });
+  const meter = { onLevel: (v) => { who.setLevel(v); if (who === ch) wv.set(v, "ai"); }, onWord: (i) => c.light(i) };
+  const sp = voice ? previewVoice(text, { voice, speakerId: S.settings?.call?.speakerId, ...meter }) : ui.speak(text, meter);
   S.speech = sp; await sp.done; if (S.speech === sp) S.speech = null;
   who.setLevel(0); wv.set(0);
   return c;
@@ -396,7 +398,6 @@ addrow.addEventListener("click", () => openAdd());
 $("addx").addEventListener("click", closeAdd);
 
 // ---------- 名前・声・見た目 ----------
-const RATE = { soft: .9, calm: .8, crisp: 1.15 };
 const nameIn = $("name"), play = $("play");
 const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; preview(); });
 // 見た目の色の丸は設定と同じ部品（大きい丸）
@@ -423,7 +424,7 @@ let pv = 0;
 async function preview() {
   const id = ++pv;
   S.preview = true; renderChar(); ch.setState("speaking");
-  await say(f("ob.voice.line", { name: S.name.trim() || "Albireo" }), { rate: RATE[S.voice] });
+  await say(f("ob.voice.line", { name: S.name.trim() || "Albireo" }), { voice: S.voice });
   if (id !== pv) return;
   S.preview = false; renderChar(); if (S.phase === "flow") ch.setState("on");
 }

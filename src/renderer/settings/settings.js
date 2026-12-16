@@ -6,6 +6,7 @@
 // - 2 文字の印・状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通（foundation/setup/parts.js）。
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
+import { previewVoice, testSpeaker } from "../voice/preview";
 import { addIcons, PROV, CONNS, PC_MODEL, modelOf, AGENT_NAME, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
@@ -25,7 +26,6 @@ const FITS = { light: ["reply", "cal"], normal: ["browser", "search"], heavy: ["
 const TIERS = ["light", "normal", "heavy"];   // 並べ替えられる段
 const TABS = [...TIERS, "pc"];                // PC 操作は固定
 const VOICES = ["soft", "calm", "crisp"];
-const RATE = { slow: .85, mid: 1, fast: 1.2 };
 const CONN_SECRETS = new Set(CONNS.map((c) => PROV[c].secret));
 const LOGIN = "login:";
 
@@ -339,7 +339,7 @@ function wire(v, el) {
   }));
   if (v === "call") {
     startMeter(q(".mic-meter", el));
-    q('[data-act="spk"]', el)?.addEventListener("click", (e) => { ui.sfx("done"); ui.bulge(e.currentTarget); });
+    q('[data-act="spk"]', el)?.addEventListener("click", (e) => { void testSpeaker(S.call.spk); ui.bulge(e.currentTarget); });
   }
   if (v === "conn") qa(".st-key", el).forEach(wireKey);
   if (v === "perm") qa('[data-act="grant"]', el).forEach((b) => b.addEventListener("click", () => grant(b.dataset.k)));
@@ -841,11 +841,11 @@ function endSample(sp) {
   S.speech = null; setPlay(false);
   prevCh?.setLevel(0); prevCh?.setState("on");
 }
-// 声の見本（今は土台の読み上げ。D の本物の声に替える：親に頼むこと）
+// 保存前の声・速度・出力機器をそのまま見本に使う。
 async function sample() {
   if (S.speech) { const old = S.speech; S.speech = null; old.stop(); }
   const text = f("st.voice.line", { name: nm() });
-  const sp = ui.speak(text, { rate: RATE[S.call.speed], onLevel: (v) => prevCh?.setLevel(v) });
+  const sp = previewVoice(text, { voice: S.prof.voice, speed: S.call.speed, speakerId: S.call.spk, onLevel: (v) => prevCh?.setLevel(v) });
   S.speech = sp; prevCh?.setState("speaking"); setPlay(true);
   await sp.done;
   endSample(sp);
