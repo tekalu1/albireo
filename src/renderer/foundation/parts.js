@@ -343,12 +343,15 @@
   }
   function clearCaption(el) { return fade(el, { opacity: 0 }, "--dur-fade").then(() => { el.textContent = ""; el.style.opacity = ""; }); }
 
-  /** 中で送れる欄（.ui-scroll）の印を保つ。送っている間は data-scrolling、下に続きがあれば data-more。
+  /** 中で送れる欄（.ui-scroll）の印を保つ。送っている間は data-scrolling、上・下に続きがあれば data-more-up・data-more。
    *  中身が変わったとき・大きさが変わったときも見直す。返り値は見直し（update）と後始末（off） */
   function scrollArea(el) {
     el.classList.add("ui-scroll");
     let t = 0;
-    const update = () => { el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1); };
+    const update = () => {
+      el.toggleAttribute("data-more-up", el.scrollTop > 0);
+      el.toggleAttribute("data-more", el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+    };
     const onScroll = () => {
       el.setAttribute("data-scrolling", ""); clearTimeout(t);
       t = setTimeout(() => el.removeAttribute("data-scrolling"), sec("--dur-scroll-idle") * 1000);

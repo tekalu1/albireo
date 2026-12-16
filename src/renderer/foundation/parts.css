@@ -373,7 +373,7 @@ body.shot.has-mockbar { padding-top: 0; }
 .g-chip { display: inline-flex; align-items: center; gap: var(--sp-2); height: var(--sz-btn); padding: 0 var(--sp-4); border-radius: var(--r-pill); background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-3); white-space: nowrap; overflow: hidden; }
 .g-puck { width: var(--sz-btn-sm); height: var(--sz-btn-sm); border-radius: var(--r-pill); background: var(--c-ink); }
 
-/* 中で送れる欄。ui.scrollArea(el) と組で使う（data-scrolling：送っている間／data-more：下に続きがある）。
+/* 中で送れる欄。ui.scrollArea(el) と組で使う（data-scrolling：送っている間／data-more-up・data-more：上・下に続きがある）。
    棒は ::-webkit-scrollbar で描く（scrollbar-width・scrollbar-color を付けると Chromium はこちらを見なくなるので付けない） */
 .ui-scroll { overflow-y: auto; overscroll-behavior: contain; }
 .ui-scroll::-webkit-scrollbar { width: var(--sz-scroll); height: var(--sz-scroll); background: transparent; }
@@ -381,10 +381,13 @@ body.shot.has-mockbar { padding-top: 0; }
 .ui-scroll::-webkit-scrollbar-track, .ui-scroll::-webkit-scrollbar-corner { background: transparent; }
 .ui-scroll::-webkit-scrollbar-thumb { border-radius: var(--r-pill); background: var(--c-scroll); background-clip: padding-box; border: var(--sz-line) solid transparent; }
 .ui-scroll:hover::-webkit-scrollbar-thumb, .ui-scroll[data-scrolling]::-webkit-scrollbar-thumb { background-color: var(--c-scroll-hi); }
-/* 下に続きがあるときだけ、下端の 1 行ぶんを薄くする。棒の帯（右端）は薄くしない */
-.ui-scroll[data-more] {
-  -webkit-mask-image: linear-gradient(black, black), linear-gradient(to bottom, black calc(100% - var(--sz-scroll-fade)), transparent); /* design-ignore: マスクの濃さで、色ではない */
-  mask-image: linear-gradient(black, black), linear-gradient(to bottom, black calc(100% - var(--sz-scroll-fade)), transparent); /* design-ignore: マスクの濃さで、色ではない */
+/* 続きがある側だけ、端の 1 行ぶんを薄くする（data-more-up：上／data-more：下。両方同時もある）。棒の帯（右端）は薄くしない */
+.ui-scroll { --ui-fade-t: 0%; --ui-fade-b: 0%; }
+.ui-scroll[data-more-up] { --ui-fade-t: var(--sz-scroll-fade); }
+.ui-scroll[data-more] { --ui-fade-b: var(--sz-scroll-fade); }
+.ui-scroll[data-more], .ui-scroll[data-more-up] {
+  -webkit-mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent, black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), transparent); /* design-ignore: マスクの濃さで、色ではない */
+  mask-image: linear-gradient(black, black), linear-gradient(to bottom, transparent, black var(--ui-fade-t), black calc(100% - var(--ui-fade-b)), transparent); /* design-ignore: マスクの濃さで、色ではない */
   -webkit-mask-size: var(--sz-scroll) 100%, 100% 100%; mask-size: var(--sz-scroll) 100%, 100% 100%;
   -webkit-mask-position: right top, left top; mask-position: right top, left top;
   -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
