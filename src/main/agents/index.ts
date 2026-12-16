@@ -15,7 +15,7 @@ import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
-import { runOpenAI } from './openai';
+import { attempt } from './attempt';
 import { testConnection } from './test-connection';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
@@ -131,7 +131,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   signal.addEventListener('abort', () => finish({ type: 'end', turnId, text: reply }), { once: true });
   setAppState({ state: 'thinking', where: null });
 
-  function toolRunner(allowed: ToolDef[]): Turn['runTool'] {
+  function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {
       signal.throwIfAborted();
       const tool = allowed.find(item => item.name === name);
@@ -182,30 +182,33 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       // 直前の候補と同じキーが上限を超えた場合にも再試行しない。
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
-        const connection = await connect(agent, signal);
-        const { kind } = connection.profile;
-        const run = kind === 'openai-compatible' ? runOpenAI :
-          kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
-        const offered = toolsFor(connection.profile, tools, routing.skipAt, toolRunner(desktop));
-        await run({
-          ...connection, signal, system, images, history: readHistory().slice(-40),
-          tools: offered, runTool: toolRunner(offered),
-          delta(text) {
-            signal.throwIfAborted();
-            committed = true;
-            start();
-            signal.throwIfAborted();
-            if (!speaking) setAppState({ state: 'speaking', where: null });
-            speaking = true;
-            reply += text;
-            emit({ type: 'delta', turnId, text });
-          },
+        await attempt(agent, signal, (profile, current) => {
+          const offered = toolsFor(profile, tools, routing.skipAt, toolRunner(desktop, current));
+          return {
+            system, images, history: readHistory().slice(-40),
+            tools: offered, runTool: toolRunner(offered, current),
+            delta(text) {
+              committed = true;
+              start();
+              current.throwIfAborted();
+              if (!speaking) setAppState({ state: 'speaking', where: null });
+              speaking = true;
+              reply += text;
+              emit({ type: 'delta', turnId, text });
+            },
+          };
         });
         failure = undefined;
         break;
       } catch (error) {
         signal.throwIfAborted();
         const issue = error instanceof AgentError ? error : new AgentError('net');
+        // 登録が既定の 1 件だけでも、SDK の応答がなければ同じモデルに一度だけ直接つなぐ。
+        if (!committed && issue.reason === 'net' && order.length === 1 && agent.kind === 'fireworks' &&
+            agent.secretRef === DEFAULT_AGENT.secretRef && agent.baseUrl === DEFAULT_AGENT.baseUrl) {
+          order.push({ ...agent, kind: 'openai-compatible' });
+          continue;
+        }
         if (!committed || issue.reason === 'limit') noteFailure(agent, issue);
         // 操作の二重実行や、別の返事を途中から継ぎ足すことを防ぐ。
         if (committed) throw issue;

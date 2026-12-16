@@ -39,6 +39,14 @@ function session(events: unknown[], start = query) {
 
 const success = { type: 'result', subtype: 'success', result: 'Hello!' };
 
+it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
+  const req = turn();
+  const close = session([{ type: 'system', subtype: 'api_retry', error_status: 503 }, success]);
+  await expect(runClaude(req)).rejects.toThrow('agent.error.net');
+  expect(req.delta).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it('音声の準備では発話を送らず、発話時の履歴を一度だけ送って終了処理を待たずに返す', async () => {
   const warm = { query: vi.fn(), close: vi.fn() };
   startup.mockResolvedValueOnce(warm);

@@ -34,6 +34,7 @@ beforeEach(() => {
   vi.stubEnv('OPENROUTER_API_KEY', '');
 });
 afterEach(() => {
+  vi.useRealTimers();
   handlers.get('agent:stop')!();
   clearTools();
   vi.unstubAllEnvs();
@@ -124,6 +125,43 @@ it('接続に失敗したら次の候補に移り、直後の依頼でも失敗�
   }
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(events)).not.toContain('test-only');
+});
+
+it('無応答なら 4 秒で次へ移り、中断に応じない接続先の結果を混ぜない', async () => {
+  handlers.get('agent:save')!([first, next]);
+  vi.useFakeTimers();
+  let release!: (response: Response) => void;
+  const mock = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }))
+    .mockResolvedValueOnce(stream({ content: '次です' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '待たない', via: 'text' });
+  await vi.advanceTimersByTimeAsync(3999);
+  expect(mock).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(events[0]).toMatchObject({ type: 'start', agentId: next.id });
+  expect(events.at(-1)).toMatchObject({ type: 'end', text: '次です' });
+  release(stream({ content: '古い返事' }));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
+});
+
+it('道具の実行時間は接続待ちに含めず、実行後に応答が途絶えても二重に実行しない', async () => {
+  handlers.get('agent:save')!([first, next]);
+  vi.useFakeTimers();
+  const run = vi.fn(() => new Promise<string>(resolve => setTimeout(() => resolve('完了'), 15_000)));
+  registerTool({ name: 'test_save', description: '保存', inputSchema: { type: 'object' }, run });
+  const mock = vi.fn()
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'test_save', arguments: '{}' } }] }))
+    .mockReturnValueOnce(new Promise(() => {}));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '保存', via: 'text' });
+  await vi.advanceTimersByTimeAsync(15_001);
+  expect(events.at(-1)).toMatchObject({ type: 'tool', phase: 'end' });
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.net' });
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenCalledOnce();
 });
 
 it('道具が動いた後の通信切断では別の候補へやり直さない', async () => {

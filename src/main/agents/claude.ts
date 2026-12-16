@@ -183,6 +183,11 @@ export async function runClaude(turn: Turn): Promise<void> {
         const { value: message, done } = await session.next();
         if (done) throw new AgentError('net');
         turn.signal.throwIfAborted();
+        if (message.type === 'system' && message.subtype === 'api_retry') {
+          // SDK 内の待機と振り分け側の再試行を重ねない。
+          if (message.error_status === 429) throw new AgentError('limit');
+          if (message.error_status === null || message.error_status >= 500) throw new AgentError('net');
+        }
         if (message.type === 'rate_limit_event') {
           const info = message.rate_limit_info;
           const percent = info.status === 'rejected' ? 100 : (info.utilization ?? NaN) * 100;
