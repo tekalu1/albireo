@@ -120,15 +120,34 @@ export async function closeContent(id?: string): Promise<string> {
   return parts.join('') || '閉じる窓はありません。';
 }
 
-export function drawContent(id: string, marks: ContentMark[]): string {
+/** 人が最後に書き込みを送った窓（AI が古い id や名前で content_draw を呼んでも、送った元の窓に描く） */
+let lastAnnotated = '';
+const isImage = (s: ContentWindowState | undefined) => !!s && (s.kind === 'explain' || s.kind === 'annotate');
+
+/** content_draw の id を窓に解く：そのまま → 「window c3」などから c\d+ → 書き込みを送った窓 → 画像の窓が 1 枚だけならそれ */
+export function resolveDrawId(raw: string): string {
+  const id = String(raw ?? '').trim();
+  if (wins.has(id)) return id;
+  const m = /\bc\d+\b/.exec(id)?.[0];
+  if (m && wins.has(m)) return m;
+  if (isImage(wins.get(lastAnnotated))) return lastAnnotated;
+  const imgs = list().filter(isImage);
+  return imgs.length === 1 ? imgs[0]!.id : id;
+}
+
+export function drawContent(rawId: string, marks: ContentMark[]): string {
+  const id = resolveDrawId(rawId);
   const s = wins.get(id);
-  if (!s) return `窓 ${id} はありません。`;
+  if (!s) {
+    const open = list().map((x) => `${x.id}（${x.kind}）`).join('・');
+    return open ? `窓 ${rawId} はありません。いま出ている窓: ${open}。` : `窓 ${rawId} はありません。いま出ている窓はありません。`;
+  }
   if (s.kind !== 'explain' && s.kind !== 'annotate') return `窓 ${id} は画像の窓ではありません（${s.kind}）。`;
   const w = overlay();
   if (w) sendTo(w, 'content:draw', { id, marks });
   const spec = specs.get(id);
   if (spec) spec.marks = [...(spec.marks ?? []), ...marks];
-  return `窓 ${id} に印を ${marks.length} 個描きます。`;
+  return `窓 ${id}（${s.title || s.kind}）は開いています。印を ${marks.length} 個描きました。`;
 }
 
 export const listContent = (): ContentWindowState[] => list();
@@ -137,6 +156,7 @@ export const listContent = (): ContentWindowState[] => list();
 export function resetContent(): void {
   wins.clear();
   specs.clear();
+  lastAnnotated = '';
   for (const r of closing.values()) r();
   closing.clear();
 }
@@ -212,6 +232,7 @@ export function setAnnotationSink(fn: typeof annotationSink): void { annotationS
 
 async function sendAnnotation(req: AnnotationSend) {
   const spec = specs.get(req.id);
+  if (wins.has(req.id)) lastAnnotated = req.id;
   const name = spec?.image?.name || spec?.title || 'image';
   const text = annotationMessage(req.note, req.comments ?? [], name, lang());
   let png: Buffer | null = null;

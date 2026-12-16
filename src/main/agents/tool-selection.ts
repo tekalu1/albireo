@@ -6,6 +6,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   if (source) return {
     tools: tools.filter(t => t.name === 'content_draw'),
     guide: 'The attachment is a flattened annotation from window ' + source + '. Inspect the attached image. ' +
+      'The window ' + source + ' is open now. Window ids mentioned in earlier turns may be stale; use id "' + source + '" exactly. ' +
       'For a requested design change, use content_draw once with that id and normalized coordinates to mark the target. ' +
       'State the concrete proposed change in your reply. Marks do not edit the source image or page. Never claim the original changed.',
   };
