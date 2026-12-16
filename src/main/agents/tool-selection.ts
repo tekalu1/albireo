@@ -20,7 +20,10 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const content = /content_|(?:画像|コンテンツ|表|説明|文書)の窓|窓に(?:表|画像|印)|\b(?:content|image) window\b/i.test(text);
   const desktop = /computer_|デスクトップ|メモ帳|アプリ|パソコン|\b(?:desktop|notepad|excel|word|app|pc)\b/i.test(text);
   if (!web && !content) return {
-    tools,
+    // メモ帳の入力やメニュー確認で専用ブラウザーを誤って操作しない。検索やページとの複合依頼は残す。
+    tools: desktop && /入力|追記|改行|打って|メニュー|\b(?:type|append|menu)\b/i.test(text) &&
+      !pageReference.test(text) && !/検索|調べ|Chrome|Edge|\bsearch\b/i.test(text)
+      ? tools.filter(t => !t.name.startsWith('browser_')) : tools,
     guide: desktop ? 'For desktop app actions use computer tools, never browser tools. ' +
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +
