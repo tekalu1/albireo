@@ -19,7 +19,7 @@ export interface Turn {
 
 export function modelId(model: string): string {
   // 初期版の保存値。Ultra-fast は Fireworks の /models 一覧では router。
-  return model === 'accounts/fireworks/models/deepseek-v4p1-flash-1214-ultrafast'
+  return model === 'accounts/fireworks/models/deepseek-v4p1-flash-1214-ultrafast' || model === 'deepseek-v4p1-flash-1214-ultrafast'
     ? DEFAULT_AGENT.model : model;
 }
 

@@ -1,5 +1,6 @@
 import { createSdkMcpServer, query, tool, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
+import { noteUsage } from './connections';
 import { AgentError, modelId, type Turn } from './turn';
 
 function environment(turn: Turn) {
@@ -10,11 +11,12 @@ function environment(turn: Turn) {
   }
   if (!turn.profile.baseUrl && !turn.key) return env;
   const model = modelId(turn.profile.model);
+  const native = turn.profile.secretRef === 'ANTHROPIC_API_KEY';
   return {
     ...env,
     ANTHROPIC_BASE_URL: turn.profile.baseUrl?.replace(/\/(v1\/?)?$/, ''),
-    ANTHROPIC_AUTH_TOKEN: turn.profile.baseUrl ? turn.key : '',
-    ANTHROPIC_API_KEY: turn.profile.baseUrl ? '' : turn.key,
+    ANTHROPIC_AUTH_TOKEN: native ? '' : turn.key,
+    ANTHROPIC_API_KEY: native ? turn.key : '',
     CLAUDE_CODE_OAUTH_TOKEN: '',
     ANTHROPIC_MODEL: model,
     ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
@@ -83,6 +85,12 @@ export async function runClaude(turn: Turn): Promise<void> {
     try {
       for await (const message of session) {
         turn.signal.throwIfAborted();
+        if (message.type === 'rate_limit_event') {
+          const info = message.rate_limit_info;
+          const percent = info.status === 'rejected' ? 100 : (info.utilization ?? 0) * 100;
+          noteUsage(turn.profile, info.rateLimitType ?? 'default', percent, info.resetsAt ? info.resetsAt * 1000 : undefined);
+          if (info.status === 'rejected') throw new AgentError('limit');
+        }
         if (message.type === 'stream_event' && !message.parent_tool_use_id) {
           const event = message.event;
           if (event.type === 'content_block_delta' && event.delta.type === 'text_delta' && event.delta.text) {

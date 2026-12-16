@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT } from '@shared/agent';
+import { readUsage } from './connections';
 import { AgentError, modelId, type Turn } from './turn';
 
 interface ToolCall {
@@ -53,7 +54,7 @@ async function complete(turn: Turn, messages: unknown[]) {
   const { profile, key, tools, signal } = turn;
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
   const response = await fetch(base + '/chat/completions', {
-    method: 'POST',
+    method: 'POST', redirect: 'error',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
     signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
     body: JSON.stringify({
@@ -64,6 +65,7 @@ async function complete(turn: Turn, messages: unknown[]) {
       })) : undefined,
     }),
   });
+  readUsage(profile, response.headers);
   if (!response.ok) {
     await response.body?.cancel();
     if (response.status === 401 || response.status === 403) throw new AgentError('key');

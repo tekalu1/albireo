@@ -24,6 +24,7 @@ beforeEach(() => {
   events.length = 0;
   handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'openai-compatible' }]);
   vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
+  vi.stubEnv('OPENROUTER_API_KEY', '');
 });
 afterEach(() => {
   handlers.get('agent:stop')!();
@@ -91,4 +92,84 @@ it('鍵が無いときは通信せず辞書のキーを返す', async () => {
   sendTurn({ text: 'こんにちは', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.noKey' }));
   expect(fetchMock).not.toHaveBeenCalled();
+});
+
+const first = { ...DEFAULT_AGENT, id: 'first', kind: 'openai-compatible' as const };
+const next = { ...first, id: 'next', model: 'second', level: 2 as const };
+
+it('接続に失敗したら次の候補に移り、直後の依頼でも失敗した候補を飛ばす', async () => {
+  handlers.get('agent:save')!([first, next]);
+  const fetchMock = vi.fn().mockRejectedValueOnce(new Error('test-only'))
+    .mockResolvedValueOnce(stream({ content: '次の候補' }))
+    .mockResolvedValueOnce(stream({ content: 'もう一度' }));
+  vi.stubGlobal('fetch', fetchMock);
+  for (const text of ['次の候補', 'もう一度']) {
+    events.length = 0;
+    sendTurn({ text, via: 'voice' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text }));
+    expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
+    expect(events[0]).toMatchObject({ agentId: 'next' });
+  }
+  expect(fetchMock).toHaveBeenCalledTimes(3);
+  expect(JSON.stringify(events)).not.toContain('test-only');
+});
+
+it('道具が動いた後の通信切断では別の候補へやり直さない', async () => {
+  handlers.get('agent:save')!([first, next]);
+  const run = vi.fn(async () => '完了');
+  registerTool({ name: 'test_save', description: '保存', inputSchema: { type: 'object' }, run });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'test_save', arguments: '{}' } }] }))
+    .mockRejectedValueOnce(new Error());
+  vi.stubGlobal('fetch', fetchMock);
+  sendTurn({ text: '保存', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.net' }));
+  expect(run).toHaveBeenCalledOnce();
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+});
+
+it('PC 操作は会話で選んだモデルから分け、Fireworks 直結の道具で実行する', async () => {
+  handlers.get('agent:save')!([next]);
+  const run = vi.fn(async () => '確認した窓');
+  registerTool({ name: 'computer_windows', description: '窓', inputSchema: { type: 'object' }, run });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'delegate', function: { name: 'computer_use', arguments: '{"task":"窓を確認"}' } }] }))
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'action', function: { name: 'computer_windows', arguments: '{}' } }] }))
+    .mockResolvedValueOnce(stream({ content: '窓を確認しました' }))
+    .mockResolvedValueOnce(stream({ content: '確認済みです' }));
+  vi.stubGlobal('fetch', fetchMock);
+  sendTurn({ text: '窓を確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認済みです' }));
+  expect(run).toHaveBeenCalledOnce();
+  const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
+  expect(bodies.map(b => b.model)).toEqual(['second', DEFAULT_AGENT.model, DEFAULT_AGENT.model, 'second']);
+  expect(bodies.map(b => b.tools[0].function.name)).toEqual(['computer_use', 'computer_windows', 'computer_windows', 'computer_use']);
+  expect(JSON.stringify(bodies[3])).not.toContain('確認した窓');
+});
+
+it('登録時は鍵の値を除き、重複した ID や別サービスへの鍵の転送を防ぐ', async () => {
+  expect(() => handlers.get('agent:save')!([first, first])).toThrow('agent.error.model');
+  handlers.get('agent:save')!([{ ...first, key: 'test-only', baseUrl: 'https://invalid.example/v1' }]);
+  expect(JSON.stringify(handlers.get('agent:list')!())).not.toContain('test-only');
+  const fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+  sendTurn({ text: 'どうぞ', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.key' }));
+  expect(fetchMock).not.toHaveBeenCalled();
+});
+
+it('上限に近いキーは同じキーを使う別候補でも飛ばし、別のキーの候補に進む', async () => {
+  vi.stubEnv('OTHER_API_KEY', 'test-only');
+  const other = { ...first, secretRef: 'OTHER_API_KEY', baseUrl: 'https://other.example/v1' };
+  handlers.get('agent:save')!([other, { ...other, id: 'duplicate' }, next]);
+  const response = stream({ content: '最初' });
+  response.headers.set('x-ratelimit-limit-requests', '100');
+  response.headers.set('x-ratelimit-remaining-requests', '15');
+  const fetchMock = vi.fn().mockResolvedValueOnce(response).mockResolvedValueOnce(stream({ content: '次' }));
+  vi.stubGlobal('fetch', fetchMock);
+  for (const text of ['最初', '次']) {
+    sendTurn({ text, via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text }));
+  }
+  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://other.example/v1/chat/completions', DEFAULT_AGENT.baseUrl + '/chat/completions']);
 });
