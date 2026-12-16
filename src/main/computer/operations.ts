@@ -1,0 +1,81 @@
+import type { ToolContext } from '@shared/tools';
+import type { Element, Desktop, WindowTarget } from './platform/types';
+
+// 1 回の依頼の途中で止めたら、モデルが同じ操作をもう一度提案しても再開しない。
+export class Operations {
+  private current?: { id: string; controller: AbortController };
+  private blocked = new Set<string>();
+  private turn?: string;
+
+  start(id: string) { this.turn = id; }
+  end(id: string) {
+    this.blocked.delete(id);
+    if (this.turn === id) this.turn = undefined;
+  }
+  stop() {
+    if (this.turn) this.blocked.add(this.turn);
+    if (this.current) {
+      this.blocked.add(this.current.id);
+      this.current.controller.abort();
+    }
+  }
+
+  async run(ctx: ToolContext, action: (signal: AbortSignal) => Promise<string>) {
+    if (this.current) return 'computer.busy';
+    if (this.blocked.has(ctx.turnId) || ctx.signal.aborted) return 'computer.stopped';
+    const controller = new AbortController();
+    this.current = { id: ctx.turnId, controller };
+    const signal = AbortSignal.any([ctx.signal, controller.signal]);
+    try {
+      const result = await action(signal);
+      return signal.aborted ? 'computer.stopped' : result;
+    } catch (error) {
+      if (signal.aborted) return 'computer.stopped';
+      return error instanceof Error && /^computer\.\w+$/.test(error.message) ? error.message : 'computer.failed';
+    } finally { this.current = undefined; }
+  }
+}
+
+export function list(items: Element[]) {
+  return items.map(({ n, role, name, fillable, actionable }) => ({
+    n, role, name: name.slice(0,250), click: actionable, fill: fillable,
+  }));
+}
+
+export class Apps {
+  private targets: WindowTarget[] = [];
+  private last?: { win: WindowTarget; items: Element[] };
+  constructor(private desktop: Desktop) {}
+
+  windows() {
+    this.last = undefined;
+    this.targets = this.desktop.windows();
+    return this.targets.map(({ title }, i) => ({ window: i+1, title }));
+  }
+
+  target(id: number) {
+    const win = this.targets[id-1];
+    if (!win) throw new Error('computer.window');
+    return win;
+  }
+
+  async elements(id: number, signal: AbortSignal) {
+    this.last = undefined;
+    const win = this.target(id);
+    const items = await this.desktop.elements(win, signal);
+    this.last = { win, items };
+    return items;
+  }
+
+  async act(id: number, n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string) {
+    const win = this.target(id);
+    const item = this.last?.items.find(i => i.n === n);
+    if (win !== this.last?.win || !item || !(text === undefined ? item.actionable : item.fillable)) {
+      throw new Error('computer.number');
+    }
+    signal.throwIfAborted();
+    mark(item);
+    await this.desktop.act(win, item, signal, text);
+    return 'ok';
+  }
+}

@@ -1,0 +1,41 @@
+import { spawn } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { resolve } from 'node:path';
+import { expect, test } from 'vitest';
+import { helperEnvironment } from '../../../src/main/computer/env';
+import { windowsDesktop, win32 } from '../../../src/main/computer/platform/win32';
+
+test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
+  '専用のメモ窓を背面のまま UIA で記入・実行する', async () => {
+    const api = win32();
+    const foreground = api.foreground();
+    const fixture = spawn('powershell.exe', ['-NoProfile','-NonInteractive','-File', resolve('tests/unit/computer/fixture.ps1')],
+      { windowsHide: true, env: helperEnvironment() });
+    fixture.stderr.on('data', d => console.error(String(d)));
+    const lines = createInterface({input: fixture.stdout})[Symbol.asyncIterator]();
+    const signal = AbortSignal.timeout(14000);
+    try {
+      const hwnd = Number((await lines.next()).value);
+      const win = { hwnd, pid: fixture.pid!, title: 'Albireo test memo' };
+      expect(hwnd).toBeGreaterThan(0);
+      expect(foreground).not.toBe(hwnd);
+      const cursor = api.cursor();
+      await windowsDesktop.elements(win, signal);
+      const start = performance.now();
+      const items = await windowsDesktop.elements(win, signal);
+      const listed = performance.now();
+      expect(items.map(i => i.name)).toEqual(['Memo', 'Check']);
+      expect(items[0].fillable).toBe(true);
+      expect(items[1].actionable).toBe(true);
+      await windowsDesktop.act(win, items[0], signal, 'テスト用のメモ');
+      const filled = performance.now();
+      await windowsDesktop.act(win, items[1], signal);
+      console.info('UIA ms', { list: listed-start, fill: filled-listed, invoke: performance.now()-filled });
+      expect((await lines.next()).value).toBe('result:テスト用のメモ');
+      expect(api.cursor()).toEqual(cursor);
+      expect(api.foreground()).not.toBe(hwnd);
+    } finally {
+      windowsDesktop.close();
+      fixture.kill();
+    }
+  }, 20000);

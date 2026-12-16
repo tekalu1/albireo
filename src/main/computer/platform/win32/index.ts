@@ -1,0 +1,88 @@
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import koffi from 'koffi';
+import { helperEnvironment } from '../../env';
+import type { Desktop, Element, WindowTarget } from '../types';
+import { createWin32 } from './win32.cjs';
+import script from './win32-uia.ps1?raw';
+
+let native: ReturnType<typeof createWin32> | undefined;
+export const win32 = () => native ??= createWin32(koffi);
+
+export function validWindow(target: WindowTarget) {
+  const w = win32().windowInfo(target.hwnd);
+  if (target.pid === process.pid || target.pid !== w.pid || w.title !== target.title ||
+    !w.visible || w.iconic || w.hung || w.cloaked || !w.rect) throw new Error('computer.windowChanged');
+  return w.rect;
+}
+
+function windows(): WindowTarget[] {
+  const api = win32();
+  return api.topLevelWindows().flatMap(hwnd => {
+    const w = api.windowInfo(hwnd);
+    if (!w.visible || w.cloaked || w.hung || w.iconic || !w.title || !w.pid || w.pid === process.pid ||
+      !w.rect || ['Progman','WorkerW','Shell_TrayWnd'].includes(w.className)) return [];
+    return [{ hwnd, pid: w.pid, title: w.title }];
+  });
+}
+
+class Automation {
+  private worker?: ChildProcessWithoutNullStreams;
+  private pending?: (reply?: string) => void;
+
+  close() {
+    const child = this.worker;
+    this.worker = undefined;
+    child?.kill();
+    this.pending?.();
+  }
+
+  private start() {
+    const exe = join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe');
+    const child = spawn(exe, ['-MTA','-NoLogo','-NoProfile','-NonInteractive','-EncodedCommand', Buffer.from(script,'utf16le').toString('base64')],
+      { env: helperEnvironment(), windowsHide: true });
+    this.worker = child;
+    const failed = () => { if (this.worker === child) this.close(); };
+    child.on('error', failed).on('exit', failed);
+    child.stdin.on('error', failed);
+    child.stderr.resume();
+    createInterface({input: child.stdout}).on('line', line => {
+      if (this.worker === child) this.pending?.(line);
+    });
+    return child;
+  }
+
+  request(win: WindowTarget, data: object, signal: AbortSignal) {
+    signal.throwIfAborted();
+    validWindow(win);
+    if (this.pending) throw new Error('computer.busy');
+    const child = this.worker ?? this.start();
+    return new Promise<Element[]>((resolve, reject) => {
+      const cancel = () => this.close();
+      const timer = setTimeout(cancel, 8000);
+      signal.addEventListener('abort', cancel, { once: true });
+      this.pending = line => {
+        this.pending = undefined;
+        clearTimeout(timer);
+        signal.removeEventListener('abort', cancel);
+        try {
+          const reply = line && JSON.parse(line);
+          if (reply?.ok) return resolve(reply.list ?? []);
+        } catch { this.close(); }
+        reject(new Error('computer.uia'));
+      };
+      child.stdin.write(JSON.stringify({ hwnd: win.hwnd, pid: win.pid, ...data }) + '\n');
+    });
+  }
+}
+
+const worker = new Automation();
+export const windowsDesktop: Desktop = {
+  windows,
+  elements: (win, signal) => worker.request(win, {op: 'list'}, signal),
+  async act(win, item, signal, text) {
+    await worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text}, signal);
+  },
+  close: () => worker.close(),
+};

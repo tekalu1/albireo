@@ -1,0 +1,123 @@
+// Pleiad core/agent-browser.mjs の専用セッション・常駐デーモン。人の Chrome には接続しない。
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { helperEnvironment } from './env';
+import type { Element } from './platform/types';
+
+type Ref = { name: string; role: string };
+type Snapshot = { refs?: Record<string, Ref>; snapshot?: string; origin?: string };
+type Box = { x: number; y: number; width: number; height: number };
+type Result = Snapshot & Box & { url?: string; port?: number; result?: unknown };
+type Reply = { success: boolean; result: Result };
+
+export function elements(data: Snapshot): Element[] {
+  const disabled = new Set((data.snapshot ?? '').split('\n')
+    .filter(line => /\[[^\]]*\bdisabled\b[^\]]*\]/.test(line)).map(line => /ref=e(\d+)/.exec(line)?.[1]));
+  return Object.entries(data.refs ?? {}).flatMap(([id, { role, name }]) => {
+    if (!/^e\d+$/.test(id) || disabled.has(id.slice(1))) return [];
+    const fillable = ['textbox','combobox','searchbox','spinbutton'].includes(role);
+    const actionable = fillable || ['link','button','checkbox','radio','switch','tab','option','menuitem',
+      'menuitemcheckbox','menuitemradio','treeitem'].includes(role);
+    if (!actionable || (!name && !fillable)) return [];
+    return [{ n: Number(id.slice(1)), role, name: name || '', fillable, actionable, rect: {x:0,y:0,w:0,h:0} }];
+  });
+}
+
+export class Browser {
+  private readonly env = helperEnvironment();
+  private started = false;
+  private last?: { url: string; items: Element[] };
+
+  constructor(private readonly exe: string, dir: string) {
+    const browser = [
+      join(process.env.ProgramFiles!, 'Google/Chrome/Application/chrome.exe'),
+      join(process.env['ProgramFiles(x86)']!, 'Microsoft/Edge/Application/msedge.exe'),
+      join(process.env.LOCALAPPDATA!, 'Google/Chrome/Application/chrome.exe'),
+    ].find(existsSync);
+    const socket = join(dir,'socket');
+    mkdirSync(socket, { recursive: true });
+    Object.assign(this.env, {
+      AGENT_BROWSER_SESSION: 'albireo',
+      AGENT_BROWSER_SOCKET_DIR: socket,
+      AGENT_BROWSER_PROFILE: join(dir,'chrome'),
+      AGENT_BROWSER_EXECUTABLE_PATH: browser,
+    });
+  }
+
+  // 入力文はコマンドラインに置かない。デーモンがパイプを継いでも exit で回収する。
+  private async batch(signal: AbortSignal, ...commands: string[][]) {
+    signal.throwIfAborted();
+    this.started = true;
+    return new Promise<Result[]>((resolve, reject) => {
+      const child = spawn(this.exe, ['--json','batch','--json','--bail'], {
+        env: this.env, windowsHide: true, signal, timeout: 25000,
+      });
+      let output = '';
+      const fail = () => reject(new Error('computer.browser'));
+      child.stdin.on('error', fail);
+      child.stdin.end(JSON.stringify(commands));
+      child.stderr.resume();
+      child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
+      child.on('error', fail).on('exit', () => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        try {
+          const replies: Reply[] = JSON.parse(output);
+          if (replies.length !== commands.length || !replies.every(r => r.success)) return fail();
+          resolve(replies.map(r => r.result));
+        } catch { fail(); }
+      });
+    });
+  }
+
+  async close() {
+    if (!this.started) return;
+    this.last = undefined;
+    await this.batch(AbortSignal.timeout(4000), ['close']).catch(() => {});
+    this.started = false;
+  }
+
+  async open(url: string, signal: AbortSignal) {
+    const u = new URL(url);
+    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('computer.url');
+    this.last = undefined;
+    await this.batch(signal, ['open',u.href]);
+    return this.snapshot(signal);
+  }
+
+  async snapshot(signal: AbortSignal) {
+    const [location, data] = await this.batch(signal, ['get','url'], ['snapshot','-i']);
+    if (!location.url || !data.snapshot && !data.refs) throw new Error('computer.browser');
+    return this.last = { url: location.url, items: elements(data) };
+  }
+
+  async act(n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string) {
+    const previous = this.last;
+    const item = previous?.items.find(i => i.n === n);
+    if (!item || (text !== undefined && !item.fillable)) throw new Error('computer.number');
+    // 描画し直しで番号が別の要素に割り当てられた場合は押さない。
+    const current = await this.snapshot(signal);
+    const check = current.items.find(i => i.n === n);
+    if (current.url !== previous?.url || check?.role !== item.role || check.name !== item.name) {
+      throw new Error('computer.stale');
+    }
+    const ref = '@e' + n;
+    const [box] = await this.batch(signal, ['get','box',ref]);
+    mark({ ...item, rect: { x: box.x, y: box.y, w: box.width, h: box.height } });
+    this.last = undefined;
+    await this.batch(signal, text === undefined ? ['click',ref] : ['fill',ref,text]);
+    return this.snapshot(signal);
+  }
+
+  async press(key: string, signal: AbortSignal) {
+    await this.batch(signal, ['press',key]);
+    return this.snapshot(signal);
+  }
+
+  async stream(signal: AbortSignal) {
+    const [status] = await this.batch(signal, ['stream','status']);
+    if (!status.port) throw new Error('computer.preview');
+    return status.port;
+  }
+}
