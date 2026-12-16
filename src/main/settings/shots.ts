@@ -5,7 +5,9 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 
-type Shot = { name: string; page: 'onboarding' | 'settings'; query: Record<string, string>; wait?: number; width?: number; height?: number };
+/** js：撮る前にページで走らせる（下まで送るなど。人の入力は使わない） */
+type Shot = { name: string; page: 'onboarding' | 'settings'; query: Record<string, string>; wait?: number; width?: number; height?: number; js?: string };
+const BOTTOM = (id: string) => `(() => { const e = document.getElementById(${JSON.stringify(id)}); if (e) e.scrollTop = e.scrollHeight; })()`;
 
 const ONBOARDING: Shot[] = [
   { name: 'ob-01-hello', page: 'onboarding', query: {}, wait: 4500 },
@@ -18,7 +20,7 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-08-agent-routed', page: 'onboarding', query: { state: 'agent-routed' } },
   { name: 'ob-09-char', page: 'onboarding', query: { state: 'char' } },
   { name: 'ob-10-trust', page: 'onboarding', query: { state: 'trust' } },
-  { name: 'ob-11-trust-mac', page: 'onboarding', query: { state: 'trust', os: 'mac' } },
+  { name: 'ob-11-trust-mac', page: 'onboarding', query: { state: 'trust', os: 'mac' }, js: BOTTOM('body') },
   { name: 'ob-12-done', page: 'onboarding', query: { state: 'done' } },
   { name: 'ob-13-again', page: 'onboarding', query: { state: 'again' } },
   { name: 'ob-14-narrow', page: 'onboarding', query: { state: 'agent-routed' }, width: 720, height: 600 },
@@ -54,6 +56,7 @@ export async function runShots(dir: string): Promise<void> {
     try {
       await loadPage(win, s.page, s.query);
       await sleep(s.wait ?? 2500);
+      if (s.js) { await win.webContents.executeJavaScript(s.js); await sleep(400); }
       const img = await win.webContents.capturePage();
       writeFileSync(join(dir, `${s.name}.png`), img.toPNG());
       log.push(`${s.name}: ${img.getSize().width}x${img.getSize().height}${errors.length ? ` errors=${JSON.stringify(errors)}` : ''}`);

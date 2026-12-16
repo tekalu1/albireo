@@ -668,7 +668,7 @@ function preset(v) {
   connectFirst(); S.seen = new Set(ORDER);
   if (main === "char") { go("char", { instant: true }); renderChar(); renderAgents(); requestAnimationFrame(() => voiceSeg.pick(S.voice, true)); sayNow(t("ob.say.char")); startDl(); return; }
   if (main === "trust") {
-    if (P.get("os") === "mac") S.os = "mac";
+    if (P.get("os") === "mac") { S.os = "mac"; S.mac = { acc: "ok", scr: "no" }; }   // 写し用：1 つ許可済み・1 つ未許可
     go("trust", { instant: true }); renderChar(); renderAgents(); startDl(); renderTrust();
     sayNow(t("ob.say.trust"));
   }
