@@ -4,11 +4,16 @@
            spr-<kind> ばねの長さ（秒）と spr-<kind>-b はね返り / sh-* 影 / art-* キャラクターの色（"r g b"）
   土台は 既存のデザイントークンの tokens.ts。差し色は名前の二重星から：人の物＝サファイア、AI の物＝トパーズ。
 */
-@import url("https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=Instrument+Serif:ital@0;1&family=Noto+Sans+JP:wght@400;500;700&family=Noto+Serif+JP:wght@400&display=swap");
+/* 字はすべて同梱（@fontsource・OFL-1.1）。外から読まない（CSP の default-src 'self' のまま）。 */
+@import "@fontsource-variable/inter/wght.css";
+@import "@fontsource/instrument-serif/400.css";
+@import "@fontsource/instrument-serif/400-italic.css";
+@import "@fontsource-variable/noto-sans-jp/wght.css";
+@import "@fontsource-variable/noto-serif-jp/wght.css";
 :root {
-  --font:"Inter Variable", "Inter", "Noto Sans JP", system-ui, sans-serif;
-  --font-display: "Instrument Serif", "Noto Serif JP", serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans JP", monospace;
+  --font:"Inter Variable", "Noto Sans JP Variable", system-ui, sans-serif;
+  --font-display: "Instrument Serif", "Noto Serif JP Variable", serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans JP Variable", monospace;
 
   --sp-0: 2px; --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px;
   --sp-5: 24px; --sp-6: 32px; --sp-7: 48px; --sp-8: 64px; --sp-9: 96px;
