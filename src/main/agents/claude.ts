@@ -7,7 +7,7 @@ import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { findClaude } from './claude-path';
-import { AgentError, conversation, modelId, type Turn } from './turn';
+import { AgentError, checkBilling, conversation, modelId, type Turn } from './turn';
 
 type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
 
@@ -186,6 +186,7 @@ export async function runClaude(turn: Turn): Promise<void> {
         turn.signal.throwIfAborted();
         if (message.type === 'system' && message.subtype === 'api_retry') {
           // SDK 内の待機と振り分け側の再試行を重ねない。
+          if (message.error_status != null) checkBilling(turn.profile, message.error_status);
           if (message.error_status === 429) throw new AgentError('limit');
           if (message.error_status === null || message.error_status >= 500) throw new AgentError('net');
         }
@@ -203,6 +204,11 @@ export async function runClaude(turn: Turn): Promise<void> {
           }
         }
         if (message.type === 'assistant' && message.error) {
+          // Fireworks の 412 は SDK では unknown で、HTTP 番号はエラー本文にだけ残る。
+          const details = JSON.stringify(message.message?.content ?? '');
+          const status = details.match(/\b(?:API Error:\s*|HTTP\s+)?(402|403|412)\b/i)?.[1];
+          if (status) checkBilling(turn.profile, Number(status));
+          if (message.error === 'billing_error') checkBilling(turn.profile, 402);
           if (message.error === 'authentication_failed') throw new AgentError('key');
           if (message.error === 'rate_limit' || message.error === 'billing_error') throw new AgentError('limit');
           if (message.error === 'model_not_found' || message.error === 'invalid_request') throw new AgentError('model');

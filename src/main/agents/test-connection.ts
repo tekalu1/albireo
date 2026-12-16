@@ -1,6 +1,6 @@
 import { probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
 import { connect, noteFailure, readUsage, retry } from './connections';
-import { AgentError } from './turn';
+import { AgentError, checkBilling } from './turn';
 import { findClaude, usesClaude } from './claude-path';
 
 type TestResult = AgentInvoke['agent:test']['res'];
@@ -44,6 +44,7 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
       };
       const check = (status: number, stage: 'key' | 'model') => {
         if (status >= 200 && status < 300) return;
+        checkBilling(profile, status);
         if (status === 401 || (status === 403 && stage === 'key')) throw new AgentError('key');
         if ([402, 429].includes(status)) throw new AgentError('limit');
         if (stage === 'model' && [400, 403, 404, 422].includes(status)) throw new AgentError('model');
@@ -66,6 +67,7 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
   } catch (error) {
     const issue = error instanceof AgentError ? error : new AgentError('net');
     noteFailure(agent, issue);
+    if (issue.reason === 'billing') return { ok: false, error: 'billing', message: issue.message };
     const reason = issue.reason === 'key' || issue.reason === 'noKey' ? 'key' :
       issue.reason === 'model' || issue.reason === 'limit' ? 'model' : 'net';
     return { ok: false, error: reason, message: 'agent.error.' + reason };

@@ -8,7 +8,7 @@
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
 import { addIcons, PROV, CONNS, modelOf as connModel, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, prefs, wirePrefs, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
-import { defaultFireworks, fireworksDisplay } from "@shared/agent";
+import { defaultFireworks, fireworksDisplay, fireworksIssue } from "@shared/agent";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -191,6 +191,11 @@ function keyUses(id) {
   return out.join('<span aria-hidden="true">·</span>');
 }
 const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net" };
+function connectionStatus(k, extra = "") {
+  if (k.st !== "failed" || !k.accountIssue) return stl(k, extra);
+  const tail = k.tail ? `<span class="tl">${sep}${mask(k.tail)}</span>` : "";
+  return `<span class="st-stl">${stat("danger", t("st.err." + k.accountIssue))}${tail}${extra}</span>`;
+}
 function keyRow(id) {
   const k = S.keys[id], open = S.keyForm === id, err = S.keyErr?.c === id ? S.keyErr.error : null;
   const acts = open ? ""
@@ -203,7 +208,7 @@ function keyRow(id) {
   const uses = keyUses(id);
   return `<div class="st-key" data-key="${id}">${mark(id)}
     <div class="hd"><span class="lb"><span>${esc(connName(id))}</span>${id === "fw" ? `<span class="st-tag">${esc(t("st.tag.default"))}</span>` : ""}</span></div>
-    <div class="ln2">${stl(k)}</div>
+    <div class="ln2">${connectionStatus(k)}</div>
     ${uses || acts ? `<div class="ft"><span class="uses">${uses}</span><span class="acts">${acts}</span></div>` : ""}${form}</div>`;
 }
 function vConn() {
@@ -261,7 +266,7 @@ function candRow(c, i, tag, n, kst) {
     <button class="st-grip" type="button" data-press aria-label="${esc(f("st.c.grip", { n: i + 1, name: who }))}" data-kbd="st.kbd.reorder" data-tip data-tip-side="left">${ic("grip", "sm")}</button>
     ${mark(c.c, tag === "use" ? "is-use" : "")}
     <span class="bd"><span class="l1"><span class="nm">${esc(who)}</span>${TAG ? stat(TAG[0], t(TAG[1])) : ""}</span>
-      <span class="l2">${esc(modelOf(c.c))}</span>${note ? `<span class="st-sub">${esc(note)}</span>` : ""}<span class="l3">${stl(k, open)}</span>${l4}</span>
+      <span class="l2">${esc(modelOf(c.c))}</span>${note ? `<span class="st-sub">${esc(note)}</span>` : ""}<span class="l3">${connectionStatus(k, open)}</span>${l4}</span>
     ${ibtn("close", f("st.c.remove", { name: who }), `data-act="rm" data-i="${i}"${n <= 1 ? ' aria-disabled="true"' : ""}`, "left")}</li>`;
 }
 // PC 操作の段：固定の 1 行（鍵の印）。並べ替え・足す・外すは無い
@@ -269,7 +274,7 @@ function pcBody() {
   return `<div class="st-fits"><span class="k">${esc(t("st.fits"))}</span><span class="st-chip">${esc(t("st.fit.pc"))}</span></div>
     <ol class="st-cands"><li class="st-cand is-fixed">${ic("lock", "sm")}${mark("fw", "is-use")}
       <span class="bd"><span class="l1"><span class="nm">${esc(t("pt.tier.pc"))} · ${esc(connName("fw"))}</span></span>
-        <span class="l2">${esc(fw().modelName)}</span><span class="l3">${stl(S.keys.fw)}</span></span></li></ol>
+        <span class="l2">${esc(fw().modelName)}</span><span class="l3">${connectionStatus(S.keys.fw)}</span></span></li></ol>
     <p class="st-sub st-lock">${ic("lock", "sm")}<span>${esc(t("pt.tier.pc.lock"))}</span></p>`;
 }
 const isDup = () => S.tiers[S.tier].some((c) => c.a === S.add.a && c.c === S.add.c);
@@ -575,7 +580,7 @@ async function saveKey(id, inp) {
     ui.sfx("off"); say(f(ERR[r.error], { model: PROV[id].test || PROV[id].model, prov: connName(id) }));
     return;
   }
-  Object.assign(k, { st: "ok", tail: r.tail, ms: r.ms });
+  Object.assign(k, { st: "ok", tail: r.tail, ms: r.ms, accountIssue: null });
   S.keyForm = null; S.keyErr = null;
   cheer(keyChanged(id, '[data-act="edit"]'), true);
   say(t("pt.ok"));
@@ -587,10 +592,14 @@ async function testKey(id, quiet = false) {
   let r;
   if (SHOT) { await wait("--dur-beat"); r = S.failOn === id ? { ok: false, error: "key" } : { ok: true, ms: k.ms || 470 }; }
   else r = await api.invoke("secrets:test", { name: PROV[id].secret, model: PROV[id].test || undefined }).catch(() => ({ ok: false, error: "net" }));
-  const was = k.st;
-  k.st = r.ok ? "ok" : r.error === "net" && quiet ? was : "failed";
+  // secrets:test は鍵とモデルを順に試し、Nexus も使えなかった場合だけ最後の HTTP 番号を返す。
+  const issue = fireworksIssue(PROV[id].secret, Number(r.detail?.match(/HTTP (\d+)$/)?.[1]));
+  if (quiet && r.error === "net" && !issue) return;
+  const was = k.st, oldIssue = k.accountIssue;
+  k.accountIssue = issue;
+  k.st = r.ok ? "ok" : "failed";
   if (r.ok) k.ms = r.ms ?? k.ms;
-  if (quiet && was === k.st) { if (r.ok && S.view === "conn") rerenderKey(id); return; }
+  if (quiet && was === k.st && oldIssue === issue) { if (r.ok && S.view === "conn" && !S.keyForm) rerenderKey(id); return; }
   const row = keyChanged(id, r.ok ? '[data-act="edit"]' : '[data-act="test"]');
   if (!quiet) cheer(row, r.ok);
 }
@@ -1063,6 +1072,12 @@ async function boot() {
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
   CONNS.filter((c) => S.keys[c].st === "ok").forEach((c) => testKey(c, true));
   readUsage();
+  api.on("agent:fireworksIssue", (issue) => {
+    const k = S.keys.fw;
+    if (k.st === "unset" || k.st === "testing" || (!issue && !k.accountIssue)) return;
+    Object.assign(k, { st: issue ? "failed" : "ok", accountIssue: issue, ms: null });
+    if (S.keyForm !== "fw" && !S.addOpen) keyChanged("fw");
+  });
   api.on("secrets:changed", (list) => {
     readSecrets(list); readUsage();
     if (S.view === "secret" && !S.secForm && !S.delArm) render("secret");

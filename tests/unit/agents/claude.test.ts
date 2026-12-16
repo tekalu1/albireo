@@ -39,6 +39,18 @@ function session(events: unknown[], start = query) {
 
 const success = { type: 'result', subtype: 'success', result: 'Hello!' };
 
+it.each([
+  [{ type: 'assistant', error: 'unknown', message: { content: [{ type: 'text', text: 'API Error: 412 Account is suspended' }] } }, 'billing'],
+  [{ type: 'assistant', error: 'billing_error' }, 'payment'],
+  [{ type: 'system', subtype: 'api_retry', error_status: 403 }, 'plan'],
+] as const)('Fireworks の拒否を %s から取り出し、本文に流さない', async (message, issue) => {
+  const req = turn();
+  const close = session([message, success]);
+  await expect(runClaude(req)).rejects.toMatchObject({ reason: 'billing', message: 'agent.error.' + issue });
+  expect(req.delta).not.toHaveBeenCalled();
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
   const req = turn();
   const close = session([{ type: 'system', subtype: 'api_retry', error_status: 503 }, success]);

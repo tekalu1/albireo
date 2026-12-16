@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { DEFAULT_AGENT, type AgentProfile, type ChatMessage } from '@shared/agent';
+import { DEFAULT_AGENT, fireworksIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
 
 export type Part = Exclude<ToolResult, string>['parts'][number];
@@ -48,9 +48,15 @@ export function toolParts(result: unknown): Part[] {
 }
 
 export class AgentError extends Error {
-  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'net' | 'limit' | 'tool' | 'history' | 'image' | 'notInstalled') {
-    super('agent.error.' + reason);
+  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'net' | 'limit' | 'tool' | 'history' | 'image' | 'notInstalled' | 'billing',
+    readonly accountIssue?: FireworksIssue) {
+    super('agent.error.' + (accountIssue ?? reason));
   }
+}
+
+export function checkBilling(profile: AgentProfile, status: number) {
+  const issue = fireworksIssue(profile.secretRef, status);
+  if (issue) throw new AgentError('billing', issue);
 }
 
 // プロセスの全文（ヘッダーや鍵を含む場合がある）は返さない。

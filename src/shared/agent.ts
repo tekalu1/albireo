@@ -33,6 +33,15 @@ export const DEFAULT_AGENT: AgentProfile = {
 
 export const NEXUS_MODEL = 'accounts/fireworks/routers/nexus';
 
+/** 403 は別のモデルなら使える可能性がある。401（鍵）や 429（一時的な制限）とは区別する。 */
+export function fireworksIssue(ref: string | undefined, status: number) {
+  if (ref !== DEFAULT_AGENT.secretRef) return;
+  if (status === 412) return 'billing';
+  if (status === 402) return 'payment';
+  if (status === 403) return 'plan';
+}
+export type FireworksIssue = NonNullable<ReturnType<typeof fireworksIssue>>;
+
 export function defaultFireworks(agents: AgentProfile[]) {
   return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
 }
@@ -98,9 +107,11 @@ export type AgentInvoke = {
   'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
   /** 接続を試す（オンボーディングと設定の「試す」） */
-  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' } };
+  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' } };
 };
 
 export type AgentEvents = {
   'agent:stream': AgentStreamEvent;
+  /** 別の候補で応答できたときも、開いている設定の状態を更新する。 */
+  'agent:fireworksIssue': FireworksIssue | null;
 };

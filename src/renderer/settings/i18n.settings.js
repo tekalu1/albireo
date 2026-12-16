@@ -57,6 +57,9 @@ window.Albireo.i18n.add({
     "st.dev.def": "既定の機器",
     "st.dev.n": "機器 {n}",
     "st.err.key": "キーが違います",
+    "st.err.billing": "利用停止中 · Billing で上限と支払いを確認",
+    "st.err.payment": "プラン停止中 · Billing で支払いを確認",
+    "st.err.plan": "プラン対象外のモデル · Billing を確認",
     "st.err.model": "このキーでは {model} を使えません",
     "st.err.net": "{prov} につながりません",
 
@@ -181,6 +184,9 @@ window.Albireo.i18n.add({
     "st.dev.def": "Default device",
     "st.dev.n": "Device {n}",
     "st.err.key": "This key is not valid",
+    "st.err.billing": "Suspended · Check limits and payments in Billing",
+    "st.err.payment": "Inactive plan · Check payments in Billing",
+    "st.err.plan": "Model outside plan · Check Billing",
     "st.err.model": "This key can't use {model}",
     "st.err.net": "Can't reach {prov}",
 

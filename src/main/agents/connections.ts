@@ -108,7 +108,7 @@ async function discoverModel(profile: AgentProfile, key: string, signal: AbortSi
 
 type UsageWindow = { percent: number; until: number; keyId?: string };
 const usage = new Map<string, Map<string, UsageWindow>>();
-const failed = new Map<string, { until: number; error: AgentError }>();
+const failed = new Map<string, { until: number; error: AgentError; keyId?: string }>();
 
 function refForUrl(baseUrl: string): string | undefined {
   const origin = new URL(baseUrl).origin;
@@ -194,17 +194,21 @@ export function availability(profile: AgentProfile, now = Date.now()): Availabil
   windows?.forEach(({ until, percent: value }) => {
     if (until > now) percent = Math.max(percent, value);
   });
-  return { usage: percent, failed: (failed.get(profile.id)?.until ?? 0) > now };
+  return { usage: percent, failed: !!recentFailure(profile, now) };
 }
 
-export function recentFailure(profile: AgentProfile): AgentError | undefined {
-  return availability(profile).failed ? failed.get(profile.id)?.error : undefined;
+export function recentFailure(profile: AgentProfile, now = Date.now()): AgentError | undefined {
+  const last = failed.get(profile.id);
+  if (!last) return;
+  if (last.until > now && (!last.keyId || last.keyId === keyId(getSecret(account(profile)) ?? ''))) return last.error;
+  failed.delete(profile.id);
 }
 
 export function noteFailure(profile: AgentProfile, error: AgentError) {
   if (error.reason === 'limit') noteUsage(profile, 'limit', 100);
-  if (['net', 'model', 'key'].includes(error.reason)) {
-    failed.set(profile.id, { until: Date.now() + 30_000, error });
+  if (['net', 'model', 'key', 'billing'].includes(error.reason)) {
+    const id = error.accountIssue ? keyId(getSecret(account(profile)) ?? '') : undefined;
+    failed.set(profile.id, { until: Date.now() + 30_000, error, keyId: id });
   }
 }
 

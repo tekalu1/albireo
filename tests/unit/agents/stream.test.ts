@@ -8,6 +8,7 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
+import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const findClaude = vi.hoisted(() => vi.fn<() => string | undefined>());
@@ -134,6 +135,50 @@ it('鍵が無いときは通信せず辞書のキーを返す', async () => {
 
 const first = { ...DEFAULT_AGENT, id: 'first', kind: 'openai-compatible' as const };
 const next = { ...first, id: 'next', model: 'second', level: 2 as const };
+
+it.each([[412, 'billing'], [402, 'payment'], [403, 'plan']] as const)(
+  'Fireworks が %i を返しても次の候補の返事だけを流し、設定には %s を知らせる', async (status, issue) => {
+    const fallback = { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' };
+    vi.stubEnv('OPENAI_API_KEY', 'test-only');
+    handlers.get('agent:save')!([first, fallback]);
+    const mock = vi.fn().mockResolvedValueOnce(new Response('private details', { status }))
+      .mockResolvedValueOnce(stream({ content: 'OK' }));
+    vi.stubGlobal('fetch', mock);
+    sendTurn({ text: '確認', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'OK' }));
+    expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
+    expect(events[0]).toMatchObject({ agentId: 'next' });
+    expect(broadcast).toHaveBeenCalledWith('agent:fireworksIssue', issue);
+    expect(mock).toHaveBeenCalledTimes(2);
+  });
+
+it.each([[412, 'billing'], [402, 'payment'], [403, 'plan']] as const)(
+  'Fireworks の %i は全滅時にも直後の依頼にも原因だけを返し、鍵の交換で復帰する', async (status, issue) => {
+    const mock = vi.fn().mockResolvedValueOnce(new Response('private details', { status }))
+      .mockResolvedValueOnce(stream({ content: '復帰' }));
+    vi.stubGlobal('fetch', mock);
+    for (const text of ['確認', '再送']) {
+      events.length = 0;
+      sendTurn({ text, via: 'text' });
+      await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.' + issue }));
+      expect(JSON.stringify(events)).not.toContain('private details');
+    }
+    expect(mock).toHaveBeenCalledOnce();
+    vi.stubEnv('FIREWORKS_API_KEY', 'test-replaced');
+    sendTurn({ text: '再確認', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
+  });
+
+it('最初の Fireworks が停止中で、別の候補も通信に失敗したら Billing の案内を残す', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  handlers.get('agent:save')!([first, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 412 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.billing' }));
+  expect(mock).toHaveBeenCalledTimes(2);
+});
 
 it('接続に失敗したら次の候補に移り、直後の依頼でも失敗した候補を飛ばす', async () => {
   handlers.get('agent:save')!([first, next]);
@@ -386,14 +431,15 @@ it('未指定のまま送っても一覧を使い、汎用モデルを取得で�
 });
 
 it.each([
-  [401, 200, 'key'], [403, 200, 'key'], [200, 403, 'model'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
+  [401, 200, 'key'], [403, 200, 'plan'], [200, 403, 'plan'], [200, 404, 'model'], [200, 503, 'net'], [502, 200, 'net'],
+  [200, 412, 'billing'], [402, 200, 'payment'],
 ])('接続試験で HTTP %i → %i なら %s のみを返す', async (key, model, error) => {
   const fetchMock = vi.fn().mockResolvedValueOnce(new Response('test-only', { status: key }))
     .mockResolvedValueOnce(new Response('test-only', { status: model }))
     .mockResolvedValueOnce(new Response('test-only', { status: model }));
   vi.stubGlobal('fetch', fetchMock);
   expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toEqual({
-    ok: false, error, message: 'agent.error.' + error,
+    ok: false, error: ['plan', 'billing', 'payment'].includes(String(error)) ? 'billing' : error, message: 'agent.error.' + error,
   });
   expect(fetchMock).toHaveBeenCalledTimes(key !== 200 ? 1 : model === 403 ? 3 : 2);
   expect(loadSettings().agents[0].model).toBe(DEFAULT_AGENT.model);
@@ -418,11 +464,11 @@ it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデ�
   expect(JSON.parse(mock.mock.calls[3][1].body).model).toBe(NEXUS_MODEL);
 });
 
-it('手で選んだモデルの 403 はモデルエラーとして扱い、Nexus に替えない', async () => {
+it('手で選んだ Fireworks モデルの 403 はプランの制限を伝え、Nexus に替えない', async () => {
   handlers.get('agent:save')!([next]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(new Response(null, { status: 403 }));
   vi.stubGlobal('fetch', mock);
-  expect(await handlers.get('agent:test')!({ id: next.id })).toMatchObject({ ok: false, error: 'model' });
+  expect(await handlers.get('agent:test')!({ id: next.id })).toMatchObject({ ok: false, error: 'billing', message: 'agent.error.plan' });
   expect(mock).toHaveBeenCalledTimes(2);
   expect(loadSettings().agents[0].model).toBe(next.model);
 });

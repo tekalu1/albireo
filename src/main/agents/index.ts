@@ -66,7 +66,8 @@ async function select({ agents, routing, lang }: Settings, text: string, signal:
   const light = candidates(agents, 1, status, routing);
   if (!light.length) {
     const enabled = agents.filter(a => a.enabled);
-    const issue = enabled.map(recentFailure).find(Boolean);
+    const failures = enabled.map(a => recentFailure(a));
+    const issue = failures.find(e => e?.accountIssue) ?? failures.find(Boolean);
     if (issue) throw issue;
     throw new AgentError(enabled.some(a => (status.get(a.id)?.usage ?? 0) >= routing.skipAt) ? 'limit' : 'model');
   }
@@ -113,7 +114,6 @@ function scheduleClaude() {
 
 async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal) {
   const settings = loadSettings();
-  const { tools, guide } = selectTools(listTools(), req.text, req.attachments);
   let reply = '';
   let started = false;
   let committed = false;
@@ -167,6 +167,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 
   try {
     appendMessage('user', req.text, req.via, req.replaceLast);
+    const history = readHistory().slice(-40);
+    const previous = history.slice(0, -1).findLast(m => m.role === 'user');
+    const { tools, guide } = selectTools(listTools(), req.text, req.attachments, previous?.text);
     const { character, routing } = settings;
     const order = await select(settings, req.text, signal);
     signal.throwIfAborted();
@@ -176,7 +179,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       throw new AgentError('image');
     });
     const desktop = tools.filter(t => t.name.startsWith('computer_'));
-    let failure: AgentError | undefined;
+    let failure = settings.agents.filter(a => a.enabled).map(a => recentFailure(a)).find(e => e?.accountIssue);
     for (const agent of order) {
       signal.throwIfAborted();
       agentId = agent.id;
@@ -187,7 +190,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
           const offered = toolsFor(profile, tools, routing.skipAt, toolRunner(desktop, current));
           return {
             system: [instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
-            images, history: readHistory().slice(-40),
+            images, history,
             tools: offered, runTool: toolRunner(offered, current),
             delta(text) {
               committed = true;
@@ -200,6 +203,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             },
           };
         });
+        if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', null);
         failure = undefined;
         break;
       } catch (error) {
@@ -211,10 +215,11 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
           order.push({ ...agent, kind: 'openai-compatible' });
           continue;
         }
-        if (!committed || issue.reason === 'limit') noteFailure(agent, issue);
+        if (issue.accountIssue) broadcast('agent:fireworksIssue', issue.accountIssue);
+        if (!committed || issue.reason === 'limit' || issue.accountIssue) noteFailure(agent, issue);
         // 操作の二重実行や、別の返事を途中から継ぎ足すことを防ぐ。
         if (committed) throw issue;
-        if (!failure || issue.reason !== 'noKey') failure = issue;
+        if (!failure || (!failure.accountIssue && issue.reason !== 'noKey')) failure = issue;
       }
     }
     if (failure) throw failure;

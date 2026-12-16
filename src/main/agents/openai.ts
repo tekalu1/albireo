@@ -1,7 +1,7 @@
 import { DEFAULT_AGENT } from '@shared/agent';
 import { pcModel } from '@shared/computer';
 import { readUsage } from './connections';
-import { AgentError, modelId, type Turn } from './turn';
+import { AgentError, checkBilling, modelId, type Turn } from './turn';
 
 interface ToolCall {
   id: string;
@@ -70,6 +70,7 @@ async function complete(turn: Turn, messages: unknown[], model = turn.profile.mo
   readUsage(profile, response.headers);
   if (!response.ok) {
     await response.body?.cancel();
+    checkBilling(profile, response.status);
     if (response.status === 401) throw new AgentError('key');
     if (response.status === 429 || response.status === 402) throw new AgentError('limit');
     throw new AgentError(response.status >= 500 ? 'net' : 'model');
