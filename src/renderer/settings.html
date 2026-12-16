@@ -5,8 +5,24 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: file:; connect-src 'self' ws: http://localhost:*">
 <title>Albireo</title>
 </head>
-<body>
-<div id="root"></div>
-<script type="module" src="./settings/entry.tsx"></script>
+<body data-look="gold">
+<!-- 設定（S-05）。持ち主：単位 F。モックの最終版（mockups/settings/ 12/17 3:39）の写し。開き方は案 A（角の星 → パネル → 設定のボタン） -->
+<aside class="st-sheet" id="sheet" role="dialog" aria-labelledby="st-title">
+  <header class="st-head">
+    <span class="st-back-slot" id="backSlot"><button class="ui-btn" id="back" type="button" data-icon="chev-l" data-i18n-label="st.back" data-tip data-tip-side="bottom" tabindex="-1"></button></span>
+    <h2 class="st-title" id="st-title"></h2>
+    <button class="ui-btn" id="close" type="button" data-icon="close" data-i18n-label="btn.close" data-kbd="st.kbd.esc" data-tip data-tip-side="left"></button>
+  </header>
+  <div class="st-views" id="views">
+    <section class="st-view" data-view="root"></section>
+    <section class="st-view" data-view="call" hidden></section>
+    <section class="st-view" data-view="conn" hidden></section>
+    <section class="st-view" data-view="perm" hidden></section>
+    <section class="st-view" data-view="secret" hidden></section>
+    <section class="st-view" data-view="char" hidden></section>
+  </div>
+</aside>
+<p class="sr" id="live" aria-live="polite"></p>
+<script type="module" src="./settings/entry.ts"></script>
 </body>
 </html>

@@ -1,0 +1,193 @@
+/*
+  設定の窓（S-05）。右下の星（案 A）→ パネル → 設定のボタンで、パネルの左に開く透明な窓。窓の中の板（シート）が画面。
+  値は tokens.css・common/tokens.parts.css・tokens.settings.css の変数だけを使う（lint-ui.py）。
+  共通の部品（印・状態の行・選ぶボタン・使用率の棒・色の丸など）は common/parts.css。
+  動きは CSS に書かない。settings.js（motion.dev）が --h（ホバー）--p（押す）--f（焦点）--hl（光らせる）と transform を動かす。
+*/
+
+/* ============ 板（シート） ============ */
+.st-sheet {
+  position: fixed; inset: var(--sp-5);
+  display: grid; grid-template-rows: var(--sz-set-head) minmax(0, 1fr);
+  border-radius: var(--r-win); background: var(--c-panel); box-shadow: var(--sh-win); overflow: hidden;
+  transform-origin: 100% 100%;   /* 右下のパネル（設定のボタン）の方から開く */
+}
+html, body { height: 100%; margin: 0; background: transparent; overflow: hidden; color: var(--c-ink); }
+
+.st-head { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1); padding: 0 var(--sp-1); }
+.st-back-slot { width: 0; height: var(--sz-btn); display: grid; place-items: center; }
+.st-back-slot > .ui-btn { grid-area: 1 / 1; }
+.st-title {
+  margin: 0; padding-left: var(--sp-2); font-size: var(--fs-5); font-weight: var(--fw-medium); line-height: var(--lh-tight);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; user-select: none;
+}
+
+.st-views { position: relative; overflow: hidden; }
+.st-view {
+  position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+  display: flex; flex-direction: column; gap: var(--sp-5);
+  padding: var(--sp-1) var(--sp-3) var(--sp-6); background: var(--c-panel);
+}
+
+/* ============ 節・まとまり ============ */
+.st-sec { display: grid; gap: var(--sp-2); }
+.st-cap { margin: 0; padding: 0 var(--sp-4); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
+.st-group { display: grid; gap: var(--sp-0); padding: var(--sp-1); border-radius: var(--r-lg); background: var(--c-set-group); }
+.st-sub { margin: 0; padding: var(--sp-2) var(--sp-3) 0; font-size: var(--fs-2); color: var(--c-ink-3); }
+
+/* 最初の画面の行（押すと節へ進む） */
+.st-row {
+  --h: 0; --p: 0; --f: 0; --hl: 0;
+  width: 100%; text-align: left; outline: none; color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f), var(--hl)) * 100%), transparent));
+  box-shadow: 0 0 0 calc(max(var(--f), var(--hl)) * var(--sz-ring)) var(--c-focus);
+}
+.st-row .tx { display: grid; min-width: 0; }
+.st-row .lb, .st-row .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-row .sub { display: flex; align-items: center; gap: var(--sp-1); }
+.st-row .sub .ico { color: inherit; width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.st-row .sub[data-s="warn"] { color: var(--c-warn); }
+.st-row .sub[data-s="danger"] { color: var(--c-danger); }
+.st-row > .ico:last-child { color: var(--c-ink-4); }
+
+/* 1 行の設定（名前｜操作） */
+.st-item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-3); align-items: center;
+  min-height: calc(var(--sz-btn-sm) + var(--sp-3) * 2); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); border-radius: var(--r-md);
+}
+.st-item > .lb { font-size: var(--fs-4); min-width: 0; }
+.st-item .ctl { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); min-width: 0; }
+.st-item .tx { display: grid; min-width: 0; }
+.st-item .tx .sub { font-size: var(--fs-2); color: var(--c-ink-3); }
+.st-item.st-wide { grid-template-columns: minmax(0, 1fr); }
+.mono { font-family: var(--font-mono); font-size: var(--fs-3); overflow-wrap: anywhere; }
+.st-item .mic-meter { color: var(--c-human); }
+
+/* 常に全許可（1 行だけ） */
+.st-all { display: flex; align-items: center; gap: var(--sp-3); margin: 0; padding: var(--sp-3) var(--sp-4); font-size: var(--fs-4); }
+.st-all .ico { color: var(--c-ink-3); }
+
+/* 選ぶ行（ラジオ。選んだものに印） */
+.st-choice {
+  --h: 0; --p: 0; --f: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--sz-icon); gap: var(--sp-3); align-items: center;
+  width: 100%; min-height: calc(var(--sz-btn-sm) + var(--sp-3) * 2); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4);
+  border-radius: var(--r-md); text-align: left; outline: none;
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f)) * 100%), transparent));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.st-choice .tx { display: grid; min-width: 0; }
+.st-choice .lb { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-4); }
+.st-choice .sub { font-size: var(--fs-2); color: var(--c-ink-3); }
+.st-choice .ck { display: grid; place-items: center; color: var(--c-ink); }
+.st-choice[aria-checked="false"] .ck { opacity: 0; }
+.st-choice[aria-disabled="true"] { opacity: .38; cursor: default; }
+
+/* API キーの行 */
+.st-key {
+  --hl: 0; display: grid; grid-template-columns: var(--sz-set-mk) minmax(0, 1fr); column-gap: var(--sp-3); row-gap: var(--sp-1);
+  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-hover) calc(var(--hl) * 100%), transparent);
+  box-shadow: 0 0 0 calc(var(--hl) * var(--sz-ring)) var(--c-focus);
+}
+.st-key > .st-mk { grid-row: 1 / span 2; align-self: center; }
+.st-key > :not(.st-mk) { grid-column: 2; }
+.st-key .hd { display: flex; align-items: center; min-width: 0; }
+.st-key .lb { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-4); font-weight: var(--fw-medium); }
+.st-key .lb > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-key .ft { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-0) var(--sp-2); min-height: var(--sz-btn-sm); }
+.st-key .ft .uses { flex-wrap: nowrap; white-space: nowrap; }
+.st-key .acts { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex: none; }
+.st-key .uses { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); flex-wrap: wrap; font-size: var(--fs-2); color: var(--c-ink-3); }
+.st-key .st-form { padding-top: var(--sp-2); }
+.st-key .st-form .acts .st-link { margin-right: auto; }
+
+/* その場で開く入力 */
+.st-form { display: grid; gap: var(--sp-2); overflow: hidden; }
+.st-form .acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
+.st-form .acts .st-stat { margin-right: auto; }
+.st-form .ui-field { width: 100%; }
+.st-group > .st-form { padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-4); }
+.ui-field.mono { font-family: var(--font-mono); font-size: var(--fs-3); }
+.ui-field.st-area { height: var(--sz-set-area); padding: var(--sp-2) var(--sp-3); resize: none; line-height: var(--lh-snug); font-size: var(--fs-3); }
+.st-fld { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--sp-3); min-height: var(--sz-btn); }
+.st-fld > :last-child { justify-self: end; min-width: 0; }
+.st-fld > .mono { overflow-wrap: anywhere; text-align: right; font-size: var(--fs-1); color: var(--c-ink-2); }
+.st-fld .k { font-size: var(--fs-3); color: var(--c-ink-2); }
+
+/* 足す行 */
+.st-add {
+  --h: 0; --p: 0; --f: 0;
+  display: flex; align-items: center; gap: var(--sp-2); width: 100%; min-height: var(--sz-btn-lg); padding: 0 var(--sp-4);
+  border-radius: var(--r-md); outline: none; text-align: left; font-size: var(--fs-3); font-weight: var(--fw-medium);
+  color: color-mix(in srgb, var(--c-ink) calc(var(--h) * 100%), var(--c-ink-2));
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f)) * 100%), transparent));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.st-add .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+/* 秘密情報の行（消すは 2 回押す） */
+.st-secrow { overflow: hidden; }
+.st-secrow .lb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-secrow .sub { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.st-secrow .sub > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-del { display: grid; justify-items: end; align-items: center; }
+.st-del > * { grid-area: 1 / 1; }
+
+/* ============ エージェント（振り分けの段・候補） ============ */
+.st-tierbar { padding: var(--sp-1) var(--sp-1) 0; }
+.ui-seg.st-tiers { display: flex; }
+.ui-seg.st-tiers button { flex: 1; justify-content: center; }
+.st-tierbody { display: grid; gap: var(--sp-1); }
+.st-tierbody > .st-form { padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-4); }
+.st-fits { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1); padding: var(--sp-2) var(--sp-3) 0; }
+.st-fits .k { font-size: var(--fs-2); color: var(--c-ink-3); margin-right: var(--sp-1); }
+.st-chip {
+  display: inline-flex; align-items: center; height: var(--sz-chip); padding: 0 var(--sp-2); border-radius: var(--r-pill);
+  background: var(--c-btn); color: var(--c-ink-2); font-size: var(--fs-2); white-space: nowrap;
+}
+.st-cands { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-0); }
+.st-cand {
+  --hl: 0; position: relative;
+  display: grid; grid-template-columns: var(--sz-btn-sm) var(--sz-set-mk) minmax(0, 1fr) var(--sz-btn-sm); gap: var(--sp-2); align-items: center;
+  padding: var(--sp-2) var(--sp-1); border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--c-hover) calc(var(--hl) * 100%), var(--c-set-group));
+  box-shadow: 0 0 0 calc(var(--hl) * var(--sz-ring)) var(--c-focus);
+}
+.st-cand.is-lift { z-index: 2; background: var(--c-raised-2); box-shadow: var(--sh-pop); }
+.st-grip {
+  --h: 0; --p: 0; --f: 0;
+  display: grid; place-items: center; width: var(--sz-btn-sm); height: var(--sz-btn-sm); border-radius: var(--r-sm);
+  color: color-mix(in srgb, var(--c-ink-2) calc(max(var(--h), var(--p)) * 100%), var(--c-ink-4));
+  background: color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f)) * 100%), transparent);
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+  cursor: grab; touch-action: none; outline: none;
+}
+.st-cand.is-lift .st-grip { cursor: grabbing; }
+.st-cand > .st-mk { align-self: start; margin-left: calc(var(--sp-1) * -1); }
+.st-cand .bd { display: grid; gap: var(--sp-0); min-width: 0; }
+.st-cand .l1 { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.st-cand .nm { font-size: var(--fs-4); font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-cand .l2 { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-cand .l3 { display: flex; min-width: 0; }
+.st-cand .l4 { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); }
+/* PC 操作の段：固定の行（ロックの印。並べ替えと外すは無い） */
+.st-cand.is-fixed { grid-template-columns: var(--sz-btn-sm) var(--sz-set-mk) minmax(0, 1fr); }
+.st-cand.is-fixed > .ico { justify-self: center; width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-ink-3); }
+.st-sub.st-lock { display: flex; align-items: center; gap: var(--sp-1); padding-bottom: var(--sp-2); }
+.st-sub.st-lock .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+.st-cand .pct { font-variant-numeric: tabular-nums; }
+.st-cand .pct.is-over { color: var(--c-warn); }
+
+/* ============ 名前・声・見た目 ============ */
+/* 色の丸は共通の .st-looks（parts.css）。選んだ輪の内側はまとまりの地の色 */
+.st-look { --sw-gap: var(--c-set-group); }
+.st-name { display: grid; grid-template-columns: var(--sz-set-prev) minmax(0, 1fr); gap: var(--sp-3); align-items: center; padding: var(--sp-2); }
+.st-name .prev { position: relative; width: var(--sz-set-prev); height: var(--sz-set-prev); }
+.st-name .prev canvas { position: absolute; left: 50%; top: 50%; width: 180%; height: 180%; transform: translate(-50%, -50%); pointer-events: none; }
+.st-name .ui-field { width: 100%; }
+.st-persona { display: grid; gap: var(--sp-2); padding: var(--sp-2); }
+.st-persona .ui-seg { justify-self: start; }
+.st-play { display: flex; justify-content: flex-end; padding-top: var(--sp-2); }
+.kbd-row .kbd { margin-left: var(--sp-1); }

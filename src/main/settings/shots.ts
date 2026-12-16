@@ -26,8 +26,40 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-14-narrow', page: 'onboarding', query: { state: 'agent-routed' }, width: 720, height: 600 },
 ];
 
-/** 設定の画面の状態（設定の画面を移したら足す） */
-export const SETTINGS_SHOTS: Shot[] = [];
+/** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
+const VIEW_BOTTOM = (v: string) => `(() => { const e = document.querySelector('.st-view[data-view="${v}"]'); if (e) e.scrollTop = e.scrollHeight; })()`;
+const set = (name: string, state: string, extra: Partial<Shot> = {}): Shot => ({ name: `set-${name}`, page: 'settings', query: { state }, width: 480, height: 720, ...extra });
+// 本物の IPC で開き（分けた userData・キー無し）、名前を変えて保存まで届くかを確かめる（届かなければ NG）
+const SAVE_NAME = `(async () => {
+  const w = (ms) => new Promise((r) => setTimeout(r, ms));
+  document.querySelector('[data-go="char"]').click(); await w(900);
+  const i = document.querySelector('[data-name]'); i.value = 'Vega'; i.dispatchEvent(new Event('input', { bubbles: true })); await w(1200);
+  const s = await window.albireo.invoke('settings:get');
+  if (s.character.name !== 'Vega') throw new Error('name not saved: ' + s.character.name);
+  i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); await w(1200);
+})()`;
+export const SETTINGS_SHOTS: Shot[] = [
+  { name: 'set-00-real', page: 'settings', query: {}, width: 480, height: 720 },
+  { name: 'set-00-real-save', page: 'settings', query: {}, width: 480, height: 720, js: SAVE_NAME },
+  set('01-root', 'root'),
+  set('02-call', 'call'),
+  set('03-call-nogpu', 'call-nogpu'),
+  set('04-conn', 'conn'),
+  set('05-conn-unset', 'conn-unset'),
+  set('06-conn-failed', 'conn-failed'),
+  set('07-perm', 'perm'),
+  set('08-perm-mac', 'perm-mac'),
+  set('09-secret', 'secret'),
+  set('10-secret-add', 'secret-add'),
+  set('11-char', 'char'),
+  set('12-char-tier', 'char-tier'),
+  set('13-char-add', 'char-add'),
+  set('14-char-drag', 'char-drag'),
+  set('15-char-skip', 'char-skip'),
+  set('16-char-failed', 'char-failed'),
+  set('17-char-pc', 'char-pc'),
+  set('18-char-look', 'char-look', { js: VIEW_BOTTOM('char') }),
+];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

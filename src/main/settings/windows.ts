@@ -1,6 +1,7 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, screen } from 'electron';
 import { loadPage, secureWebPreferences } from '../windows/pages';
+import { getMainWindow } from '../windows/main-window';
 
 type Page = 'settings' | 'onboarding';
 const open = new Map<string, BrowserWindow>();
@@ -10,6 +11,18 @@ const SIZE: Record<Page, { width: number; height: number; minWidth: number; minH
   onboarding: { width: 960, height: 640, minWidth: 720, minHeight: 560 },
 };
 
+// 設定は案 A：パネル（メインの窓の右下。右から 32・下から 24、幅 380）の左に、隙間 12 で板を出す。
+// 窓は板（--sz-set-w 432）＋影の余白（--sp-5 24）×2。板の下端はパネルの下端にそろえる。
+const SHEET = { w: 432, pad: 24, gap: 12, panelRight: 32, panelW: 380, maxH: 720 };
+function sheetBounds(): { x: number; y: number; width: number; height: number } {
+  const main = getMainWindow();
+  const wa = (main && !main.isDestroyed() ? screen.getDisplayMatching(main.getBounds()) : screen.getPrimaryDisplay()).workArea;
+  const width = SHEET.w + SHEET.pad * 2;
+  const height = Math.min(SHEET.maxH, wa.height);
+  const sheetRight = wa.x + wa.width - SHEET.panelRight - SHEET.panelW - SHEET.gap;
+  return { x: Math.max(wa.x, sheetRight + SHEET.pad - width), y: wa.y + wa.height - height, width, height };
+}
+
 /** A の win:open からも呼ばれる（返り値は void のまま） */
 export function openPageWindow(page: Page, query: Record<string, string> = {}): void {
   ensurePageWindow(page, query);
@@ -18,7 +31,21 @@ export function openPageWindow(page: Page, query: Record<string, string> = {}): 
 export function ensurePageWindow(page: Page, query: Record<string, string> = {}): BrowserWindow {
   const had = open.get(page);
   if (had && !had.isDestroyed()) { had.show(); had.focus(); return had; }
-  const win = new BrowserWindow({
+  const win = new BrowserWindow(page === 'settings' ? {
+    ...sheetBounds(),
+    show: false,
+    title: 'Albireo',
+    frame: false,
+    transparent: true,
+    backgroundColor: '#00000000',
+    resizable: false,
+    maximizable: false,
+    minimizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    webPreferences: secureWebPreferences(),
+  } : {
     ...SIZE[page],
     show: false,
     title: 'Albireo',
@@ -26,6 +53,7 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
     autoHideMenuBar: true,
     webPreferences: secureWebPreferences(),
   });
+  if (page === 'settings') win.setAlwaysOnTop(true, 'floating');
   // 煙試験・画面写しのときは人の前面を奪わない
   win.once('ready-to-show', () => (process.env.ALBIREO_SHOT_DIR ? win.showInactive() : win.show()));
   void loadPage(win, page, query);

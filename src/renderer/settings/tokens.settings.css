@@ -1,0 +1,15 @@
+/*
+  設定の窓（S-05）だけで使う値。生の値（px・色）を書いてよいのは tokens*.css だけ（lint-ui.py）。
+  オンボーディングと共通の値は settings/common/tokens.parts.css、見た目の 3 色は settings/common/tokens.looks.css（1 回だけ）。
+*/
+:root {
+  --sz-set-w: 432px;     /* 設定の板の幅（パネルの左に出す。候補の状態の行が 1 行に収まる幅） */
+  --sz-set-head: 48px;   /* 板の頭の高さ */
+  --sz-set-area: 88px;   /* 性格の自由な欄の高さ（3 行） */
+  --sz-set-prev: 56px;   /* 名前の横の、キャラの小さな見本 */
+  --sz-set-char-s: 184px; /* 見た目の大きさ「小」のパネルのキャラ（中＝--sz-stage-sm） */
+  --sz-set-char-l: 296px; /* 見た目の大きさ「大」のパネルのキャラ */
+  --press-lift: 1.02;    /* 並べ替えで持ち上げた行の大きさ */
+}
+:root, [data-theme="dark"] { --c-set-group: var(--c-raised); }
+[data-theme="light"] { --c-set-group: var(--c-raised-2); }
