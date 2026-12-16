@@ -115,6 +115,42 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
       await reset();
     }
 
+    // --- ホバー・押したとき・フォーカス（ダーク）。入力は自前の窓の webContents にだけ送る ---
+    await js(`${M}.theme('dark')`);
+    const center = (sel: string) => js<{ x: number; y: number }>(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect();
+      return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    const move = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
+    const down = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    const up = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+    setMainMode('orb'); await reset();
+    let c = await center('[data-orb]');
+    move(c.x, c.y); await sleep(700);
+    await shot(shotsA, 'ix-orb-hover');
+    down(c.x, c.y); await sleep(300);
+    await shot(shotsA, 'ix-orb-press');
+    up(2, 2); move(2, 2); await sleep(400);
+    await js(`document.activeElement?.blur(); document.querySelector('[data-orb]').focus({ focusVisible: true })`); await sleep(400);
+    await shot(shotsA, 'ix-orb-focus');
+    setMainMode('panel'); await sleep(1400);
+    c = await center('[data-mic]');
+    move(c.x, c.y); await sleep(500);
+    await shot(shotsA, 'ix-panel-mic-hover');
+    c = await center('[data-char]');
+    move(c.x, c.y); await sleep(500);
+    await shot(shotsA, 'ix-panel-char-hover');
+    down(c.x, c.y); await sleep(300);
+    await shot(shotsA, 'ix-panel-char-press');
+    up(2, 2); move(2, 2); await sleep(400);
+    await js(`document.activeElement?.blur(); document.querySelector('[data-char]').focus({ focusVisible: true })`); await sleep(400);
+    await shot(shotsA, 'ix-panel-char-focus');
+    await js(`document.activeElement?.blur(); document.querySelector('[data-settings]').focus({ focusVisible: true })`); await sleep(400);
+    await shot(shotsA, 'ix-panel-settings-focus');
+    await js(`(() => { const i = document.querySelector('[data-inp]'); i.focus(); i.value = '会議室を'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(500);
+    await shot(shotsA, 'ix-panel-typing');
+    await js(`(() => { const i = document.querySelector('[data-inp]'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    setMainMode('orb'); await reset();
+
     // --- 文字を送って、スタブの返事が字幕に出る ---
     await js(`${M}.theme('dark'); document.body.style.background = ''`);
     setMainMode('panel');
