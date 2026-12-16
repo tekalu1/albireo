@@ -8,6 +8,7 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
+import { withPageText } from '../../../src/main/agents/browser-read';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -103,6 +104,24 @@ it('注釈の回に渡していない道具は実行せず、一覧をモデル�
     { type: 'tool', turnId, name: 'content_open', phase: 'end', summary },
   ]);
   expect(run).not.toHaveBeenCalled();
+});
+
+it('ブラウザーで見出しを聞いたらタイトルだけ、翻訳を頼まれたら同じページの本文も補う', async () => {
+  const signal = new AbortController().signal;
+  const snapshot = { url: 'https://site.test/', headings: [], elements: [] };
+  const original = JSON.stringify(snapshot);
+  const read = vi.fn(async () => ({ url: snapshot.url, title: 'Title', text: 'Paragraph' }));
+  expect(await withPageText('browser_open', original, '見出しの文字だけ答えて', signal, read))
+    .toBe(JSON.stringify({ ...snapshot, title: 'Title' }));
+  expect(read).toHaveBeenLastCalledWith(signal, false);
+  expect(await withPageText('browser_snapshot', original, '本文を訳して', signal, read))
+    .toBe(JSON.stringify({ ...snapshot, title: 'Title', text: 'Paragraph' }));
+  expect(read).toHaveBeenLastCalledWith(signal, true);
+  await withPageText('browser_open', original, 'ページを開いて', signal, read);
+  await withPageText('browser_snapshot', JSON.stringify({ ...snapshot, text: 'Already read' }), '本文を訳して', signal, read);
+  expect(read).toHaveBeenCalledTimes(2);
+  read.mockResolvedValueOnce({ url: 'https://other.test/', title: 'Other', text: 'Private' });
+  expect(await withPageText('browser_snapshot', original, 'Translate the paragraph', signal, read)).toBe(original);
 });
 
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {

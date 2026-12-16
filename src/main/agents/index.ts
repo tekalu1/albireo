@@ -12,6 +12,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { desktopInput, toolsFor } from './computer';
 import { selectTools } from './tool-selection';
+import { withPageText } from './browser-read';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
@@ -159,7 +160,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             if (!signal.aborted) setAppState({ state: 'operating', where });
           },
         });
-        return toolParts(result);
+        return toolParts(await withPageText(name, result, req.text, signal));
       } catch {
         signal.throwIfAborted();
         return toolParts('Tool failed');
