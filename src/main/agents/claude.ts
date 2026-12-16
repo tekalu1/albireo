@@ -183,8 +183,8 @@ export async function runClaude(turn: Turn): Promise<void> {
         turn.signal.throwIfAborted();
         if (message.type === 'rate_limit_event') {
           const info = message.rate_limit_info;
-          const percent = info.status === 'rejected' ? 100 : (info.utilization ?? 0) * 100;
-          noteUsage(turn.profile, info.rateLimitType ?? 'default', percent, info.resetsAt ? info.resetsAt * 1000 : undefined);
+          const percent = info.status === 'rejected' ? 100 : (info.utilization ?? NaN) * 100;
+          noteUsage(turn.profile, info.rateLimitType ?? 'default', percent, info.resetsAt ? info.resetsAt * 1000 : undefined, turn.key);
           if (info.status === 'rejected') throw new AgentError('limit');
         }
         if (message.type === 'stream_event' && !message.parent_tool_use_id) {

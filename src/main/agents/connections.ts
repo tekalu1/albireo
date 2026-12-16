@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
 import { getSecret } from '../store/secrets';
 import { AgentError, modelId } from './turn';
@@ -93,7 +94,7 @@ async function discoverModel(profile: AgentProfile, key: string, signal: AbortSi
   throw new AgentError('model');
 }
 
-type UsageWindow = { percent: number; until: number };
+type UsageWindow = { percent: number; until: number; keyId?: string };
 const usage = new Map<string, Map<string, UsageWindow>>();
 const failed = new Map<string, { until: number; error: AgentError }>();
 
@@ -108,15 +109,73 @@ function account(profile: AgentProfile): string {
   return (validUrl(profile.baseUrl) && refForUrl(profile.baseUrl)) || profile.id;
 }
 
-export function noteUsage(profile: AgentProfile, window: string, percent: number, until = Date.now() + 60_000) {
+function keyId(key: string) {
+  return createHash('sha256').update(key).digest('hex');
+}
+
+export function noteUsage(profile: AgentProfile, window: string, percent: number, until = Date.now() + 60_000, key?: string) {
+  if (!Number.isFinite(percent)) return;
   const ref = account(profile);
   const windows = usage.get(ref) ?? new Map<string, UsageWindow>();
-  windows.set(window, { percent, until });
+  windows.set(window, { percent: Math.max(0, Math.min(100, percent)), until, keyId: key ? keyId(key) : undefined });
   usage.set(ref, windows);
 }
 
+function weekly(ref: string): number | null {
+  const week = usage.get(ref)?.get('seven_day');
+  if (!week || week.until <= Date.now() || !week.keyId) return null;
+  const key = getSecret(ref);
+  if (!key || week.keyId !== keyId(key)) {
+    usage.get(ref)?.delete('seven_day');
+    return null;
+  }
+  // 切り上げると「飛ばす」の札だけ先に出てしまう。
+  return Math.floor(week.percent);
+}
+
+const routerRef = 'OPENROUTER_API_KEY';
+let lastRouterCheck: { id: string; until: number; pending: Promise<void> } | undefined;
+
+// キーに設定した週ごとの上限だけを使う。月ごとの上限や組織全体の残高とは比較できない。
+export async function refreshRouterUsage(agents: AgentProfile[]): Promise<void> {
+  const profile = agents.find(a => account(a) === routerRef);
+  if (!profile) return;
+  const key = getSecret(routerRef);
+  if (!key) return;
+  const id = keyId(key);
+  if (lastRouterCheck?.id === id && lastRouterCheck.until > Date.now()) return lastRouterCheck.pending;
+  const until = Date.now() + 60_000;
+  const pending = (async () => {
+    try {
+      const response = await fetch(endpoints.get(routerRef) + '/key', {
+        redirect: 'error', signal: AbortSignal.timeout(2500), headers: { Authorization: 'Bearer ' + key },
+      });
+      if (!response.ok) { await response.body?.cancel(); return; }
+      const { data } = z.object({ data: z.object({
+        limit_reset: z.literal('weekly'), limit: z.number().positive(), limit_remaining: z.number().nullish(),
+        include_byok_in_limit: z.boolean().optional(), usage_weekly: z.number().nonnegative().optional(),
+      }) }).parse(await response.json());
+      const spent = data.limit_remaining != null ? data.limit - data.limit_remaining :
+        data.include_byok_in_limit ? undefined : data.usage_weekly;
+      if (spent !== undefined && lastRouterCheck?.id === id) {
+        noteUsage(profile, 'seven_day', 100 * spent / data.limit, until, key);
+      }
+    } catch { /* 使用率が読めない場合は不明のまま候補に残す */ }
+  })();
+  lastRouterCheck = { id, until, pending };
+  return pending;
+}
+
+export async function weeklyUsage(agents: AgentProfile[]) {
+  await refreshRouterUsage(agents);
+  const refs = new Set([...endpoints.keys(), ...agents.map(a => a.secretRef).filter((s): s is string => !!s)]);
+  return Object.fromEntries([...refs].map(ref => [ref, weekly(ref)]));
+}
+
 export function availability(profile: AgentProfile, now = Date.now()): Availability {
-  const windows = usage.get(account(profile));
+  const ref = account(profile);
+  const windows = usage.get(ref);
+  if (windows?.has('seven_day')) weekly(ref);
   let percent = 0;
   windows?.forEach(({ until, percent: value }) => {
     if (until > now) percent = Math.max(percent, value);

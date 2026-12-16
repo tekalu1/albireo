@@ -7,6 +7,7 @@ import { DEFAULT_AGENT } from '@shared/agent';
 import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
+import { noteUsage } from '../../../src/main/agents/connections';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
@@ -197,6 +198,47 @@ it.each([
 });
 
 const auto = { ...first, baseUrl: undefined, model: '', secretRef: 'OPENAI_API_KEY' };
+it('使用率の通知は週の分だけ返し、期限切れ・鍵の交換・短時間の上限は不明とする', async () => {
+  vi.stubEnv(auto.secretRef, 'test-only');
+  const get = handlers.get('agent:usage')!;
+  noteUsage(auto, 'five_hour', 95);
+  expect((await get())[auto.secretRef]).toBeNull();
+  noteUsage(auto, 'seven_day', 80, Date.now() - 1, 'test-only');
+  expect((await get())[auto.secretRef]).toBeNull();
+  noteUsage(auto, 'seven_day', 0, undefined, 'test-only');
+  expect((await get())[auto.secretRef]).toBe(0);
+  noteUsage(auto, 'seven_day', 84.99, undefined, 'test-only');
+  expect((await get())[auto.secretRef]).toBe(84);
+  vi.stubEnv(auto.secretRef, 'new-key');
+  expect((await get())[auto.secretRef]).toBeNull();
+  noteUsage(auto, 'five_hour', 0);
+});
+
+it('OpenRouter の週の使用率はキーごとに一度だけ取得し、棒と振り分けで同じ値を使う', async () => {
+  const ref = 'OPENROUTER_API_KEY';
+  vi.stubEnv(ref, 'week-test');
+  const router = { ...auto, secretRef: ref, model: 'example' };
+  handlers.get('agent:save')!([router, { ...router, id: 'shared' }, next]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({
+    data: { limit_reset: 'weekly', limit: 20, limit_remaining: 3 },
+  })).mockResolvedValueOnce(stream({ content: 'OK' }));
+  vi.stubGlobal('fetch', mock);
+  const get = handlers.get('agent:usage')!;
+  const [usage] = await Promise.all([get(), get()]);
+  expect(usage).toEqual({ [ref]: 85, FIREWORKS_API_KEY: null, ANTHROPIC_API_KEY: null, OPENAI_API_KEY: null });
+  expect(mock.mock.calls[0][0]).toBe('https://openrouter.ai/api/v1/key');
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end' }));
+  expect(events[0]).toMatchObject({ agentId: next.id });
+  expect(mock).toHaveBeenCalledTimes(2);
+  vi.stubEnv(ref, 'month-test');
+  mock.mockResolvedValueOnce(Response.json({ data: { limit_reset: 'monthly', limit: 10, usage_weekly: 6 } }));
+  expect((await get())[ref]).toBeNull();
+  vi.stubEnv(ref, 'offline');
+  mock.mockRejectedValueOnce(new Error());
+  expect((await get())[ref]).toBeNull();
+});
+
 it.each([
   ['OPENAI_API_KEY', 'https://api.openai.com/v1', 'gpt-9.2', 'gpt-8-mini', 'gpt-10-audio'],
   ['ANTHROPIC_API_KEY', 'https://api.anthropic.com/v1', 'claude-sonnet-9', 'claude-opus-8', 'claude-image-9'],

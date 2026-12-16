@@ -54,6 +54,8 @@ export type AgentInvoke = {
   'agent:stop': { req: void; res: void };
   'agent:history': { req: void; res: ChatMessage[] };
   'agent:list': { req: void; res: AgentProfile[] };
+  /** API キーの名前 → 週の使用率（0〜100）。週の上限または使用量が不明なら null */
+  'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
   /** 接続を試す（オンボーディングと設定の「試す」） */
   'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' } };

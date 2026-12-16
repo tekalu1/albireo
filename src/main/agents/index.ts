@@ -11,7 +11,7 @@ import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { toolsFor } from './computer';
-import { availability, connect, noteFailure, profiles, recentFailure, retry } from './connections';
+import { availability, connect, noteFailure, profiles, recentFailure, refreshRouterUsage, retry, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
 import { runOpenAI } from './openai';
@@ -46,6 +46,8 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
 }
 
 async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
+  await refreshRouterUsage(agents.filter(a => a.enabled));
+  signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
   const light = candidates(agents, 1, status, routing);
   if (!light.length) {
@@ -213,6 +215,7 @@ export function registerAgent(): void {
   handle('agent:stop', stop);
   handle('agent:history', readHistory);
   handle('agent:list', () => loadSettings().agents);
+  handle('agent:usage', () => weeklyUsage(loadSettings().agents));
   handle('agent:save', input => {
     const agents = profiles(input);
     const settings = saveSettings({ agents, routing: updateTiers(loadSettings(), agents) });
