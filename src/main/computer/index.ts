@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { ToolContext } from '@shared/tools';
 import { subscribeStream } from '../agents';
 import { getAppState, setAppState } from '../app-ipc';
-import { getMainWindow } from '../windows/main-window';
+import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings } from '../store/settings';
@@ -35,16 +35,9 @@ export function registerComputer(): void {
   };
   const overlay = new Overlay();
   const stop = () => { ops.stop(); overlay.clear(); };
-  // まず同期的にマウスを解放。星・キャラと同じ経路で発話・エージェントも一緒に止める。
-  const stopAll = () => {
-    stop();
-    const main = getMainWindow();
-    if (!main || main.isDestroyed()) return;
-    void main.webContents.executeJavaScript(
-      "window.__albireoMain?.stopAll ? window.__albireoMain.stopAll() : Promise.all([window.albireo.invoke('agent:stop'), window.albireo.invoke('voice:stopSpeaking')])",
-    ).catch(() => console.warn('computer.stopUnavailable'));
-  };
-  handle('computer:stop', stop);
+  registerStopHandler('computer', stop);
+  // 星・キャラと停止キーはここで同じ停止処理に合流する。
+  handle('computer:stop', stopAll);
   const shortcut = 'Control+Alt+Escape';
   let retry: NodeJS.Timeout | undefined;
   let fallback: NodeJS.Timeout | undefined;

@@ -4,6 +4,7 @@ import type { AgentInvoke, AgentStreamEvent } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
+import { registerStopHandler } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
@@ -173,6 +174,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 }
 
 export function registerAgent(): void {
+  registerStopHandler('agent', stop);
   handle('agent:send', req => sendTurn(req));
   handle('agent:stop', stop);
   handle('agent:history', readHistory);

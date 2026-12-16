@@ -2,6 +2,7 @@
 import { app, BrowserWindow } from 'electron';
 import { sendTurn, subscribeStream } from '../agents';
 import { setAppState } from '../app-ipc';
+import { registerStopHandler } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
@@ -99,7 +100,8 @@ export function registerVoice(): void {
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });
-  handle('voice:stopSpeaking', () => reply.stop());
+  registerStopHandler('voice', reply.stop);
+  handle('voice:stopSpeaking', reply.stop);
   handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
   handle('voice:sync', (req, event) => {
     if (win.isDestroyed() || event.sender !== win.webContents) return;
