@@ -5,14 +5,14 @@ import { CALL_CUT, createTranscriber } from './stt.mjs';
 import { createTurnHold } from './turn-hold.mjs';
 
 type Recognition =
-  | { type: 'speaking'; on: boolean }
+  | { type: 'speaking'; on: boolean; startedAt?: number }
   | { type: 'busy'; on: boolean; last: number }
   | { type: 'partial' | 'final'; utt: number; text: string }
   | { type: 'drop' | 'error'; utt: number }
   | { type: 'status' };
 
 interface Callbacks {
-  start(): void;
+  start(startedAt?: number): void;
   discard(): void;
   error(): void;
   transcript(text: string, final: boolean): void;
@@ -35,7 +35,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     if (closed) return;
     switch (event.type) {
       case 'speaking':
-        if (event.on) callbacks.start();
+        if (event.on) callbacks.start(event.startedAt);
         return;
       case 'busy':
         hold.setBusy(event.on, Date.now(), event.last);

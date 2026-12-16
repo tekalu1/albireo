@@ -51,7 +51,7 @@ export function createTranscriber({ client, emit: emitRaw, language = 'ja', cut 
 
   function updateSpeaking() {
     const on = !!utt && utt.voicedMs >= MIN_VOICED_MS && utt.id > discardedUpTo;
-    if (on !== speakingOn) { speakingOn = on; emit({ type: 'speaking', on }); }
+    if (on !== speakingOn) { speakingOn = on; emit({ type: 'speaking', on, startedAt: utt?.startedAt }); }
   }
   function updateBusy() {
     const on = (!!utt && utt.id > discardedUpTo) || unfinished > 0;
@@ -75,7 +75,7 @@ export function createTranscriber({ client, emit: emitRaw, language = 'ja', cut 
   function makeUtterance(start) {
     const startAbs = preroll[0]?.start ?? start;
     return {
-      id: ++nextId, startAbs, lastVoiceAbs: startAbs, endAbs: null, reason: null,
+      id: ++nextId, startedAt: now(), startAbs, lastVoiceAbs: startAbs, endAbs: null, reason: null,
       chunks: preroll, totalMs: prerollMs, voicedMs: 0, silenceMs: 0,
       // 上限で切った直後の短い語尾は、単独の物音として捨てない。
       continuation: start === forcedEnd,
@@ -271,7 +271,8 @@ export function createTranscriber({ client, emit: emitRaw, language = 'ja', cut 
       updateBusy();
       if (u.voicedMs >= MIN_VOICED_MS) schedule(u);
       const pauseMs = u.totalMs >= LONG_UTTERANCE_MS ? Math.min(endSilenceMs, SHORT_PAUSE_MS) : endSilenceMs;
-      if ((u.voicedMs >= MIN_VOICED_MS || u.continuation) && u.silenceMs >= pauseMs) endUtterance(u, 'silence');
+      // 短い雑音もここで捨て、次に話し始めた時刻と混ぜない。
+      if (u.silenceMs >= pauseMs) endUtterance(u, 'silence');
       else if (u.totalMs >= maxUtteranceMs) {
         if (voiced) forcedEnd = streamMs;
         endUtterance(u, 'max');

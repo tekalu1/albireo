@@ -3,13 +3,15 @@ import type { sendTurn } from '../agents';
 import type { replies } from './reply';
 import { joinText } from './turn-hold.mjs';
 
-/** 文字の応答が届いても、声が出るまでは人の言い足しを受け付ける。 */
+const CONTINUE_MS = 1500;
+
+/** 最初の音から 1.5 秒以内に話し始めたら、確定が後になっても言い足しとして扱う。 */
 export function voiceRequests(
   send: typeof sendTurn,
   reply: ReturnType<typeof replies>,
   hold: (on: boolean) => void,
 ) {
-  let pending: { text: string; turnId: string } | undefined;
+  let pending: { text: string; turnId: string; playedAt?: number } | undefined;
   let held = false;
 
   function resume() {
@@ -27,19 +29,26 @@ export function voiceRequests(
 
   return {
     reset, stop,
-    start(barge: boolean) {
+    playback(at = Date.now()) {
+      // 二文目以降の読み上げでは期限を延ばさない。
+      if (pending) pending.playedAt ??= at;
+    },
+    start(barge: boolean, startedAt = Date.now()) {
+      if (held) return;
+      if (pending?.playedAt !== undefined && startedAt - pending.playedAt > CONTINUE_MS) reset();
       if (pending) {
-        // 認識を待つ間に前の答えが鳴り始めないようにする。雑音なら元の答えを再開する。
-        if (!held) hold(true);
+        // 言い足しの認識中は再生・予約済みの音を止める。雑音なら元の答えを再開する。
         held = true;
+        hold(true);
       } else if (barge) reply.stop();
     },
     discard: resume,
     caption(text: string) { return joinText(pending?.text ?? '', text); },
     submit(text: string) {
-      if (pending) stop();
+      const replaceLast = pending !== undefined;
+      if (replaceLast) stop();
       // sendTurn は前の処理を同期的に中断する。そこで届く終了通知は新しい依頼に持ち越さない。
-      const { turnId } = send({ text, via: 'voice' });
+      const { turnId } = send({ text, via: 'voice', replaceLast });
       pending = { text, turnId };
     },
     stream(event: AgentStreamEvent) {
@@ -49,8 +58,9 @@ export function voiceRequests(
         if (event.type === 'start') reset();
         return;
       }
-      // 実行に移った操作は二重に頼まない。合成待ちの返事は再生開始まで残す。
-      if (event.type === 'tool' || event.type === 'error' || (event.type === 'end' && !reply.queued)) reset();
+      // 実行に移った操作は二重に頼まない。短い返事が鳴り終わっても期限は変えない。
+      const silent = event.type === 'end' && !reply.queued && pending.playedAt === undefined;
+      if (event.type === 'tool' || event.type === 'error' || silent) reset();
     },
   };
 }

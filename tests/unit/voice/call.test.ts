@@ -56,23 +56,25 @@ it('途中の字幕を出す。言葉の切れ目を待って一度だけ確定�
   expect(transcript.mock.calls.filter(([, final]) => final)).toHaveLength(1);
 });
 
-it('1秒の間を挟む3文は句点が付いても一度だけ送る。待つのは最後の声から約1.35秒', async () => {
+it('文末は最後の声から約780msで確定し、発話開始は物音と区別して最初の声から数える', async () => {
   vi.useFakeTimers();
-  const transcript = vi.fn();
-  let text = '';
-  const mic = listen({ transcribe: async () => ({ text, model: 'cohere-transcribe-2.0' as const, tookMs: 5 }) }, 'ja',
-    { transcript, start: vi.fn(), discard: vi.fn(), error: vi.fn() });
-  for (text of ['りんごが7個あります。', 'あと3個買うと全部で何個ですか？', '数字だけで答えてください。']) {
-    for (let i = 0; i < 14; i++) {
-      mic.push(new Uint8Array(3200).fill(i < 4 ? 20 : 0));
+  vi.setSystemTime(10_000);
+  const transcript = vi.fn(), start = vi.fn();
+  const mic = listen({ transcribe: async () => ({ text: 'こんにちは。', model: 'cohere-transcribe-2.0' as const, tookMs: 5 }) }, 'ja',
+    { transcript, start, discard: vi.fn(), error: vi.fn() });
+  const input = async (voiced: number, silent: number) => {
+    for (let i = 0; i < voiced + silent; i++) {
+      mic.push(new Uint8Array(3200).fill(i < voiced ? 20 : 0));
       await vi.advanceTimersByTimeAsync(100);
     }
-    expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
-  }
-  await vi.advanceTimersByTimeAsync(300);
-  expect(transcript.mock.calls.filter(([, final]) => final)).toEqual([
-    ['りんごが7個あります。あと3個買うと全部で何個ですか？数字だけで答えてください。', true],
-  ]);
+  };
+  await input(1, 6);
+  expect(start).not.toHaveBeenCalled();
+  await input(4, 6);
+  expect(start).toHaveBeenCalledExactlyOnceWith(10_700);
+  expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
+  await vi.advanceTimersByTimeAsync(125);
+  expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true);
   mic.close();
 });
 

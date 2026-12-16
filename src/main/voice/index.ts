@@ -43,7 +43,7 @@ export function registerVoice(): void {
       broadcast('voice:speaking', { text, done, wordIndex });
     },
     activity(playing) {
-      if (playing) requests.reset();
+      if (playing) requests.playback();
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
       else idleState();
@@ -83,14 +83,17 @@ export function registerVoice(): void {
     void engine.openStt(lang).then(() => {
       if (epoch !== start || !active() || !micOn) return;
       input = listen(engine, lang, {
-        start() {
+        start(startedAt) {
           listening = true;
-          requests.start(loadSettings().call.barge !== false);
+          requests.start(loadSettings().call.barge !== false, startedAt);
           setAppState({ state: 'listening', where: null });
         },
         discard() {
           requests.discard();
-          if (listening && !reply.playing) idleState();
+          if (listening) {
+            if (reply.playing) setAppState({ state: 'speaking', where: null });
+            else idleState();
+          }
           listening = false;
         },
         error: () => issue('voice.stt.unavailable'),
@@ -142,7 +145,7 @@ export function registerVoice(): void {
     else if (event.type !== 'delta') operating = false;
     requests.stream(event);
     // エージェントが応答を出し終わっても、最後の音が鳴り終わるまで口を動かす。
-    if (event.type === 'end' && reply.playing) setAppState({ state: 'speaking', where: null });
+    if (event.type === 'end' && reply.playing && !listening) setAppState({ state: 'speaking', where: null });
   });
   const unwatch = onModelsReady(() => sync(!input));
   win.webContents.on('did-start-loading', () => { connected = false; sync(true); });
