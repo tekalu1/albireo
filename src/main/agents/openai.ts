@@ -1,5 +1,6 @@
 import { DEFAULT_AGENT } from '@shared/agent';
 import { readUsage } from './connections';
+import { pcModel } from './pc-model';
 import { AgentError, modelId, type Turn } from './turn';
 
 interface ToolCall {
@@ -50,15 +51,16 @@ async function* choices(response: Response): AsyncGenerator<Choice> {
   if (!finished) throw new AgentError('net');
 }
 
-async function complete(turn: Turn, messages: unknown[]) {
+async function complete(turn: Turn, messages: unknown[], model = turn.profile.model,
+  deadline = AbortSignal.any([turn.signal, AbortSignal.timeout(60_000)])) {
   const { profile, key, tools, signal } = turn;
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
   const response = await fetch(base + '/chat/completions', {
     method: 'POST', redirect: 'error',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    signal: AbortSignal.any([signal, AbortSignal.timeout(60_000)]),
+    signal: deadline,
     body: JSON.stringify({
-      model: modelId(profile.model), messages, stream: true,
+      model: modelId(model), messages, stream: true,
       ...(base === DEFAULT_AGENT.baseUrl && { reasoning_effort: 'none' }),
       tools: tools.length ? tools.map(({ name, description, inputSchema }) => ({
         type: 'function', function: { name, description, parameters: inputSchema },
@@ -93,7 +95,7 @@ async function complete(turn: Turn, messages: unknown[]) {
   return { text, calls };
 }
 
-export async function runOpenAI(turn: Turn): Promise<void> {
+export async function runOpenAI(turn: Turn, infer?: ReturnType<typeof pcModel>): Promise<void> {
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
     ...turn.history.map(({ role, text }, index) => ({
@@ -101,7 +103,11 @@ export async function runOpenAI(turn: Turn): Promise<void> {
     })),
   ];
   for (let round = 0; round < 24; round++) {
-    const { text, calls } = await complete(turn, messages);
+    // 切り替え前の途切れた返事や道具の引数を引き継がない。
+    const { text, calls } = infer
+      ? await infer((model, deadline) => complete({ ...turn, delta() {} }, messages, model, deadline))
+      : await complete(turn, messages);
+    if (infer && text) turn.delta(text);
     if (!calls.length) return;
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
     const images: string[] = [];
@@ -112,6 +118,11 @@ export async function runOpenAI(turn: Turn): Promise<void> {
       try { input = JSON.parse(call.function.arguments || '{}'); }
       catch { throw new AgentError('tool'); }
       const parts = await turn.runTool(call.function.name, input);
+      // Fireworks 直結で会話している場合は、PC の道具を使った後から適用する。
+      if (!infer && turn.profile.baseUrl === DEFAULT_AGENT.baseUrl && turn.profile.model === DEFAULT_AGENT.model &&
+          call.function.name.startsWith('computer_') && call.function.name !== 'computer_use') {
+        infer = pcModel(turn.signal);
+      }
       const content = parts.map(part => {
         if (part.type === 'text') return part.text;
         images.push(`data:${part.mime};base64,${part.base64}`);

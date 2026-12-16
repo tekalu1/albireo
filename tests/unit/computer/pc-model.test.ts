@@ -1,0 +1,89 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
+import { toolsFor } from '../../../src/main/agents/computer';
+import { askFireworks } from '../../../src/main/computer/grounding';
+
+vi.mock('../../../src/main/store/secrets', () => ({ getSecret: () => 'test-only' }));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const normal = 'accounts/fireworks/models/deepseek-v4p1-flash-1214';
+function stream(delta: object, done = true) {
+  return new Response('data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n' + (done ? 'data: [DONE]\n\n' : ''));
+}
+function desktop(model = DEFAULT_AGENT.model) {
+  const run = vi.fn(async () => [{ type:'text' as const, text:'ok' }]);
+  const [use] = toolsFor({ ...DEFAULT_AGENT, model }, [
+    { name:'computer_click', description:'ボタン', inputSchema:{}, run:vi.fn() },
+  ], 85, run);
+  const controller = new AbortController();
+  const invoke = () => use.run({task:'押して'}, {turnId:'test',signal:controller.signal,setWhere:vi.fn()});
+  return { run, controller, invoke };
+}
+
+test('途中の 503・応答の途切れでは同じ推論だけをやり直し、実行済みの操作と途中の返答は重ねない', async () => {
+  const {run, invoke} = desktop();
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('', {status:503}))
+    .mockResolvedValueOnce(stream({tool_calls:[{ index:0, id:'one', function:{name:'computer_click',arguments:'{"n":1}'} }]}))
+    .mockResolvedValueOnce(stream({content:'途中'},false))
+    .mockResolvedValueOnce(stream({content:'完了'}));
+  vi.stubGlobal('fetch',fetch);
+  expect(await invoke()).toBe('完了');
+  expect(run).toHaveBeenCalledExactlyOnceWith('computer_click',{n:1});
+  const bodies = fetch.mock.calls.map(([, options]) => JSON.parse(options.body));
+  expect(bodies.map(b => b.model)).toEqual([DEFAULT_AGENT.model, normal, normal, NEXUS_MODEL]);
+  expect(bodies[2].messages).toEqual(bodies[3].messages);
+  expect(bodies[3].messages.at(-1)).toMatchObject({role:'tool',content:'ok'});
+});
+
+test('時間切れは 1 件ずつ短く区切り、3 件失敗した直後の新しい依頼も実行できる', async () => {
+  const {invoke} = desktop();
+  const timeout = vi.spyOn(AbortSignal,'timeout').mockImplementation(() => AbortSignal.abort(new DOMException('','TimeoutError')));
+  const fetch = vi.fn(async (_url, {signal}) => { signal.throwIfAborted(); return stream({content:'完了'}); });
+  vi.stubGlobal('fetch',fetch);
+  expect(await invoke()).toBe('PC 操作を完了できませんでした。');
+  expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([3500,3500,3500]);
+  timeout.mockRestore();
+  expect(await invoke()).toBe('完了');
+});
+
+test('操作後の返事だけが失敗したら実行済みと伝える', async () => {
+  const {run, invoke} = desktop();
+  vi.stubGlobal('fetch',vi.fn()
+    .mockResolvedValueOnce(stream({tool_calls:[{index:0,id:'one',function:{name:'computer_click',arguments:'{"n":1}'}}]}))
+    .mockImplementation(async () => new Response('',{status:503})));
+  expect(await invoke()).toContain('1 件実行');
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test('利用者の停止を時間切れとして再試行しない', async () => {
+  const {invoke, controller} = desktop();
+  const fetch = vi.fn(async () => { controller.abort(); throw new TypeError('network'); });
+  vi.stubGlobal('fetch',fetch);
+  await expect(invoke()).rejects.toMatchObject({name:'AbortError'});
+  expect(fetch).toHaveBeenCalledOnce();
+});
+
+test('Nexus 用の鍵で設定済みなら初めから Nexus にだけつなぐ', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce(stream({content:'完了'}));
+  vi.stubGlobal('fetch',fetch);
+  expect(await desktop(NEXUS_MODEL).invoke()).toBe('完了');
+  expect(JSON.parse(fetch.mock.calls[0][1].body).model).toBe(NEXUS_MODEL);
+});
+
+test('一覧と座標の推論も同じ順で切り替え、Fireworks の外に送らない', async () => {
+  const fetch = vi.fn()
+    .mockResolvedValueOnce(new Response('', {status:503}))
+    .mockResolvedValueOnce(new Response('', {status:504}))
+    .mockResolvedValueOnce(Response.json({choices:[{message:{content:'{"x":123,"y":42}'}}]}));
+  vi.stubGlobal('fetch',fetch);
+  expect(await askFireworks('test-only',new AbortController().signal,'位置',Buffer.from('png'))).toEqual({x:123,y:42});
+  expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body).model)).toEqual([DEFAULT_AGENT.model,normal,NEXUS_MODEL]);
+  for (const [url,options] of fetch.mock.calls) {
+    expect(url).toBe(DEFAULT_AGENT.baseUrl + '/chat/completions');
+    expect(options.redirect).toBe('error');
+  }
+});

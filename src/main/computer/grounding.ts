@@ -1,5 +1,8 @@
 import { z } from 'zod';
+import { DEFAULT_AGENT } from '@shared/agent';
 import type { UiElement } from '@shared/computer';
+import { pcModel } from '../agents/pc-model';
+import { AgentError } from '../agents/turn';
 import type { Element } from './platform/types';
 
 export type Rect = UiElement['rect'];
@@ -19,17 +22,25 @@ export async function askFireworks(key: string | undefined, signal: AbortSignal,
   if (!key) throw new Error('computer.key');
   const content: unknown[] = [{type:'text', text}];
   if (image) content.push({type:'image_url', image_url:{ url:'data:image/png;base64,' + image.toString('base64') }});
-  const res = await fetch('https://api.fireworks.ai/inference/v1/chat/completions', {
-    method:'POST', headers:{ Authorization:'Bearer ' + key, 'Content-Type':'application/json' },
-    signal:AbortSignal.any([signal,AbortSignal.timeout(15000)]),
-    body:JSON.stringify({
-      model:'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast',
-      reasoning_effort:'none', temperature:0, max_tokens:128,
-      messages:[{role:'user',content}],
-    }),
+  const reply = await pcModel(signal)(async (model, attempt) => {
+    const res = await fetch(DEFAULT_AGENT.baseUrl + '/chat/completions', {
+      method:'POST', redirect:'error', headers:{ Authorization:'Bearer ' + key, 'Content-Type':'application/json' },
+      signal:attempt,
+      body:JSON.stringify({
+        model, reasoning_effort:'none', temperature:0, max_tokens:128,
+        messages:[{role:'user',content}],
+      }),
+    });
+    if (!res.ok) {
+      await res.body?.cancel();
+      if (res.status >= 500 || res.status === 408 || res.status === 403) throw new AgentError('net');
+      throw new Error('computer.fireworks');
+    }
+    return await res.json() as {choices?: { message: { content:string } }[]};
+  }).catch(() => {
+    signal.throwIfAborted();
+    throw new Error('computer.fireworks');
   });
-  if (!res.ok) throw new Error('computer.fireworks');
-  const reply = await res.json() as {choices?: { message: { content:string } }[]};
   try { return JSON.parse(reply.choices![0].message.content) as unknown; }
   catch { throw new Error('computer.unrecognized'); }
 }
