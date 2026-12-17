@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { registerStopHandler } from '../../../src/main/stop-all';
 import { clearTools, getTool } from '../../../src/main/tools/registry';
-import { registerComputer } from '../../../src/main/computer';
+import { registerComputer, stopShortcut } from '../../../src/main/computer';
 
 const fake = vi.hoisted(() => {
   const keys = new Map<string,()=>void>();
@@ -47,6 +47,11 @@ beforeEach(() => {
   fake.ipc.clear();
   registerStopHandler('agent', fake.agent);
   registerStopHandler('voice', fake.voice);
+});
+
+test('常時の停止キーは Mac では Option+Delete を使う（強制終了の Option+Esc と紛らわしくない）', () => {
+  expect(stopShortcut('darwin')).toBe('Control+Alt+Backspace');
+  expect(stopShortcut('win32')).toBe('Control+Alt+Escape');
 });
 
 test('星・キャラの停止要求はマウスを先に返し、途中で失敗しても声を止める', () => {

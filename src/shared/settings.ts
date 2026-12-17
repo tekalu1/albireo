@@ -93,13 +93,13 @@ export interface EnvInfo {
   gpu: boolean;
 }
 
-export type MacPerm = 'acc' | 'scr';
+export type MacPerm = 'acc' | 'scr' | 'mic';
 
 export type SettingsInvoke = {
   'settings:get': { req: void; res: Settings };
   'settings:set': { req: Partial<Settings>; res: Settings };
   'settings:env': { req: void; res: EnvInfo };
-  /** Mac の許可（アクセシビリティ・画面収録）。Mac 以外は両方 true */
+  /** Mac の許可（アクセシビリティ・画面収録・マイク）。Mac 以外はすべて true */
   'settings:macPerms': { req: void; res: Record<MacPerm, boolean> };
   'settings:openMacPerm': { req: { k: MacPerm }; res: void };
   'secrets:list': { req: void; res: SecretMeta[] };

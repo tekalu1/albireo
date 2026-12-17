@@ -1,13 +1,32 @@
 // Pleiad core/agent-browser.mjs の専用セッション・常駐デーモン。人の Chrome には接続しない。
 import { spawn } from 'node:child_process';
-import { randomUUID, createHash } from 'node:crypto';
-import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { homedir, tmpdir } from 'node:os';
 import { readFile, rm } from 'node:fs/promises';
 import type { Point } from './grounding';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { helperEnvironment } from './env';
+import { sessionEnvironment } from './env';
 import type { Element } from './platform/types';
+
+/** 専用セッションに使う Chrome / Edge の候補。Mac は /Applications と ~/Applications を見る。 */
+export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) {
+  if (platform === 'darwin') return [
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
+    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
+    join(home, 'Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'),
+  ];
+  return [
+    env.ProgramFiles && join(env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
+    env['ProgramFiles(x86)'] && join(env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
+    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
+  ].filter((path): path is string => !!path);
+}
+
+export function browserPath(env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) {
+  return browserCandidates(env, platform, home).find(existsSync);
+}
 
 type Ref = { name: string; role: string };
 type Snapshot = { refs?: Record<string, Ref>; snapshot?: string; origin?: string };
@@ -33,24 +52,16 @@ export function elements(data: Snapshot): Element[] {
 }
 
 export class Browser {
-  private readonly env = helperEnvironment();
+  private readonly env: NodeJS.ProcessEnv;
   private started = false;
   private last?: { url: string; items: Element[] };
 
   constructor(private readonly exe: string, dir: string) {
-    const browser = [
-      join(process.env.ProgramFiles!, 'Google/Chrome/Application/chrome.exe'),
-      join(process.env['ProgramFiles(x86)']!, 'Microsoft/Edge/Application/msedge.exe'),
-      join(process.env.LOCALAPPDATA!, 'Google/Chrome/Application/chrome.exe'),
-    ].find(existsSync);
-    const socket = join(dir,'socket');
-    mkdirSync(socket, { recursive: true });
-    Object.assign(this.env, {
-      AGENT_BROWSER_SESSION: 'albireo-' + createHash('sha256').update(dir).digest('hex').slice(0,12),
-      AGENT_BROWSER_SOCKET_DIR: socket,
-      AGENT_BROWSER_PROFILE: join(dir,'chrome'),
-      AGENT_BROWSER_EXECUTABLE_PATH: browser,
-    });
+    const browser = browserPath();
+    mkdirSync(join(dir,'socket'), { recursive: true });
+    this.env = sessionEnvironment(dir);
+    // 見つからないときは渡さない（空文字を渡すと agent-browser が実行ファイルを開こうとする）
+    if (browser) this.env.AGENT_BROWSER_EXECUTABLE_PATH = browser;
   }
 
   // 入力文はコマンドラインに置かない。デーモンがパイプを継いでも exit で回収する。

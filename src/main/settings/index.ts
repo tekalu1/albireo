@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
 import type { EnvInfo, MacPerm } from '@shared/settings';
+import { findExecutable } from '../agents/claude-path';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { getMainWindow } from '../windows/main-window';
 import { loadSettings, saveSettings } from '../store/settings';
@@ -33,14 +34,17 @@ async function getEnv(): Promise<EnvInfo> {
 }
 
 function macPerms(): Record<MacPerm, boolean> {
-  if (process.platform !== 'darwin') return { acc: true, scr: true };
+  if (process.platform !== 'darwin') return { acc: true, scr: true, mic: true };
   return {
     acc: systemPreferences.isTrustedAccessibilityClient(false),
     scr: systemPreferences.getMediaAccessStatus('screen') === 'granted',
+    mic: systemPreferences.getMediaAccessStatus('microphone') === 'granted',
   };
 }
 
+// Mac の GUI 起動は PATH が乏しいので、claude と同じ探し方（よくある場所・ログインシェルの PATH）を使う。
 function findOnPath(cmd: string): Promise<string | undefined> {
+  if (process.platform === 'darwin') return Promise.resolve(findExecutable(cmd));
   return new Promise((r) => {
     execFile(process.platform === 'win32' ? 'where' : 'which', [cmd], { timeout: 3000, windowsHide: true }, (err, out) =>
       r(err ? undefined : String(out).split(/\r?\n/)[0]?.trim() || undefined));
@@ -68,7 +72,9 @@ export function registerSettings(): void {
   handle('settings:openMacPerm', ({ k }) => {
     if (process.platform !== 'darwin') return;
     if (k === 'acc') systemPreferences.isTrustedAccessibilityClient(true);
-    void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${k === 'acc' ? 'Privacy_Accessibility' : 'Privacy_ScreenCapture'}`);
+    if (k === 'mic') void systemPreferences.askForMediaAccess('microphone').catch(() => {});
+    const pane = k === 'acc' ? 'Privacy_Accessibility' : k === 'mic' ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
+    void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
   });
 
   handle('secrets:list', () => listSecrets());

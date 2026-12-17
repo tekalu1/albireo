@@ -21,6 +21,9 @@ import { mac } from './platform/darwin';
 import { calculate, destinations, launch } from './platform/win32/launch';
 import { win32, windowsDesktop } from './platform/win32';
 
+/** 常時の停止キー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
+export const stopShortcut = (platform = process.platform) => platform === 'darwin' ? 'Control+Alt+Backspace' : 'Control+Alt+Escape';
+
 export function registerComputer(): void {
   const ops = new Operations();
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
@@ -39,7 +42,7 @@ export function registerComputer(): void {
   registerStopHandler('computer', stop);
   // 星・キャラと停止キーはここで同じ停止処理に合流する。
   handle('computer:stop', stopAll);
-  const shortcut = 'Control+Alt+Escape';
+  const shortcut = stopShortcut();
   let retry: NodeJS.Timeout | undefined;
   let fallback: NodeJS.Timeout | undefined;
   function registerStop() {

@@ -34,6 +34,7 @@ window.Albireo.i18n.add({
     "pt.tier.pc": "PC 操作",
     "pt.tier.pc.lock": "PC 操作は Fireworks Ultra-fast の deepseek を使います。Fireworks が使えないときは、登録したほかのエージェントのうち画像を読めるものに切り替えます。",
     "pt.stop.kbd": "Ctrl+Alt+Esc",
+    "pt.stop.kbd.mac": "Ctrl+Option+Delete",
   },
   en: {
     "pt.ok": "Connected",
@@ -68,5 +69,6 @@ window.Albireo.i18n.add({
     "pt.tier.pc": "PC control",
     "pt.tier.pc.lock": "PC control uses deepseek on Fireworks Ultra-fast. If Fireworks is unavailable, it switches to another agent you added that can read images.",
     "pt.stop.kbd": "Ctrl+Alt+Esc",
+    "pt.stop.kbd.mac": "Ctrl+Option+Delete",
   },
 });
