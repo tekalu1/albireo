@@ -125,6 +125,7 @@ export function startMain(root: HTMLElement): () => void {
   const S = {
     base: 'on' as CharacterState, // 本体が流した状態
     where: null as OperatingWhere,
+    act: null as null | { k: Exclude<OperatingWhere, null>; text?: string }, // この作業で最後に動いた道具の場所と title（道具の間も札に残す）
     view: 'on' as CharacterState, // いま見せている状態
     off: false, muted: false, panel: false,
     borrow: null as Borrow | null,
@@ -174,12 +175,22 @@ export function startMain(root: HTMLElement): () => void {
   }
 
   // ---------- 場所の札と経過時間（モックの chipHTML・setTm） ----------
-  function chipKind(): Chip | null {
+  /**
+   * 札の中身。text は AI が道具に付けた title（承認済み 2026-12-17 の 01-activity）。無ければ k の決まった文言。
+   * 作業中は、道具の間（thinking）も前の文とアイコンを残す（S.act）。「考えています」は最初の道具の前と［続ける］の直後だけ
+   */
+  type ChipSpec = { k: Chip; text?: string };
+  const chipKey = (c: ChipSpec) => `${c.k}|${c.text ?? ''}`;
+  function chipSpec(): ChipSpec | null {
     if (S.view === 'off') return null;
-    if (S.stopped) return 'stopped';
-    if (S.view === 'thinking') return 'thinking';
-    if (S.view === 'operating') return S.where ?? 'app';
-    if (S.view === 'speaking') return 'speaking';
+    if (S.stopped) return { k: 'stopped' };
+    if (S.view === 'speaking') return { k: 'speaking' };
+    if (S.view === 'operating' || (S.view === 'thinking' && S.act)) {
+      const a = S.act ?? { k: S.where ?? 'app' };
+      // マウスを借りている間は、アイコンだけ cursor にして文は title のまま
+      return { k: S.borrow === 'borrowing' ? 'mouse' : a.k, text: a.text };
+    }
+    if (S.view === 'thinking') return { k: 'thinking' };
     return null;
   }
   /** 札の横の時間。話している間は出さない。止めた後は止まった時間 */
@@ -194,31 +205,87 @@ export function startMain(root: HTMLElement): () => void {
     if (el.textContent !== text) el.textContent = text;
     if (el.hidden) { el.hidden = false; if (!instant) ui.fade(el, { opacity: [0, 1] }, '--dur-base'); }
   }
+  const chipText = (w: HTMLElement) => w.children[1] as HTMLElement;
+  /** 文が 1 行に入らず切れたときだけ、全文をツールチップに出す（モックの fitTip） */
+  function fitTip(w: HTMLElement) {
+    const s = chipText(w);
+    if (s.scrollWidth > s.clientWidth + 1) { w.setAttribute('aria-label', s.textContent ?? ''); ui.bindTip(w); }
+    else { if (w.matches(':hover')) ui.hideTip(); w.removeAttribute('aria-label'); }
+  }
+  /** 札の中身を入れる（アイコン・文）。title はそのまま、無ければ辞書の文言 */
+  function fillChip(w: HTMLElement, c: ChipSpec) {
+    const [ic, lb] = CHIPS[c.k];
+    w.dataset.k = c.k; w.dataset.key = chipKey(c);
+    (w.children[0] as HTMLElement).dataset.icon = ic;
+    const s = chipText(w);
+    if (c.text) { delete s.dataset.i18n; s.textContent = c.text; } else s.dataset.i18n = lb;
+    ui.mount(w);
+  }
+  /** 札の入れ替えの待ち（1 つの文は少なくとも 1 拍出し、その間に来た文は最後の 1 つにまとめる。モックの swapChip） */
+  const chipQ = new WeakMap<HTMLElement, { at: number; next: ChipSpec | null; t: ReturnType<typeof setTimeout> | 0; sw: number; wa: (Promise<unknown> & { stop?(): void }) | null }>();
+  const qOf = (w: HTMLElement) => { let q = chipQ.get(w); if (!q) chipQ.set(w, q = { at: 0, next: null, t: 0, sw: 0, wa: null }); return q; };
+  function unq(w: HTMLElement) { const q = qOf(w); if (q.t) clearTimeout(q.t); q.t = 0; q.next = null; }
+  /** 札は残し、文とアイコンだけ入れ替える。幅はばねで合わせる（モックの flush） */
+  function flush(w: HTMLElement, instant = false) {
+    const q = qOf(w), c = q.next; q.next = null;
+    if (!c || w.dataset.key === chipKey(c)) return;
+    const id = ++q.sw;
+    q.at = performance.now();
+    q.wa?.stop?.(); q.wa = null;
+    const parts = () => [w.children[0] as HTMLElement, chipText(w)];
+    if (instant || w.hidden) { fillChip(w, c); w.style.width = ''; fitTip(w); return; }
+    const w0 = w.offsetWidth;
+    void ui.fade(parts(), { opacity: 0 }, '--dur-fast').then(() => {
+      if (q.sw !== id) return;
+      if (w.matches(':hover')) ui.hideTip();
+      fillChip(w, c);
+      const els = parts();
+      ui.animate(els, { opacity: 0 }, { duration: 0 });
+      w.style.width = ''; const w1 = w.offsetWidth;
+      if (w0 !== w1 && !ui.reduce) {
+        ui.animate(w, { width: w0 }, { duration: 0 });
+        q.wa = ui.move(w, { width: w1 }, 'morph');
+        void q.wa.then(() => { if (q.sw === id) { w.style.width = ''; fitTip(w); } });
+      }
+      ui.fade(els, { opacity: 1 }, '--dur-base');
+      fitTip(w);
+    });
+  }
+  function swapChip(w: HTMLElement, c: ChipSpec, instant: boolean) {
+    const q = qOf(w);
+    if (w.dataset.key === chipKey(c) && !q.next) { fitTip(w); return; }
+    q.next = c;
+    if (instant) { unq(w); q.next = c; flush(w, true); return; }
+    if (q.t) return;
+    const left = q.at + ui.sec('--dur-beat') * 1000 - performance.now();
+    if (left > 0) { q.t = setTimeout(() => { q.t = 0; flush(w); }, left); return; }
+    flush(w);
+  }
   function paintWhere(instant = false) {
-    const kind = chipKind(), w = whereEl();
+    const spec = chipSpec(), kind = spec?.k ?? null, w = whereEl();
     const other = $(S.panel ? '[data-where]' : '[data-where-p]');
-    if (!other.hidden) { shown.set(other, false); other.hidden = true; delete other.dataset.k; }
+    if (!other.hidden) { shown.set(other, false); other.hidden = true; delete other.dataset.k; delete other.dataset.key; unq(other); }
     const tm = w.querySelector<HTMLElement>('.tm')!;
-    if (!kind) {
-      delete w.dataset.k;
+    if (!spec) {
+      delete w.dataset.k; delete w.dataset.key; unq(w);
       if (shown.get(w) ?? !w.hidden) { shown.set(w, false); if (instant) w.hidden = true; else void ui.hide(w).then(() => { if (shown.get(w) === false) w.hidden = true; sync(); }); }
       sync(instant);
       return;
     }
-    if (w.dataset.k !== kind) {
-      const [ic, lb] = CHIPS[kind];
-      const was = !!w.dataset.k && !w.hidden;
-      w.dataset.k = kind;
-      (w.children[0] as HTMLElement).dataset.icon = ic;
-      (w.children[1] as HTMLElement).dataset.i18n = lb;
-      ui.mount(w);
-      if (was && !instant) ui.bulge(w, 1.06);
-    }
+    const was = !!w.dataset.k && !w.hidden;
+    if (!was) {
+      // 札が出るとき：中身をすぐ入れてから出す
+      unq(w); fillChip(w, spec); qOf(w).at = performance.now();
+    } else if (w.dataset.k === 'stopped' || kind === 'stopped') {
+      // 作業の区切り（止めました へ移る・戻る）は、今までどおり札ごと替える
+      if (w.dataset.key !== chipKey(spec)) { unq(w); fillChip(w, spec); qOf(w).at = performance.now(); if (!instant) ui.bulge(w, 1.06); }
+    } else swapChip(w, spec, instant);
     setTm(tm, tmOf(kind), instant);
     if (!(shown.get(w) ?? !w.hidden)) {
       shown.set(w, true);
       if (instant) w.hidden = false; else void ui.show(w);
     }
+    if (!was) requestAnimationFrame(() => fitTip(w));
     sync(instant);
   }
   function setWhere(kind: OperatingWhere) {
@@ -445,7 +512,7 @@ export function startMain(root: HTMLElement): () => void {
     call(bridge.invoke('computer:stop', undefined));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); wv.set(0); mic.style.setProperty('--lv', '0');
     endBorrow(true);
-    S.where = null;
+    S.where = null; S.act = null;
     // 途中までの作業と最後の字幕は薄く残す。読み上げだけだった（頼みは終わっていた）ときは、今までどおり字幕を消す
     if (working) enterStopped(); else void clearCap();
     S.base = 'on'; render();
@@ -456,6 +523,7 @@ export function startMain(root: HTMLElement): () => void {
     if (!S.stopped) return;
     ui.sfx('on');
     S.hidBub = false;
+    S.act = null; // ［続ける］の直後は「考えています」から
     // 止めた時の字幕（薄く残したもの）は消し、頼みの行は残す（同じ頼みを続けるので。モックの go）
     const req = reqEl.textContent ?? '';
     void clearCap();
@@ -670,12 +738,21 @@ export function startMain(root: HTMLElement): () => void {
 
   // ---------- 本体からの知らせ ----------
   const offs = [
-    bridge.on('app:state', ({ state, where }) => {
+    bridge.on('app:state', ({ state, where, title }) => {
       // OFF は画面が持つ（キャラを押す）。本体の off はその写しなので見ない
       if (state === 'off' || S.off) return;
       clearHold();
       const next = state === 'muted' ? 'on' : state;
-      const apply = () => { S.base = next; setWhere(where ?? null); render(); };
+      const apply = () => {
+        S.base = next;
+        // 道具の title を札の文にする。title の無い道具は前の文を残し、前の文も無ければ場所の決まった文言（01-activity）
+        if (next === 'operating') {
+          const k = where ?? 'app';
+          if (title) S.act = { k, text: title };
+          else if (!S.act) S.act = { k };
+        } else if (next !== 'thinking') S.act = null;
+        setWhere(where ?? null); render();
+      };
       // 考える・操作する → 待機 は 1 拍待つ。その間に話し始めたら（声の用意の間）、待機を挟まずに話すへ移る
       // 話す → 待機 も同じ（返事を出し終えた知らせと、読み上げが続く知らせが前後して届く間に待機を見せない）
       if (next === 'on' && (S.view === 'thinking' || S.view === 'operating' || S.view === 'speaking')) {
@@ -706,7 +783,7 @@ export function startMain(root: HTMLElement): () => void {
     }),
     bridge.on('agent:stream', (ev) => {
       // 新しい頼みの始め：経過時間はここから数える（前の返事を読み上げている間に始まると、作業中の見た目のまま続くため）。止めた後の続きは止まった時間から（render）
-      if (ev.type === 'start') { S.running = true; if (!S.stopped) S.t0 = Date.now(); }
+      if (ev.type === 'start') { S.running = true; S.act = null; if (!S.stopped) S.t0 = Date.now(); }
       if (ev.type === 'end' || ev.type === 'error') S.running = false;
       if (S.off) return;
       // 新しい頼みの始め：前の返事は、この頼みの作業の間に出さない（字幕を消し、待機に戻ったときにも出し直さない）。

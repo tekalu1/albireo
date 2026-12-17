@@ -10,7 +10,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler } from '../computer';
+import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
@@ -274,7 +274,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         return toolParts(summary);
       }
       speaking = false;
-      setAppState({ state: 'operating', where: 'app' });
+      // 作業中の札：道具の場所と、AI が付けた title（承認済み 2026-12-17 の 01-activity）
+      setAppState({ state: 'operating', ...toolActivity(name, input && typeof input === 'object' ? input as Record<string, unknown> : {}) });
       emit({ type: 'tool', turnId, name, phase: 'start' });
       const seq = ++toolSeq;
       openTools.set(seq, { name, input });

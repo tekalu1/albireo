@@ -35,7 +35,11 @@ export type AppInvoke = {
 
 export type AppEvents = {
   /** 全体の状態が変わった（エージェント・声・PC 操作の結果を本体がまとめて流す。キャラと入力の縁の光はこれで動く） */
-  'app:state': { state: CharacterState; where: OperatingWhere };
+  /**
+   * title：いま走っている道具に AI が付けた title（作業中の札の文。承認済み 2026-12-17 の 01-activity）。
+   * 無いときは札の文を替えない（前の文を残す。前の文も無ければ where の決まった文言）
+   */
+  'app:state': { state: CharacterState; where: OperatingWhere; title?: string };
   'win:mainMode': { mode: MainWindowMode };
   /**
    * コンテンツの窓（E）が星から出る・星へ戻る。星（開いていればキャラ）がふくらみ、出ている間は窓のほうを見る。

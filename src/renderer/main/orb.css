@@ -35,6 +35,10 @@ html, body { background: transparent; overflow: hidden; }
 .bslot, .panel .b-composer .send-slot { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: auto; }
 .shell .b-where { white-space: nowrap; }
 .bw > .b-where { max-width: 100%; }
+/* 長い title の札が吹き出し・パネルの外へはみ出さない（列を minmax(0, 1fr) にして、札は … で切る。承認済み 2026-12-17 の 01-activity） */
+.bw, .panel .where-slot { grid-template-columns: minmax(0, 1fr); }
+.panel .where-slot { max-width: 100%; min-width: 0; }
+.where-slot > .b-where { max-width: 100%; }
 .shell .b-where > span:not(.tm) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell .b-where .tm { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
 .shell .b-where[data-k="stopped"] .ico { color: var(--c-ink-3); }

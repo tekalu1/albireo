@@ -19,10 +19,11 @@ export function onAppStateChange(fn: () => void): () => void {
 }
 
 /** 全体の状態を変える。B（考える・話す）・C（操作）・D（聞く）が呼ぶ。OFF の間は off のまま流す */
-export function setAppState(next: { state?: CharacterState; where?: OperatingWhere }): void {
+export function setAppState(next: { state?: CharacterState; where?: OperatingWhere; title?: string }): void {
   state = next.state ?? state;
   where = next.where === undefined ? where : next.where;
-  broadcast('app:state', off ? { state: 'off', where: null } : { state, where });
+  // title は覚えない（その知らせのときだけ渡す。札の文を残すのは描く側）
+  broadcast('app:state', off ? { state: 'off', where: null } : { state, where, ...(next.title ? { title: next.title } : {}) });
   for (const fn of stateListeners) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
 }
 

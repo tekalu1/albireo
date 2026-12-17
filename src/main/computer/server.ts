@@ -26,7 +26,7 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
   computerBridge: Any; browserBridge: Any; shellBridge: Any; local: () => LocalTool[];
   owner: () => Promise<Any>; locale: () => string;
   /** 道具を呼ぶ直前（Albireo の状態の札・オフのときは断る）。文字列を返したらその文で断る */
-  before: (name: string) => string | undefined;
+  before: (name: string, args: Record<string, unknown>) => string | undefined;
 }) {
   const token = claimToken(new Map());
   let port = 0;
@@ -88,13 +88,14 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
     if (m.method === 'tools/list') return ok({ tools: tools() });
     if (m.method !== 'tools/call') return reply(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
     const name = String(m.params?.name ?? '');
-    const refused = before(name);
+    const raw = m.params?.arguments;
+    const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    const refused = before(name, args);
     if (refused) return ok({ isError: true, content: [{ type: 'text', text: refused }] });
     if (COMPUTER_TOOL_NAMES.includes(name)) return forward(computerBridge, req, body, res);
     if (BROWSER_TOOLS.includes(name)) return forward(browserBridge, req, body, res);
     if (SHELL_TOOL_NAMES.includes(name)) return forward(shellBridge, req, body, res);
-    const args = m.params?.arguments;
-    return ok(await callLocal(name, args && typeof args === 'object' && !Array.isArray(args) ? args : {}));
+    return ok(await callLocal(name, args));
   }
 
   const server = createServer((req, res) => {

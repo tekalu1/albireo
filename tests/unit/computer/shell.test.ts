@@ -36,6 +36,24 @@ test('シェルの道具は run・start・output・stop・list の 5 つで、�
   const tools = shellTools('ja');
   expect(tools.map((t: any) => t.name)).toEqual(SHELL_TOOL_NAMES);
   expect(tools.every((t: any) => t.description && t.inputSchema?.type === 'object')).toBe(true);
+  // Albireo の変更: run・start は title が必須（作業中の札に出す。01-activity）
+  for (const name of ['run', 'start']) {
+    const tool: any = tools.find((t: any) => t.name === name);
+    expect(tool.inputSchema.required).toEqual(['command', 'title']);
+    expect(tool.inputSchema.properties.title.description).toContain('札');
+  }
+});
+
+test('ジョブは run・start の title を覚え、output・stop の札に同じ文を出せる', async () => {
+  const { bridge, call, close } = await open();
+  try {
+    const started = await call('start', { command: 'node -e "setTimeout(() => {}, 3000)"', title: '一覧を作る' });
+    expect(started.isError).toBe(false);
+    const [job] = bridge.jobs('albireo');
+    expect(job.title).toBe('一覧を作る');
+    expect(bridge.job('albireo', job.jobId).title).toBe('一覧を作る');
+    await call('stop', { jobId: job.jobId });
+  } finally { close(); }
 });
 
 test('run は待ちを過ぎても止めずに裏のジョブへ移り、output で続きを読み、stop で止められる', async () => {

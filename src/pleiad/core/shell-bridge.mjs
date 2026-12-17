@@ -65,10 +65,12 @@ export function shellTools(locale) {
   const shell = { type: 'string', enum: SHELLS, description: d('shellArg') };
   const cwd = { type: 'string', description: d('cwdArg') };
   const command = { type: 'string', description: d('commandArg') };
+  // Albireo の変更: run・start に title（必須）を足す。作業中の札に出す（承認済み 2026-12-17 の 01-activity）
+  const title = { type: 'string', description: d('titleArg') };
   const jobId = { type: 'string', description: d('jobIdArg') };
   return [
-    { name: 'run', description: d('run'), inputSchema: { type: 'object', properties: { command, cwd, shell, timeoutMs: { type: 'integer', description: d('timeoutArg') } }, required: ['command'], additionalProperties: false } },
-    { name: 'start', description: d('start'), inputSchema: { type: 'object', properties: { command, cwd, shell }, required: ['command'], additionalProperties: false } },
+    { name: 'run', description: d('run'), inputSchema: { type: 'object', properties: { command, title, cwd, shell, timeoutMs: { type: 'integer', description: d('timeoutArg') } }, required: ['command', 'title'], additionalProperties: false } },
+    { name: 'start', description: d('start'), inputSchema: { type: 'object', properties: { command, title, cwd, shell }, required: ['command', 'title'], additionalProperties: false } },
     { name: 'output', description: d('output'), inputSchema: { type: 'object', properties: { jobId, since: { type: 'integer', minimum: 0, description: d('sinceArg') }, waitMs: { type: 'integer', description: d('waitArg') } }, required: ['jobId'], additionalProperties: false } },
     { name: 'stop', description: d('stop'), inputSchema: { type: 'object', properties: { jobId }, required: ['jobId'], additionalProperties: false } },
     { name: 'list', description: d('list'), inputSchema: { type: 'object', properties: {}, additionalProperties: false } },
@@ -117,7 +119,7 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
   const jobsOf = (sessionId) => { if (!sessions.has(sessionId)) sessions.set(sessionId, new Map()); return sessions.get(sessionId); };
   /** 裏の一覧に出すか。start のジョブ（裏へ移った run を含む）と、少し待っている run */
   const isListed = (job) => job.kind === 'start' || job.listed === true;
-  const viewOf = (job) => ({ jobId: job.id, kind: job.kind, listed: isListed(job), command: job.command, cwd: job.cwd, shell: job.shell, startedAt: job.startedAt, running: job.endedAt == null,
+  const viewOf = (job) => ({ jobId: job.id, kind: job.kind, listed: isListed(job), command: job.command, ...(job.title ? { title: job.title } : {}), cwd: job.cwd, shell: job.shell, startedAt: job.startedAt, running: job.endedAt == null,
     ...(job.held ? { held: true } : {}),
     ...(job.stoppedBy ? { stoppedBy: job.stoppedBy } : {}),
     ...(job.endReceived ? { endReceived: true } : {}),
@@ -156,14 +158,16 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
     const env = { ...process.env, ...(owner.env ?? {}) };
     const file = resolveShell(choice, env);
     if (!file) throw new Error(agentT(lng, 'shell.shellMissing', { shell: choice }));
-    return { command, cwd, shell: choice, env: { ...env, PLEIAD_SHELL: file, AGENT_HOST_SHELL: file } }; // legacy-name-ok
+    // Albireo の変更: title をジョブに持たせる（output・stop の札に同じ文を出す）
+    const title = typeof args.title === 'string' ? args.title.trim() : '';
+    return { command, title, cwd, shell: choice, env: { ...env, PLEIAD_SHELL: file, AGENT_HOST_SHELL: file } }; // legacy-name-ok
   }
 
   /** ジョブを始める。終わったら onJobEnd。job.done は結果の Promise。
    * 保持役があれば保持役の子に載せ、載せられなければ今の流れ（サーバーの子） */
   function launch(sessionId, plan, { timeoutMs, kind }) {
     const map = jobsOf(sessionId);
-    const job = { id: `sh-${crypto.randomUUID().slice(0, 8)}`, kind, stoppedBy: null, sessionId, command: plan.command, cwd: plan.cwd, shell: plan.shell, startedAt: now(),
+    const job = { id: `sh-${crypto.randomUUID().slice(0, 8)}`, kind, stoppedBy: null, sessionId, command: plan.command, title: plan.title, cwd: plan.cwd, shell: plan.shell, startedAt: now(),
       endedAt: null, exitCode: null, stopped: false, timedOut: false, leftover: false, endReceived: false, out: outputBuffer(), ac: new AbortController(), env: plan.env, held: null };
     map.set(job.id, job);
     onJobStart(sessionId, viewOf(job));

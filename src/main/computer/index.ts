@@ -4,6 +4,7 @@
 import { app, globalShortcut } from 'electron';
 import { homedir } from 'node:os';
 import type { ToolDef, ToolResult } from '@shared/tools';
+import type { OperatingWhere } from '@shared/app';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { handle } from '../ipc/handle';
@@ -104,6 +105,31 @@ export function computerGuide(): string {
   ].filter(Boolean).join('\n');
 }
 
+/** 札の文の長さの上限（AI が長い title を付けても札と知らせを膨らませない。札は 1 行で … で切る） */
+const TITLE_MAX = 200;
+const AGENT_BROWSER = /^\s*(?:["']?[^\s"']*[\/])?agent-browser(?:\.exe)?["']?(?:\s|$)/i;
+const text = (value: unknown) => (typeof value === 'string' ? value.trim().slice(0, TITLE_MAX) : '') || undefined;
+
+/**
+ * 道具の名前と引数から、作業中の札の場所と文を決める（承認済み 2026-12-17 の 01-activity）。
+ * - シェルの run・start：コマンドが agent-browser で始まれば裏のブラウザー、ほかはアプリ。文は title
+ * - シェルの output・stop：元のジョブの場所と title（ブリッジがジョブごとに覚えている）
+ * - title の無い道具（close_browser_window・list_downloads・シェルの list）：title を返さない（札の文を替えない）
+ * - ほかの PC 操作・要素の道具：アプリ。computer_batch はまとめの title
+ */
+export function toolActivity(name: string, args: Record<string, unknown> = {}): { where: Exclude<OperatingWhere, null>; title?: string } {
+  if (name === 'run' || name === 'start') {
+    return { where: AGENT_BROWSER.test(String(args.command ?? '')) ? 'browser' : 'app', title: text(args.title) };
+  }
+  if (name === 'output' || name === 'stop') {
+    const job = shellBridge?.job(SESSION, String(args.jobId ?? ''));
+    return { where: AGENT_BROWSER.test(String(job?.command ?? '')) ? 'browser' : 'app', title: text(job?.title) };
+  }
+  if (name === 'list') return { where: 'app' };
+  if (['close_browser_window', 'list_downloads', 'fill_secret'].includes(name)) return { where: 'browser' };
+  return { where: 'app', title: text(args.title) };
+}
+
 /** MCP の結果を Albireo の道具の結果（parts）にする */
 function toResult(r: McpResult): ToolResult {
   return {
@@ -172,10 +198,10 @@ export function registerComputer(): void {
       // シェルの作業フォルダーは Pleiad の会話の作業場所の代わりに利用者のホーム（以前の run の既定と同じ）。env は agent-browser の接続先と PATH
       return { ...current, mode: MODE, ancestors: [], agent: AGENT, cwd: homedir(), env: { ...(shellEnv ?? {}) } };
     },
-    before(name) {
+    before(name, args) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';
       if (!current) return undefined;
-      setAppState({ state: 'operating', where: ['close_browser_window', 'list_downloads', 'fill_secret'].includes(name) ? 'browser' : 'app' });
+      setAppState({ state: 'operating', ...toolActivity(name, args) });
       return undefined;
     },
   });

@@ -61,7 +61,9 @@ Pleiad の main（`8310b60`）から、PC 操作（computer use）とブラウ�
 Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-computer-use.md`。
 シェルのジョブ（pleiad_shell。`core/shell-bridge.mjs`・`core/host-shell.mjs`・`core/mcp-bridge.mjs`・`core/system-messages.mjs`）は Pleiad の main（`29a77fd7c`）から写した。
 
-- 中身は変えない。変えたのは `core/agent-browser.mjs` の 3 か所だけ（中継の無い Albireo のための 2 か所と、記録の pid が生きていなければプロセスの一覧を引かない 1 か所。コメントに「Albireo の変更」と書いた）。
+- 中身は変えない。変えたのは次だけ（どれもコメントに「Albireo の変更」と書いた）。
+  - `core/agent-browser.mjs` の 3 か所（中継の無い Albireo のための 2 か所と、記録の pid が生きていなければプロセスの一覧を引かない 1 か所）。
+  - `core/shell-bridge.mjs` の run・start に `title`（必須）を足し、ジョブに覚えさせた所（作業中の札に出す。承認済み 2026-12-17 の 01-activity）。説明の文は `locales/*.json` の `shell.tools.titleArg`。
 - 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/execution-limits.mjs`・`core/chrome/handoff.mjs`・`desktop/i18n.cjs`。
   - `core/process.mjs` は Pleiad の run() のうち、host-shell.mjs が使う口（onOutput・detached・stdio・killTree・exitCloseGraceMs・killedCloseGraceMs・timeoutMs・signal・maxOutputChars）を持つ。保持役・起動専用プロセス（spawn-pool）・子の追跡は使わない。
   - `core/execution-limits.mjs` は `JOB_TIMEOUT_MS` を Albireo の台帳（`src/shared/execution-limits.ts`）から読む。

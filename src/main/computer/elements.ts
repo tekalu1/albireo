@@ -15,8 +15,12 @@ export interface LocalTool {
 }
 
 const int = (description: string) => ({ type: 'integer', minimum: 1, description });
+/**
+ * 引数の形。Pleiad の PC 操作の道具（core/computer-use/tools.mjs）と同じく title を必須にし、作業中の札に出す（承認済み 2026-12-17 の 01-activity）。
+ * 説明は付けない（同じ内容は computer.instructions の末尾にある）
+ */
 const schema = (properties: Record<string, unknown>, required: string[] = []) =>
-  ({ type: 'object', properties, required, additionalProperties: false });
+  ({ type: 'object', properties: { title: { type: 'string' }, ...properties }, required: ['title', ...required], additionalProperties: false });
 
 function positive(value: unknown, name: string) {
   if (!Number.isInteger(value) || (value as number) < 1) throw new Error(`computer.args: ${name}`);
