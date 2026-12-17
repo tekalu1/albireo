@@ -115,19 +115,31 @@ jobs:
           MAC_APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
           MAC_APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
         run: |
-          if [ -n "$MAC_CSC_LINK" ]; then
+          # 値に改行が入っても（base64 の p12 など）$GITHUB_ENV の書式が崩れないよう、複数行の書き方（NAME<<区切り）で書く。
+          # 区切りは値に現れない乱数の文字列にする。
+          write_env() {
+            local name="$1" value="$2" delimiter
+            delimiter="ALBIREO_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+            while printf '%s\n' "$value" | grep -qF "$delimiter"; do
+              delimiter="ALBIREO_$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"
+            done
             {
-              printf 'CSC_LINK=%s\n' "$MAC_CSC_LINK"
-              printf 'CSC_KEY_PASSWORD=%s\n' "$MAC_CSC_KEY_PASSWORD"
+              printf '%s<<%s\n' "$name" "$delimiter"
+              printf '%s\n' "$value"
+              printf '%s\n' "$delimiter"
             } >> "$GITHUB_ENV"
+          }
+          if [ -n "$MAC_CSC_LINK" ]; then
+            write_env CSC_LINK "$MAC_CSC_LINK"
+            write_env CSC_KEY_PASSWORD "$MAC_CSC_KEY_PASSWORD"
           else
             echo "CSC_IDENTITY_AUTO_DISCOVERY=false" >> "$GITHUB_ENV"
           fi
           if [ -n "$MAC_APPLE_API_KEY_ID" ]; then
-            printf 'APPLE_API_KEY_ID=%s\n' "$MAC_APPLE_API_KEY_ID" >> "$GITHUB_ENV"
+            write_env APPLE_API_KEY_ID "$MAC_APPLE_API_KEY_ID"
           fi
           if [ -n "$MAC_APPLE_API_ISSUER" ]; then
-            printf 'APPLE_API_ISSUER=%s\n' "$MAC_APPLE_API_ISSUER" >> "$GITHUB_ENV"
+            write_env APPLE_API_ISSUER "$MAC_APPLE_API_ISSUER"
           fi
       # PC 操作の Swift ヘルパーは Mac でしか組み立てられないので、Mac のジョブで試験して作る（dist:mac も同じものを作る）
       - name: Test and build the macOS computer helper
