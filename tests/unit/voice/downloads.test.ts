@@ -64,13 +64,19 @@ it('Intel Mac では 2B を使わず、Nano だけを使う', async () => {
   expect(items[0].bytes).toBe(size(m.nano) + size(m.tts));
 });
 
-it.runIf(process.platform === 'win32' && process.arch === 'x64')('Windows x64 では GPU を選べる', async () => {
+it('Windows x64 では GPU の 2B を選べ、GPU なしの既定は Nano Q8 GGUF（speech.cpp の CPU）になる', async () => {
+  setPlatform('win32', 'x64');
+  vi.resetModules();
   choice = 'cohere-gpu';
   const m = await import('../../../src/main/voice/downloads');
   expect(m.recognitionModel()).toBe(m.gpu);
   expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 30189743);
   choice = 'cohere-nano';
   expect(m.recognitionModel()).toBe(m.nano);
+  expect(m.nano.id).toBe('cohere-transcribe-2.0-nano');
+  expect(m.nano.files[0].file).toBe('cohere-transcribe-456M-v2.0-Q8_0.gguf');
+  expect(m.voiceDownloads()[0].label).toBe('Cohere Transcribe 2.0 Nano');
+  expect(m.voiceDownloads()[0].bytes).toBe(size(m.nano) + size(m.tts) + 30189743);
 });
 
 const asset = {

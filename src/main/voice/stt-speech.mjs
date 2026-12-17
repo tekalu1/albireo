@@ -138,13 +138,33 @@ export function pickDevice(devices, platform = process.platform) {
     .sort((a, b) => (b.memory_free ?? 0) - (a.memory_free ?? 0))[0];
 }
 
-export async function openGpu(executable, model) {
+/** CPU の装置（devices --json の kind=cpu。ふつうは "CPU"） */
+export function pickCpu(devices) {
+  return devices.find(d => d.kind === 'cpu');
+}
+
+async function devices(executable) {
   const { stdout } = await promisify(execFile)(executable, ['devices', '--json'], { ...childOptions(), timeout: 5000 });
-  const best = pickDevice(JSON.parse(stdout).devices);
-  if (!best) throw failure('no-gpu');
-  const child = spawn(executable, ['worker', model, '--device', best.name, '--no-warmup'],
+  return JSON.parse(stdout).devices;
+}
+
+async function openWorker(executable, model, device, extra = []) {
+  const child = spawn(executable, ['worker', model, '--device', device, ...extra, '--no-warmup'],
     { ...childOptions(), stdio: ['pipe', 'pipe', 'ignore'] });
-  const worker = connect(child, best.name, { loadMs: LOAD_MS, requestMs: REQUEST_MS, exitMs: EXIT_MS }, () => {});
+  const worker = connect(child, device, { loadMs: LOAD_MS, requestMs: REQUEST_MS, exitMs: EXIT_MS }, () => {});
   await worker.ready;
   return worker;
+}
+
+export async function openGpu(executable, model) {
+  const best = pickDevice(await devices(executable));
+  if (!best) throw failure('no-gpu');
+  return openWorker(executable, model, best.name);
+}
+
+/** GPU を使わず CPU で動かす（Windows の GPU の無い PC の Nano Q8）。 */
+export async function openCpu(executable, model, threads) {
+  const best = pickCpu(await devices(executable));
+  if (!best) throw failure('no-cpu');
+  return openWorker(executable, model, best.name, ['--threads', String(threads)]);
 }
