@@ -5,7 +5,7 @@ export const OB_STEPS = ["agent", "char", "trust"];
 export const OB_AGENT_ID = /^[\w.@:/-]{1,200}$/;
 const VOICES = ["soft", "calm", "crisp"];
 const LOOKS = ["gold", "plat", "amber"];
-const ISSUES = ["billing", "payment", "plan"];
+const ISSUES = ["billing", "payment", "plan", "ended"];
 
 /** @typedef {{ step: string, seen: string[], agent?: string, stopped?: string, name?: string, voice?: string, look?: string }} Progress */
 /** 画面の状態から、設定に書く進み具合を作る。s.agent はつないだ組の id、s.stopped はアカウントが止まっている理由

@@ -14,7 +14,7 @@ import { app } from 'electron';
 import { DEFAULT_AGENT } from '@shared/agent';
 import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
 import { SERVER_NAME } from '../computer';
-import { checkChat } from './connections';
+import { checkChat, sendChat } from './connections';
 import { AgentError, checkProviderError, modelId, type Part, type Turn } from './turn';
 
 /** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
@@ -131,11 +131,7 @@ export async function runPleiad(turn: Turn) {
   // 接続先の誤りは request の中で Albireo の分類にし、回の後で投げ直す（Pleiad Agent の中で包まれても失わない）
   let failure: AgentError | undefined;
   const request = async (body: unknown, requestSignal?: AbortSignal) => {
-    const response = await fetch(base + '/chat/completions', {
-      method: 'POST', redirect: 'error',
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify(body), signal: requestSignal ?? signal,
-    });
+    const response = await sendChat({ ...profile, baseUrl: base }, key, body as object, requestSignal ?? signal);
     try {
       await checkChat(profile, response);
     } catch (error) {

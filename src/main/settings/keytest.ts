@@ -1,7 +1,7 @@
 // 鍵を試す（設定の「試す」・オンボーディングの「確かめる」）。持ち主：単位 F。
 // 鍵の値はログにもエラーの文にも入れない。返すのは ok と、どこで落ちたか（key・model・net）だけ。
 import type { KeyTestResult, SecretName } from '@shared/settings';
-import { probeModel } from '@shared/agent';
+import { connectionIssue, modelRefused, probeModel } from '@shared/agent';
 import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 
 type Provider = {
@@ -59,20 +59,23 @@ export async function testKey(name: SecretName, value: string | undefined, model
   const t0 = Date.now();
   try {
     const r1 = await p.key(value);
-    await r1.body?.cancel();
+    const body = r1.ok ? (await r1.body?.cancel(), '') : await r1.text().catch(() => '');
     const e1 = classify(r1.status, 'key');
-    if (e1) return { ok: false, error: e1, detail: `key HTTP ${r1.status}` };
+    const issue = connectionIssue(name, r1.status, body);
+    if (e1) return { ok: false, error: e1, ...(issue && { issue }), detail: `key HTTP ${r1.status}` };
     if (model && p.model) {
       // 速さはモデルの応答だけを測る（画面の「0.38 秒」）
       const t1 = Date.now();
       const send = p.model;
       const r2 = await probeModel(name, model, async candidate => {
         const response = await send(value, candidate);
-        await response.body?.cancel();
-        return response.status;
+        if (response.ok) { await response.body?.cancel(); return { status: response.status, body: '' }; }
+        return { status: response.status, body: await response.text().catch(() => '') };
       });
-      const e2 = classify(r2.status, 'model');
-      if (e2) return { ok: false, error: e2, detail: `model HTTP ${r2.status}` };
+      // モデルを断られた（param: model）なら model、アカウントの停止なら issue を添える（画面は HTTP の番号から推さない）
+      const issue = connectionIssue(name, r2.status, r2.body);
+      const e2 = modelRefused(r2.status, r2.body) ? 'model' : classify(r2.status, 'model');
+      if (e2) return { ok: false, error: e2, ...(issue && { issue }), detail: `model HTTP ${r2.status}` };
       return { ok: true, ms: Date.now() - t1, model: r2.model };
     }
     return { ok: true, ms: Date.now() - t0 };

@@ -363,7 +363,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         }
         if (!committed || issue.reason === 'limit' || issue.accountIssue) noteFailure(agent, issue);
         // 操作の二重実行や、別の返事を途中から継ぎ足すことを防ぐ。
-        if (committed) throw issue;
+        // 選んだモデルをこの鍵では使えない（refused）ときも、ほかのエージェントへ黙って移さず、その理由で止める。
+        if (committed || issue.reason === 'refused') throw issue;
         failure = issue;
       }
     }
@@ -401,16 +402,7 @@ export function registerAgent(): void {
   handle('agent:login', req => login(req));
   handle('agent:test', ({ id, agent: transient, value }) => {
     // 保存前の候補（カスタムの接続先・ログインの接続先）は、保存も切り替えもしないで確かめる。
-    if (transient) return testConnection(transient, () => {}, value);
-    const agent = loadSettings().agents.find(a => a.id === id);
-    return testConnection(agent, (model, key) => {
-      // 試験中に削除・変更された候補や交換された鍵には結果を適用しない。
-      const { agents } = loadSettings();
-      const current = agents.find(a => a.id === id);
-      if (!current || current.model !== agent?.model || current.secretRef !== agent.secretRef ||
-          current.baseUrl !== agent.baseUrl || key !== getSecret('FIREWORKS_API_KEY')) return;
-      const settings = saveSettings({ agents: agents.map(a => a === current ? { ...a, model } : a) });
-      broadcast('settings:changed', settings);
-    });
+    // 既定のモデルのどれが通るかは鍵ごとに覚える（設定には書かない。connections.ts の noteModel）
+    return testConnection(transient ?? loadSettings().agents.find(a => a.id === id), value);
   });
 }

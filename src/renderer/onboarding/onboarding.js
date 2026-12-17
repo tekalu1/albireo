@@ -16,7 +16,6 @@ import {
   idOf, entryName, entryOf, profileOf, modelText, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine,
   verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
 } from "../foundation/setup/parts.js";
-import { connectionIssue } from "@shared/agent";
 import { progressFromState, sanitizeProgress, nextDisabled } from "./progress.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
@@ -256,7 +255,7 @@ function paKf(p) {
   const c = p.c, custom = isCustomConn(c), saved = !isNewCustom(p) && keyOf(c).st === "ok";
   const stopped = S.entry?.st === "stopped" && S.entry.a === PA && S.entry.c === c;
   let h = `<div class="kf"><div class="kf-top"><span class="kl">${esc(t("ob.f.conn"))}</span>${selBtn("conn", t("ob.f.conn"), c === CUSTOM ? t("pt.conn.custom") : connName(c))}</div>`;
-  h += isNewCustom(p) ? "" : keyLine(stopped ? { st: "stopped" } : keyOf(c), connName(c));
+  h += isNewCustom(p) ? "" : keyLine(stopped ? { st: "stopped", issue: S.entry.issue } : keyOf(c), connName(c));
   if (custom) {
     h += `<div class="kf-top"><label class="kl" for="ob-name">${esc(t("ob.f.name"))}</label></div><input class="ui-field" id="ob-name" type="text" data-f="name" value="${esc(p.name)}" autocomplete="off" spellcheck="false">`;
     h += `<div class="kf-top"><label class="kl" for="ob-url">${esc(t("ob.f.url"))}</label></div><input class="ui-field mono" id="ob-url" type="url" data-f="url" value="${esc(p.url)}" placeholder="https://llm.example.com/v1" autocomplete="off" spellcheck="false">`;
@@ -379,7 +378,7 @@ function focusFirst() {
 // ---------- つないだ行（設定の並びの 1 行と同じ中身） ----------
 function rowLine(e) {
   if (e.a !== PA) return cliLine(cliSt(e.a), cliOf(e.a)?.login?.account);
-  return keyLine(e.st === "stopped" ? { st: "stopped" } : keyOf(e.c), connName(e.c));
+  return keyLine(e.st === "stopped" ? { st: "stopped", issue: e.issue } : keyOf(e.c), connName(e.c));
 }
 function renderList() {
   const e = S.entry, show = !!e && !S.open;
@@ -616,7 +615,7 @@ async function verifyPanel(onStage) {
   }
   // キーを新しく入れたときは「キー → モデルの応答」の 2 段。保存済みのキーは 1 段（モデルの応答）に見せる
   const r = value ? await verifyKey(p.c, value, p.m, onStage) : await verifySaved(p.c, p.m, () => onStage(0));
-  const issue = r.issue || (r.ok ? null : connectionIssue(PROV[p.c].secret, Number(String(r.detail || "").match(/HTTP (\d+)$/)?.[1])));
+  const issue = r.issue || null;
   return { ...r, issue, c: p.c, stage: value ? r.stage : 0 };
 }
 async function goPanel() {

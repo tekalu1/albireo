@@ -34,6 +34,7 @@ window.Albireo.i18n.add({
     "pt.conn.unset.sub": "キーが未設定",
     "pt.install.login": "ログインのしかた",
     "pt.conn.stopped": "利用停止中 · {prov} で上限と支払いを確認",
+    "pt.conn.ended": "プランが終了 · {prov} で再開の手続きを",
     // エージェントとログインの状態（Pleiad の settings.agents.* と同じ言葉）
     "pt.pa.with": "Pleiad Agent · {conn}",
     "pt.st.on": "ログイン中",
@@ -86,6 +87,7 @@ window.Albireo.i18n.add({
     "pt.conn.unset.sub": "No key",
     "pt.install.login": "How to sign in",
     "pt.conn.stopped": "Suspended · Check limits and payments at {prov}",
+    "pt.conn.ended": "Plan ended · Resubscribe at {prov}",
     "pt.pa.with": "Pleiad Agent · {conn}",
     "pt.st.on": "Signed in",
     "pt.st.out": "Not signed in",

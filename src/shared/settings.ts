@@ -25,10 +25,10 @@ export interface OnboardingProgress {
   /** つながった組（"エージェント:接続先"。例 cc:an・cx:CUSTOM_API_KEY_AB12） */
   agents: string[];
   /** アカウントが止まっている組（キー → 理由） */
-  stopped?: Record<string, 'billing' | 'payment' | 'plan'>;
+  stopped?: Record<string, 'billing' | 'payment' | 'plan' | 'ended'>;
   /** 旧い形の Fireworks の組の状態（done = つながった、stopped = アカウント停止中） */
   first?: 'done' | 'stopped';
-  issue?: 'billing' | 'payment' | 'plan';
+  issue?: 'billing' | 'payment' | 'plan' | 'ended';
   name?: string;
   voice?: VoiceKind;
   look?: Look;
@@ -113,6 +113,8 @@ export interface KeyTestResult {
   ok: boolean;
   ms?: number;
   error?: 'key' | 'model' | 'net';
+  /** アカウントの停止の種類（接続先の応答の状態と本文から。モデルを断られただけのときは無し） */
+  issue?: 'billing' | 'payment' | 'plan' | 'ended';
   /** 人に見せない細かい理由（記録用。鍵の値は入れない） */
   detail?: string;
 }

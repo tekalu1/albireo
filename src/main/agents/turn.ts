@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { DEFAULT_AGENT, connectionIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
+import { modelRefused } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import type { Steers } from './steer';
 
@@ -52,8 +53,12 @@ export function toolParts(result: unknown): Part[] {
   return [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? null) }];
 }
 
+/**
+ * reason の refused は、鍵は通っていて接続先がこのモデルを断った（応答の param が model）。アカウントの停止（billing）とは分け、
+ * ほかのエージェントへ黙って移さない
+ */
 export class AgentError extends Error {
-  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'net' | 'limit' | 'tool' | 'history' | 'image' | 'notInstalled' | 'billing',
+  constructor(readonly reason: 'noKey' | 'key' | 'model' | 'refused' | 'net' | 'limit' | 'tool' | 'history' | 'image' | 'notInstalled' | 'billing',
     readonly accountIssue?: FireworksIssue) {
     super('agent.error.' + (accountIssue ?? reason));
   }
@@ -66,7 +71,8 @@ const imageError = /(?:could not|cannot|unable to|failed to) (?:process|decode|r
 
 export function checkProviderError(profile: AgentProfile, status: number, detail = '') {
   if (status === 429 || (status !== 412 && usageLimit.test(detail))) throw new AgentError('limit');
-  const issue = connectionIssue(profile.secretRef, status);
+  if (modelRefused(status, detail)) throw new AgentError('refused');
+  const issue = connectionIssue(profile.secretRef, status, detail);
   if (issue) throw new AgentError('billing', issue);
   if (imageError.test(detail)) throw new AgentError('image');
 }
@@ -74,7 +80,8 @@ export function checkProviderError(profile: AgentProfile, status: number, detail
 export async function checkResponseError(profile: AgentProfile, response: Response) {
   const { status } = response;
   // 429 と 412 は本文を待たずに次へ進む。中継先のエラーでは本文にだけ画像の失敗理由がある。
-  if ([400, 402, 403, 413, 415, 422, 502].includes(status)) {
+  // モデルを断られたか（param: model）・プランが終わったかも本文で見分ける
+  if ([400, 402, 403, 404, 413, 415, 422, 502].includes(status)) {
     checkProviderError(profile, status, await response.text().catch(() => ''));
   } else {
     await response.body?.cancel();

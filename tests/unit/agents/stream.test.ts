@@ -219,7 +219,7 @@ it('412 の後の画像処理失敗は本文に出し、エラーの生データ
 
 it.each([402, 429, 200])('Nexus の上限（HTTP %i）を支払いと混同せず、別のキーで返事を続ける', async status => {
   vi.stubEnv('OPENAI_API_KEY', 'test-only');
-  handlers.get('agent:save')!([{ ...first, model: NEXUS_MODEL }, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  handlers.get('agent:save')!([first, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
   const data = { error: { type: 'billing_error', message: '5-hour usage cap reached', code: 'usage_limit_reached' } };
   const mock = vi.fn().mockResolvedValueOnce(status === 200 ? new Response('data: ' + JSON.stringify(data) + '\n\n') : Response.json(data, { status }))
     .mockResolvedValueOnce(stream({ content: 'OK' }));
@@ -233,7 +233,7 @@ it.each([402, 429, 200])('Nexus の上限（HTTP %i）を支払いと混同せ�
 });
 
 it('Nexus の利用上限は接続試験でも会話でも limit のまま伝え、鍵の交換で復帰する', async () => {
-  handlers.get('agent:save')!([{ ...first, model: NEXUS_MODEL }]);
+  handlers.get('agent:save')!([first]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(Response.json({ error: { type: 'billing_error', message: '5-hour usage cap reached' } }, { status: 402 }));
   vi.stubGlobal('fetch', mock);
@@ -498,23 +498,66 @@ it.each([
   expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toEqual({
     ok: false, error: ['plan', 'billing', 'payment'].includes(String(error)) ? 'billing' : error, message: 'agent.error.' + error,
   });
-  expect(fetchMock).toHaveBeenCalledTimes(key !== 200 ? 1 : model === 403 ? 3 : 2);
+  expect(fetchMock).toHaveBeenCalledTimes(key !== 200 ? 1 : 2);
   expect(loadSettings().agents[0].model).toBe(DEFAULT_AGENT.model);
 });
 
-it('接続試験で Fireworks の既定モデルだけが拒否されたら Nexus を試し保存する', async () => {
+/** 接続先がこのキーではモデルを使えないと返す形（Fireworks の Nexus のプランのキー・従量のキーの両方） */
+const refused = () => Response.json({ error: { code: 'FORBIDDEN', param: 'model', message: 'Model is not included.' } }, { status: 403 });
+const models = (mock: ReturnType<typeof vi.fn>, from = 0) => mock.mock.calls.slice(from)
+  .filter(([url]) => String(url).endsWith('/chat/completions')).map(([, init]) => JSON.parse(init.body).model);
+
+it('接続試験で既定のモデルが断られたら次の候補を試し、通ったものを保存せずに会話で使う', async () => {
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-nexus-plan');
   handlers.get('agent:save')!([DEFAULT_AGENT, next]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
-    .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(refused()).mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(stream({ content: 'Hello' }));
   vi.stubGlobal('fetch', mock);
   expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toMatchObject({ ok: true });
-  expect(mock.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body).model)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
-  expect(loadSettings().agents.map(a => a.model)).toEqual([NEXUS_MODEL, next.model]);
-  expect(handlers.get('agent:list')!()[0]).toMatchObject({ model: NEXUS_MODEL, label: DEFAULT_AGENT.label });
+  expect(models(mock)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
+  expect(loadSettings().agents.map(a => a.model)).toEqual([DEFAULT_AGENT.model, next.model]);
   sendTurn({ text: 'Hi', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
-  expect(JSON.parse(mock.mock.calls[3][1].body).model).toBe(NEXUS_MODEL);
+  expect(models(mock, 3)).toEqual([NEXUS_MODEL]);
+});
+
+it('会話で既定のモデルが断られたら同じ要求を次の候補で送り直し、ほかのエージェントへ移らない', async () => {
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-nexus-turn');
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  handlers.get('agent:save')!([first, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  const mock = vi.fn().mockResolvedValueOnce(refused()).mockResolvedValueOnce(stream({ content: 'Nexus' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Nexus' }));
+  expect(events[0]).toMatchObject({ agentId: 'first' });
+  expect(models(mock)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
+  expect(broadcast).not.toHaveBeenCalledWith('agent:fireworksIssue', 'plan');
+});
+
+it('人が選んだモデルが断られたら、停止とせず、ほかのエージェントへ黙って移らずに伝える', async () => {
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  handlers.get('agent:save')!([next, { ...first, id: 'other', secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1', model: 'gpt-12' }]);
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(refused())
+    .mockResolvedValueOnce(refused()).mockResolvedValueOnce(stream({ content: 'ほか' }));
+  vi.stubGlobal('fetch', mock);
+  vi.mocked(broadcast).mockClear();
+  expect(await handlers.get('agent:test')!({ id: next.id })).toEqual({ ok: false, error: 'model', message: 'agent.error.refused' });
+  const { turnId } = sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'error', turnId, message: 'agent.error.refused' }));
+  expect(models(mock)).toEqual([next.model, next.model]);
+  expect(broadcast).not.toHaveBeenCalledWith('agent:fireworksIssue', expect.anything());
+});
+
+it.each([
+  ['Your Nexus plan has ended. Resubscribe at https://fireworks.ai', 'ended'],
+  ['Payment required', 'payment'],
+])('402 の本文「%s」は %s として伝える', async (message, issue) => {
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-ended'); // 支払いの停止は鍵ごとに残るので、ほかの試験と鍵を分ける
+  const mock = vi.fn().mockResolvedValueOnce(Response.json({ error: { code: 'PAYMENT_REQUIRED', message } }, { status: 402 }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.' + issue }));
 });
 
 it('手で選んだ Fireworks モデルの 403 はプランの制限を伝え、Nexus に替えない', async () => {

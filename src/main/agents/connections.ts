@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { API_PROVIDERS, CLI_KINDS, DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
+import { API_PROVIDERS, CLI_KINDS, DEFAULT_AGENT, defaultModels, isDefaultModel, probeModel, type AgentProfile } from '@shared/agent';
 import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 import { getSecret } from '../store/secrets';
 import { AgentError, checkResponseError, modelId } from './turn';
@@ -71,9 +71,47 @@ export async function connect(agent: AgentProfile, signal: AbortSignal, value?: 
   }
   const { profile, key } = endpointOf(agent, value);
   const model = modelId(profile.model);
-  // Fireworks の空のモデルは既定のモデル（Ultra-fast）。拒否されたら接続試験の probeModel が Nexus を試す
-  profile.model = model || (profile.secretRef === DEFAULT_AGENT.secretRef ? DEFAULT_AGENT.model : await discoverModel(profile, key, signal));
+  // 既定のモデルの候補を持つ接続先（Fireworks）は、この鍵で通ったものから使う（鍵の種類で使えるモデルが違う。
+  // 断られたら sendChat が次の候補で送り直す）
+  profile.model = defaultModels(profile.secretRef).length && isDefaultModel(profile.secretRef, model)
+    ? knownModel(profile.secretRef!, key) ?? defaultModels(profile.secretRef)[0]
+    : model || await discoverModel(profile, key, signal);
   return { profile, key };
+}
+
+/** 鍵（の hash）ごとの、既定のモデルの候補のうち通ったもの。保存しない（起動ごと・鍵の入れ替えごとに確かめ直す） */
+const chosen = new Map<string, { keyId: string; model: string }>();
+
+function knownModel(ref: string, key: string): string | undefined {
+  const known = chosen.get(ref);
+  return known?.keyId === keyId(key) ? known.model : undefined;
+}
+
+/** 既定のモデルの候補のうち、この鍵で通ったもの（確かめの結果・実際の回の結果）を覚える */
+export function noteModel(ref: string | undefined, key: string, model: string) {
+  if (ref && defaultModels(ref).includes(model)) chosen.set(ref, { keyId: keyId(key), model });
+}
+
+/**
+ * 会話の要求を送る。既定のモデルのときは、接続先がモデルを断ったら（param: model）次の候補で同じ要求を送り直し、
+ * 通ったものを覚える。人が選んだモデルはそのまま 1 回だけ送る（断られたら checkChat が refused にする）
+ */
+export async function sendChat(profile: AgentProfile, key: string, body: object, signal: AbortSignal): Promise<Response> {
+  let response!: Response; // probeModel は少なくとも 1 回送る
+  const result = await probeModel(profile.secretRef, profile.model, async model => {
+    response = await fetch(profile.baseUrl + '/chat/completions', {
+      method: 'POST', redirect: 'error', signal,
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, model }),
+    });
+    if (response.ok || !isDefaultModel(profile.secretRef, model)) return { status: response.status, body: '' };
+    // 本文を読んだので、同じ中身の応答を作り直して返す（checkChat が読む）
+    const text = await response.text().catch(() => '');
+    response = new Response(text, { status: response.status, statusText: response.statusText, headers: response.headers });
+    return { status: response.status, body: text };
+  });
+  if (response.ok) noteModel(profile.secretRef, key, result.model);
+  return response;
 }
 
 /** 接続先のモデルの一覧の要求（<baseUrl>/models。Anthropic は Anthropic の形の認証で、1 回で全部読む） */
@@ -308,7 +346,15 @@ export function readUsage(profile: AgentProfile, headers: Headers) {
 export async function checkChat(profile: AgentProfile, response: Response) {
   readUsage(profile, response.headers);
   if (response.ok) return;
-  await checkResponseError(profile, response);
+  try {
+    await checkResponseError(profile, response);
+  } catch (error) {
+    // 覚えた既定のモデルが断られた（プランが替わったなど）。次の回で候補を確かめ直す
+    if (error instanceof AgentError && error.reason === 'refused' && isDefaultModel(profile.secretRef, profile.model)) {
+      chosen.delete(profile.secretRef!);
+    }
+    throw error;
+  }
   if (response.status === 401) throw new AgentError('key');
   if (response.status === 402) throw new AgentError('limit');
   throw new AgentError(response.status >= 500 ? 'net' : 'model');

@@ -3,7 +3,7 @@
 // - 各社のアイコン（brand.js）・状態の一言・状態の行（✓ ログイン中 · メール ／ ✓ つながっています 0.38 秒）・使用率の棒・見た目の色の丸
 // - キーの末尾は、どこにも出さない
 // 見た目は parts.css、言葉は i18n.parts.js（pt.*）。
-import { DEFAULT_AGENT, connectionIssue, modelLabel } from "@shared/agent";
+import { DEFAULT_AGENT, modelLabel } from "@shared/agent";
 import { brandIcon, brandOf } from "./brand.js";
 
 const A = () => window.Albireo;
@@ -126,10 +126,12 @@ export function cliBtn(st, a) {
 }
 
 // ---------- キーの接続先の状態（Pleiad Agent） ----------
-/** 状態の行：✓ つながっています 0.38 秒 ／ キーが未設定 ／ 確かめています ／ 利用停止中。キーの末尾は出さない。k = { st, ms } */
+/** アカウントの停止の一言（プランが終わった ended だけは、終わったと言う） */
+export const stoppedText = (issue, name = "") => fmt(issue === "ended" ? "pt.conn.ended" : "pt.conn.stopped", { prov: name });
+/** 状態の行：✓ つながっています 0.38 秒 ／ キーが未設定 ／ 確かめています ／ 利用停止中。キーの末尾は出さない。k = { st, ms, issue } */
 export function keyLine(k, name = "") {
   const st = k?.st || "unset";
-  if (st === "stopped") return `<span class="st-stl">${stat("danger", fmt("pt.conn.stopped", { prov: name }))}</span>`;
+  if (st === "stopped") return `<span class="st-stl">${stat("danger", stoppedText(k.issue, name))}</span>`;
   if (st === "unset") return `<span class="st-stl">${stat("warn", t("pt.conn.unset.sub"))}</span>`;
   if (st === "testing") return `<span class="st-stl">${stat("busy", t("pt.testing"))}</span>`;
   if (st === "failed") return `<span class="st-stl">${stat("danger", t("pt.failed"))}</span>`;
@@ -173,9 +175,10 @@ export const spin = (svg) => { const ui = A().ui; return svg && !ui.reduce ? ui.
 export async function verifyKey(c, value, model = "", onStage = () => {}) {
   const api = window.albireo, name = PROV[c].secret, test = model || PROV[c].test;
   onStage(0);
-  // アカウントが止まっている（402・403・412）：キーは正しいので保存し、issue を付けて返す（接続先によらない）
+  // アカウントが止まっている（402・403・412。main が応答の本文から決めた issue）：キーは正しいので保存し、issue を付けて返す。
+  // モデルを断られただけ（param: model）のときは issue が無く、停止とは言わない
   const stopped = async (r, stage) => {
-    const issue = connectionIssue(name, Number(r.detail?.match(/HTTP (\d+)$/)?.[1]));
+    const issue = r.issue;
     if (!issue || r.error === "key") return { ok: false, error: r.error || "net", stage };
     try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "net", stage }; }
     return { ok: false, error: r.error || "net", stage, issue };
@@ -198,11 +201,11 @@ export async function verifySaved(c, model = "", onStage = () => {}) {
   const api = window.albireo, name = PROV[c].secret, test = model || PROV[c].test;
   onStage(0);
   const r1 = await api.invoke("secrets:test", { name }).catch(() => ({ ok: false, error: "net" }));
-  if (!r1.ok) return { ok: false, error: r1.error || "net", stage: 0, detail: r1.detail };
+  if (!r1.ok) return { ok: false, error: r1.error || "net", stage: 0, detail: r1.detail, issue: r1.issue };
   if (!test) return { ok: true, ms: r1.ms };
   onStage(1);
   const r2 = await api.invoke("secrets:test", { name, model: test }).catch(() => ({ ok: false, error: "net" }));
-  if (!r2.ok) return { ok: false, error: r2.error || "net", stage: r2.error === "key" ? 0 : 1, detail: r2.detail };
+  if (!r2.ok) return { ok: false, error: r2.error || "net", stage: r2.error === "key" ? 0 : 1, detail: r2.detail, issue: r2.issue };
   return { ok: true, ms: r2.ms };
 }
 /** 保存前・保存済みの候補（カスタムの接続先・ログインのエージェント）を、本体の接続試験で確かめる */

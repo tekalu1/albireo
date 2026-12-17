@@ -9,8 +9,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
-import { connectionIssue } from "@shared/agent";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -97,7 +96,7 @@ const connName = (c) => connNameOf(c, S.custom);
 const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const keyState = (c) => (S.conns[c] ??= blankConn());
-const keyShown = (c) => { const k = keyState(c); return k.accountIssue ? { st: "stopped" } : k; };
+const keyShown = (c) => { const k = keyState(c); return k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k; };
 /** 使える行か（ログイン中・キーがつながっている）。CLI の状態が届く前は使える扱い（並びの札がちらつかないように） */
 const usable = (e) => e.a === PA ? keyState(e.c).st === "ok" && !keyState(e.c).accountIssue : ["on", "checking"].includes(cliSt(e.a));
 const secretOf = (e) => PROV[e.c]?.secret || e.c;
@@ -173,7 +172,7 @@ function agentsSum() {
       const e = list[0];
       if (e.a === PA) {
         const k = keyState(e.c);
-        if (k.accountIssue) return ["danger", f("pt.conn.stopped", { prov: connName(e.c) })];
+        if (k.accountIssue) return ["danger", stoppedText(k.accountIssue, connName(e.c))];
         return k.st === "unset" ? ["warn", f("st.sum.conn.unset", { name: connName(e.c) })] : ["danger", f("st.sum.conn.failed", { name: connName(e.c) })];
       }
       if (cliSt(e.a) === "missing") return ["warn", f("st.err.notInstalled", { agent: AGENT_NAME[e.a] })];
@@ -405,7 +404,7 @@ function formHTML() {
   h += `<div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span>${selBtn("am", t("st.c.model"), modelShown(dEntry()))}</div>`;
   const nt = usedTiers();
   if (nt >= 2) h += `<p class="st-sub" data-usedin>${esc(f("st.c.usedIn", { n: nt }))}</p>`;
-  if (S.edit.err) h += `<p class="st-err">${stat("danger", S.edit.err === "stopped" ? f("pt.conn.stopped", { prov: connName(d.c) }) : errText(S.edit.err, dEntry()))}</p>`;
+  if (S.edit.err) h += `<p class="st-err">${stat("danger", S.edit.err === "stopped" ? stoppedText(keyState(d.c).accountIssue, connName(d.c)) : errText(S.edit.err, dEntry()))}</p>`;
   else if (st.dup) h += `<p class="st-err">${stat("warn", t(S.split ? "st.c.dup" : "st.c.dupList"))}</p>`;
   const rm = add ? "" : tb(t("st.c.rm"), `data-act="rm"${cur().length <= 1 ? ' aria-disabled="true"' : ""}`, "danger");
   return `<form class="st-form" data-aform autocomplete="off">${h}
@@ -924,7 +923,7 @@ async function verifyEntry(st) {
     return { ...r, issue, c };
   }
   const r = value ? await verifyKey(d.c, value, d.m || "") : await verifySaved(d.c, d.m || "");
-  return { ...r, issue: r.issue || (r.ok ? null : connectionIssue(PROV[d.c].secret, Number(String(r.detail || "").match(/HTTP (\d+)$/)?.[1]))), c: d.c };
+  return { ...r, issue: r.issue || null, c: d.c };
 }
 // 保存（足す）：エージェント・接続先を替えた・キーを打ったときは確かめてから。モデルだけならそのまま保存
 async function saveEdit() {
@@ -990,10 +989,10 @@ async function testKey(c, quiet = false) {
   else if (isCustomConn(c)) r = await testAgent(profileOf({ a: PA, c, m: "" }, S.custom));
   else {
     const raw = await api.invoke("secrets:test", { name: PROV[c].secret, model: PROV[c].test || undefined }).catch(() => ({ ok: false, error: "net" }));
-    r = { ok: raw.ok, ms: raw.ms, error: raw.error, message: raw.detail };
+    r = { ok: raw.ok, ms: raw.ms, error: raw.error, message: raw.detail, issue: raw.issue };
   }
-  // secrets:test は鍵とモデルを順に試し、Nexus も使えなかった場合だけ最後の HTTP 番号を返す。
-  const issue = isCustomConn(c) ? issueOf(r) : connectionIssue(PROV[c].secret, Number(String(r.message || "").match(/HTTP (\d+)$/)?.[1]));
+  // secrets:test は鍵とモデル（既定のモデルなら候補を順に）を試し、アカウントの停止なら応答の本文から決めた issue を返す
+  const issue = isCustomConn(c) ? issueOf(r) : r.issue || null;
   if (quiet && r.error === "net" && !issue) { Object.assign(k, prev); return; }
   Object.assign(k, { st: r.ok ? "ok" : "failed", ms: r.ok ? r.ms ?? prev.ms : prev.ms, accountIssue: issue });
   if (quiet && prev.st === k.st && prev.accountIssue === issue) return;
@@ -1002,7 +1001,7 @@ async function testKey(c, quiet = false) {
   if (quiet) return;
   const stEl = q("form[data-aform] .st-fld.is-stat .st-stat", viewEl("agents"));
   if (r.ok) { if (stEl) ui.bulge(stEl, 1.12); ui.sfx("done"); say(t("pt.ok")); }
-  else { shake(stEl); ui.sfx("off"); say(issue ? f("pt.conn.stopped", { prov: connName(c) }) : errText(r.error, { a: PA, c, m: "" })); }
+  else { shake(stEl); ui.sfx("off"); say(issue ? stoppedText(issue, connName(c)) : errText(r.error, { a: PA, c, m: "" })); }
 }
 
 // ---------- ログイン（行と欄の両方から。Pleiad の［ログイン］［ログインし直す］［インストール］［状態を確認］） ----------

@@ -181,14 +181,24 @@ describe('鍵を確かめた結果の分け方', () => {
     expect(classify(404, 'key')).toBe('net');
     expect(classify(503, 'model')).toBe('net');
   });
-  it.each([200, 403])('既定モデルが 403 のとき Nexus が %i ならその結果を返す', async status => {
+  const refused = () => Response.json({ error: { code: 'FORBIDDEN', param: 'model', message: 'Model is not included.' } }, { status: 403 });
+  it.each([200, 403])('既定モデルが断られたとき次の候補が %i ならその結果を返す', async status => {
     const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
-      .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(new Response(null, { status }));
+      .mockResolvedValueOnce(refused()).mockResolvedValueOnce(status === 200 ? Response.json({}) : refused());
     try {
       const outcome = await testKey('FIREWORKS_API_KEY', 'test-only', DEFAULT_SETTINGS.agents[0].model);
       const model = 'accounts/fireworks/routers/nexus';
       expect(JSON.parse(String(request.mock.calls[2][1]?.body)).model).toBe(model);
       expect(outcome).toMatchObject(status === 200 ? { ok: true, model } : { ok: false, error: 'model' });
+    } finally { request.mockRestore(); }
+  });
+  it('モデルを指さない 403 は候補を替えず、アカウントの停止（plan）として返す', async () => {
+    const request = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}))
+      .mockResolvedValueOnce(new Response('Forbidden', { status: 403 }));
+    try {
+      const outcome = await testKey('FIREWORKS_API_KEY', 'test-only', DEFAULT_SETTINGS.agents[0].model);
+      expect(request).toHaveBeenCalledTimes(2);
+      expect(outcome).toMatchObject({ ok: false, issue: 'plan' });
     } finally { request.mockRestore(); }
   });
 });

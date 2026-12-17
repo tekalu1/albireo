@@ -64,31 +64,55 @@ export const NEXUS_MODEL = 'accounts/fireworks/routers/nexus';
 
 /**
  * Pleiad Agent の組み込みの接続先（鍵の名前 → 画面の名前・URL）。どれも OpenAI 互換の口（<baseUrl>/chat/completions・/models）で使う。
- * Anthropic も OpenAI 互換の口（Authorization: Bearer を受ける）。ここに無い鍵の名前はカスタムの接続先
+ * Anthropic も OpenAI 互換の口（Authorization: Bearer を受ける）。ここに無い鍵の名前はカスタムの接続先。
+ * models は既定のモデルの候補（前から試し、接続先がそのモデルを断ったら次へ）。同じ接続先でも鍵によって使えるモデルが
+ * 違うことがある（Fireworks の従量のキーは明示のモデル、Nexus のプランのキーは Nexus の router だけ）
  */
-export const API_PROVIDERS: Readonly<Record<string, { name: string; baseUrl: string }>> = {
-  FIREWORKS_API_KEY: { name: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1' },
+export const API_PROVIDERS: Readonly<Record<string, { name: string; baseUrl: string; models?: readonly string[] }>> = {
+  FIREWORKS_API_KEY: { name: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1', models: [DEFAULT_AGENT.model, NEXUS_MODEL] },
   OPENROUTER_API_KEY: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
   OPENAI_API_KEY: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
   ANTHROPIC_API_KEY: { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1' },
 };
 
-/** 403 は別のモデルなら使える可能性がある。401（鍵）や 429（一時的な制限）とは区別する。 */
-export function fireworksIssue(ref: string | undefined, status: number) {
-  if (ref !== DEFAULT_AGENT.secretRef) return;
-  if (status === 412) return 'billing';
-  if (status === 402) return 'payment';
-  if (status === 403) return 'plan';
+/** 接続先の既定のモデルの候補（無ければ空） */
+export function defaultModels(ref: string | undefined): readonly string[] {
+  return (ref && API_PROVIDERS[ref]?.models) || [];
 }
-export type FireworksIssue = NonNullable<ReturnType<typeof fireworksIssue>>;
 
-/** 接続先のアカウントの停止（402・403・412）。接続先によらない同じ判定。文面は {接続先} を差し込む */
-export function connectionIssue(ref: string | undefined, status: number): FireworksIssue | undefined {
-  if (!ref) return;
+/** 既定のモデルか（空、または接続先の既定の候補のどれか。どれを使うかは鍵で決まる） */
+export function isDefaultModel(ref: string | undefined, model: string): boolean {
+  const m = model.trim();
+  return !m || defaultModels(ref).includes(m);
+}
+
+/** 接続先の誤りの本文（OpenAI 互換の { error: { param, code, message } }）。読めなければ空 */
+export function providerError(body: string): { param?: string; code?: string; message?: string } {
+  try {
+    const parsed = JSON.parse(body) as { error?: unknown };
+    const error = parsed && typeof parsed === 'object' && parsed.error && typeof parsed.error === 'object' ? parsed.error : parsed;
+    const { param, code, message } = error as Record<string, unknown>;
+    const text = (v: unknown) => typeof v === 'string' ? v : typeof v === 'number' ? String(v) : undefined;
+    return { param: text(param), code: text(code), message: text(message) };
+  } catch { return {}; }
+}
+
+/** 接続先がこのモデルを断った（鍵は通っていて、このキーではこのモデルを使えない）。アカウントの停止とは分ける */
+export function modelRefused(status: number, body: string): boolean {
+  return status >= 400 && status < 500 && status !== 401 && status !== 429 && providerError(body).param === 'model';
+}
+
+/**
+ * 接続先のアカウントの停止（402・403・412）。接続先によらない同じ判定。文面は {接続先} を差し込む。
+ * 本文がモデルを指す誤り（param: model）は停止ではない（modelRefused）。402 でプランが終わったと書いてあれば ended
+ */
+export function connectionIssue(ref: string | undefined, status: number, body = ''): FireworksIssue | undefined {
+  if (!ref || modelRefused(status, body)) return;
   if (status === 412) return 'billing';
-  if (status === 402) return 'payment';
+  if (status === 402) return /\b(?:plan|subscription)\b[^.]*\b(?:ended|expired|cancel(?:l)?ed)\b/i.test(providerError(body).message ?? '') ? 'ended' : 'payment';
   if (status === 403) return 'plan';
 }
+export type FireworksIssue = 'billing' | 'payment' | 'plan' | 'ended';
 
 export function defaultFireworks(agents: AgentProfile[]) {
   return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
@@ -97,7 +121,7 @@ export function defaultFireworks(agents: AgentProfile[]) {
 /** 画面に出すモデルの名前。空と接続先の既定のモデルは null（画面は「既定のモデル」） */
 export function modelLabel(agent: Pick<AgentProfile, 'model' | 'secretRef'>): string | null {
   const m = agent.model.trim();
-  if (!m || (agent.secretRef === DEFAULT_AGENT.secretRef && m === DEFAULT_AGENT.model)) return null;
+  if (isDefaultModel(agent.secretRef, m)) return null;
   return m.replace(/^accounts\/fireworks\/(?:routers|models)\//, '');
 }
 
@@ -108,14 +132,20 @@ export function sameEntry(a: AgentProfile, b: AgentProfile): boolean {
   return a.kind === b.kind && conn(a) === conn(b) && model(a) === model(b);
 }
 
-/** 鍵が通った後、Fireworks の既定モデルだけが拒否されたら一度だけ Nexus を試す。 */
-export async function probeModel(ref: string | undefined, model: string, request: (model: string) => Promise<number>) {
-  let status = await request(model);
-  if (status === 403 && ref === DEFAULT_AGENT.secretRef && model === DEFAULT_AGENT.model) {
-    model = NEXUS_MODEL;
-    status = await request(model);
+/**
+ * モデルに小さい要求を送って確かめる。既定のモデルなら first から候補を順に試し、接続先がモデルを断ったら次へ進む
+ * （どの鍵かで分けず、通ったものを返す）。明示のモデルはそれだけを試す。
+ */
+export async function probeModel(ref: string | undefined, model: string,
+  request: (model: string) => Promise<{ status: number; body: string }>, first = model) {
+  const all = defaultModels(ref);
+  const candidates = isDefaultModel(ref, model) && all.length ? [...new Set([first, ...all])].filter(m => all.includes(m)) : [model];
+  let result = { status: 0, body: '', model };
+  for (const candidate of candidates) {
+    result = { ...await request(candidate), model: candidate };
+    if (!modelRefused(result.status, result.body)) break;
   }
-  return { status, model };
+  return result;
 }
 
 export type Role = 'user' | 'assistant' | 'tool' | 'system';
