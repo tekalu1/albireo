@@ -367,7 +367,7 @@ it('初回設定と一覧は実際の経路を示し、一覧を保存しても 
   expect(display()).toMatchObject({ direct: false, label: DEFAULT_AGENT.label, note: '' });
   findClaude.mockReturnValue(undefined);
   expect(display()).toMatchObject({
-    claudeInstalled: false, direct: true, label: 'Fireworks Ultra-fast（直接）', note: expect.stringContaining('Claude Code'),
+    claudeInstalled: false, direct: true, label: 'Pleiad Agent · Fireworks Ultra-fast', note: 'Claude Code がないため Pleiad Agent で動かします。',
   });
   expect(list()).toEqual([{ ...DEFAULT_AGENT, label: display().label }, next]);
   handlers.get('agent:save')!(list());
@@ -508,7 +508,7 @@ it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデ�
   const display = handlers.get('agent:fireworks')!;
   expect(display()).toMatchObject({ direct: kind === 'openai-compatible', modelName: 'Nexus', note: '' });
   findClaude.mockReturnValue(undefined);
-  expect(display().label).toBe('Fireworks Nexus（直接）');
+  expect(display().label).toBe('Pleiad Agent · Fireworks Nexus');
   expect(handlers.get('agent:list')!()[0]).toMatchObject({ model: NEXUS_MODEL, label: display().label });
   sendTurn({ text: 'Hi', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));

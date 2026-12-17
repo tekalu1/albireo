@@ -84,10 +84,10 @@ export function fireworksDisplay(agent: AgentProfile, claudeInstalled: boolean, 
   const nexus = agent.model === NEXUS_MODEL;
   const modelName = nexus ? 'Nexus' : agent.model.replace(/^accounts\/fireworks\/routers\//, '');
   const provider = nexus ? 'Fireworks Nexus' : agent.model === DEFAULT_AGENT.model ? 'Fireworks Ultra-fast' : 'Fireworks';
-  const label = direct ? provider + (lang === 'ja' ? '（直接）' : ' (direct)') : 'Claude Code · ' + provider;
+  const label = (direct ? 'Pleiad Agent · ' : 'Claude Code · ') + provider;
   const note = claudeInstalled ? '' : lang === 'ja'
-    ? 'Claude Code がないため直接接続します。'
-    : 'Claude Code not installed. Using Fireworks directly.';
+    ? 'Claude Code がないため Pleiad Agent で動かします。'
+    : 'Claude Code not installed. Using Pleiad Agent.';
   return { claudeInstalled, direct, provider, label, modelName, note };
 }
 
