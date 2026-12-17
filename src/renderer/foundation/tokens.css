@@ -98,6 +98,8 @@
   --c-focus: rgb(255 255 255 / .45);
   --c-scrim: rgb(0 0 0 / .56);
   --c-glass: rgb(24 24 26 / .84);
+  /* 返事を読む面（パネル・返事の吹き出し）。透明な窓の backdrop-filter はデスクトップをぼかさないので、濃さで後ろを消す */
+  --c-glass-read: rgb(24 24 26 / .96);
   --c-shine: rgb(255 255 255 / .9);
   --c-shine-soft: rgb(255 255 255 / .16);
   --c-danger: #ff8073;
@@ -150,6 +152,7 @@
   --c-focus: rgb(0 0 0 / .32);
   --c-scrim: rgb(20 20 24 / .28);
   --c-glass: rgb(250 250 251 / .9);
+  --c-glass-read: rgb(250 250 251 / .97);
   --c-shine: rgb(0 0 0 / .75);
   --c-shine-soft: rgb(0 0 0 / .1);
   --c-danger: #b3261e;

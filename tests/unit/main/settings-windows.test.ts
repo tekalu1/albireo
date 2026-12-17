@@ -31,6 +31,7 @@ vi.mock('electron', () => ({
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/windows/main-window', () => ({
   getMainWindow: () => null,
+  TOP_LEVEL: 'screen-saver',
   getPanelBounds: () => ({ x: 1500, y: 500, width: 380, height: 520 }),
 }));
 

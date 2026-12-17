@@ -63,11 +63,9 @@ export async function ensureOverlay(): Promise<BrowserWindow> {
     backgroundColor: '#00000000',
     webPreferences: secureWebPreferences(),
   });
-  win.setAlwaysOnTop(true, 'floating');
-  if (process.platform === 'darwin') {
-    win.setAlwaysOnTop(true, 'screen-saver');
-    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
-  }
+  // Windows の 'floating' は Electron がタスクバーの後ろに置く段で、ほかのアプリの後ろに回る。星と同じ段にする（A の main-window の TOP_LEVEL）
+  win.setAlwaysOnTop(true, 'screen-saver');
+  if (process.platform === 'darwin') win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   win.setIgnoreMouseEvents(true, { forward: true });
   win.on('blur', () => win?.setFocusable(false));
   win.on('closed', () => { win = null; ready = null; });

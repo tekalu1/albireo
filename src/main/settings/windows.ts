@@ -1,7 +1,7 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
 import { app, BrowserWindow, screen } from 'electron';
 import { loadPage, secureWebPreferences } from '../windows/pages';
-import { getMainWindow, getPanelBounds } from '../windows/main-window';
+import { getMainWindow, getPanelBounds, TOP_LEVEL } from '../windows/main-window';
 
 type Page = 'settings' | 'onboarding';
 const open = new Map<string, BrowserWindow>();
@@ -81,7 +81,8 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
     autoHideMenuBar: true,
     webPreferences: secureWebPreferences(),
   });
-  if (page === 'settings') win.setAlwaysOnTop(true, 'floating');
+  // Windows の 'floating' は Electron がタスクバーの後ろに置く段で、ほかのアプリの後ろに回る。パネルと同じ段にする
+  if (page === 'settings') win.setAlwaysOnTop(true, process.platform === 'darwin' ? 'floating' : TOP_LEVEL);
   // 煙試験・画面写しのときは人の前面を奪わない
   // 煙試験（ALBIREO_SMOKE_DIR）は画面に出さない（A の smoke が隠したまま撮って窓の外周の画素を数える）
   if (process.env.ALBIREO_SMOKE_DIR) win.webContents.setBackgroundThrottling(false);

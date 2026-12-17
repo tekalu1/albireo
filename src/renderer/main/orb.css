@@ -16,7 +16,7 @@ html, body { background: transparent; overflow: hidden; }
 .res-a .bubble {
   position: absolute; right: calc(var(--sz-orb) + var(--sp-3)); bottom: 0; width: max-content; max-width: var(--sz-rail-w);
   display: grid; gap: var(--sp-2); justify-items: start; padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-lg); background: var(--c-glass); box-shadow: var(--sh-pop);
+  border-radius: var(--r-lg); background: var(--c-glass-read); box-shadow: var(--sh-pop);
   -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
 }
 .res-a .b-caption { text-wrap: pretty; }
@@ -30,7 +30,7 @@ html, body { background: transparent; overflow: hidden; }
 .panel {
   position: absolute; right: 0; bottom: 0; width: var(--sz-panel-w); height: var(--sz-panel-h);
   display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; transform-origin: 100% 100%;
-  border-radius: var(--r-xl); background: var(--c-glass); box-shadow: var(--sh-win);
+  border-radius: var(--r-xl); background: var(--c-glass-read); box-shadow: var(--sh-win);
   -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
 }
 .panel > header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); }
