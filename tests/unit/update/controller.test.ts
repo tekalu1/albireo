@@ -28,7 +28,10 @@ describe('自動更新の状態の機械（createUpdateController）', () => {
   it('開発中（enabled=false）は何もしない', async () => {
     const { updater, u } = fakeUpdater();
     const c = createUpdateController(updater, { enabled: false, currentVersion: '0.1.0' });
-    expect(c.state()).toEqual({ phase: 'none', current: '0.1.0', version: null, percent: null, error: null, enabled: false });
+    expect(c.state()).toEqual({
+      phase: 'none', current: '0.1.0', version: null, percent: null, error: null, enabled: false,
+      mode: 'auto', waiting: false, restarting: false, updated: null,
+    });
     await c.check();
     await c.download();
     c.install();
@@ -39,11 +42,12 @@ describe('自動更新の状態の機械（createUpdateController）', () => {
     expect(u.autoDownload).toBe(true);
   });
 
-  it('自動ではダウンロードせず、閉じたときにも入れない。先行版は版の - で決める', () => {
+  it('自動ではダウンロードせず、終了したときに入れる（autoInstallOnAppQuit）。先行版は版の - で決める', () => {
     const a = fakeUpdater();
     createUpdateController(a.updater, { enabled: true, currentVersion: '0.1.0' });
     expect(a.u.autoDownload).toBe(false);
-    expect(a.u.autoInstallOnAppQuit).toBe(false);
+    // モックの推奨「入れる」：押さなくても次に Albireo を終了したときに入る
+    expect(a.u.autoInstallOnAppQuit).toBe(true);
     expect(a.u.allowDowngrade).toBe(false);
     expect(a.u.allowPrerelease).toBe(false);
     const b = fakeUpdater();

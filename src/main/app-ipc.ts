@@ -10,11 +10,19 @@ let state: CharacterState = 'on';
 let where: OperatingWhere = null;
 let off = false;
 
+/** 状態が変わったら呼ぶ購読（本体の中で使う。更新が「AI の作業中か」を見るのに使う） */
+const stateListeners = new Set<() => void>();
+export function onAppStateChange(fn: () => void): () => void {
+  stateListeners.add(fn);
+  return () => stateListeners.delete(fn);
+}
+
 /** 全体の状態を変える。B（考える・話す）・C（操作）・D（聞く）が呼ぶ。OFF の間は off のまま流す */
 export function setAppState(next: { state?: CharacterState; where?: OperatingWhere }): void {
   state = next.state ?? state;
   where = next.where === undefined ? where : next.where;
   broadcast('app:state', off ? { state: 'off', where: null } : { state, where });
+  for (const fn of stateListeners) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
 }
 
 /** いまの状態（OFF なら off） */

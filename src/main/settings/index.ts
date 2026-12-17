@@ -120,8 +120,8 @@ export function registerSettings(): void {
 
   // 画面写し（ALBIREO_SHOT_DIR）：各状態を見えない窓で撮って終わる
   if (process.env.ALBIREO_SHOT_DIR) { void runShots(process.env.ALBIREO_SHOT_DIR); return; }
-  // 煙試験（ALBIREO_SMOKE_DIR）の間は開かない（星の窓の試験を邪魔しない）
-  if (process.env.ALBIREO_SMOKE_DIR) return;
+  // 煙試験（ALBIREO_SMOKE_DIR）と更新の画面写し（ALBIREO_UPDATE_SHOTS）の間は開かない（窓の試験を邪魔しない）
+  if (process.env.ALBIREO_SMOKE_DIR || process.env.ALBIREO_UPDATE_SHOTS) return;
   const s = loadSettings();
   if (!s.onboarded) openPageWindow('onboarding');
   else if (!hasUsableAgent(s.agents)) openPageWindow('onboarding', { state: 'again' });

@@ -1,6 +1,7 @@
 // 自動更新の状態の機械。electron-updater の autoUpdater を直接触らず、同じ口のもの（UpdaterLike）を渡して使う。
 // 単体試験は偽の UpdaterLike を渡して、この機械だけを確かめる（electron を読み込まない）。
-import type { UpdateState } from '@shared/update';
+// ここは electron-updater の知らせを状態に写すだけ。自動のダウンロード・作業中は待つ・再起動は flow.ts が受け持つ。
+import type { UpdateMode, UpdateState } from '@shared/update';
 
 /** electron-updater の autoUpdater のうち、ここで使う口だけ */
 export interface UpdaterLike {
@@ -30,7 +31,7 @@ export interface UpdateController {
 
 export function createUpdateController(
   updater: UpdaterLike,
-  opts: { enabled: boolean; currentVersion: string; onChange?: (s: UpdateState) => void },
+  opts: { enabled: boolean; currentVersion: string; onChange?: (s: UpdateState) => void; mode?: UpdateMode },
 ): UpdateController {
   let state: UpdateState = {
     phase: 'none',
@@ -39,6 +40,10 @@ export function createUpdateController(
     percent: null,
     error: null,
     enabled: opts.enabled,
+    mode: opts.mode ?? 'auto',
+    waiting: false,
+    restarting: false,
+    updated: null,
   };
   const set = (patch: Partial<UpdateState>) => {
     state = { ...state, ...patch };
@@ -46,9 +51,10 @@ export function createUpdateController(
   };
 
   if (opts.enabled) {
-    // 自動ではダウンロードしない・アプリを閉じたときに勝手に入れない
+    // 自動ではダウンロードしない（flow.ts が update-available の直後に download() を呼ぶ）。
+    // 終了したときに入れる（モックの推奨「入れる」：ボタンを押さない人も次の起動で最新になる）
     updater.autoDownload = false;
-    updater.autoInstallOnAppQuit = false;
+    updater.autoInstallOnAppQuit = true;
     updater.allowDowngrade = false;
     // 先行版のタグ（版に - が入る）で配った版だけ先行版を見る
     updater.allowPrerelease = opts.currentVersion.includes('-');

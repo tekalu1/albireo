@@ -19,6 +19,8 @@ export function MainApp() {
         <section className="panel" data-panel hidden>
           <header>
             <span className="mark" data-i18n="app.name" />
+            {/* 更新の知らせ（モック mockups/update の .up-slot）。準備できたときだけ［再起動して更新］が入る */}
+            <span className="up-slot" data-up />
             <button className="ui-btn" type="button" data-settings data-icon="settings" data-i18n-label="btn.settings" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-min data-icon="chev-d" data-i18n-label="orb.close" data-tip data-tip-side="bottom" />
           </header>

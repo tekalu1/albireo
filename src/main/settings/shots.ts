@@ -78,6 +78,11 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('20-char-narrow', 'char', { width: 420 }),
   set('21-char-narrow-light', 'char', { width: 420, js: LIGHT }),
   set('23-root-prefs', 'root', { js: PREFS }),
+  // アップデートの行（モック mockups/update の 8 つの状態。?state=root&up=… は settings.js の見本）
+  ...['current', 'checking', 'downloading', 'ready', 'waiting', 'restarting', 'after', 'error', 'page'].map((up) =>
+    set(`up-${up}`, 'root', { query: { state: 'root', up } })),
+  set('up-ready-light', 'root', { query: { state: 'root', up: 'ready' }, js: LIGHT }),
+  set('up-downloading-light', 'root', { query: { state: 'root', up: 'downloading' }, js: LIGHT }),
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

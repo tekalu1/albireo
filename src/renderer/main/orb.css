@@ -35,6 +35,27 @@ html, body { background: transparent; overflow: hidden; }
 }
 .panel > header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); }
 .panel > header .mark { flex: 1; font-family: var(--font-display); font-size: var(--fs-6); color: var(--c-ink-2); user-select: none; }
+
+/* ---------- 更新のボタン（パネルの見出し。mockups/update の .up-slot・.up-chip・.up-wait） ---------- */
+.up-slot { display: inline-grid; justify-items: end; align-items: center; height: var(--sz-btn); width: 0; overflow: visible; }
+.up-slot > * { grid-area: 1 / 1; margin-right: var(--sp-1); }
+.up-chip {
+  --h: 0; --p: 0; --f: 0;
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-btn-sm); padding: 0 var(--sp-3) 0 var(--sp-2);
+  border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; outline: none;
+  color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.up-chip .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-ink-2); }
+.up-chip[data-k="error"] .ico { color: var(--c-warn); }
+.up-chip[aria-disabled="true"] { cursor: default; color: var(--c-ink-2); }
+.up-wait { display: inline-flex; align-items: center; gap: var(--sp-0); height: var(--sz-btn-sm); padding: 0 var(--sp-0) 0 var(--sp-2); border-radius: var(--r-pill);
+  background: var(--c-btn); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-2); white-space: nowrap; }
+.up-wait > .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); margin-right: var(--sp-1); }
+.up-wait .ui-btn { width: calc(var(--sz-btn-sm) - var(--sp-1)); height: calc(var(--sz-btn-sm) - var(--sp-1)); }
+.up-wait .ui-btn .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.spin { transform-origin: 50% 50%; }
 .panel .mid { position: relative; isolation: isolate; display: grid; place-items: center; align-content: center; gap: var(--sp-2); padding: 0 var(--sp-4); min-height: 0; }
 /* キャラ（押すと ON/OFF、操作中なら止める。parts.css の .b-stage .char と同じ焦点の輪） */
 .panel .char {

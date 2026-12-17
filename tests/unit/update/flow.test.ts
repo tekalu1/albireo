@@ -1,0 +1,193 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createUpdateFlow, type UpdateFlowDeps } from '../../../src/main/update/flow';
+import type { UpdaterLike } from '../../../src/main/update/controller';
+import type { UpdateState } from '@shared/update';
+
+type Handler = (arg: unknown) => void;
+
+/** 偽の更新元（electron-updater の autoUpdater の代わり）。emit で知らせを流す */
+function fakeUpdater() {
+  const handlers = new Map<string, Handler[]>();
+  const u = {
+    autoDownload: true,
+    autoInstallOnAppQuit: false,
+    allowPrerelease: false,
+    allowDowngrade: true,
+    checkForUpdates: vi.fn(async () => undefined),
+    downloadUpdate: vi.fn(async () => undefined),
+    quitAndInstall: vi.fn(),
+    on: vi.fn((event: string, cb: Handler) => {
+      handlers.set(event, [...(handlers.get(event) ?? []), cb]);
+    }),
+  };
+  const emit = (event: string, arg?: unknown) => { for (const cb of handlers.get(event) ?? []) cb(arg); };
+  return { updater: u as unknown as UpdaterLike, u, emit };
+}
+
+function makeFlow(over: Partial<UpdateFlowDeps> = {}) {
+  const f = fakeUpdater();
+  let busy = false;
+  const busyListeners = new Set<() => void>();
+  const seen: UpdateState[] = [];
+  const deps: UpdateFlowDeps = {
+    enabled: true,
+    mode: 'auto',
+    currentVersion: '0.4.2',
+    updater: f.updater,
+    isBusy: () => busy,
+    onBusyChange: (cb) => { busyListeners.add(cb); return () => busyListeners.delete(cb); },
+    openPage: vi.fn(),
+    fetchLatest: vi.fn(async () => null),
+    rememberUpdate: vi.fn(),
+    forgetUpdate: vi.fn(),
+    onChange: (s) => seen.push(s),
+    ...over,
+  };
+  const flow = createUpdateFlow(deps);
+  const setBusy = (b: boolean) => { busy = b; for (const cb of busyListeners) cb(); };
+  return { flow, deps, ...f, seen, setBusy };
+}
+
+describe('更新の流れ（createUpdateFlow）', () => {
+  it('知らせ → 自動でダウンロード → 準備できた → 1 クリックで入れて再起動（quitAndInstall の呼び出しまで）', async () => {
+    const { flow, u, emit, seen, deps } = makeFlow();
+    await flow.check();
+    expect(u.checkForUpdates).toHaveBeenCalledTimes(1);
+    // 新しい版の知らせ：利用者の操作を待たずにダウンロードを始める
+    emit('update-available', { version: '0.5.0' });
+    expect(u.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(flow.state()).toMatchObject({ phase: 'downloading', version: '0.5.0', percent: 0 });
+    emit('download-progress', { percent: 42.4 });
+    expect(flow.state()).toMatchObject({ phase: 'downloading', percent: 42 });
+    emit('update-downloaded', { version: '0.5.0' });
+    expect(flow.state()).toMatchObject({ phase: 'ready', version: '0.5.0', percent: 100, waiting: false, restarting: false });
+    // 入れて再起動（作業中でないのでそのまま）
+    flow.install();
+    expect(u.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(flow.state()).toMatchObject({ restarting: true, waiting: false });
+    // 再起動の前に、次の起動で字幕を出す版を覚える
+    expect(deps.rememberUpdate).toHaveBeenCalledWith('0.5.0');
+    // restarting を流してから quitAndInstall を呼ぶ（画面が「再起動しています…」を出せるように）
+    const i = seen.findIndex((s) => s.restarting);
+    expect(i).toBeGreaterThanOrEqual(0);
+    expect(seen.at(-1)?.restarting).toBe(true);
+    // 再起動中の二度押しは何もしない
+    flow.install();
+    expect(u.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it('AI が作業中に押したら待つ。作業が終わったら自動で再起動する。取り消すと ready に戻る', async () => {
+    const { flow, u, emit, setBusy } = makeFlow();
+    setBusy(true);
+    await flow.check();
+    emit('update-available', { version: '0.5.0' });
+    emit('update-downloaded', { version: '0.5.0' });
+    flow.install();
+    expect(flow.state()).toMatchObject({ phase: 'ready', waiting: true, restarting: false });
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    // 作業が終わっても、取り消したあとは再起動しない
+    flow.cancel();
+    expect(flow.state()).toMatchObject({ waiting: false, restarting: false });
+    setBusy(false);
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    // もう一度押して、今度は作業が終わるのを待つ
+    setBusy(true);
+    flow.install();
+    expect(flow.state().waiting).toBe(true);
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    setBusy(false);
+    expect(u.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(flow.state()).toMatchObject({ waiting: false, restarting: true });
+  });
+
+  it('準備できたときにすでに作業が終わっていれば、待たずに再起動する', () => {
+    const { flow, u, emit } = makeFlow();
+    // 作業中にダウンロードが終わったが、待ちに入る前に終わっていた場合
+    void flow.check();
+    emit('update-available', { version: '0.5.0' });
+    emit('update-downloaded', { version: '0.5.0' });
+    flow.install();
+    expect(u.quitAndInstall).toHaveBeenCalledTimes(1);
+  });
+
+  it('失敗したら error。再試行（check）でまた知らせが来たら自動でダウンロードし直す', async () => {
+    const { flow, u, emit } = makeFlow();
+    await flow.check();
+    emit('update-available', { version: '0.5.0' });
+    emit('error', new Error('offline'));
+    expect(flow.state()).toMatchObject({ phase: 'error', error: 'update.error.download', waiting: false });
+    // error のときは入れられない
+    flow.install();
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    await flow.check();
+    emit('update-available', { version: '0.5.0' });
+    expect(u.downloadUpdate).toHaveBeenCalledTimes(2);
+    emit('download-progress', { percent: 10 });
+    expect(flow.state()).toMatchObject({ phase: 'downloading', percent: 10, error: null });
+  });
+
+  it('ダウンロード中・準備できたのときは確かめ直さない', async () => {
+    const { flow, u, emit } = makeFlow();
+    await flow.check();
+    emit('update-available', { version: '0.5.0' });
+    await flow.check();
+    emit('update-downloaded', { version: '0.5.0' });
+    await flow.check();
+    expect(u.checkForUpdates).toHaveBeenCalledTimes(1);
+  });
+
+  it('無効（開発中）は何もしない', async () => {
+    const { flow, u, emit } = makeFlow({ enabled: false, updater: null });
+    await flow.check();
+    flow.install();
+    emit('update-available', { version: '0.5.0' });
+    expect(flow.state()).toMatchObject({ enabled: false, phase: 'none', restarting: false, waiting: false });
+    expect(u.checkForUpdates).not.toHaveBeenCalled();
+    expect(u.downloadUpdate).not.toHaveBeenCalled();
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+  });
+
+  it('ready のまま終了するときも、次の起動の字幕のために版を覚える', () => {
+    const { flow, emit, deps } = makeFlow();
+    void flow.check();
+    emit('update-available', { version: '0.5.0' });
+    emit('update-downloaded', { version: '0.5.0' });
+    flow.noteQuit();
+    expect(deps.rememberUpdate).toHaveBeenCalledWith('0.5.0');
+  });
+
+  it('更新後の字幕は 1 回だけ。seen で updated を消して覚えたのを忘れる', () => {
+    const { flow, deps } = makeFlow({ initialUpdated: '0.5.0' });
+    expect(flow.state().updated).toBe('0.5.0');
+    flow.seen();
+    expect(flow.state().updated).toBeNull();
+    expect(deps.forgetUpdate).toHaveBeenCalledTimes(1);
+    flow.seen();
+    expect(deps.forgetUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('page（署名のない Mac）：新しい版があれば available、install でダウンロードのページを開く', async () => {
+    const fetchLatest = vi.fn(async () => 'v0.5.0');
+    const { flow, deps, u } = makeFlow({ mode: 'page', updater: null, fetchLatest });
+    await flow.check();
+    expect(flow.state()).toMatchObject({ phase: 'available', mode: 'page', version: '0.5.0', enabled: true });
+    expect(u.checkForUpdates).not.toHaveBeenCalled();
+    flow.install();
+    expect(deps.openPage).toHaveBeenCalledTimes(1);
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    // 新しい版でなければ none
+    fetchLatest.mockResolvedValueOnce('v0.4.2');
+    await flow.check();
+    expect(flow.state()).toMatchObject({ phase: 'none', version: null });
+    flow.install();
+    expect(deps.openPage).toHaveBeenCalledTimes(1);
+    // 先行版は正式版のときは見ない
+    fetchLatest.mockResolvedValueOnce('v0.6.0-beta.1');
+    await flow.check();
+    expect(flow.state()).toMatchObject({ phase: 'none' });
+    // つながらなければ error
+    fetchLatest.mockRejectedValueOnce(new Error('offline'));
+    await flow.check();
+    expect(flow.state()).toMatchObject({ phase: 'error', error: 'update.error.check' });
+  });
+});
