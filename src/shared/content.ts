@@ -41,13 +41,13 @@ export interface ContentWindowState {
 /**
  * 主の窓が写す、プレビューのコメントと書き込みの下書き（Pleiad の chat-delivery.mjs が送る時に写すものと同じ）。
  * notes は web/ui/preview/comments.ts の PvComment（縮み絵を除く）。pictures は chat-annotations.mjs の annotatePictures が作った PNG。
- * sent は送った後に消す分（ids とえんぴつの書き込みの写し）。
+ * sent は送った後に消す分の番号。写し（コメントの id とえんぴつの書き込み）は主の窓が持つ（Pleiad の inkClearSent は写したときと同じ参照の物だけを消すため）。
  */
 export interface ContentNotes {
   notes: Record<string, unknown>[];
   /** id は絵の鍵（chat:<窓の id>:image:<番号>） */
   pictures: { id: string; name: string; png: Uint8Array; commentIds: string[] }[];
-  sent: { ids: string[]; ink: [string, unknown[]][] };
+  sent: { token: number };
 }
 
 export type ContentInvoke = {

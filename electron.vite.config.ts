@@ -41,6 +41,8 @@ export default defineConfig({
     resolve: { alias: { '@shared': resolve('src/shared'), '@foundation': resolve('src/renderer/foundation') } },
     plugins: [react()],
     build: {
+      // Pleiad の辞書（src/pleiad/web/locales/*.json。i18n.mjs が fetch で読む）は data: に埋め込まない（窓の CSP の connect-src が 'self' のため）
+      assetsInlineLimit: (file: string) => (file.endsWith('.json') ? false : undefined),
       rollupOptions: {
         input: Object.fromEntries(pages.map((p) => [p, resolve(`src/renderer/${p}.html`)])),
       },

@@ -177,6 +177,14 @@ async function pdfjsFile(rest: string): Promise<Response> {
     return new Response(new Uint8Array(await readFile(file)), { headers: { 'content-type': TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream' } });
   } catch { return new Response('', { status: 404 }); }
 }
+/** タブの中のページ。窓のタブの題はページの読み込みの時の題なので、見せるものの名前を入れて配る */
+async function pageHtml(id: string): Promise<Response> {
+  const res = await staticFile('/pleiad-page.html');
+  const s = shown.get(id);
+  if (!res.ok || !s) return res;
+  const html = (await res.text()).replace(/<title>[^<]*<\/title>/, `<title>${esc(s.title || s.name)} · Albireo</title>`);
+  return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
 async function serve(req: Request): Promise<Response> {
   const url = new URL(req.url);
   if (url.origin === HTML_ORIGIN) return htmlDoc(url);
@@ -185,7 +193,7 @@ async function serve(req: Request): Promise<Response> {
       const rest = url.pathname.slice(PAGE_PREFIX.length);
       if (rest.startsWith('api/')) return api(rest.slice(4), url.searchParams);
       // 読み取り専用ページ（Pleiad の web/pages/index.html に当たる）。相対の資源はページの場所から外して配る
-      if (rest === 'file') return staticFile('/pleiad-page.html');
+      if (rest === 'file') return pageHtml(url.searchParams.get('path') ?? '');
       return staticFile(`/${rest}${url.search}`);
     }
     // PDF の読み手（Pleiad のサーバーの /_pleiad/vendor/pdfjs/ に当たる。pdfjs-dist をそのまま配る）

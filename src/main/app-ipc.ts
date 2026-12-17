@@ -5,6 +5,7 @@ import { broadcast, handle } from './ipc/handle';
 import { getMainWindow, reportOrbRect, setMainHit, setMainMode } from './windows/main-window';
 import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
+import { APP_ORIGIN } from './content/origin';
 
 let state: CharacterState = 'on';
 let where: OperatingWhere = null;
@@ -39,7 +40,8 @@ function isAppUrl(url: string): boolean {
   if (dev) {
     try { return new URL(url).origin === new URL(dev).origin; } catch { return false; }
   }
-  return url.startsWith('file:');
+  // 主の窓とプレビューの窓は同梱のファイルを http の origin で読む（content/origin.ts。Pleiad のプレビューの写しが http の origin を要るため）
+  return url.startsWith('file:') || url.startsWith(`${APP_ORIGIN}/`);
 }
 
 /** 全部の窓（あとで作るものも）に守りを付ける。窓より先に呼ぶ */

@@ -10,6 +10,8 @@ import { join } from 'node:path';
 import { Flow, invoke, launch, pageOf, sleep, writeJson, ROOT, cleanDir } from './lib.mjs';
 
 const exe = process.argv[2];
+// 窓は OS のマウスも素通しにする（hook-no-mouse.cjs）。ほかの作業が実画面を使っていても触らない
+process.env.NODE_OPTIONS = `--require=${join(ROOT, 'tests', 'e2e', 'hook-no-mouse.cjs')}${process.env.NODE_OPTIONS ? ` ${process.env.NODE_OPTIONS}` : ''}`;
 const SHOTS = join(ROOT, 'docs', 'shots', 'content-pleiad');
 const FIX = join(ROOT, 'tests', 'e2e', 'content-fixtures');
 const f = new Flow('content', 'コンテンツの窓：Pleiad のプレビュー・線とコメントを AI へ・窓の動き', SHOTS);
@@ -45,6 +47,8 @@ try {
   await f.step('画像（AI の印つき）・Markdown・HTML を開くと、ピン無しの窓 1 枚にタブが 3 つ並ぶ', async () => {
     ids.img = /id: (c\d+)/.exec(await call(app, 'openContent', { kind: 'explain', title: 'sales.png', image: join(FIX, 'sales.png'),
       marks: [{ shape: 'circle', x: 0.6, y: 0.12, w: 0.14, h: 0.2, label: '4 月が最高' }] }))?.[1];
+    // 窓が描き終わってから次を開く（Pleiad の open は見えているピン無しの窓にタブを足す。AI が道具を続けて呼ぶ間隔と同じくらい空ける）
+    for (let i = 0; i < 40 && !(await call(app, 'windows')).length; i++) await sleep(250);
     ids.md = /id: (c\d+)/.exec(await call(app, 'openContent', { file: join(FIX, 'notes.md') }))?.[1];
     ids.html = /id: (c\d+)/.exec(await call(app, 'openContent', { file: join(FIX, 'lp.html') }))?.[1];
     await sleep(2500);
@@ -100,7 +104,7 @@ try {
   await f.step('束を押すと、その画像のタブが窓で前に出る（先に Markdown のタブにしておく）', async () => {
     await pw.locator('.pw-tab').nth(1).click();
     await sleep(500);
-    await main.locator('.pv-c-atom').first().locator('[role="button"], button').first().click();
+    await main.locator('.pv-c-row').first().click();
     await sleep(800);
     const [w] = await call(app, 'windows');
     const active = w.tabs.find((t) => t.id === w.active);
