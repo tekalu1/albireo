@@ -42,6 +42,8 @@ export function createSteers(delivered: (item: SteerItem) => void) {
   const pushed: SteerItem[] = [];
   let wake: (() => void) | null = null;
   let sealed = false;
+  /** 流し込んだがまだ折り込まれていない頼みの本文を、AI の側の列で書き替える（Pleiad Agent の pendingSteer。pleiad.ts が渡す） */
+  let rewriter: ((uuid: string, text: string) => boolean) | null = null;
   const notify = () => { const w = wake; wake = null; w?.(); };
   const take = (list: SteerItem[], i: number) => list.splice(i, 1)[0];
   /** 渡った順に知らせる */
@@ -54,13 +56,23 @@ export function createSteers(delivered: (item: SteerItem) => void) {
       notify();
       return true;
     },
-    /** まだ渡していない頼みの本文を替える（声の言い足し）。もう流した・渡したなら false */
+    /**
+     * まだ渡していない頼みの本文を替える（声の言い足し）。流し込んだ後でも、AI の側の列でまだ折り込まれていなければ
+     * そこを書き替える（言い方が違うだけの同じ頼みを、AI に 2 度渡さない）。もう渡った・書き替えられないなら false
+     */
     replace(id: string, text: string): boolean {
       const item = items.find(x => x.id === id);
-      if (!item) return false;
-      item.text = text;
+      if (item) {
+        item.text = text;
+        return true;
+      }
+      const flowing = pushed.find(x => x.id === id);
+      if (!flowing?.uuid || !rewriter?.(flowing.uuid, text)) return false;
+      flowing.text = text;
       return true;
     },
+    /** 流し込んだ頼みを AI の側の列で書き替える口（pleiad.ts）。回の終わりに null で外す */
+    setRewriter(fn: ((uuid: string, text: string) => boolean) | null): void { rewriter = fn; },
     /** 区切りで渡す。取った分は渡ったものとする */
     take(): SteerItem[] {
       return deliver(items.splice(0));

@@ -126,7 +126,7 @@ it('前の言い方が渡った後の声の言い足しは、渡ったときに�
   expect(steerEvents().filter(e => e.id === one.steer).map(e => e.state)).toEqual(['pending', 'delivered']);
 });
 
-it('前の言い方が流し込み済みで言い足しと同じ区切りで渡っても、記録には言い足しの 1 行だけを残す（B）', async () => {
+it('Pleiad Agent に預けてまだ折り込まれていない言い方は、言い足しで書き替え、AI にも記録にも 1 つの頼みとして渡す（B）', async () => {
   const tool = slowTool();
   const mock = vi.fn()
     .mockResolvedValueOnce(stream(call('test_slow')))
@@ -135,14 +135,17 @@ it('前の言い方が流し込み済みで言い足しと同じ区切りで渡�
   const { turnId } = sendTurn({ text: '描いて', via: 'text' });
   await tool.started;
   const one = sendTurn({ text: '閉じ', via: 'voice' });
-  // Pleiad Agent に流し込んだ（まだ折り込まれていない）。本文は替えられないので、言い足しを別に足す
+  // Pleiad Agent の steer に預けた（次の区切りまで折り込まれない）。預けた本文を書き替える
   await new Promise(resolve => setTimeout(resolve, 0));
   const two = sendTurn({ text: '閉じて', via: 'voice', replaceLast: true });
-  expect(two.steer).toBeTruthy();
-  expect(two.steer).not.toBe(one.steer);
+  expect(two.steer).toBe(one.steer);
   tool.release();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '済み' }));
+  const users = body(mock, 1).messages.filter((m: { role: string }) => m.role === 'user').map((m: { content: string }) => m.content);
+  expect(users.slice(-1)).toEqual(['閉じて']);
+  expect(users).not.toContain('閉じ');
   expect(history().slice(-3).map(m => m.text)).toEqual(['描いて', '閉じて', '済み']);
+  expect(steerEvents().filter(e => e.id === one.steer).map(e => e.state)).toEqual(['pending', 'delivered']);
 });
 
 it('裏のシェルのジョブの終わりの知らせは、走っている回へ途中送信で渡し（画面には出さない）、空いていれば新しい回で渡す', async () => {

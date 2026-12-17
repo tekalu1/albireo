@@ -9,6 +9,8 @@ declare module 'pleiad-agent' {
     runProviderImpl?: unknown;
     runTurn(prompt: string, options?: { runProviderImpl?: unknown }): Promise<{ error?: { code?: string; message?: string } } | undefined>;
     steer(prompt: string, options?: { clientMessageId?: string | null }): boolean;
+    /** steer で預けて、まだ次の区切りで折り込まれていない頼み（先に預けた順） */
+    pendingSteer?: { prompt: string; clientMessageId: string | null }[];
     abort(): boolean;
     /** 会話を詰め直す（llm-summary は runProviderImpl で要約を作る）。compacted が false なら何も変えていない */
     compact(options?: { strategy?: string; runProviderImpl?: unknown; signal?: AbortSignal }): Promise<{ compacted?: boolean } | undefined>;
