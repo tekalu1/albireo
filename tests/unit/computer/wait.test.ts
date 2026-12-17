@@ -13,6 +13,12 @@ test('変化してから 400ms 静止するまでローカルで待つ',async ()
   expect(result).toMatchObject({status:'success',asks:0,sawChange:true,waitedMs:600});
 });
 
+test('Mac の灰色のコマ（長辺 320 画素）はそのまま比べる', () => {
+  const rect = {x:10,y:20,w:640,h:400};
+  const gray = new Uint8Array(320*200).fill(128);
+  expect(compareFrame({rect,gray,width:320,height:200})).toEqual({gray,width:320,height:200});
+});
+
 test('条件の判定は名前で行い、名前がない場合だけ画像を付ける。壊れた応答で成功しない',async () => {
   const image=vi.fn(async ()=>Buffer.from('sample'));
   const request=vi.fn()

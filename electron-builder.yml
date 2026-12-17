@@ -65,6 +65,13 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: Albireo listens to your voice to take spoken requests.
+  # PC 操作の Swift ヘルパー（scripts/build-computer-mac.cjs が desktop/computer/mac/dist/ に作る）を Contents/Helpers に同梱する。
+  # 署名の対象にも入れる（electron-builder は Contents の中の実行ファイルを署名する。binaries でも明示する）
+  extraFiles:
+    - from: desktop/computer/mac/dist/pleiad-computer-helper
+      to: Helpers/pleiad-computer-helper
+  binaries:
+    - Contents/Helpers/pleiad-computer-helper
   # zip は自動更新（electron-updater）に要る。dmg だけでは更新できない
   target:
     - target: dmg

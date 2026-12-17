@@ -11,7 +11,7 @@ import { loadSettings } from '../store/settings';
 import { borrow } from './borrow';
 import { waitUntil } from './wait';
 import { choose } from './grounding';
-import { capture, mouseFor } from './platform/win32/mouse';
+import { capture, mouseFor } from './platform/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
 import { browserExecutable } from './helper';

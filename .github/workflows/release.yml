@@ -85,6 +85,12 @@ jobs:
             (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
             echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
           fi
+      # PC 操作の Swift ヘルパーは Mac でしか組み立てられないので、Mac のジョブで試験して作る（dist:mac も同じものを作る）
+      - name: Test and build the macOS computer helper
+        if: runner.os == 'macOS'
+        run: |
+          swift test --package-path desktop/computer/mac
+          node scripts/build-computer-mac.cjs
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: npm run dist:win

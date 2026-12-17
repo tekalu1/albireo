@@ -31,7 +31,7 @@ vi.mock('../../../src/main/computer/platform/win32',()=>({
   win32:()=>({stopPressed:fake.stopPressed}),
   windowsDesktop:{windows:()=>[{hwnd:1,pid:2,title:'試験用'}],elements:async()=>[],close(){}},
 }));
-vi.mock('../../../src/main/computer/platform/win32/mouse',()=>({
+vi.mock('../../../src/main/computer/platform/mouse',()=>({
   capture:fake.capture,
   mouseFor:()=>({
     cursor:()=>fake.pos,inputTick:()=>fake.tick,check:()=>true,
