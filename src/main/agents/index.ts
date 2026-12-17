@@ -149,8 +149,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     return async (name, input) => {
       signal.throwIfAborted();
       const pc = /^(computer|browser)_/.test(name);
-      if (pc) operation.begin(name);
       const tool = allowed.find(item => item.name === name);
+      if (pc) operation.begin(tool ? name : '', input);
       committed = true;
       start();
       signal.throwIfAborted();

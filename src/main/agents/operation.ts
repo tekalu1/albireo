@@ -18,6 +18,7 @@ export function operationWatch(request: string, progress: (text: string) => void
   let deadline: NodeJS.Timeout | undefined;
   const reads = new Map<string, number>();
   let lastError = '';
+  let extended = false;
   function clear() {
     clearTimeout(notice);
     clearTimeout(deadline);
@@ -26,9 +27,21 @@ export function operationWatch(request: string, progress: (text: string) => void
     clear();
     controller.abort();
   }
-  function begin(name = '') {
+  function begin(name = '', input?: unknown) {
     phase = name;
-    if (deadline) return;
+    if (!deadline) startWatch();
+    // 「完了まで待って」のように利用者が明示した待機だけ、道具の期限を一度加算する。
+    // モデルが自分で wait を繰り返しても、全体の期限は延ばさない。
+    if (!extended && name === 'computer_wait_until' && /待っ|待つ|待ち|待機|\b(?:wait|until)\b/i.test(request)) {
+      const ms = input && typeof input === 'object' && 'timeoutMs' in input ? input.timeoutMs : 10_000;
+      if (typeof ms === 'number' && ms >= 500 && ms <= 60_000) {
+        extended = true;
+        clearTimeout(deadline);
+        deadline = setTimeout(fail, 18_000 + ms - (Date.now() - start));
+      }
+    }
+  }
+  function startWatch() {
     notice = setTimeout(() => {
       const browser = phase.startsWith('browser_');
       const opening = phase === 'computer_open' || phase === 'computer_calculate';
@@ -37,6 +50,7 @@ export function operationWatch(request: string, progress: (text: string) => void
       else if (opening) progress('アプリの表示を確認しています。');
       else if (phase === 'computer_windows') progress('操作する窓を探しています。');
       else if (phase === 'computer_elements') progress('窓の中の項目を確認しています。');
+      else if (phase === 'computer_wait_until') progress('画面の変化を待っています。');
       else if (phase === 'computer_type') progress('入力結果を確認しています。');
       else progress('操作の状況を確認しています。');
     }, Math.max(0, 5000 - (Date.now() - start)));
