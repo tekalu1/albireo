@@ -39,7 +39,8 @@ html, body { background: transparent; overflow: hidden; }
 .bw, .panel .where-slot { grid-template-columns: minmax(0, 1fr); }
 .panel .where-slot { max-width: 100%; min-width: 0; }
 .where-slot > .b-where { max-width: 100%; }
-.shell .b-where > span:not(.tm) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell .b-where > span:not(.tm):not([data-icon]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell .b-where > [data-icon] { flex: none; }   /* 長い title でもアイコンは縮めない */
 .shell .b-where .tm { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
 .shell .b-where[data-k="stopped"] .ico { color: var(--c-ink-3); }
 /* 止めた後の字幕は薄く残す（語の明るさの行き先を一段暗い字に） */
@@ -80,7 +81,7 @@ html, body { background: transparent; overflow: hidden; }
 /* パネルでは、ログインの欄を出す間だけキャラを小さくし、字幕の代わりに欄を出す */
 .panel.has-ask .char { width: var(--sz-stage-xs); height: var(--sz-stage-xs); }
 .panel.has-ask .b-wave { top: calc(var(--sz-stage-xs) / 2 - var(--sz-wave-h) / 2); }
-.panel .p-log.has-ask > .b-caption { display: none; }
+.panel .p-log.has-ask > .cap-line { display: none; }
 .panel .ask-box { width: 100%; }
 /* 人の番の札（ブラウザーの操作待ち・ログイン情報の入力待ち）：アイコンだけ人の色 */
 .shell .b-where[data-k="handoff"] .ico, .shell .b-where[data-k="loginWait"] .ico { color: var(--c-human-hi); }
@@ -168,8 +169,11 @@ html, body { background: transparent; overflow: hidden; }
 .cap-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
 .cap-line > .b-caption { min-width: 0; }
 .cap-line:has(> .atts:empty):has(> .b-caption:empty) { display: none; }
+.panel .cap-line { justify-content: center; }
+.panel .cap-line:has(> .atts:not(:empty)) .b-caption { text-align: left; }
+.panel .p-log[data-long] .cap-line { justify-self: stretch; justify-content: flex-start; }
 /* 添付の一覧（Pleiad の web/attachment-list.mjs と同じ中身。押した数の近くに浮かせる） */
-.att-list { position: fixed; z-index: 3; width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
+.att-list { position: fixed; z-index: 86; /* 星・パネル（60）と借りる知らせ（85）より手前 */ width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
   border-radius: var(--r-lg); background: var(--c-raised); box-shadow: var(--sh-pop); }
 .att-list > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sz-btn-sm); padding-left: var(--sp-2); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
 .att-list > header .ttl { flex: 1; }

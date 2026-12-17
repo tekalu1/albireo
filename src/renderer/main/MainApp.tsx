@@ -109,7 +109,11 @@ export function MainApp() {
                 <p className="p-req" data-req-p hidden />
               </div>
               <Steer attr="data-steer" />
-              <p className="b-caption" data-cap-p aria-hidden="true" />
+              {/* 人の頼みを字幕に出している間は、字幕の左に縮み絵（AI が話すと頼みの行へ移る。承認済みモック 05-annotation） */}
+              <div className="cap-line">
+                <span className="atts" data-patt />
+                <p className="b-caption" data-cap-p aria-hidden="true" />
+              </div>
               <Ask attr="data-ask-p" />
             </div>
           </div>

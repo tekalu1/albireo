@@ -116,7 +116,7 @@ try {
     const req = await call(app, 'peekSend', 'このグラフを直して');
     writeFileSync(join(SHOTS, '60-sent-text.txt'), `${req.text}\n\n添付: ${(req.attachments ?? []).join(', ')}\n`);
     if (!/\[コメント 1 件\]/.test(req.text) || !req.text.includes('添付の画像 1')) throw new Error(req.text);
-    if (req.attachments?.length !== 1 || !/albireo-content[\\/]c\d+-\d+\.png$/.test(req.attachments[0])) throw new Error(`添付: ${req.attachments}`);
+    if (req.attachments?.length !== 1 || !/attachments[\\/]c\d+-\d+\.png$/.test(req.attachments[0])) throw new Error(`添付: ${req.attachments}`);
     copyFileSync(req.attachments[0], join(SHOTS, '61-sent-picture.png'));
     return req.text.replace(/\n/g, ' / ');
   });

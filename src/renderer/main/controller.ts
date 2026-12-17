@@ -398,7 +398,7 @@ export function startMain(root: HTMLElement): () => void {
   const THUMBS_SHOWN = 2; // 2 枚までは並べる（モックの MAX_THUMBS。形の決まり）
   const fill = (k: string, v: Record<string, string | number>) => Object.entries(v).reduce((s, [a, b]) => s.replace(`{${a}}`, String(b)), t(k));
   let sentPics: SentPicture[] = [];
-  const ratt = $('[data-ratt]'), batt = $('[data-batt]');
+  const ratt = $('[data-ratt]'), batt = $('[data-batt]'), patt = $('[data-patt]');
   const openSent = (p: SentPicture) => { ui.sfx('tick'); call(bridge.invoke('content:openSent', { path: p.path, name: p.name })); };
   function thumbEl(p: SentPicture, tag: 'button' | 'span') {
     const el = document.createElement(tag);
@@ -440,8 +440,8 @@ export function startMain(root: HTMLElement): () => void {
     if (instant) return;
     els.forEach((c) => { ui.animate(c, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.8 }, { duration: 0 }); ui.move(c, { opacity: 1, scale: 1 }, 'pop', '--dur-base'); });
   }
-  /** 吹き出しの縮み絵は人の頼みの字幕のときだけ（AI の字幕に替わったら下げる。見返すのはパネル） */
-  const paintBatt = () => setAtts(batt, S.cap?.who === 'human' ? sentPics : []);
+  /** 字幕の縮み絵は人の頼みの字幕のときだけ（AI の字幕に替わったら下げる。パネルでは頼みの行へ移る） */
+  const paintBatt = () => { const list = S.cap?.who === 'human' ? sentPics : []; setAtts(batt, list); setAtts(patt, list); };
   // 添付の一覧（Pleiad の web/attachment-list.mjs の動き：押した所の近くに浮かせ、Esc・外を押すと閉じ、閉じたら押したボタンへ焦点を戻す）
   let list: { el: HTMLElement; anchor: HTMLElement } | null = null;
   function closeList() {
@@ -481,9 +481,10 @@ export function startMain(root: HTMLElement): () => void {
     }));
     shell.append(el);
     ui.mount(el);
-    // 押した数の上に出す（入らなければ下）。左右は窓の中に収める
+    // 押した数の上に出し（入らなければ下）、右端をパネル・吹き出しの右端に揃える（モックの .mbg.ls）。左右は窓の中に収める
     const r = anchor.getBoundingClientRect(), gap = ui.num('--sp-2');
-    const left = Math.max(gap, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - gap));
+    const edge = (anchor.closest('.panel, .bubble') ?? anchor).getBoundingClientRect().right;
+    const left = Math.max(gap, Math.min(edge - el.offsetWidth, innerWidth - el.offsetWidth - gap));
     const top = r.top - gap - el.offsetHeight >= gap ? r.top - gap - el.offsetHeight : r.bottom + gap;
     el.style.left = `${left}px`; el.style.top = `${top}px`; // design-ignore: 押した所から測った位置
     ui.animate(el, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }, { duration: 0 });
