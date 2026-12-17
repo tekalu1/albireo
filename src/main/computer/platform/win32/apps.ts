@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { helperEnvironment } from '../../env';
@@ -48,20 +48,27 @@ export function scanShortcuts(dirs: string[] = startMenuDirs()): AppEntry[] {
 
 let cachedStartApps: Promise<AppEntry[]> | undefined;
 
-/** スタートメニューに出るアプリの一覧（UWP / ストアアプリを含む）。PowerShell の Get-StartApps を使う。 */
+/** スタートメニューに出るアプリの一覧（UWP / ストアアプリを含む）。PowerShell の Get-StartApps を使う。
+ *  起動の待ち時間を止めないよう非同期で呼び、結果をキャッシュする。 */
 export function listStartApps(): Promise<AppEntry[]> {
   if (cachedStartApps) return cachedStartApps;
   const promise = new Promise<AppEntry[]>(resolve => {
+    const finish = (out: string | undefined) => {
+      try {
+        const parsed = JSON.parse((out ?? '').trim() || '[]') as unknown;
+        const rows = (Array.isArray(parsed) ? parsed : [parsed]) as { Name?: unknown; AppID?: unknown }[];
+        resolve(rows.flatMap(row => typeof row?.Name === 'string' && typeof row?.AppID === 'string' && row.Name && row.AppID
+          ? [{ kind: 'uwp' as const, name: row.Name, appId: row.AppID }] : []));
+      } catch {
+        resolve([]);
+      }
+    };
     try {
       const exe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const out = execFileSync(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      execFile(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
         '[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | ConvertTo-Json -Compress'], {
         encoding: 'utf8', timeout: 5000, windowsHide: true, env: helperEnvironment(),
-      });
-      const parsed = JSON.parse(out.trim() || '[]') as unknown;
-      const rows = (Array.isArray(parsed) ? parsed : [parsed]) as { Name?: unknown; AppID?: unknown }[];
-      resolve(rows.flatMap(row => typeof row?.Name === 'string' && typeof row?.AppID === 'string' && row.Name && row.AppID
-        ? [{ kind: 'uwp' as const, name: row.Name, appId: row.AppID }] : []));
+      }, (error, out) => finish(error ? undefined : out));
     } catch {
       resolve([]);
     }

@@ -95,9 +95,17 @@ function findExisting(api: LaunchApi, query: string): WindowTarget | undefined {
     if (!win) continue;
     const title = normalizeAppName(win.title);
     const base = win.app.replace(/\.exe$/i, '').toLowerCase();
-    if (title.includes(name) || (base.length >= 2 && (name === base || name.includes(base)))) return win;
+    if (title.includes(name) || (base.length >= 2 && (name === base || name.includes(base) ||
+      (name.length >= 3 && base.startsWith(name))))) return win;
   }
   return undefined;
+}
+
+/** 実行ファイル名（mspaint・explorer・calc など）なら、固定の一覧に頼らず OS の実行ファイルから確かめる。 */
+export function resolveExeName(target: string, root: string, exists: (path: string) => boolean) {
+  if (!/^[a-z0-9_.-]+$/i.test(target)) return false;
+  const stem = target.replace(/\.exe$/i, '');
+  return exists(join(root, 'System32', stem + '.exe')) || exists(join(root, stem + '.exe'));
 }
 
 async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, options: LaunchOptions): Promise<WindowTarget> {
@@ -107,7 +115,7 @@ async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, opt
   const root = process.env.SystemRoot!;
   const env = helperEnvironment();
   const exists = options.exists ?? existsSync;
-  const waitMs = options.waitMs ?? 4000;
+  const waitMs = options.waitMs ?? 6000;
   const before = new Set(api.topLevelWindows());
   const tryLaunch = async (run: () => Promise<void>, wait = waitMs) => {
     try { await run(); } catch { return undefined; }
@@ -124,10 +132,11 @@ async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, opt
     const win = await tryLaunch(() => openShell(target));
     if (win) return win;
   }
-  // 2. URL/URI はシェルに任せ、コマンドは Start-Process で開く。
+  // 2. URL/URI はシェルに任せ、コマンドや実行ファイル名は Start-Process で開く。
+  //    ここで決まったパス・URI・実行ファイル名・コマンドは、検索窓に打ち込まずに終える（Bing 検索を開かない）。
   const uri = /^[a-z][a-z0-9+.-]*:/i.test(target);
-  const command = looksLikeCommand(target, exists);
-  let triedStartProcess = false;
+  const exeName = !uri && resolveExeName(target, root, exists);
+  const command = looksLikeCommand(target, exists) || exeName;
   if (command) {
     const win = await tryLaunch(async () => {
       if (uri) await openShell(target);
@@ -138,13 +147,9 @@ async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, opt
       }
     });
     if (win) return win;
-    // 明示的なパスや URI はここで終える。コマンド風の文字列は、名前に見立てて次の手段も試す。
-    if (isPath || uri) {
-      const existing = findExisting(api, target);
-      if (existing) return existing;
-      throw new Error('computer.openUnverified');
-    }
-    triedStartProcess = true;
+    const existing = findExisting(api, target);
+    if (existing) return existing;
+    throw new Error('computer.openUnverified');
   }
 
   // 3. 単なる名前は、スタートメニューのショートカット → ストアアプリ → Start-Process → Windows の検索。
@@ -161,15 +166,17 @@ async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, opt
     const win = await tryLaunch(() => api.launch(join(root, 'explorer.exe'), `shell:AppsFolder\\${uwp.appId}`, env, root));
     if (win) return win;
   }
-  if (!triedStartProcess) {
+  {
     const quick = Math.min(waitMs, 1500);
     const direct = await tryLaunch(() => startProcess(api, root, target, ''), quick);
     if (direct) return direct;
   }
+  // 打鍵の要らない手段で窓を確かめられなかったときだけ、最後の手段として検索窓を使う。
+  const existingBeforeSearch = findExisting(api, target);
+  if (existingBeforeSearch) return existingBeforeSearch;
   const search = options.search ?? ((q: string, s: AbortSignal, a: LaunchApi) => startMenuSearch(q, s, a, options.searchWaitMs ?? 8000));
   const found = await search(target, signal, api);
   if (found) return found;
-  // 新しい窓が出なかっただけなら、既に開いている同じアプリの窓を返す。
   const existing = findExisting(api, target);
   if (existing) return existing;
   throw new Error('computer.openUnverified');
@@ -186,20 +193,28 @@ const unicodeKeys = (text: string) => {
   return inputs;
 };
 
-export function isSearchUi(api: LaunchApi, hwnd?: number) {
-  const check = (h: number) => {
-    if (!h) return false;
-    const w = api.windowInfo(h);
-    if (!w.visible) return false;
-    const exe = basename(api.processPath(w.pid) ?? '');
-    return /^(?:SearchHost|SearchApp|StartMenuExperienceHost)\.exe$/i.test(exe)
-      || (w.className === 'Windows.UI.Core.CoreWindow' && /^(?:検索|Search)$/i.test(w.title));
-  };
-  if (hwnd && check(hwnd)) return true;
-  return api.topLevelWindows().some(check);
+export function isOwnWindow(api: LaunchApi, hwnd?: number) {
+  if (!hwnd) return false;
+  const w = api.windowInfo(hwnd);
+  return w.pid === process.pid;
 }
 
-/** スタートメニューの検索を開いてアプリ名を打ち、Enter で起動する。検索の窓を確かめてからでなければ打たない。 */
+/** 前面の窓が Windows の検索窓そのものか。別の窓（Albireo 自身を含む）の上に検索窓が残っていても真にしない。 */
+export function isSearchUi(api: LaunchApi, hwnd?: number) {
+  if (!hwnd || isOwnWindow(api, hwnd)) return false;
+  const w = api.windowInfo(hwnd);
+  if (!w.visible) return false;
+  const exe = basename(api.processPath(w.pid) ?? '');
+  return /^(?:SearchHost|SearchApp|StartMenuExperienceHost)\.exe$/i.test(exe)
+    || (w.className === 'Windows.UI.Core.CoreWindow' && /^(?:検索|Search)$/i.test(w.title));
+}
+
+/** 検索窓を閉じる（Esc）。前面が検索窓のときだけ送る。 */
+function closeSearch(api: LaunchApi) {
+  if (isSearchUi(api, api.foreground?.())) api.sendInput?.([key(0x1B), key(0x1B, true)]);
+}
+
+/** スタートメニューの検索を開いてアプリ名を打ち、Enter で起動する。検索の窓に焦点があることを毎回確かめてから打つ。 */
 export async function startMenuSearch(query: string, signal: AbortSignal, api: LaunchApi, waitMs = 8000): Promise<WindowTarget | undefined> {
   if (!api.sendInput) return undefined;
   signal.throwIfAborted();
@@ -208,12 +223,23 @@ export async function startMenuSearch(query: string, signal: AbortSignal, api: L
   const searchUntil = Date.now() + 1500;
   while (!isSearchUi(api, api.foreground?.())) {
     if (Date.now() >= searchUntil) return undefined;
-    await pause(100, undefined, { signal });
+    await pause(50, undefined, { signal });
   }
+  // 検索の窓が前面に出ても、入力欄が焦点を受けるまで少し待つ（最初の文字が欠けるのを防ぐ）。
+  await pause(300, undefined, { signal });
+  if (!isSearchUi(api, api.foreground?.())) { closeSearch(api); return undefined; }
   api.sendInput(unicodeKeys(query));
   await pause(700, undefined, { signal });
+  if (!isSearchUi(api, api.foreground?.())) { closeSearch(api); return undefined; }
   api.sendInput([key(0x0D), key(0x0D, true)]);
-  return waitForNewWindow(api, before, signal, waitMs);
+  try {
+    const win = await waitForNewWindow(api, before, signal, waitMs);
+    if (!win) closeSearch(api);
+    return win;
+  } catch (error) {
+    closeSearch(api);
+    throw error;
+  }
 }
 
 export async function launch(app: string, signal: AbortSignal, options: LaunchOptions = {}): Promise<WindowTarget> {

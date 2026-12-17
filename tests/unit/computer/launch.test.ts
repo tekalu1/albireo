@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { buttons, launch, looksLikeCommand, splitCommand } from '../../../src/main/computer/platform/win32/launch';
+import { buttons, launch, looksLikeCommand, resolveExeName, splitCommand } from '../../../src/main/computer/platform/win32/launch';
 import { Apps } from '../../../src/main/computer/operations';
 
 const api = vi.hoisted(() => ({
@@ -99,6 +99,7 @@ test('ショートカットが無ければストアアプリ（Get-StartApps の
   expect(api.launch).toHaveBeenCalledOnce();
   expect(api.launch.mock.calls[0][0].replace(/\\/g, '/')).toBe('C:/Windows/explorer.exe');
   expect(api.launch.mock.calls[0][1]).toBe('shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App');
+  expect(api.sendInput).not.toHaveBeenCalled();
 });
 
 test('名前が一覧に無ければ Start-Process に名前を渡す（PATH・App Paths に任せる）', async () => {
@@ -117,8 +118,13 @@ test('名前から決まらないアプリは Windows の検索（Win+S）で探
   api.launch.mockResolvedValue(undefined);
   api.sendInput.mockReturnValue({ sent:1, error:0 });
   api.foreground.mockReturnValue(50);
-  let calls = 0;
-  api.topLevelWindows.mockImplementation(() => (++calls < 6 ? [1] : [1,50,70]));
+  api.topLevelWindows.mockImplementation(() => {
+    const entered = (api.sendInput.mock.calls as unknown[][]).some(call => {
+      const inputs = call[0] as { ki?: { wVk?: number } }[] | undefined;
+      return inputs?.length === 2 && inputs[0]?.ki?.wVk === 0x0D;
+    });
+    return entered ? [1,50,70] : [1];
+  });
   api.windowInfo.mockImplementation(hwnd => {
     if (hwnd === 50) return { pid:60, title:'検索', className:'Windows.UI.Core.CoreWindow', visible:true, iconic:false, cloaked:false, hung:false, rect:{} };
     if (hwnd === 70) return { pid:70, title:'どこにもないアプリ', className:'AppWindow', visible:true, iconic:false, cloaked:false, hung:false, rect:{} };
@@ -127,6 +133,9 @@ test('名前から決まらないアプリは Windows の検索（Win+S）で探
   api.processPath.mockImplementation(pid => pid === 60 ? 'SearchHost.exe' : pid === 70 ? 'mystery.exe' : 'explorer.exe');
   const win = await launch('どこにもないアプリ', AbortSignal.timeout(3000), { ...noScan, waitMs: 1 });
   expect(win).toMatchObject({ hwnd:70, title:'どこにもないアプリ' });
+  // 打鍵の要らない Start-Process を先に試し、それでも窓が確かめられないときだけ検索窓に打つ。
+  expect(api.launch).toHaveBeenCalledOnce();
+  expect(api.launch.mock.invocationCallOrder[0]).toBeLessThan(api.sendInput.mock.invocationCallOrder[0]);
   expect(api.sendInput).toHaveBeenCalledTimes(3);
   const first = api.sendInput.mock.calls[0][0];
   expect(first.map((i: { ki: { wVk: number } }) => i.ki.wVk)).toEqual([0x5B, 0x53, 0x53, 0x5B]);
@@ -159,6 +168,59 @@ test('新しい窓が出なくても、同じアプリの窓が既にあれば�
   });
   expect(win).toMatchObject({ hwnd:1, title:'無題 - ペイント' });
   await expect(launch('ペイント', AbortSignal.abort())).rejects.toThrow();
+});
+
+test('実行ファイル名が分かる名前（explorer・calc・mspaint）は Start-Process を先に使い、検索窓に打たない', async () => {
+  vi.stubEnv('SystemRoot', 'C:/Windows');
+  expect(resolveExeName('explorer', 'C:/Windows', p => p.replace(/\\/g, '/') === 'C:/Windows/explorer.exe')).toBe(true);
+  expect(resolveExeName('calc', 'C:/Windows', p => p.replace(/\\/g, '/') === 'C:/Windows/System32/calc.exe')).toBe(true);
+  expect(resolveExeName('mspaint', 'C:/Windows', p => p.replace(/\\/g, '/') === 'C:/Windows/System32/mspaint.exe')).toBe(true);
+  expect(resolveExeName('どこにもない', 'C:/Windows', () => false)).toBe(false);
+  for (const [name, exe] of [['explorer.exe', 'C:\\Windows\\explorer.exe'], ['calc.exe', 'C:\\Windows\\System32\\calc.exe'], ['mspaint', 'C:\\Windows\\System32\\mspaint.exe']] as const) {
+    api.launch.mockReset().mockResolvedValue(undefined);
+    api.sendInput.mockReset().mockReturnValue({ sent: 1, error: 0 });
+    api.foreground.mockReset().mockReturnValue(1);
+    api.topLevelWindows.mockReset().mockReturnValueOnce([1]).mockReturnValue([1, 2]);
+    win2('計算機', exe, 20);
+    const exists = (p: string) => p.replace(/\\/g, '/').toLowerCase() === ('C:/Windows/System32/' + name.replace(/\.exe$/i, '') + '.exe').toLowerCase()
+      || p.replace(/\\/g, '/').toLowerCase() === ('C:/Windows/' + name.replace(/\.exe$/i, '') + '.exe').toLowerCase();
+    const win = await launch(name, AbortSignal.timeout(2000), { ...noScan, exists, waitMs: 1 });
+    expect(win).toMatchObject({ hwnd: 2 });
+    expect(api.launch).toHaveBeenCalledOnce();
+    expect(scriptOf(api.launch.mock.calls[0][1])).toBe(`Start-Process -FilePath '${name.replace(/\.exe$/i, '') === 'mspaint' ? 'mspaint' : name}'`);
+    expect(api.sendInput).not.toHaveBeenCalled();
+  }
+});
+
+test('Start-Process で窓を確かめられなくても、実行ファイル名・コマンドは検索窓に打ち込まず未確認で終える', async () => {
+  vi.stubEnv('SystemRoot', 'C:/Windows');
+  api.launch.mockResolvedValue(undefined);
+  api.sendInput.mockReturnValue({ sent: 1, error: 0 });
+  api.foreground.mockReturnValue(1);
+  api.topLevelWindows.mockReturnValue([1]);
+  api.windowInfo.mockReturnValue({ pid: 1, title: '別の窓', className: 'CabinetWClass', visible: true, iconic: false, cloaked: false, hung: false, rect: {} });
+  api.processPath.mockReturnValue('notepad.exe');
+  await expect(launch('explorer.exe', AbortSignal.timeout(3000), { ...noScan, waitMs: 1 })).rejects.toThrow('computer.openUnverified');
+  expect(api.launch).toHaveBeenCalledOnce();
+  expect(api.sendInput).not.toHaveBeenCalled();
+});
+
+test('前面が Albireo の窓のときは、検索窓が残っていてもキーを打たず未確認で終える', async () => {
+  vi.stubEnv('SystemRoot', 'C:/Windows');
+  api.launch.mockResolvedValue(undefined);
+  api.sendInput.mockReturnValue({ sent: 1, error: 0 });
+  api.foreground.mockReturnValue(5);
+  api.topLevelWindows.mockReturnValue([1, 5, 50]);
+  api.windowInfo.mockImplementation(hwnd => {
+    if (hwnd === 5) return { pid: process.pid, title: 'Albireo', className: 'Chrome_WidgetWin_1', visible: true, iconic: false, cloaked: false, hung: false, rect: {} };
+    if (hwnd === 50) return { pid: 60, title: '検索', className: 'Windows.UI.Core.CoreWindow', visible: true, iconic: false, cloaked: false, hung: false, rect: {} };
+    return { pid: 1, title: '別の窓', className: 'CabinetWClass', visible: true, iconic: false, cloaked: false, hung: false, rect: {} };
+  });
+  api.processPath.mockImplementation(pid => pid === 60 ? 'SearchHost.exe' : 'explorer.exe');
+  await expect(launch('どこにもないアプリ', AbortSignal.timeout(3000), { ...noScan, waitMs: 1 })).rejects.toThrow('computer.openUnverified');
+  // Win+S の1回だけ。検索窓に焦点が無いので、文字も Enter も送らない。
+  expect(api.sendInput).toHaveBeenCalledOnce();
+  expect(api.sendInput.mock.calls[0][0].map((i: { ki: { wVk: number } }) => i.ki.wVk)).toEqual([0x5B, 0x53, 0x53, 0x5B]);
 });
 
 test('電卓では許可した整数と演算子だけを UIA のボタン番号に変換する', () => {

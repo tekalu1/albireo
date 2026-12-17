@@ -673,16 +673,16 @@ it('既定の Fireworks では起動の道具を決め打ちせず、モデル�
   const run = vi.fn(async () => JSON.stringify({opened:'explorer',window:1}));
   registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
   const mock = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
-    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}))
-    .mockResolvedValueOnce(stream({}));
+    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
   vi.stubGlobal('fetch',mock);
   sendTurn({text:'エクスプローラー開いてみて。',via:'voice'});
   await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
   expect(events.some(e=>e.type==='delta')).toBe(false);
   expect(run).toHaveBeenCalledOnce();
   const bodies = mock.mock.calls.map(([,opts])=>JSON.parse(opts.body));
-  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214','accounts/fireworks/models/deepseek-v4p1-flash-1214']);
-  expect(bodies[1].tool_choice).toBeUndefined();
+  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214']);
+  // どの道具を使うかは決め打ちしないが、道具を1つ以上呼ぶことだけは求める。
+  expect(bodies[1].tool_choice).toBe('required');
   expect(bodies[1].tools.map((t: { function: { name: string } }) => t.function.name)).toContain('computer_open');
 });
 
@@ -735,15 +735,75 @@ it.each([['computer.uia',3],['[]',5]] as const)('同じ一覧・失敗が続い�
 });
 
 it('起動の確認が取れないときは成功と読まず、モデルに窓の確認を続けさせる',async ()=>{
-  const run = vi.fn(async ()=>JSON.stringify({opened:'ペイント',window:null,unverified:true}));
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  const open = vi.fn(async ()=>JSON.stringify({opened:'ペイント',window:null,unverified:true}));
+  const windows = vi.fn(async ()=>JSON.stringify([{window:1,title:'無題 - ペイント'}]));
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:open});
+  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run:windows});
   const fetch = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'ペイント'}))
+    .mockResolvedValueOnce(callTool('computer_windows'))
     .mockResolvedValueOnce(stream({content:'窓の一覧を確かめました。'}));
   vi.stubGlobal('fetch',fetch);
   sendTurn({text:'ペイント開いてみて。',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:'窓の一覧を確かめました。'}));
-  expect(run).toHaveBeenCalledOnce();
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
+  expect(open).toHaveBeenCalledOnce();
+  expect(windows).toHaveBeenCalledOnce();
+  // 窓の一覧で確かめられたら、次の推論を待たずに黙って終える。
   expect(fetch).toHaveBeenCalledTimes(2);
-  expect(events.filter(e=>e.type==='delta').every(e=>!String(e.text).includes('開きました'))).toBe(true);
-  expect(events.filter(e=>e.type==='delta').every(e=>!String(e.text).includes('確認できなかった'))).toBe(true);
+  expect(events.some(e=>e.type==='delta')).toBe(false);
+});
+
+it('道具を呼ばずに成功と言う返事は外に出さず、確かめられなければ失敗を伝える', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  const run = vi.fn(async () => JSON.stringify({opened:'メモ帳',window:1}));
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
+  registerTool({name:'computer_type',description:'入力',inputSchema:{},run});
+  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run});
+  const mock = vi.fn(async (_url: string, _opts?: RequestInit) => stream({ content: 'メモ帳が開き、一文追記しました。' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: 'メモ帳を開いて一文追記', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: expect.stringContaining('確認できなかった') }));
+  expect(events.filter(e => e.type === 'delta').some(e => String(e.text).includes('追記しました'))).toBe(false);
+  expect(run).not.toHaveBeenCalled();
+  // 最初の推論で道具を呼ぶことを求め、無視されたら一度だけ続きを促す。
+  expect(mock).toHaveBeenCalledTimes(2);
+  const first = JSON.parse(String(mock.mock.calls[0][1]?.body));
+  expect(first.tool_choice).toBe('required');
+  const retry = JSON.parse(String(mock.mock.calls[1][1]?.body));
+  expect(retry.messages.at(-1).content).toContain('まだ実行・確認されていません');
+});
+
+it('開いただけで描いたと言う返事は捨て、描く道具を呼ぶまで成功とみなさない', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  const open = vi.fn(async () => JSON.stringify({ opened: 'ペイント', window: 1 }));
+  registerTool({ name: 'computer_open', description: '起動', inputSchema: {}, run: open });
+  registerTool({ name: 'computer_type', description: '入力', inputSchema: {}, run: async () => 'ok' });
+  registerTool({ name: 'computer_windows', description: '一覧', inputSchema: {}, run: async () => '[]' });
+  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open', { app: 'ペイント' }))
+    .mockResolvedValueOnce(stream({ content: '丸(楕円)を描きました。' }))
+    .mockResolvedValueOnce(stream({ content: '丸(楕円)を描きました。' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: 'ペイントで丸を描いて', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: expect.stringContaining('確認できなかった') }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(events.some(e => e.type === 'delta' && String(e.text).includes('描きました'))).toBe(false);
+  expect(mock).toHaveBeenCalledTimes(3);
+});
+
+it('開いてから追記の道具が照合できたら、次の推論を待たずに黙って終える', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  const open = vi.fn(async () => JSON.stringify({ opened: 'メモ帳', window: 1 }));
+  const type = vi.fn(async () => 'ok: verified original and appended text match exactly');
+  registerTool({ name: 'computer_open', description: '起動', inputSchema: {}, run: open });
+  registerTool({ name: 'computer_type', description: '入力', inputSchema: {}, run: type });
+  registerTool({ name: 'computer_windows', description: '一覧', inputSchema: {}, run: async () => '[]' });
+  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open', { app: 'mspaint' }))
+    .mockResolvedValueOnce(callTool('computer_type', { window: 1, n: 2, text: '一文' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: 'メモ帳を開いて一文追記', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
+  expect(open).toHaveBeenCalledOnce();
+  expect(type).toHaveBeenCalledOnce();
+  expect(mock).toHaveBeenCalledTimes(2);
+  expect(events.some(e => e.type === 'delta')).toBe(false);
 });

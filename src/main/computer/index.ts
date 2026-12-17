@@ -22,6 +22,7 @@ import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
 import { launchMac } from './platform/darwin/launch';
+import { listStartApps } from './platform/win32/apps';
 import { calculate, launch } from './platform/win32/launch';
 import { win32, windowsDesktop } from './platform/win32';
 
@@ -32,6 +33,8 @@ export function registerComputer(): void {
   const ops = new Operations();
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
   const apps = new Apps(desktop);
+  // 起動のときに待たされないよう、ストアアプリなどの一覧を裏で用意しておく。
+  if (process.platform === 'win32') void listStartApps();
   let session: Browser | undefined;
   const browser = () => {
     if (!session) {
@@ -136,7 +139,7 @@ export function registerComputer(): void {
     async (q,s) => show(await browser().press(q.key,s)));
 
   if (process.platform === 'win32') {
-    tool('computer_open', 'Windows のアプリ・ファイル・フォルダー・URL・コマンドを OS の手段で開き、窓を確認する。app にはアプリ名（日本語・英語）、ファイルやフォルダーのパス、URL（ms-settings: なども）、コマンド（例: notepad.exe C:\\a.txt）のどれでも書ける。パスはファイルの関連付け、コマンドは Start-Process、名前はスタートメニューのショートカット・ストアアプリ・Start-Process・Windows の検索で開く。固定のアプリ一覧には頼らない。既に開いていても新規に開く。',
+    tool('computer_open', 'Windows のアプリ・ファイル・フォルダー・URL・コマンドを OS の手段で開き、窓を確認する。app にはアプリ名（日本語・英語）、ファイルやフォルダーのパス、URL（ms-settings: なども）、コマンド（例: notepad.exe C:\\a.txt）のどれでも書ける。実行ファイル名が分かるアプリは mspaint・explorer・calc・notepad のように実行ファイル名で渡すと速い（日本語名でも開ける）。パスはファイルの関連付け、コマンドは Start-Process、名前はスタートメニューのショートカット・ストアアプリ・Start-Process・Windows の検索の順で開く。固定のアプリ一覧には頼らない。既に開いていても新規に開く。',
       z.object({ app:z.string().min(1).max(1000).describe('アプリ名・パス・URL・コマンドのどれでも') }), async ({app},s) => {
         try {
           const win = await launch(app,s);

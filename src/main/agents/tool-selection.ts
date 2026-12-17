@@ -10,7 +10,7 @@ const contentGuide = 'Call a tool in this turn before speaking. Previous window 
 
 // コンテンツの窓が書き出した注釈画像だけ、送信元の窓に直接印を返せる。
 export function selectTools(tools: ToolDef[], text: string, attachments?: string[], previous = '', _lastReply = ''):
-  Pick<Turn, 'tools' | 'firstTool'> & { guide: string; operation?: boolean } {
+  Pick<Turn, 'tools' | 'firstTool' | 'verify'> & { guide: string; operation?: boolean } {
   const source = attachments?.[0]?.match(/(?:^|[/\\])albireo-content[/\\](c\d+)-\d+\.png$/)?.[1];
   if (source) return {
     tools: tools.filter(t => ['content_draw', 'content_list', 'content_open'].includes(t.name)),
@@ -36,9 +36,17 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
     /確認|教えて|読んで|見せて/.test(text) && !/開いて(?!いる)|メニュー|入力|追記|押して|クリック|保存|閉じ/.test(text);
   const append = appOnly && /追記|書き足|一文を?足|末尾に|\bappend\b/i.test(text) &&
     !/ないで|開いて(?!いる)|保存|閉じ|次に|それから|メニュー|\b(?:open|save|close|then)\b/i.test(text);
-  if (!web && !content) return {
+  if (!web && !content) {
+    // 操作の依頼は、道具の結果を確かめずに成功の返事をさせない。
+    // 開くだけなら computer_open などの実行1回で足りる。追記・描画などは開く以外の実行まで要る。
+    const beyondOpenVerb = /追記|書き足|一文を?足|末尾に|入力|クリック|押して|描いて|書いて|保存|閉じ|消して|\b(?:type|click|draw|write|append|save|close)\b/i.test(text);
+    const answerAsked = inspect || /確認|教えて|読んで|見せて|計算|いくつ|何|表示|見出し|一覧|項目|内容|中身|メニュー|名前|\b(?:what|which|read|show|tell|calculate|list|how much)\b/i.test(text);
+    const wantsAction = openVerb || append || beyondOpenVerb || inspect;
+    const verify = desktop && wantsAction ? { actionOnly: !answerAsked, openOnly: openVerb && !beyondOpenVerb && !append && !inspect } : undefined;
+    return {
     operation: desktop,
     firstTool: inspect || append ? 'required' : undefined,
+    verify,
     tools: appOnly ? tools.filter(t => inspect || append
       ? ['computer_windows','computer_elements'].includes(t.name) || append && t.name === 'computer_type'
       : t.name.startsWith('computer_')) : tools,
@@ -55,7 +63,8 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +
       'Only claim confirmed results; say nothing after a successful action unless the user asked for an answer. When asked to read a menu, give all returned labels in order.' : '',
-  };
+    };
+  }
   const open = content && !web && !desktop &&
     /窓(?:を|が|は)?\s*(?:出して|開いて|開けて|表示して|見せて)|\b(?:open|show|display)\b.*\bwindow\b/i.test(text) &&
     !/ないで|なくて|閉じ|消し|\b(?:not|don't|close)\b/i.test(text);
