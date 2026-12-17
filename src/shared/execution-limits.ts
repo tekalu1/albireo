@@ -79,6 +79,19 @@ export const DEBOUNCE_MS = limit('DEBOUNCE_MS', 250, {
   protects: 'AI が絵やファイルを何度かに分けて書くとき、書き込みのたびにプレビューを読み直さないこと',
   shown: false, lastResort: false,
 });
+/**
+ * 文字起こしの後補正（LLM）1 回の応答の上限。計測（合成音声 19 ケース・Fireworks の高速モデル）では 1 回の中央値 254ms だった。
+ * 超えたら生の文字起こしのまま使う（src/main/voice/postcorrect.ts）
+ */
+export const CORRECTION_TIMEOUT_MS = limit('CORRECTION_TIMEOUT_MS', 800, {
+  protects: '後補正の LLM が応答しないまま、確定した文が送られるのを待ち続けないこと（超えたら生の文のまま使う）',
+  shown: false, lastResort: true,
+});
+/** 後補正の LLM に返させる出力の上限（トークン）。1 文の聞き間違いを直すだけなので短くてよい */
+export const CORRECTION_MAX_TOKENS = limit('CORRECTION_MAX_TOKENS', 128, {
+  protects: '後補正の LLM が長い説明や言い換えを返して、待ち時間と料金が膨らまないこと',
+  shown: false, lastResort: true,
+});
 
 // ---- 大きさ --------------------------------------------------------------------------------
 

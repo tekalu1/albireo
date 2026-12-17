@@ -62,6 +62,8 @@ export interface Settings {
     barge: boolean;
     /** 議事録（Issue #12）。無ければ NOTES_DEFAULTS */
     notes?: NotesSettings;
+    /** 聞き取りの確定文を LLM で後補正する（FIREWORKS_API_KEY があるときだけ働く。PR 3） */
+    correct: boolean;
   };
   /** 並び順が優先の順。level が段（1 軽い・2 ふつう・3 重い） */
   agents: AgentProfile[];

@@ -12,7 +12,7 @@ export const DEFAULT_SETTINGS: Settings = {
   theme: 'dark',
   sound: true,
   onboarded: false,
-  call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true },
+  call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true, correct: true },
   agents: [DEFAULT_AGENT],
   routing: { skipAt: 85 },
   permissions: { borrowMouse: true },

@@ -12,6 +12,7 @@ import { loadPage, secureWebPreferences } from '../windows/pages';
 import { onModelsReady, startVoiceDownload } from './downloads';
 import { Engines } from './engines';
 import { listen } from './listening';
+import { createPostCorrector } from './postcorrect';
 import { registerPreviews } from './preview';
 import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
@@ -89,7 +90,7 @@ export function registerVoice(): void {
 
   function sync(force = false) {
     const { lang, call } = loadSettings();
-    const key = JSON.stringify([active(), micOn, lang, call.stt, call.micId]);
+    const key = JSON.stringify([active(), micOn, lang, call.stt, call.micId, call.correct]);
     const send = () => sendTo(win, 'voice:capture', {
       epoch, enabled: !!input, micId: call.micId, speakerId: call.speakerId,
     });
@@ -132,7 +133,7 @@ export function registerVoice(): void {
             if (answerHandoffByVoice(text)) return;
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
-        });
+        }, { corrector: createPostCorrector(lang, call.correct !== false) });
         epoch++;
         send();
       }).catch(error => {
