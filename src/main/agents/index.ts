@@ -1,7 +1,7 @@
 // 声・文字・コンテンツの窓で 1 本の会話を共有する。
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { DEFAULT_AGENT, type AgentInvoke, type AgentStreamEvent } from '@shared/agent';
+import { DEFAULT_AGENT, type AgentInvoke, type AgentStreamEvent, type ChatMessage } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
@@ -24,6 +24,7 @@ import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
+import { plan, saveNative, type Native } from './native';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit' | 'replace';
@@ -185,8 +186,12 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     QUIET_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
+    // 声のとき。話すかどうかは上の黙る方針（QUIET_EN）に従い、ここでは話すときの形だけを決める（上書きしない）
     via === 'voice' &&
-      'This is a live voice conversation. Start with a short spoken sentence with punctuation. For greetings and small talk, reply in just one brief sentence. Do not use tools or offer help for small talk.',
+      'This is a live voice conversation. When you speak, start with one short spoken sentence with punctuation. ' +
+      'For greetings and small talk, reply in just one brief sentence. Do not use tools or offer help for small talk. ' +
+      'The transcript of the user\'s speech may contain mishearings: if a word does not make sense or seems to be a proper noun, ' +
+      'confirm it in one short line, offering the closest-sounding candidates.',
   ].filter(Boolean).join('\n');
 }
 
@@ -209,6 +214,20 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   /** 結果がまだ返っていない道具（止めたら中断の記録に載せる。Pleiad の turn.openTools） */
   const openTools = new Map<number, { name: string; input: unknown }>();
   let toolSeq = 0;
+  /**
+   * この回に呼んだ道具と、始まり・終わりの時刻（返事の記録に残す。Pleiad の発言の toolCalls の at・endAt と同じ）。
+   * Albireo の道具はここで、AI の側の道具（Claude Code の Bash など）は Turn の onTool で数える
+   */
+  const toolCalls: NonNullable<ChatMessage['toolCalls']> = [];
+  const nativeCalls = new Map<string, NonNullable<ChatMessage['toolCalls']>[number]>();
+  /** この回で結んだ AI の会話（native.ts）。undefined はこの回で何も決まっていない、null は使えなくなった */
+  let session: Omit<Native, 'through'> | null | undefined;
+  /** 回の終わりに、結んだ会話がどこまで知っているかを残す（止めた回・失敗した回も、途中までの作業はその会話にある） */
+  function keepSession() {
+    if (session === undefined) return;
+    const last = readHistory().at(-1);
+    saveNative(session && last?.id ? { ...session, through: last.id } : null);
+  }
   function finish(event: AgentStreamEvent) {
     endComputerTurn(turnId);
     // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
@@ -232,7 +251,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     // 人が止めた。途中までの返事と、走っていた道具を会話に残す（次の回の始めに中断の記録として AI に伝える）
     const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const,
       tools: [...openTools.values()].map(x => toolStop(x.name, x.input)) };
-    try { appendMessage('assistant', reply, undefined, false, stopped); } catch { /* 記録できなくても止める */ }
+    try { appendMessage('assistant', reply, undefined, false, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
+    keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });
   }, { once: true });
   setAppState({ state: 'thinking', where: null });
@@ -263,6 +283,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       emit({ type: 'tool', turnId, name, phase: 'start' });
       const seq = ++toolSeq;
       openTools.set(seq, { name, input });
+      const call: (typeof toolCalls)[number] = { name, at: Date.now() };
+      toolCalls.push(call);
       try {
         signal.throwIfAborted();
         const result = await tool.run(input, {
@@ -277,6 +299,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         signal.throwIfAborted();
         return toolParts('Tool failed');
       } finally {
+        call.endAt = Date.now();
         openTools.delete(seq);
         if (!signal.aborted) {
           setAppState({ state: 'thinking', where: null });
@@ -293,6 +316,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く。言い足しは直前の発言を置き換えてから足す）
     const pending = held.splice(0);
+    // 言い直しは記録の後ろを書き換える。結んだ会話はもう記録と合わないので離し、新しく始めて引き継ぐ
+    // （Pleiad の巻き戻しの方式が無いときのホスト管理と同じ）
+    if (req.replaceLast) saveNative(null);
     if (req.replaceLast) appendMessage('user', req.text, req.via, true, undefined, req.attachments);
     for (const item of pending) {
       appendMessage('user', item.text, item.via, false, undefined, item.attachments);
@@ -304,7 +330,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
     const earlier = sameWork ? workImages.filter((p) => !fresh.includes(p)) : [];
     workImages = [...earlier, ...fresh];
-    const history = readHistory().slice(-40);
+    // この回の新しい発言（保留とこの頼み）までの記録。続けるか引き継ぐかは、接続先ごとに native.ts で決める
+    const record = readHistory().slice();
+    const freshCount = pending.length + 1;
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     await beginComputerTurn(turnId, signal);
     const tools = [...listTools(), ...computerToolDefs()];
@@ -319,6 +347,13 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       ...await Promise.all(fresh.map(loadImage)).catch(() => { throw new AgentError('image'); }),
       ...(await Promise.all(earlier.map((p) => loadImage(p).catch(() => null)))).filter((x): x is string => !!x),
     ];
+    // 続けるときは、結んだ会話がまだ知らない発言の絵だけを渡す（前の作業の絵は、その会話に残っている）
+    const plans = new Map(order.map(agent => [agent.id, plan(agent.id, record, freshCount, settings.lang)]));
+    const resumeImages = new Map<string, string>();
+    for (const path of new Set([...plans.values()].flatMap(p => p.resume?.attachments ?? []))) {
+      const url = await loadImage(path).catch(() => null);
+      if (url) resumeImages.set(path, url);
+    }
     let failure: AgentError | undefined;
     for (const agent of order) {
       signal.throwIfAborted();
@@ -326,10 +361,29 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       // 直前の候補と同じキーが上限を超えた場合にも再試行しない。
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
+        const planned = plans.get(agent.id) ?? plan(agent.id, record, freshCount, settings.lang);
         await attempt(agent, working, (profile, current) => {
           return {
             system: instructions(character, req.via),
-            images, history, note, steers,
+            prompt: planned.prompt, images, note, steers,
+            ...(planned.resume ? { resume: {
+              id: planned.resume.id, prompt: planned.resume.prompt,
+              images: planned.resume.attachments.flatMap(path => resumeImages.get(path) ?? []),
+            } } : {}),
+            onSession(id) {
+              session = id === null ? null : { agent: agent.id, id };
+              if (id === null) saveNative(null);
+            },
+            onTool(id, name, phase) {
+              if (phase === 'start') {
+                const call = { name, at: Date.now() };
+                nativeCalls.set(id, call);
+                toolCalls.push(call);
+              } else {
+                const call = nativeCalls.get(id);
+                if (call && call.endAt === undefined) call.endAt = Date.now();
+              }
+            },
             tools, runTool: toolRunner(tools, current),
             delta(text) {
               committed = true;
@@ -370,10 +424,12 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     }
     if (failure) throw failure;
     working.throwIfAborted();
-    appendMessage('assistant', reply);
+    appendMessage('assistant', reply, undefined, false, undefined, undefined, toolCalls);
+    keepSession();
     finish({ type: 'end', turnId, text: reply });
   } catch (error) {
     if (signal.aborted) return;
+    keepSession();
     const issue = error instanceof AgentError ? error : new AgentError('net');
     const account = !issue.accountIssue && (accountFailure ?? recentFailures(settings.agents).findLast(e => e.accountIssue));
     finish({ type: 'error', turnId, message: issue.message, ...(account && { supplement: account.message }) });

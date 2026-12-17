@@ -174,7 +174,7 @@ const MARK_SCHEMA = {
 function registerTools(): void {
   registerTool({
     name: 'content_open',
-    description: 'プレビューの窓にタブを出して見せる。kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝HTML / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される（同じものは前に出す）。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。',
+    description: 'プレビューの窓にタブを出して見せる。kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝HTML / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される（同じものは前に出す）。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
     inputSchema: {
       type: 'object',
       properties: {

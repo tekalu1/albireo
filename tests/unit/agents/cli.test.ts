@@ -24,7 +24,7 @@ function setup(kind: 'codex' | 'opencode') {
   const turn: Turn = {
     profile: { id: kind, kind, label: kind, model: 'model', level: 1, enabled: true },
     signal: AbortSignal.timeout(5000), key: 'only-this-key', system: 'instructions',
-    history: [{ id: '1', at: 0, role: 'user', text: 'hello' }], images: [],
+    prompt: 'hello', images: [], onSession: vi.fn(),
     tools: [{ name: 'test_time', description: 'time', inputSchema: { type: 'object' }, run: async () => '' }],
     delta: vi.fn(), runTool: vi.fn(async () => [{ type: 'text' as const, text: '14:38' }]),
   };
@@ -67,9 +67,45 @@ it('Codex はその PC の設定とログインのまま起動し、Albireo の�
   expect(start.params.modelProvider).toBeUndefined();
   expect(start.params.config).toEqual({ web_search: 'live' });
   expect(start.params.dynamicTools.map((t: any) => t.name)).toEqual(['test_time']);
+  // 会話は残す（次の回は thread/resume で続ける）
+  expect(start.params).not.toHaveProperty('ephemeral');
+  expect(turn.onSession).toHaveBeenCalledWith('thread');
   expect(sent.at(-1)).toMatchObject({ id: 1, result: { contentItems: [{ type: 'inputText', text: '14:38' }] } });
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('Hello!');
   expect(child.killed).toBe(true);
+});
+
+it('Codex は前の回の thread を thread/resume で続け、まだ知らない発言だけを送る。続けられなければ新しく始めて引き継ぐ', async () => {
+  for (const ok of [true, false]) {
+    const { child, turn, send } = setup('codex');
+    const sent: any[] = [];
+    child.stdin.on('data', chunk => {
+      const packet = JSON.parse(chunk.toString());
+      sent.push(packet);
+      const { id, method } = packet;
+      if (method === 'initialize') send({ id, result: {} });
+      if (method === 'thread/resume') send(ok ? { id, result: { thread: { id: 'old' } } } : { id, error: { code: -32600, message: 'no rollout found' } });
+      if (method === 'thread/start') send({ id, result: { thread: { id: 'new' } } });
+      if (method === 'turn/start') {
+        send({ id, result: {} });
+        send({ method: 'item/started', params: { item: { type: 'commandExecution', id: 'c1' } } });
+        send({ method: 'item/completed', params: { item: { type: 'commandExecution', id: 'c1' } } });
+        send({ method: 'item/agentMessage/delta', params: { itemId: 'a', delta: 'OK' } });
+        send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+      }
+    });
+    const onTool = vi.fn();
+    await runCli({ ...turn, onTool, prompt: '引き継ぎの文', resume: { id: 'old', prompt: '続けて', images: [] } });
+    const resume = sent.find(p => p.method === 'thread/resume');
+    expect(resume.params).toMatchObject({ threadId: 'old', excludeTurns: true, baseInstructions: 'instructions' });
+    expect(resume.params).not.toHaveProperty('dynamicTools');
+    const input = sent.find(p => p.method === 'turn/start').params;
+    expect(input.threadId).toBe(ok ? 'old' : 'new');
+    expect(input.input[0].text).toBe(ok ? '続けて' : '引き継ぎの文');
+    expect(sent.some(p => p.method === 'thread/start')).toBe(!ok);
+    expect(turn.onSession).toHaveBeenCalledWith(ok ? 'old' : 'new');
+    expect(onTool.mock.calls).toEqual([['c1', 'commandExecution', 'start'], ['c1', 'commandExecution', 'end']]);
+  }
 });
 
 it('Codex のモデルが空なら渡さない（Codex の既定）', async () => {

@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { DEFAULT_AGENT, connectionIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
-import { modelRefused } from '@shared/agent';
+import { DEFAULT_AGENT, connectionIssue, modelRefused, type AgentProfile, type FireworksIssue } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import type { Steers } from './steer';
 
@@ -11,8 +10,20 @@ export interface Turn {
   profile: AgentProfile;
   key: string;
   system: string;
-  history: ChatMessage[];
+  /** 新しく始めるときに送る文（前の記録があれば引き継ぎの文。native.ts）と画像 */
+  prompt: string;
   images: string[];
+  /**
+   * 続ける AI の会話（Pleiad の nativeId。native.ts）。prompt はその会話がまだ知らない発言、images はその添付。
+   * 続けられない（記録が無い・断られた）ときは、新しく始めて上の prompt と images を送る
+   */
+  resume?: { id: string; prompt: string; images: string[] };
+  /** 会話を残さない（接続の試験。Claude Code の persistSession: false、Codex の ephemeral） */
+  ephemeral?: boolean;
+  /** AI の会話の id が決まった（新しく始めた・続けた）。null はその会話を使えなくなった（次の回は引き継ぐ） */
+  onSession(id: string | null): void;
+  /** AI の側の道具（Claude Code の Bash など。Albireo の道具は runTool で数える）の始まりと終わり。id は AI の側の呼び出しの id */
+  onTool?(id: string, name: string, phase: 'start' | 'end'): void;
   tools: ToolDef[];
   signal: AbortSignal;
   /** 作業中に足した頼み（次の区切りで渡す。steer.ts）。受けられない実行（CLI）は使わず、作業の後で送られる */
@@ -21,12 +32,6 @@ export interface Turn {
   note?: string;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;
-}
-
-export function conversation({ history }: Turn): string {
-  const previous = history.slice(0, -1).map(({ role, text }) => ({ role, text }));
-  const last = history.at(-1)!.text;
-  return previous.length ? `Conversation history:\n${JSON.stringify(previous)}\nLatest user message:\n${last}` : last;
 }
 
 export function modelId(model: string): string {

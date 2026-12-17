@@ -27,6 +27,13 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
         current.throwIfAborted();
         if (text) turn.delta(text);
       },
+      // 止めた後に届いた知らせは使わない（止めた時点で、結んだ会話は記録に残してある）
+      onSession(id) {
+        if (!current.aborted) turn.onSession(id);
+      },
+      onTool(id, name, phase) {
+        if (!current.aborted) turn.onTool?.(id, name, phase);
+      },
       async runTool(name, input) {
         current.throwIfAborted();
         const result = await turn.runTool(name, input);

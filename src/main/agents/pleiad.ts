@@ -8,13 +8,11 @@
 //   「渡った」とする（claude.ts の echo の突き合わせと同じ）。止めたときは session.abort()。
 // - 道具の回数・無応答の見張りは置かない（以前の openai.ts と同じ。止めるのは人だけ）。
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { app } from 'electron';
 import { DEFAULT_AGENT } from '@shared/agent';
 import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
 import { SERVER_NAME } from '../computer';
 import { checkChat, sendChat } from './connections';
+import { readAgentSession, workDir, writeAgentSession } from './native';
 import { AgentError, checkProviderError, modelId, type Part, type Turn } from './turn';
 
 /** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
@@ -117,7 +115,8 @@ export async function runPleiad(turn: Turn) {
     // 以前の openai.ts と同じく、道具の回数にも、応答や道具を待つ時間にも上限を置かない（0 は無し）。
     // 回を終えるのは、モデルが道具を呼ばずに返したときと、人が止めたとき（turn.signal）だけ
     tools: { ...defaults.tools, maxToolRounds: 0, turnIdleTimeoutMs: 0 },
-    // 会話は Albireo が記録する。Pleiad Agent の保存・記憶・手元の指示ファイル（AGENTS.md など）・skills は使わない
+    // 会話の中身は Albireo が userData に残す（native.ts。Pleiad Agent の保存は利用者の ~/.pleiad-agent に固定で、置き場を変えられないため）。
+    // 記憶・手元の指示ファイル（AGENTS.md など）・skills は使わない
     session: { ...defaults.session, enabled: false },
     memory: { ...defaults.memory, enabled: false },
     context: { ...defaults.context, instructionScanners: [], skillScanners: [] },
@@ -143,10 +142,6 @@ export async function runPleiad(turn: Turn) {
   const provider = hostProvider({ protocol: 'openai-compatible', model, vision: true, reasoningEffort, request });
   const runProviderImpl = (args: ProviderArgs) => provider({ ...args, messages: boundImages(args.messages) });
 
-  // Albireo の作業の置き場（Pleiad Agent のシェルやファイルの道具の作業フォルダー）
-  const cwd = join(app.getPath('userData'), 'agent-work');
-  mkdirSync(cwd, { recursive: true });
-  const sessionId = randomUUID();
   const message = (role: string, value: string, images: string[] = []) => createMessage({
     role, sessionId, content: [
       ...(value ? [{ kind: 'text', text: value }] : []),
@@ -156,21 +151,25 @@ export async function runPleiad(turn: Turn) {
       }),
     ],
   });
-  const previous = turn.history.slice(0, -1);
+  // 前の回の会話の中身があれば続ける（Pleiad が Pleiad Agent を resume で開くのと同じ）。無ければ新しく始めて引き継ぐ
+  const saved = turn.resume ? readAgentSession(turn.resume.id) : null;
+  const resume = saved ? turn.resume : undefined;
+  const sessionId = resume?.id ?? randomUUID();
+  const images = resume ? resume.images : turn.images;
   const messages = [
-    // 最初に system を置くと、Pleiad Agent の既定の system は作られない
+    // 最初に system を置くと、Pleiad Agent の既定の system は作られない。続けるときも、その回の system に替える
+    // （Pleiad の refreshSystemPromptOnResume と同じ）
     message('system', turn.system),
-    // 本文の無い発言（止めて何も言わなかった回など）は送らない（Pleiad Agent も中身の無い発言は送らない）
-    ...previous.filter(({ text }) => text).map(({ role, text }) => message(role, text)),
+    ...(saved ?? []).filter(m => !((m as Message)?.role === 'system' && !(m as { compacted?: boolean }).compacted)),
     // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の入力にして前に置く（Pleiad の codex.mjs と同じ）
     ...(turn.note ? [message('user', turn.note)] : []),
+    // 添付の画像は、頼みの直前に同じ人の発言として置く（runTurn は本文だけを受ける）
+    ...(images.length ? [message('user', '', images)] : []),
   ];
-  const last = turn.history.at(-1)!.text;
-  // 添付の画像は、頼みの直前に同じ人の発言として置く（runTurn は本文だけを受ける）
-  if (turn.images.length) messages.push(message('user', '', turn.images));
+  turn.onSession(sessionId);
 
   const session = await createAgentSession({
-    settings, cwd, sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn),
+    settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn),
   });
   // 会話の詰め直し（長くなったときの要約）も、同じ鍵の経路で呼ぶ
   session.runProviderImpl = runProviderImpl;
@@ -186,6 +185,11 @@ export async function runPleiad(turn: Turn) {
       turn.delta(delta);
     }],
     ['tool.call.scheduled', () => { produced = true; }],
+    // Pleiad Agent の道具（シェル・ファイルなど）の始まりと終わり（Albireo の道具は runTool の側で数える）
+    ['tool.call.started', event => {
+      if (typeof event.name === 'string' && !event.name.startsWith(PREFIX)) turn.onTool?.(String(event.toolCallId), event.name, 'start');
+    }],
+    ['tool.call.completed', event => { turn.onTool?.(String(event.toolCallId), '', 'end'); }],
     ['user.prompt.submitted', event => {
       // 区切りで折り込まれた途中送信（渡った）。最初の頼みの知らせで、流し込みを始める
       if (event.steer) { steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
@@ -197,13 +201,15 @@ export async function runPleiad(turn: Turn) {
     }],
   ];
   for (const [type, fn] of handlers) session.events.on(type, fn);
-  const abort = () => session.abort();
+  // 止めたら、その時点までの会話を残してから止める（次の回はこの続きから。途中までの道具の結果も見える）。
+  // 止めた後に実行が片付くのは待たない（続けてすぐ送っても、ここで残した会話で続く。結果の戻らなかった道具は Pleiad Agent が埋める）
+  const abort = () => { writeAgentSession(sessionId, session.messages); session.abort(); };
   signal.addEventListener('abort', abort, { once: true });
   try {
     signal.throwIfAborted();
     let result: { error?: { code?: string; message?: string } } | undefined;
     try {
-      result = await session.runTurn(last, { runProviderImpl });
+      result = await session.runTurn(resume ? resume.prompt : turn.prompt, { runProviderImpl });
     } catch (error) {
       signal.throwIfAborted();
       if (failure) throw failure;
@@ -223,6 +229,8 @@ export async function runPleiad(turn: Turn) {
   } finally {
     signal.removeEventListener('abort', abort);
     for (const [type, fn] of handlers) session.events.off(type, fn);
+    // ここまでの会話を残す（次の回はこの続きから）。止めた回は止めた時点で残してあり、遅れて片付いた後の中身で上書きしない
+    if (!signal.aborted) writeAgentSession(sessionId, session.messages);
     await session.mcpRegistry?.close?.().catch(() => {});
   }
   await pump;

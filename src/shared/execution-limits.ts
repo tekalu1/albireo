@@ -100,3 +100,27 @@ export const IMAGE_TOTAL_BYTES = limit('IMAGE_TOTAL_BYTES', 4 * 1024 * 1024, {
   protects: 'PC 操作の長い回で、前の画面の写しを毎回送り直して要求が接続先の大きさの上限まで膨らまないこと',
   shown: false, lastResort: false,
 });
+
+// 引き継ぎ（AI の会話を続けられないとき、新しい会話にそれまでの記録を渡す。src/main/agents/native.ts）の大きさ。
+// 4 つとも Pleiad の core/conversations.mjs の引き継ぎ（名前は付いていない）に合わせた。記録の全体は thread.jsonl にあり、AI はそれを読める
+
+/** 記録の JSON をそのまま渡す長さ（字）。超えたら、人の発言の抜き出しと直近のやりとりに畳む */
+export const HANDOFF_FULL_CHARS = limit('HANDOFF_FULL_CHARS', 60_000, {
+  protects: '長い会話を引き継ぐとき、記録の全文を毎回の最初の発言に入れて要求が膨らまないこと',
+  shown: false, lastResort: false,
+});
+/** 畳んだときに並べる人の発言の合計（字） */
+export const HANDOFF_INSTRUCTIONS_CHARS = limit('HANDOFF_INSTRUCTIONS_CHARS', 20_000, {
+  protects: '畳んだ引き継ぎでも、人の発言の抜き出しだけで要求が膨らまないこと',
+  shown: false, lastResort: false,
+});
+/** 畳んだときに並べる直近のやりとりの件数 */
+export const HANDOFF_RECENT_MESSAGES = limit('HANDOFF_RECENT_MESSAGES', 12, {
+  protects: '畳んだ引き継ぎで、直近のやりとりを並べ過ぎないこと',
+  shown: false, lastResort: false,
+});
+/** 畳んだときの直近のやりとり 1 件の長さ（字） */
+export const HANDOFF_MESSAGE_CHARS = limit('HANDOFF_MESSAGE_CHARS', 2_500, {
+  protects: '畳んだ引き継ぎで、長い返事 1 件が要求を膨らませないこと',
+  shown: false, lastResort: false,
+});

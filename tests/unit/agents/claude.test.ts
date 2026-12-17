@@ -1,3 +1,6 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT } from '@shared/agent';
 import { runClaude } from '../../../src/main/agents/claude';
@@ -11,14 +14,19 @@ vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default:
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
   ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query,
 }));
-vi.mock('electron', () => ({ app: {} }));
+const home = vi.hoisted(() => ({ dir: '' }));
+vi.mock('node:os', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:os')>();
+  return { ...actual, homedir: () => home.dir };
+});
+home.dir = mkdtempSync(join(tmpdir(), 'albireo-claude-'));
+vi.mock('electron', () => ({ app: { getPath: () => home.dir } }));
 vi.mock('../../../src/main/computer', () => ({ computerShellEnv: () => null, SERVER_NAME: 'albireo_computer' }));
 
 function turn(): Turn {
   return {
     profile: DEFAULT_AGENT, key: 'test-only', system: 'テスト', signal: new AbortController().signal,
-    images: ['data:image/png;base64,YQ=='],
-    history: [{ id: '1', role: 'user', text: '説明', at: 1 }],
+    images: ['data:image/png;base64,YQ=='], prompt: '説明', onSession: vi.fn(),
     tools: [{ name: 'content_open', description: '開く', inputSchema: {
       type: 'object', properties: { name: { type: 'string' } }, required: ['name'],
     }, run: vi.fn() }],
@@ -95,7 +103,10 @@ it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許�
   expect(options.permissionMode).toBe('bypassPermissions');
   expect(options.allowDangerouslySkipPermissions).toBe(true);
   expect(options.mcpServers).toHaveProperty('albireo_computer');
-  expect(options.persistSession).toBe(false);
+  // 会話は Claude Code に残し（persistSession は既定）、作業場所は回によらず同じ
+  expect(options.persistSession).toBeUndefined();
+  expect(options.resume).toBeUndefined();
+  expect(options.cwd).toBe(join(home.dir, 'agent-work'));
   const { value } = await prompt.next();
   expect(value.message.content[1].source).toMatchObject({ media_type: 'image/png', data: 'YQ==' });
   expect(vi.mocked(req.delta).mock.calls).toEqual([['こん'], ['にちは']]);
@@ -152,4 +163,50 @@ it('Mac の Claude Code がキーチェーンのログインを読めるよう�
   } finally {
     vi.unstubAllEnvs();
   }
+});
+
+it('前の回の会話の記録があれば resume で続け、まだ知らない発言とその絵だけを送る。別の会話になったら使わない', async () => {
+  mkdirSync(join(home.dir, '.claude', 'projects', 'work'), { recursive: true });
+  writeFileSync(join(home.dir, '.claude', 'projects', 'work', 'native-1.jsonl'), '');
+  const req = { ...turn(), resume: { id: 'native-1', prompt: 'くちばしだけ赤くして', images: [] } };
+  session([{ type: 'system', subtype: 'init', session_id: 'native-1' }, success]);
+  await runClaude(req);
+  const { options, prompt } = query.mock.calls.at(-1)![0];
+  expect(options.resume).toBe('native-1');
+  const { value } = await prompt.next();
+  expect(value.message.content).toEqual([{ type: 'text', text: 'くちばしだけ赤くして' }]);
+  expect(req.onSession).toHaveBeenCalledWith('native-1');
+
+  const other = { ...turn(), resume: { id: 'native-1', prompt: '続けて', images: [] } };
+  session([{ type: 'system', subtype: 'init', session_id: 'native-2' }, success]);
+  await expect(runClaude(other)).rejects.toThrow('agent.error.net');
+  expect(other.onSession).toHaveBeenCalledWith(null);
+  expect(other.delta).not.toHaveBeenCalled();
+});
+
+it('続ける会話の記録が無ければ、新しく始めて引き継ぎの文と絵を送る', async () => {
+  const req = { ...turn(), prompt: '引き継ぎの文', resume: { id: 'gone', prompt: '続けて', images: [] } };
+  session([{ type: 'system', subtype: 'init', session_id: 'fresh' }, success]);
+  await runClaude(req);
+  const { options, prompt } = query.mock.calls.at(-1)![0];
+  expect(options.resume).toBeUndefined();
+  const { value } = await prompt.next();
+  expect(value.message.content[0]).toEqual({ type: 'text', text: '引き継ぎの文' });
+  expect(value.message.content[1].type).toBe('image');
+  expect(req.onSession).toHaveBeenCalledWith('fresh');
+});
+
+it('Claude Code の道具の始まりと終わりを知らせ、Albireo の道具は数えない（runTool の側で数える）', async () => {
+  const onTool = vi.fn();
+  const req = { ...turn(), onTool };
+  session([
+    { type: 'assistant', message: { content: [
+      { type: 'tool_use', id: 't1', name: 'Bash', input: {} },
+      { type: 'tool_use', id: 't2', name: 'mcp__albireo_computer__screenshot', input: {} },
+    ] } },
+    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+    success,
+  ]);
+  await runClaude(req);
+  expect(onTool.mock.calls).toEqual([['t1', 'Bash', 'start'], ['t1', '', 'end']]);
 });

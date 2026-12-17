@@ -7,7 +7,8 @@ import { AgentError } from './turn';
 
 let history: ChatMessage[] | undefined;
 let prefix = '';
-const file = () => join(app.getPath('userData'), 'thread.jsonl');
+export const historyFile = () => join(app.getPath('userData'), 'thread.jsonl');
+const file = historyFile;
 
 export function readHistory(): ChatMessage[] {
   if (history) return history;
@@ -26,9 +27,9 @@ export function readHistory(): ChatMessage[] {
 }
 
 export function appendMessage(role: 'user' | 'assistant', text: string, via?: ChatMessage['via'], replaceLast = false,
-  stopped?: ChatMessage['stopped'], attachments?: string[]): void {
+  stopped?: ChatMessage['stopped'], attachments?: string[], toolCalls?: ChatMessage['toolCalls']): void {
   const message: ChatMessage = { id: randomUUID(), role, text, via, at: Date.now(), ...(stopped ? { stopped } : {}),
-    ...(attachments?.length ? { attachments } : {}) };
+    ...(attachments?.length ? { attachments } : {}), ...(toolCalls?.length ? { toolCalls } : {}) };
   try {
     const messages = readHistory();
     const last = role === 'user' && replaceLast ? messages.findLastIndex(m => m.role === 'user') : -1;

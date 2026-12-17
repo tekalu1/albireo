@@ -116,6 +116,10 @@ export function computerGuide(): string {
     lc === 'en'
       ? 'To operate a desktop app, first use computer_windows and computer_elements, and press or fill elements by number with computer_click and computer_type (no mouse; faster and more reliable). Only when an element cannot be found, use screenshot and the coordinate tools. To open an app, use open_application.'
       : 'デスクトップのアプリは、まず computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定して直接押す・入れる（マウスを使わないので速く確か）。要素が取れない・見つからないときだけ screenshot と座標の道具を使う。アプリを開くときは open_application を使う。',
+    // 1 手ごとに撮って往復しない（computer_batch は撮影を含むとき最後の 1 枚だけを返す。Pleiad の computer_batch の説明）
+    lc === 'en'
+      ? 'Run consecutive actions together in one computer_batch and check the result once at the end, instead of taking a screenshot after every action.'
+      : '続けて行う動作は computer_batch でまとめて動かし、確かめるのは最後に 1 回にする（動作のたびに screenshot を撮らない）。',
     browser?.instruction(shellEnv ?? {}) ?? null,
     asks?.guide() ?? null,
   ].filter(Boolean).join('\n');

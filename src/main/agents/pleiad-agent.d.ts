@@ -4,6 +4,8 @@ declare module 'pleiad-agent' {
   export interface AgentSession {
     events: { on(type: string, handler: Handler): void; off(type: string, handler: Handler): void };
     mcpRegistry?: { close?(): Promise<void> } | null;
+    /** 会話の中身（Pleiad Agent の snapshot の messages と同じ。createAgentSession の messages に渡すと続きになる） */
+    messages: unknown[];
     runProviderImpl?: unknown;
     runTurn(prompt: string, options?: { runProviderImpl?: unknown }): Promise<{ error?: { code?: string; message?: string } } | undefined>;
     steer(prompt: string, options?: { clientMessageId?: string | null }): boolean;

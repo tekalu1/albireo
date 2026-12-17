@@ -163,6 +163,11 @@ export interface ChatMessage {
   stopped?: { at: number; reason: 'user' | 'quit'; tools: { tool: string; target: string }[] };
   /** 頼みに付けた絵のパス（userData に残したもの）。同じ作業が続く間は、次の回にも AI に渡す */
   attachments?: string[];
+  /**
+   * 返事の回で呼んだ道具と、始まり（at）・終わり（endAt）の時刻（ms）。Pleiad の発言の toolCalls の at・endAt と同じ。
+   * 終わりは結果が返ったときだけ付く（止めた回の走っていた道具には無い）
+   */
+  toolCalls?: { name: string; at: number; endAt?: number }[];
 }
 
 /**

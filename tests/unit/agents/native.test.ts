@@ -1,0 +1,69 @@
+// AI の会話を続けるか、新しく始めて引き継ぐか（native.ts。Pleiad の core/conversations.mjs の nativeId と引き継ぎ）
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeEach, expect, it, vi } from 'vitest';
+import type { ChatMessage } from '@shared/agent';
+import { HANDOFF_FULL_CHARS, HANDOFF_RECENT_MESSAGES } from '@shared/execution-limits';
+
+const dir = vi.hoisted(() => ({ path: '' }));
+vi.mock('electron', () => ({ app: { getPath: () => dir.path } }));
+dir.path = mkdtempSync(join(tmpdir(), 'albireo-native-'));
+const { agentSessionFile, handoff, plan, readAgentSession, saveNative, writeAgentSession } = await import('../../../src/main/agents/native');
+
+afterAll(() => rmSync(dir.path, { recursive: true }));
+beforeEach(() => saveNative(null));
+
+let seq = 0;
+const say = (role: ChatMessage['role'], text: string, extra: Partial<ChatMessage> = {}): ChatMessage =>
+  ({ id: 'm' + ++seq, role, text, at: seq, ...extra });
+
+it('結んだ会話がまだ知らない発言が人の発言だけなら、その発言と添付だけを送って続ける', () => {
+  const earlier = [say('user', '絵を描いて'), say('assistant', '描きました')];
+  saveNative({ agent: 'a', id: 'native', through: earlier[1].id });
+  const record = [...earlier, say('user', '保留の頼み'), say('user', 'くちばしだけ赤くして', { attachments: ['p.png'] })];
+  const result = plan('a', record, 2, 'ja');
+  expect(result.resume).toEqual({ id: 'native', prompt: '保留の頼み\n\nくちばしだけ赤くして', attachments: ['p.png'] });
+  // 続けられなかったときの文（引き継ぎ）も用意する
+  expect(result.prompt).toContain('同じ作業場所で既存の会話を続けます');
+  expect(result.prompt.endsWith('保留の頼み\n\nくちばしだけ赤くして')).toBe(true);
+});
+
+it('別の接続先・別の AI が答えた後・記録に無い会話は続けず、引き継ぐ', () => {
+  const record = [say('user', '一'), say('assistant', '二'), say('user', '三'), say('assistant', '四'), say('user', '五')];
+  saveNative({ agent: 'a', id: 'native', through: record[1].id });
+  expect(plan('a', record, 1, 'ja').resume).toBeUndefined();
+  saveNative({ agent: 'a', id: 'native', through: record[3].id });
+  expect(plan('b', record, 1, 'ja').resume).toBeUndefined();
+  expect(plan('a', record, 1, 'ja').resume?.prompt).toBe('五');
+  saveNative({ agent: 'a', id: 'native', through: 'gone' });
+  expect(plan('a', record, 1, 'ja').resume).toBeUndefined();
+});
+
+it('前の発言が無ければ頼みだけを送り、あれば Pleiad の引き継ぎの文で記録を渡す（長ければ畳む）', () => {
+  expect(plan('a', [say('user', 'こんにちは')], 1, 'en').prompt).toBe('こんにちは');
+  const short = handoff([say('user', '前の頼み'), say('assistant', '前の返事')], '今の頼み', 'en');
+  expect(short).toMatch(/^Continue the existing conversation in the same workspace\./);
+  expect(short).toContain('Full conversation: ' + join(dir.path, 'thread.jsonl'));
+  expect(short).toContain('"text":"前の返事"');
+  expect(short.endsWith('Current user message:\n今の頼み')).toBe(true);
+  const long = [...Array(40)].map((_, i) => say(i % 2 ? 'assistant' : 'user', String(i).repeat(HANDOFF_FULL_CHARS / 20)));
+  const folded = handoff(long, '続き', 'ja');
+  const context = JSON.parse(folded.split('\nHISTORY\n')[1].split('\nEND HISTORY\n')[0]);
+  expect(context.partial).toBe(true);
+  expect(context.recent).toHaveLength(HANDOFF_RECENT_MESSAGES);
+  expect(context.note).toContain('会話の一部');
+  // $& などの置き換えの文字を、本文のまま渡す
+  expect(handoff([say('user', '$&')], '$1', 'ja').endsWith('$1')).toBe(true);
+});
+
+it('結ぶ会話を替えると、前の Pleiad Agent の会話の中身を消す', () => {
+  writeAgentSession('old', [{ role: 'user' }]);
+  expect(readAgentSession('old')).toEqual([{ role: 'user' }]);
+  saveNative({ agent: 'a', id: 'old', through: 'm1' });
+  saveNative({ agent: 'a', id: 'new', through: 'm2' });
+  expect(existsSync(agentSessionFile('old'))).toBe(false);
+  mkdirSync(join(dir.path, 'pleiad-agent'), { recursive: true });
+  writeFileSync(agentSessionFile('broken'), '{');
+  expect(readAgentSession('broken')).toBeNull();
+});

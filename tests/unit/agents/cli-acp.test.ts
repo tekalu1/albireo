@@ -26,7 +26,7 @@ function setup(kind: Kind, model = '') {
   const turn: Turn = {
     profile: { id: kind, kind, label: kind, model, level: 3, enabled: true },
     signal: AbortSignal.timeout(5000), key: '', system: 'instructions',
-    history: [{ id: '1', at: 0, role: 'user', text: 'hello' }], images: [],
+    prompt: 'hello', images: [], onSession: vi.fn(),
     tools: [{ name: 'test_time', description: 'time', inputSchema: { type: 'object' }, run: async () => '' }],
     delta: vi.fn(), runTool: vi.fn(async () => [{ type: 'text' as const, text: '14:38' }]),
   };
@@ -35,7 +35,7 @@ function setup(kind: Kind, model = '') {
 }
 
 // ACP の流れ（initialize → session/new → モード → session/prompt → 通知・承認）を確かめる。3 つとも同じ口を使う
-function script(child: PassThrough, send: (p: object) => void, kind: Kind, calls: any[]) {
+function script(child: PassThrough, send: (p: object) => void, kind: Kind, calls: any[], opened: string[] = ['session/new']) {
   let url = '', permission: unknown;
   child.on('data', async chunk => {
     const packet = JSON.parse(chunk.toString());
@@ -43,7 +43,13 @@ function script(child: PassThrough, send: (p: object) => void, kind: Kind, calls
     const { id, method, params, result } = packet;
     if (result !== undefined) { if (id === 99) permission = result; return; }
     if (method === 'initialize') send({ jsonrpc: '2.0', id, result: {} });
-    if (method === 'session/new') {
+    if (['session/new', 'session/resume', 'session/load'].includes(method) && !opened.includes(method)) {
+      send({ jsonrpc: '2.0', id, error: { code: -32601, message: 'Method not found' } });
+      return;
+    }
+    // load は前の会話を通知で流し直す（本文として出さない）
+    if (method === 'session/load') send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: '前の返事' } } } });
+    if (['session/new', 'session/resume', 'session/load'].includes(method)) {
       url = params.mcpServers[0].url;
       send({ jsonrpc: '2.0', id, result: {
         sessionId: 's',
@@ -91,6 +97,25 @@ it.each([
   expect(turn.runTool).toHaveBeenCalledExactlyOnceWith('test_time', {});
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('14:38');
   expect(child.killed).toBe(true);
+});
+
+it.each([
+  ['grok', ['session/resume'], 'session/resume'],
+  ['devin', ['session/load'], 'session/load'],
+  ['antigravity', ['session/new'], 'session/new'],
+] as const)('%s は前の回の会話を session/resume・session/load で続け、開けなければ新しく始めて引き継ぐ', async (kind, opened, used) => {
+  const { child, turn, send } = setup(kind, 'model');
+  const calls: any[] = [];
+  script(child.stdin, send, kind, calls, [...opened]);
+  await runCli({ ...turn, prompt: '引き継ぎの文', resume: { id: 's', prompt: '続けて', images: [] } });
+  const tried = calls.filter(p => ['session/resume', 'session/load', 'session/new'].includes(p.method));
+  expect(tried.at(-1).method).toBe(used);
+  if (used !== 'session/new') expect(tried.at(-1).params).toMatchObject({ sessionId: 's', cwd: expect.any(String) });
+  const text = calls.find(p => p.method === 'session/prompt').params.prompt[0].text;
+  expect(text).toContain(used === 'session/new' ? '引き継ぎの文' : '続けて');
+  expect(turn.onSession).toHaveBeenCalledWith('s');
+  // load が流し直した前の会話は、本文に出さない
+  expect(turn.delta).toHaveBeenCalledExactlyOnceWith('14:38');
 });
 
 it('ログイン型のエージェントは鍵なしで接続できる', async () => {

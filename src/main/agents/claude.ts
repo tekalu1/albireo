@@ -1,3 +1,6 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
   createSdkMcpServer, query, tool,
@@ -7,7 +10,8 @@ import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { findClaude } from './claude-path';
-import { AgentError, checkProviderError, conversation, modelId, type Turn } from './turn';
+import { AgentError, checkProviderError, modelId, type Turn } from './turn';
+import { workDir } from './native';
 import { computerShellEnv, SERVER_NAME } from '../computer';
 
 type Setup = Pick<Turn, 'profile' | 'system' | 'tools'>;
@@ -26,9 +30,19 @@ function environment() {
   return env;
 }
 
-async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
-  const text = conversation(turn);
-  const images = turn.images.map(url => {
+/**
+ * 続ける会話の記録（transcript）があるか。無ければ resume は失敗するので、新しく始めて引き継ぐ
+ * （Pleiad の claude.mjs の transcriptFileMissing。~/.claude/projects/<作業場所>/<id>.jsonl を探す）
+ */
+export function transcriptExists(id: string): boolean {
+  const root = join(homedir(), '.claude', 'projects');
+  try {
+    return readdirSync(root).some(dir => existsSync(join(root, dir, id + '.jsonl')));
+  } catch { return false; }
+}
+
+async function* prompt(turn: Turn, text: string, urls: string[]): AsyncGenerator<SDKUserMessage> {
+  const images = urls.map(url => {
     const [header, data] = url.split(',');
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
     return { type: 'image' as const, source: { type: 'base64' as const, media_type, data } };
@@ -88,7 +102,7 @@ function spawnInWorker({ command, args, cwd, env, signal }: SpawnOptions): Spawn
   return proc as SpawnedProcess;
 }
 
-function options(setup: Setup, abortController: AbortController, runTool: Turn['runTool']): Options {
+function options(setup: Setup, abortController: AbortController, runTool: Turn['runTool'], resume?: string, ephemeral = false): Options {
   const pathToClaudeCodeExecutable = findClaude();
   if (!pathToClaudeCodeExecutable) throw new AgentError('notInstalled');
   return {
@@ -96,7 +110,10 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     model: modelId(setup.profile.model) || undefined,
     env: environment(), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
-    systemPrompt: setup.system, settingSources: [], persistSession: false,
+    // 会話は Claude Code に残し、次の回は resume で続ける（Pleiad の claude.mjs と同じ。persistSession は既定のまま）。
+    // resume は作業場所ごとに会話を探すので、作業場所は回によらず同じにする（Pleiad Agent と同じ置き場）
+    cwd: workDir(), ...(resume ? { resume } : {}), ...(ephemeral ? { persistSession: false } : {}),
+    systemPrompt: setup.system, settingSources: [],
     includePartialMessages: true, thinking: { type: 'disabled' },
     // Claude Code 標準の道具（シェル・ファイル・検索・Web 取得など）を全部使い、承認は常に通す。
     // Albireo の道具は MCP サーバーとして足す。
@@ -115,7 +132,12 @@ export async function runClaude(turn: Turn): Promise<void> {
   // Pleiad と同じく、回の全体にも道具の回数にも上限は置かない。止めるのは人の停止（turn.signal）だけ。
   turn.signal.addEventListener('abort', abort, { once: true });
   try {
-    const session = query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });
+    // 続ける会話の記録が無ければ、新しく始めて引き継ぐ（Pleiad の transcriptFileMissing → 記録から作り直す）
+    const resume = turn.resume && transcriptExists(turn.resume.id) ? turn.resume : undefined;
+    const session = query({
+      prompt: prompt(turn, resume ? resume.prompt : turn.prompt, resume ? resume.images : turn.images),
+      options: options(turn, abortController, turn.runTool, resume?.id, turn.ephemeral),
+    });
     let streamed = false;
     try {
       // for await の途中 return は子プロセスの終了を最大 2 秒待つ。
@@ -152,12 +174,31 @@ export async function runClaude(turn: Turn): Promise<void> {
           if (message.error === 'model_not_found' || message.error === 'invalid_request') throw new AgentError('model');
           throw new AgentError('net');
         }
+        // Claude Code の道具（Bash など）の始まりと終わり。Albireo の道具は runTool の側で数える
+        if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+          for (const block of message.message.content) {
+            if (block.type === 'tool_use' && !block.name.startsWith(`mcp__${SERVER_NAME}__`)) turn.onTool?.(block.id, block.name, 'start');
+          }
+        }
+        if (message.type === 'user' && Array.isArray(message.message.content)) {
+          for (const block of message.message.content) {
+            if (typeof block === 'object' && block.type === 'tool_result') turn.onTool?.(block.tool_use_id, '', 'end');
+          }
+        }
         // 途中送信の折り込みの echo（Pleiad の takeDelivered）。最初の頼みの echo は覚えていないので素通りする
         if (message.type === 'user' && 'isReplay' in message && message.isReplay && turn.steers) {
           const content = message.message.content;
           turn.steers.echo(message.uuid, typeof content === 'string' ? content : null);
         }
-        if (message.type === 'system' && message.subtype === 'init') turn.steers?.started();
+        if (message.type === 'system' && message.subtype === 'init') {
+          // 続けたのに別の会話になったら、そのまま進めない（Pleiad の resumeMismatch）。次の回は新しく始めて引き継ぐ
+          if (resume && message.session_id !== resume.id) {
+            turn.onSession(null);
+            throw new AgentError('net');
+          }
+          turn.onSession(message.session_id);
+          turn.steers?.started();
+        }
         if (message.type === 'result') {
           if (message.subtype !== 'success' || message.is_error) throw new AgentError('net');
           turn.steers?.resulted();

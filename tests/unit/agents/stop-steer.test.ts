@@ -160,11 +160,13 @@ it('止めたら途中までを記録し、次の回の始めに中断の記録�
   expect(messages.at(-2).content).toContain('<albireo-interruption>');
   expect(messages.at(-2).content).toContain('- computer_click: 予約する');
   expect(messages.at(-2).content).toContain('これは利用者の発言ではなく');
-  // 記録は一度だけ伝える
+  // 同じ会話を続けるので、止めた回の途中までの作業（道具の呼び出し）も次の回の AI に見える
+  expect(JSON.stringify(messages)).toContain('mcp__albireo_computer__computer_click');
+  // 記録は一度だけ伝える（続ける会話に残った 1 回だけ）
   mock.mockResolvedValueOnce(stream({ content: 'はい' }));
   const again = sendTurn({ text: 'ありがとう', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId: again.turnId }));
-  expect(JSON.stringify(body(mock, 2).messages)).not.toContain('albireo-interruption');
+  expect(JSON.stringify(body(mock, 2).messages).match(/<albireo-interruption>/g)).toHaveLength(1);
 });
 
 it('［続ける］は「続けてください」で続け、止めた回が無ければ何もしない', async () => {
@@ -220,10 +222,12 @@ it('頼みに付けた絵は、止めて［続ける］の回にも渡し、作�
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true }));
   const res = handlers.get('agent:resume')!();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: res.turnId, text: '印の部屋をとりました' }));
-  expect(JSON.stringify(body(mock, 1).messages)).toContain(pic);
+  // 続ける会話に最初の頼みの絵が残っている（送り直さない）
+  const count = (i: number) => JSON.stringify(body(mock, i).messages).split(pic).length - 1;
+  expect(count(1)).toBe(1);
   const next = sendTurn({ text: 'ありがとう', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId: next.turnId }));
-  expect(JSON.stringify(body(mock, 2).messages)).not.toContain(pic);
+  expect(count(2)).toBe(1);
 });
 
 it('相づちだけの発話は、作業を止めず足しもしない', async () => {

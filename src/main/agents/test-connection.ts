@@ -23,9 +23,8 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
       const run = profile.kind === 'claude-code' ? (await import('./claude')).runClaude : (await import('./cli')).runCli;
       const start = performance.now();
       await run({
-        profile, key, signal, images: [], tools: [], system: 'Reply with OK.',
-        history: [{ id: 'test', at: Date.now(), role: 'user', text: 'Hi' }],
-        delta() {}, runTool: async () => [],
+        profile, key, signal, images: [], tools: [], system: 'Reply with OK.', prompt: 'Hi', ephemeral: true,
+        onSession() {}, delta() {}, runTool: async () => [],
       });
       ms = performance.now() - start;
       noteLoginWorked(profile.kind);

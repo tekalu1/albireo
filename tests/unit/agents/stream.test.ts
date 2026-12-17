@@ -91,6 +91,10 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
   expect(readFileSync(file, 'utf8')).toContain('\n{"id":');
   expect(readFileSync(file, 'utf8')).not.toContain('test-only');
+  // 呼んだ道具と、始まり・終わりの時刻を返事の記録に残す（Pleiad の toolCalls の at・endAt）
+  const [timed] = handlers.get('agent:history')!().at(-1).toolCalls;
+  expect(timed).toEqual({ name: 'test_time', at: expect.any(Number), endAt: expect.any(Number) });
+  expect(timed.endAt).toBeGreaterThanOrEqual(timed.at);
 });
 
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {
@@ -129,8 +133,14 @@ it('言い足しは応答中も終了直後も直前の往復だけを置き換�
   sendTurn({ text, via: 'voice', replaceLast: true });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
   const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  // 本文の無い発言（止めて何も言わなかった回）は送らない
-  expect(messages.slice(1)).toEqual([...before.filter(m => m.text).map(({ role, text }) => ({ role, content: text })), { role: 'user', content: text }]);
+  // 言い直しは記録を書き換えるので、新しい会話を始め、書き換えた後の記録を引き継ぎの文で渡す（Pleiad の引き継ぎ）
+  expect(messages).toHaveLength(2);
+  expect(messages[1].role).toBe('user');
+  expect(messages[1].content).toContain('HISTORY');
+  expect(messages[1].content.endsWith(text)).toBe(true);
+  expect(messages[1].content).toContain(JSON.stringify(before.at(-1)!.text));
+  expect(messages[1].content).not.toContain('途中の答え');
+  expect(messages[1].content).not.toContain('"明日の予定"');
   const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
     expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);
@@ -636,6 +646,17 @@ it('指示は成功時に黙り、必要なときだけ一言で話す方針を�
   expect(text).toContain('say nothing by default');
   expect(text).toContain('no preamble');
   expect(text).toContain('Do not narrate steps in progress');
+});
+
+it('声のときも黙る方針を上書きせず、話すときの形と、聞き違いを候補を挙げて確かめることを足す', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const voice = instructions(character, 'voice');
+  expect(voice).toContain('say nothing by default');
+  expect(voice).toContain('When you speak, start with one short spoken sentence');
+  expect(voice).not.toContain('This is a live voice conversation. Start with');
+  expect(voice).toContain('mishearings');
+  expect(voice).toContain('closest-sounding candidates');
+  expect(instructions(character, 'text')).not.toContain('mishearings');
 });
 
 it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {

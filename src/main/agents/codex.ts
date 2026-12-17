@@ -1,23 +1,49 @@
 import type { Rpc } from './cli';
-import { AgentError, cliError, conversation, type Turn } from './turn';
+import { AgentError, cliError, type Turn } from './turn';
 
 /** app-server の initialize（Pleiad の core/backends/codex-rpc.mjs と同じ 2 手。initialize の後に initialized を送る） */
 export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true } };
+
+/** Codex の道具の item の種類（item/started・item/completed で時間を数える） */
+const NATIVE_TOOLS = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch', 'imageView']);
 
 // app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具（シェル・ファイル・検索・Web）も全部使う。
 // 接続先とログインは、その PC の Codex の設定（~/.codex）のまま。モデルは指定したときだけ渡す（無ければ Codex の既定）。
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   await rpc.request('initialize', CODEX_INITIALIZE);
   rpc.send({ method: 'initialized' });
-  const { thread } = await rpc.request('thread/start', {
-    ephemeral: true, cwd, approvalPolicy: 'never', sandbox: 'danger-full-access',
+  const common = {
+    cwd, approvalPolicy: 'never', sandbox: 'danger-full-access',
     ...(turn.profile.model ? { model: turn.profile.model } : {}), baseInstructions: turn.system,
     config: { web_search: 'live' },
-    dynamicTools: turn.tools.map(({ name, description, inputSchema }) =>
-      ({ type: 'function', name, description, inputSchema, deferLoading: false })),
-  });
-  const threadId = (thread as { id?: string })?.id;
+  };
+  // 前の回の thread を続ける（Pleiad の codex.mjs の thread/resume）。Albireo の道具（dynamicTools）は thread に残っている。
+  // 続けられなければ（消えた・読めない）、新しく始めて引き継ぐ
+  let resume = turn.resume;
+  let threadId: string | undefined;
+  if (resume) {
+    // 会話の中身は受け取らない（excludeTurns）。それを知らない版には付けずに送り直す（Pleiad の requestWithoutTurns）
+    for (const extra of [{ excludeTurns: true }, {}]) {
+      try {
+        const { thread } = await rpc.request('thread/resume', { threadId: resume.id, ...common, ...extra });
+        threadId = (thread as { id?: string })?.id;
+        break;
+      } catch (error) {
+        if (error instanceof AgentError && error.reason !== 'net') throw error;
+      }
+    }
+    if (threadId !== resume.id) resume = undefined;
+  }
+  if (!resume) {
+    const { thread } = await rpc.request('thread/start', {
+      ...common, ...(turn.ephemeral ? { ephemeral: true } : {}),
+      dynamicTools: turn.tools.map(({ name, description, inputSchema }) =>
+        ({ type: 'function', name, description, inputSchema, deferLoading: false })),
+    });
+    threadId = (thread as { id?: string })?.id;
+  }
   if (!threadId) throw new AgentError('net');
+  turn.onSession(threadId);
   let completed = false;
   const streamed = new Set<unknown>();
   const unsupported = rpc.onEvent;
@@ -28,6 +54,10 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
       const contentItems = parts.map(part => part.type === 'text' ? { type: 'inputText', text: part.text } :
         { type: 'inputImage', imageUrl: 'data:' + part.mime + ';base64,' + part.base64 });
       rpc.send({ id, result: { success: true, contentItems } });
+    } else if ((method === 'item/started' || method === 'item/completed') && NATIVE_TOOLS.has((params.item as { type?: string })?.type ?? '')) {
+      // Codex の道具（コマンド・ファイルの変更・検索など）の始まりと終わり。Albireo の道具（dynamicToolCall）は runTool の側で数える
+      const item = params.item as { id: string; type: string };
+      turn.onTool?.(item.id, item.type, method === 'item/started' ? 'start' : 'end');
     } else if (method === 'item/agentMessage/delta' && typeof params.delta === 'string' && params.delta) {
       streamed.add(params.itemId);
       turn.delta(params.delta);
@@ -42,7 +72,8 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
     else await unsupported(packet);
   };
   await rpc.request('turn/start', {
-    threadId, input: [...(turn.note ? [{ type: 'text', text: turn.note }] : []), { type: 'text', text: conversation(turn) }, ...turn.images.map(url => ({ type: 'image', url }))],
+    threadId, input: [...(turn.note ? [{ type: 'text', text: turn.note }] : []), { type: 'text', text: resume ? resume.prompt : turn.prompt },
+      ...(resume ? resume.images : turn.images).map(url => ({ type: 'image', url }))],
   });
   while (!completed) await rpc.onEvent(await rpc.receive());
 }

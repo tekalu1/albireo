@@ -1,6 +1,6 @@
 import type { Rpc } from './cli';
 import { toolServer } from './mcp';
-import { AgentError, conversation, type Turn } from './turn';
+import { AgentError, type Turn } from './turn';
 
 // Pleiad の core/backends/acp-client.mjs の ACP（stdio の 1 行 1 JSON の JSON-RPC 2.0）の流れを、
 // Albireo の Rpc（cli.ts）に合わせたもの。Antigravity（agy acp）・Devin（devin acp）・Grok（grok agent stdio）で使う。
@@ -14,15 +14,71 @@ export interface AcpOptions {
   mode?: { configId?: string; value: string; modeId?: string };
 }
 
+/**
+ * ACP の会話を開く。前の回の会話があれば session/resume、無ければ session/load で開き（Pleiad の grok.mjs・antigravity.mjs）、
+ * どちらも断られたら session/new で新しく始めて引き継ぐ。load は前の会話を通知で流し直すので、開き終えるまで本文は受けない
+ * （live が false の間。Pleiad も流し直しは本文として出さない）
+ */
+export async function openSession(turn: Turn, rpc: Rpc, cwd: string, mcpServers: unknown[], live: { on: boolean }) {
+  const resume = turn.resume;
+  if (resume) {
+    for (const method of ['session/resume', 'session/load']) {
+      try {
+        const state = await rpc.request(method, { sessionId: resume.id, cwd, mcpServers });
+        live.on = true;
+        turn.onSession(resume.id);
+        return { sessionId: resume.id, state, text: resume.prompt, images: resume.images };
+      } catch (error) {
+        if (error instanceof AgentError && error.reason !== 'net') throw error;
+      }
+    }
+  }
+  live.on = true;
+  const state = await rpc.request('session/new', { cwd, mcpServers });
+  const sessionId = state.sessionId as string | undefined;
+  if (!sessionId) throw new AgentError('net');
+  turn.onSession(sessionId);
+  return { sessionId, state, text: turn.prompt, images: turn.images };
+}
+
+/** session/prompt の中身。ACP には system の口が無いので、その回の指示を毎回先に置く（続ける会話でも、その回の指示に替わる） */
+export function promptBlocks(turn: Turn, server: unknown, text: string, images: string[]) {
+  const tools = server ? '\nFind the Albireo tools with search and call them via tools.albireo.' : '';
+  return [{ type: 'text', text: turn.system + tools + '\n\n' + (turn.note ?? '') + text }, ...images.map(url => {
+    const [header, data] = url.split(',');
+    return { type: 'image', mimeType: header.slice(5, -7), data };
+  })];
+}
+
 export async function acpSession(turn: Turn, rpc: Rpc, cwd: string, opts: AcpOptions = {}) {
   await rpc.request('initialize', {
     protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'albireo', version: '1.0.0' },
   });
   const server = turn.tools.length ? await toolServer(turn) : undefined;
   try {
-    const state = await rpc.request('session/new', { cwd, mcpServers: server ? [server.config] : [] });
-    const sessionId = state.sessionId as string | undefined;
-    if (!sessionId) throw new AgentError('net');
+    let sessionId: string | undefined;
+    const live = { on: false };
+    const unsupported = rpc.onEvent;
+    rpc.onEvent = async packet => {
+      const method = packet.method;
+      if (method === 'session/request_permission') {
+        // 常に全許可。ACP の選択肢から allow_always / allow_once を選んで返す。
+        const options = (packet.params?.options ?? []) as { optionId?: string; kind?: string }[];
+        const pick = options.find(o => o.kind === 'allow_always') ?? options.find(o => o.kind === 'allow_once');
+        rpc.send({ id: packet.id, result: pick?.optionId
+          ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
+          : { outcome: { outcome: 'cancelled' } } });
+      } else if (method === 'session/update' || method === '_x.ai/session_notification') {
+        const update = packet.params?.update as { sessionUpdate?: string; content?: { type?: string; text?: string } };
+        if (live.on && packet.params?.sessionId === sessionId && update?.sessionUpdate === 'agent_message_chunk' &&
+            update.content?.type === 'text' && typeof update.content.text === 'string') {
+          turn.delta(update.content.text);
+        }
+      } else await unsupported(packet);
+    };
+    const opened = await openSession(turn, rpc, cwd, server ? [server.config] : [], live);
+    const state = opened.state;
+    sessionId = opened.sessionId;
     if (opts.model) {
       const configOptions = (state.configOptions ?? []) as { id?: string; category?: string; options?: { value?: string }[] }[];
       const option = configOptions.find(o => o.id === (opts.modelConfigId ?? 'model') || o.category === 'model');
@@ -44,31 +100,7 @@ export async function acpSession(turn: Turn, rpc: Rpc, cwd: string, opts: AcpOpt
         }
       }
     }
-    const unsupported = rpc.onEvent;
-    rpc.onEvent = async packet => {
-      const method = packet.method;
-      if (method === 'session/request_permission') {
-        // 常に全許可。ACP の選択肢から allow_always / allow_once を選んで返す。
-        const options = (packet.params?.options ?? []) as { optionId?: string; kind?: string }[];
-        const pick = options.find(o => o.kind === 'allow_always') ?? options.find(o => o.kind === 'allow_once');
-        rpc.send({ id: packet.id, result: pick?.optionId
-          ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
-          : { outcome: { outcome: 'cancelled' } } });
-      } else if ((method === 'session/update' || method === '_x.ai/session_notification') && packet.params?.sessionId === sessionId) {
-        const update = packet.params?.update as { sessionUpdate?: string; content?: { type?: string; text?: string } };
-        if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
-          turn.delta(update.content.text);
-        }
-      } else await unsupported(packet);
-    };
-    const images = turn.images.map(url => {
-      const [header, data] = url.split(',');
-      return { type: 'image', mimeType: header.slice(5, -7), data };
-    });
-    const tools = server ? '\nFind the Albireo tools with search and call them via tools.albireo.' : '';
-    const result = await rpc.request('session/prompt', {
-      sessionId, prompt: [{ type: 'text', text: turn.system + tools + '\n\n' + (turn.note ?? '') + conversation(turn) }, ...images],
-    });
+    const result = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks(turn, server, opened.text, opened.images) });
     const stopReason = result.stopReason;
     if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests') throw new AgentError('limit');
     if (stopReason !== 'end_turn') throw new AgentError('net');
