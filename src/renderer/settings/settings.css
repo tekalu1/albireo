@@ -216,3 +216,13 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-persona .ui-seg { justify-self: start; }
 .st-play { display: flex; justify-content: flex-end; padding-top: var(--sp-2); }
 .kbd-row .kbd { margin-left: var(--sp-1); }
+
+/* カスタムの接続先の行（名前・URL・状態・操作の 4 段。印は全体の真ん中） */
+.st-key.has-url > .st-mk { grid-row: 1 / span 3; }
+.st-err { margin: 0; }
+
+/* 足すフォームの広い欄（カスタムの接続先の名前・URL・キー・モデル）。ラベルをそろえ、入力は左寄せ */
+.st-fld.mk-wide { grid-template-columns: var(--sz-mk-k) minmax(0, 1fr); }
+.st-fld.mk-wide > :last-child { justify-self: stretch; }
+.st-fld.mk-wide > input.ui-field { text-align: left; font-size: var(--fs-3); color: var(--c-ink); }
+.st-fld.mk-wide > input.ui-field::placeholder { font-family: var(--font); }

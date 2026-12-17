@@ -21,11 +21,12 @@ function validUrl(value: string): boolean {
 }
 
 const profileSchema = z.object({
-  id: z.string().trim().min(1), kind: z.enum(['fireworks', 'openai-compatible', 'claude-code', 'codex', 'opencode']),
+  id: z.string().trim().min(1), kind: z.enum(['fireworks', 'openai-compatible', 'claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok']),
   label: z.string(), model: z.string().trim(), enabled: z.boolean(),
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   baseUrl: z.string().trim().refine(validUrl).optional(),
   secretRef: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).optional(),
+  name: z.string().trim().max(60).optional(),
 }).transform(profile => {
   // 専用の種類ができる前に設定画面から登録された組。
   if (profile.kind === 'openai-compatible') {
@@ -43,22 +44,37 @@ export function profiles(input: unknown): AgentProfile[] {
   return parsed.data;
 }
 
+/** ログインだけで使うエージェント（鍵を持たない。CLI のログインをそのまま使う） */
+export function loginKind(kind: AgentProfile['kind']): boolean {
+  return kind === 'antigravity' || kind === 'devin' || kind === 'grok';
+}
+
 // 接続先を指定しなかったときだけ、キーの種類から補う。独自の URL に既定のキーを渡さない。
-export async function connect(agent: AgentProfile, signal: AbortSignal) {
+// value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
+export async function connect(agent: AgentProfile, signal: AbortSignal, value?: string) {
   const parsed = profileSchema.safeParse(agent);
   if (!parsed.success) throw new AgentError('model');
   const profile = parsed.data;
-  if ((profile.kind === 'codex' && profile.secretRef !== 'OPENAI_API_KEY') ||
-      (profile.kind === 'opencode' && profile.secretRef !== 'OPENROUTER_API_KEY')) throw new AgentError('key');
+  if (loginKind(profile.kind)) return { profile: { ...profile, secretRef: undefined, baseUrl: undefined }, key: '' };
   if (profile.kind === 'claude-code' && !profile.secretRef && !profile.baseUrl) return { profile, key: '' };
+  const builtin = profile.secretRef ? endpoints.has(profile.secretRef) : false;
+  // 組み込みの接続先は、そのエージェントのものだけを使う（Codex は OpenAI、OpenCode は OpenRouter）。
+  if (profile.kind === 'codex' && builtin && profile.secretRef !== 'OPENAI_API_KEY') throw new AgentError('key');
+  if (profile.kind === 'opencode' && builtin && profile.secretRef !== 'OPENROUTER_API_KEY') throw new AgentError('key');
+  // 独自の URL（カスタム）は鍵の名前が要る（組み込みの鍵を独自の URL に渡さない）。
+  if (profile.kind === 'codex' || profile.kind === 'opencode') {
+    if (profile.baseUrl && !profile.secretRef) throw new AgentError('key');
+    if (!profile.baseUrl && !profile.secretRef) profile.secretRef = profile.kind === 'codex' ? 'OPENAI_API_KEY' : 'OPENROUTER_API_KEY';
+  }
+  const customUrl = !!profile.baseUrl && !builtin;
   profile.baseUrl = profile.baseUrl?.replace(/\/+$/, '') || endpoints.get(profile.secretRef ?? 'FIREWORKS_API_KEY');
   if (!profile.baseUrl) throw new AgentError('net');
   const ref = profile.secretRef ?? refForUrl(profile.baseUrl);
   if (!ref) throw new AgentError('noKey');
   const endpoint = endpoints.get(ref);
   if (endpoint && new URL(endpoint).origin !== new URL(profile.baseUrl).origin) throw new AgentError('key');
-  if (profile.kind === 'opencode' || profile.kind === 'codex') profile.baseUrl = endpoint;
-  const key = getSecret(ref);
+  if (!customUrl && (profile.kind === 'opencode' || profile.kind === 'codex') && endpoint) profile.baseUrl = endpoint;
+  const key = value ?? getSecret(ref);
   if (!key) throw new AgentError('noKey');
   profile.secretRef = ref;
   profile.model = modelId(profile.model) || await discoverModel(profile, key, signal);
@@ -117,6 +133,7 @@ function refForUrl(baseUrl: string): string | undefined {
 
 export function account(profile: AgentProfile): string {
   if (profile.secretRef) return profile.secretRef;
+  if (loginKind(profile.kind)) return profile.kind;
   if (profile.kind === 'opencode') return 'OPENROUTER_API_KEY';
   if (profile.kind === 'codex') return 'OPENAI_API_KEY';
   if (!profile.baseUrl) return profile.kind === 'claude-code' ? 'claude-code' : 'FIREWORKS_API_KEY';

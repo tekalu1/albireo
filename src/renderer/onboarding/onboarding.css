@@ -286,3 +286,25 @@ body { overflow: hidden; }
 /* 明暗・言葉の切り替え：あいさつの画面の右上だけ（デモを英語で始められるように） */
 .ob > .prefs { position: absolute; z-index: 4; top: var(--sp-5); right: var(--sp-6); }
 .ob:not([data-phase="hello"]) > .prefs { display: none; }
+
+/* エージェントをつなぐ（モック agents-v2 04：エージェント → 接続先 → キー・ログイン・カスタム） */
+.mk-obp { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1) var(--sp-3); }
+.mk-obp .addp-hd { padding: 0 var(--sp-1) 0 var(--sp-2); }
+.mk-obp .seg-k { padding: 0 var(--sp-2); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
+.mk-obp #agseg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.mk-obp #agseg button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0 var(--sp-3); height: var(--sz-btn); font-size: var(--fs-3); }
+.mk-obp #agseg button .brand { width: var(--sz-brand-sm); height: var(--sz-brand-sm); }
+.mk-obp .kf { padding: var(--sp-1) var(--sp-2) 0; grid-template-columns: minmax(0, 1fr); }
+.mk-obp .kf p.kt { margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
+.mk-obp .kf-row.end { justify-content: flex-end; }
+.mk-obp .kf .ui-field:not(.keyf) { width: 100%; }
+.mk-obp .kf .ui-field.mono { font-size: var(--fs-3); }
+.mk-obp .kf-row .mdl { flex: 1; min-width: 0; }
+.mk-obp .kf > .st-stl { padding: 0 var(--sp-1); }
+.mk-obp .st-install { margin: var(--sp-1) var(--sp-2) 0; }
+.st-stl.bad { color: var(--c-danger); }
+.st-stl .mask { font-family: var(--font-mono); color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
+.pane { min-width: 0; }
+.mk-obp { min-width: 0; max-width: 100%; }
+.mk-obp > *, #obp { min-width: 0; max-width: 100%; }
+.mk-obp #agseg { width: 100%; }

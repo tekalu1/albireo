@@ -68,6 +68,11 @@ export type Routing = Settings['routing'] & { judge?: string };
 
 const tiers: Tier[] = ['light', 'normal', 'heavy'];
 
+/** PC 操作の段に足せる候補か（画像を読めるか）。今のエージェントはどれも画像を読める */
+export function imageCapable(agent: AgentProfile): boolean {
+  return agent.enabled !== false;
+}
+
 // 初回設定で段ごとの並びを保存した後も、登録・削除した候補を反映する。
 export function updateTiers(settings: Settings, agents: AgentProfile[]): Routing {
   const routing = settings.routing;
@@ -81,7 +86,26 @@ export function updateTiers(settings: Settings, agents: AgentProfile[]): Routing
       if (!unchanged.has(a.id) && tiers[a.level - 1] === tier) next[tier].push(a.id);
     }
   }
-  return { ...routing, tiers: next };
+  if (!routing.pc) return { ...routing, tiers: next };
+  const pc = routing.pc.filter(id => unchanged.has(id));
+  for (const a of agents) if (!unchanged.has(a.id) && imageCapable(a)) pc.push(a.id);
+  return { ...routing, tiers: next, pc };
+}
+
+// PC 操作の段の候補。保存した並び（routing.pc）の順に、使えるものだけ返す。
+export function pcCandidates(agents: AgentProfile[], status: ReadonlyMap<string, Availability>, routing: Routing): AgentProfile[] {
+  if (!routing.pc) return [];
+  const available = new Map(agents.filter(a => a.enabled && imageCapable(a)).map(a => [a.id, a]));
+  const out: AgentProfile[] = [];
+  for (const id of routing.pc) {
+    const agent = available.get(id);
+    if (!agent) continue;
+    const current = status.get(id);
+    if (current?.failed || (current?.usage ?? 0) >= (routing.skipAt ?? 85)) continue;
+    out.push(agent);
+    available.delete(id);
+  }
+  return out;
 }
 
 // 指定の段、その上の段、最後に下の段。同じ候補を別の段で試し直さない。

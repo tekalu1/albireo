@@ -2,8 +2,8 @@ import type { Rpc } from './cli';
 import { toolServer } from './mcp';
 import { AgentError, conversation, type Turn } from './turn';
 
-// ACP でセッションごとに OpenRouter のモデルと道具を指定する。
-export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
+// ACP でセッションごとに OpenRouter（またはカスタムの接続先）のモデルと道具を指定する。
+export async function openCode(turn: Turn, rpc: Rpc, cwd: string, modelValue?: string) {
   await rpc.request('initialize', {
     protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'albireo', version: '1.0.0' },
   });
@@ -13,7 +13,7 @@ export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
       cwd, mcpServers: server ? [server.config] : [],
     });
     if (!sessionId) throw new AgentError('net');
-    let value = 'openrouter/' + turn.profile.model;
+    let value = modelValue ?? 'openrouter/' + turn.profile.model;
     // OpenRouter の Claude は Anthropic 形式の版番号（-）と異なり小数点を使う。
     const options = (configOptions as { id: string; options?: { value: string }[] }[])?.find(o => o.id === 'model')?.options;
     if (value.startsWith('openrouter/anthropic/') && !options?.some(o => o.value === value)) {

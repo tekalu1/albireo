@@ -25,8 +25,11 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
     const { kind } = connection.profile;
     current.throwIfAborted();
     const turn = prepare(connection.profile, current);
+    // CLI のエージェントは起動と握手に時間がかかるので、最初の応答を長めに待つ。
+    if (kind === 'antigravity' || kind === 'devin' || kind === 'grok' || kind === 'claude-code') watch(12_000);
     const run = kind === 'openai-compatible' ? runOpenAI :
-      kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
+      kind === 'codex' || kind === 'opencode' || kind === 'antigravity' || kind === 'devin' || kind === 'grok'
+        ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
     // 添付から機械的に決まる道具（content_draw）を指定したときは、結果が出るまで本文を外に出さない。
     let pending = turn.firstTool;
