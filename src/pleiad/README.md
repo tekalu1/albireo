@@ -70,6 +70,7 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
 
 - 中身は変えない。変えたのは次だけ（どれもコメントに「Albireo の変更」と書いた）。
   - `core/agent-browser.mjs` の 3 か所（中継の無い Albireo のための 2 か所と、記録の pid が生きていなければプロセスの一覧を引かない 1 か所）。
+  - `desktop/computer/apps.cjs` の launch の 1 か所（AUMID で起こしたアプリの窓が exe のアプリとして見えるとき、起動の後に新しく出て名前の当たる窓も起動した窓とする。Excel で窓が出ても LAUNCH_WAIT_MS を待ち切っていたため。`tests/unit/computer/apps-launch.test.ts`）。
   - `core/shell-bridge.mjs` の run・start に `title`（必須）を足し、ジョブに覚えさせた所（作業中の札に出す。承認済み 2026-12-17 の 01-activity）。説明の文は `locales/*.json` の `shell.tools.titleArg`。
 - 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/execution-limits.mjs`・`core/chrome/handoff.mjs`・`core/secrets.mjs`・`desktop/i18n.cjs`。
   - `core/chrome/handoff.mjs` は、Pleiad（`97308092b`）の人への依頼の台帳の核（開いている依頼・まだ返していない答え・待っている呼び出し・待つ 1 回の長さ・中断）を写した。承認のカード・Chrome の接続の案内・PC で操作する・タブの持ち手は無く、依頼は星の吹き出しに出す（`src/main/computer/asks.ts`）。reason は captcha だけ（承認済み 2026-12-17 の 04-captcha）。

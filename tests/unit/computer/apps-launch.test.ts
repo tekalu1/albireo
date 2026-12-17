@@ -1,0 +1,48 @@
+// open_application の起動の待ち（src/pleiad/desktop/computer/apps.cjs の launch。Albireo の変更）。
+// スタートメニューの AUMID で起こしたアプリの窓が exe のアプリとして見えても、窓が出たら待ち切らずに返す。
+import { expect, test } from 'vitest';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createApps } = require('../../../src/pleiad/desktop/computer/apps.cjs');
+
+const EXCEL = 'C:\\Program Files\\Office\\EXCEL.EXE';
+const OTHER = 'C:\\Windows\\System32\\notepad.exe';
+
+/** hwnd 1 は前からある別のアプリ。shellOpen の後、shown 回目の確かめで hwnd 2（exe のアプリ）が出る */
+function fakeWin32(shown: number, exe = EXCEL, description = 'Microsoft Excel') {
+  let polls = 0;
+  let opened = false;
+  const windows = () => (opened && polls >= shown ? [1, 2] : [1]);
+  return {
+    win32: {
+      topLevelWindows: () => { if (opened) polls++; return windows(); },
+      windowInfo: (hwnd: number) => ({ pid: hwnd * 100, title: `w${hwnd}`, visible: true, cloaked: false, exStyle: 0 }),
+      processPath: (pid: number) => (pid === 200 ? exe : OTHER),
+      processAumid: () => null,
+      childWindows: () => [],
+      fileDescription: async (p: string) => (p === exe ? description : 'Notepad'),
+      processElevated: () => false,
+      shellOpen: async () => { opened = true; return { ok: true }; },
+      activate: () => true,
+    },
+    polls: () => polls,
+  };
+}
+
+const app = { id: 'aumid:Microsoft.Office.EXCEL.EXE.15', kind: 'aumid', name: 'Excel', aumid: 'Microsoft.Office.EXCEL.EXE.15' };
+
+test('AUMID で起こし、窓が exe のアプリとして出たら、その時点で返す', async () => {
+  const fake = fakeWin32(2);
+  const apps = createApps({ win32: fake.win32, sleep: async () => {}, listStartApps: async () => [] });
+  const r = await apps.launch(app);
+  expect(r).toMatchObject({ started: true, alreadyRunning: false, app: { kind: 'exe', name: 'Microsoft Excel', path: EXCEL } });
+  expect(fake.polls()).toBe(2);
+});
+
+test('名前の当たらない新しい窓は、起動したアプリと見なさない（待ち切って、頼まれたアプリを返す）', async () => {
+  const fake = fakeWin32(1, 'C:\\Tools\\other.exe', 'Other Tool');
+  const apps = createApps({ win32: fake.win32, sleep: async () => {}, listStartApps: async () => [] });
+  const r = await apps.launch(app);
+  expect(r).toEqual({ started: true, alreadyRunning: false, app });
+});

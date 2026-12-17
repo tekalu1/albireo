@@ -205,7 +205,8 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
   /** @returns {Promise<{ started: boolean, alreadyRunning: boolean, app: object }>} */
   async function launch(app) {
     const { target, dir } = launchTarget(app);
-    const running = (await runningApps()).find(a => a.id === app.id);
+    const before = await runningApps();
+    const running = before.find(a => a.id === app.id);
     if (running) {
       let foregrounded = false;
       try { foregrounded = win32.activate(running._hwnd); } catch { /* 前に出せなくても動いている */ }
@@ -213,9 +214,14 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
     }
     const opened = await win32.shellOpen(target, dir);
     if (!opened.ok) throw new ComputerError(opened.code === 2 || opened.code === 3 ? 'not_found' : 'failed', `ShellExecute failed (${opened.code})`);
+    // Albireo の変更: スタートメニューの AUMID で起こしても、窓は exe のアプリとして見えることがある（Office など。プロセスに AUMID が無い）。
+    // id だけで探すと窓が出ても LAUNCH_WAIT_MS を待ち切る（実機の Excel で約 9 秒）。起動の後に新しく出たアプリで、名前が当たるものも起動した窓とする
+    const known = new Set(before.map(a => a.id));
+    const query = norm(app.name);
     for (let waited = 0; waited < LAUNCH_WAIT_MS; waited += 250) { // 窓が出るまで待つ（出ない常駐アプリもある）
       await sleep(250);
-      const hit = (await runningApps()).find(a => a.id === app.id);
+      const after = await runningApps();
+      const hit = after.find(a => a.id === app.id) ?? after.find(a => !known.has(a.id) && query && score(a, query) > 0);
       if (hit) return { started: true, alreadyRunning: false, app: publicApp(hit) };
     }
     return { started: true, alreadyRunning: false, app };
