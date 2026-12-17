@@ -89,17 +89,3 @@ export function operationWatch(request: string, progress: (text: string) => void
     failure: english ? 'I couldn’t verify the action, so I stopped.' : '操作を確認できなかったので止めました。',
   };
 }
-
-// 単独の起動・計算は実測した結果で完結する。確認のための再実行を避ける。
-// 起動は画面を見れば分かるので黙る（空文字）。電卓の答えは一言だけ返す。確認できなければ undefined。
-export function operationReply(content: string, request: string): string | undefined {
-  try {
-    const { opened, display, window } = JSON.parse(content);
-    // 窓を確認できていない結果（unverified）は、完了した文にしない。モデルに続きを調べさせる。
-    if (!Number.isInteger(window)) return;
-    const ja = /[ぁ-んァ-ヶ一-龠]/.test(request);
-    if (display) return ja ? display + '。' : display + '.';
-    // 名前を問わず、確認できた起動は黙って終える（ペイントなど任意のアプリも同じ）。
-    if (typeof opened === 'string' && opened.trim()) return '';
-  } catch { /* 確認できた結果がない */ }
-}

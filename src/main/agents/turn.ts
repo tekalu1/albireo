@@ -13,7 +13,7 @@ export interface Turn {
   images: string[];
   tools: ToolDef[];
   /** 最初の推論だけ道具を指定し、結果を得てから通常の応答に戻す。 */
-  firstTool?: 'required' | 'content_open' | 'content_draw' | 'browser_open' | 'computer_open' | 'computer_calculate';
+  firstTool?: 'required' | 'content_open' | 'content_draw' | 'browser_open';
   signal: AbortSignal;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;

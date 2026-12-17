@@ -1,5 +1,8 @@
 import { app, globalShortcut } from 'electron';
+import { spawn } from 'node:child_process';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { helperEnvironment } from './env';
 import { z } from 'zod';
 import type { ToolContext } from '@shared/tools';
 import { askComputer, subscribeStream } from '../agents';
@@ -132,8 +135,8 @@ export function registerComputer(): void {
     async (q,s) => show(await browser().press(q.key,s)));
 
   if (process.platform === 'win32') {
-    tool('computer_open', 'Windows のアプリやフォルダーを直接開き、窓を確認する。app にはアプリ名を日本語か英語で書く（例: ペイント, Paint, メモ帳, 電卓, エクスプローラー, 設定, ダウンロード, ディスプレイ設定）。固定の一覧に無いアプリも、スタートメニューのショートカット・ストアアプリ・Windows の検索から開く。既に開いていても新規に開く。設定は既存の窓も使う。',
-      z.object({ app:z.string().min(1).max(80).describe('アプリ名（日本語・英語）またはフォルダー名') }), async ({app},s) => {
+    tool('computer_open', 'Windows のアプリ・ファイル・フォルダー・URL・コマンドを OS の手段で開き、窓を確認する。app にはアプリ名（日本語・英語）、ファイルやフォルダーのパス、URL（ms-settings: なども）、コマンド（例: notepad.exe C:\\a.txt）のどれでも書ける。パスはファイルの関連付け、コマンドは Start-Process、名前はスタートメニューのショートカット・ストアアプリ・Start-Process・Windows の検索で開く。固定のアプリ一覧には頼らない。既に開いていても新規に開く。',
+      z.object({ app:z.string().min(1).max(1000).describe('アプリ名・パス・URL・コマンドのどれでも') }), async ({app},s) => {
         try {
           const win = await launch(app,s);
           return JSON.stringify({ opened:app, window:apps.remember(win) });
@@ -144,6 +147,30 @@ export function registerComputer(): void {
           }
           throw error;
         }
+      });
+    tool('computer_shell', 'PowerShell でコマンドを実行し、終了コード・標準出力・標準エラーを返す。アプリの起動、ファイルの読み書き・検索、情報の取得など何でもシェルで行える（承認は不要）。',
+      z.object({ command:z.string().min(1).max(10000).describe('PowerShell のコマンド'),
+        cwd:z.string().optional().describe('作業フォルダー。省略時は利用者のホーム') }), async (q,s) => {
+        const script = '[Console]::OutputEncoding=[Text.Encoding]::UTF8; $OutputEncoding=[Text.Encoding]::UTF8; ' + q.command;
+        const encoded = Buffer.from(script, 'utf16le').toString('base64');
+        const exe = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+        return await new Promise<string>((resolve, reject) => {
+          const child = spawn(exe, ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encoded], {
+            cwd: q.cwd || homedir(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
+            env: { ...helperEnvironment(), PATHEXT: process.env.PATHEXT },
+          });
+          let out = '', err = '';
+          const cap = 20000;
+          child.stdout.setEncoding('utf8').on('data', (d: string) => { if (out.length < cap) out += d; });
+          child.stderr.setEncoding('utf8').on('data', (d: string) => { if (err.length < cap) err += d; });
+          const stop = () => { if (!child.killed) child.kill(); };
+          s.addEventListener('abort', stop, { once: true });
+          child.on('error', () => { s.removeEventListener('abort', stop); reject(new Error('computer.shell')); });
+          child.on('close', code => {
+            s.removeEventListener('abort', stop);
+            resolve(JSON.stringify({ exitCode: code, stdout: out.slice(0, cap), stderr: err.slice(0, cap) }));
+          });
+        });
       });
     tool('computer_calculate', '新しい Windows 電卓で整数2つの四則演算をボタンで行い、表示を読む。例 15*7。',
       z.object({ expression:z.string().max(80) }), async ({expression},s) => {

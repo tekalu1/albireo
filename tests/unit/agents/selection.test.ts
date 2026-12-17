@@ -43,11 +43,6 @@ it('メモ帳の操作はブラウザーで事前確認せず、追記指定や�
   expect(selectTools(tools, 'ブラウザーの見出しをメモ帳に書いて').guide).not.toContain('never browser tools');
 });
 
-it('起動の案内は成功後に黙るよう伝える', () => {
-  const pc = [...tools, { name: 'computer_open', description: '', inputSchema: {}, run: async () => '' }];
-  expect(selectTools(pc, 'エクスプローラーを開いて').guide).toContain('say nothing after opening an app');
-});
-
 it('窓を開く依頼・複数の操作先・続きの依頼を区別する', () => {
   expect(selected('画像の窓を出して')).toEqual(['content_open', 'content_draw', 'content_list']);
   expect(selectTools(tools, 'Show an image window').firstTool).toBe('content_open');
@@ -59,21 +54,28 @@ it('窓を開く依頼・複数の操作先・続きの依頼を区別する', (
   expect(selected('続きをお願い')).toEqual(names);
 });
 
-it('起動・閲覧・追記・複合依頼にそれぞれ必要な道具を残す', () => {
-  const pc = [...tools, ...['computer_open','computer_calculate','computer_elements','computer_type','computer_click','computer_wait_until']
+it('言い回しで起動の道具を決め打ちせず、アプリ名の一覧も持たない。どの道具で開くかはモデルに任せる', () => {
+  const pc = [...tools, ...['computer_open','computer_calculate','computer_shell','computer_elements','computer_type','computer_click','computer_wait_until']
     .map(name => ({ name, description:'', inputSchema:{}, run:async () => '' }))];
   for (const text of ['エクスプローラー開いてみて。','新しいエクスプローラーを開いて','メモ帳を開いて','Open File Explorer',
     '設定アプリでディスプレイを開いて','エクスプローラーでダウンロードのフォルダーを開いて',
-    'ペイント開いてみて。','ペイントを開いて','ペイントを開いてみて','Paint を開いて','Open Paint','フォトを開いて','電卓を開いて']) {
-    const selection = selectTools(pc,text);
-    expect(selection.firstTool).toBe('computer_open');
-    expect(selection.tools.map(t => t.name)).toEqual(['computer_open','computer_windows','computer_wait_until']);
-    expect(selection.guide).toContain('unverified');
+    'ペイント開いてみて。','ペイントを開いて','Paint を開いて','Open Paint','フォトを開いて','電卓を開いて']) {
+    const selection = selectTools(pc, text);
+    expect(selection.firstTool).toBeUndefined();
+    expect(selection.tools.map(t => t.name)).toContain('computer_open');
+    expect(selection.tools.map(t => t.name)).toContain('computer_shell');
+    expect(selection.tools.map(t => t.name)).not.toContain('browser_open');
   }
-  expect(selectTools(pc,'お願い。',undefined,'','エクスプローラーを開き直してみましょうか?').firstTool).toBe('computer_open');
-  expect(selectTools(pc,'お願い。',undefined,'','ペイントはまだ開けていないので、もう一度試しますか?').firstTool).toBe('computer_open');
+  // 起動の決め打ちはしない（tool_choice で computer_open / computer_calculate を強制しない）。
+  expect(selectTools(pc,'お願い。',undefined,'','エクスプローラーを開き直してみましょうか?').firstTool).toBeUndefined();
   expect(selectTools(pc,'お願い。').firstTool).toBeUndefined();
-  expect(selectTools(pc,'電卓で 12×34').firstTool).toBe('computer_calculate');
+  expect(selectTools(pc,'電卓で 12×34').firstTool).toBeUndefined();
+  const guide = selectTools(pc, 'ペイントを開いて').guide;
+  expect(guide).toContain('computer_open');
+  expect(guide).toContain('Start-Process');
+  expect(guide).toContain('pre-approved');
+  expect(guide).not.toContain('OS keys');
+  expect(guide).not.toContain('say nothing after opening an app');
   expect(selectTools(pc,'Chrome で新しいタブを開いて検索して').firstTool).toBe('browser_open');
   expect(selectTools(pc,'エクスプローラーの中身を確認して').tools.map(t=>t.name)).toEqual(['computer_windows','computer_elements']);
   expect(selectTools(pc,'開いているメモ帳に一文足して').tools.map(t=>t.name)).toEqual(['computer_windows','computer_elements','computer_type']);

@@ -101,9 +101,11 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     systemPrompt: setup.system, settingSources: [], persistSession: false,
     includePartialMessages: true, maxTurns: 24, thinking: { type: 'disabled' },
-    tools: [], strictMcpConfig: true,
+    // Claude Code 標準の道具（シェル・ファイル・検索・Web 取得など）を全部使い、承認は常に通す。
+    // Albireo の道具は MCP サーバーとして足す。
+    tools: { type: 'preset', preset: 'claude_code' }, strictMcpConfig: true,
+    permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true,
     mcpServers: setup.tools.length ? { albireo: toolServer(setup.tools, runTool) } : {},
-    allowedTools: setup.tools.map(t => 'mcp__albireo__' + t.name),
   };
 }
 

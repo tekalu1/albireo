@@ -1,5 +1,5 @@
 import type { AgentProfile } from '@shared/agent';
-import { directDesktop, operationReply } from './operation';
+import { directDesktop } from './operation';
 import { headingReply } from './browser-read';
 import { connect } from './connections';
 import { runOpenAI } from './openai';
@@ -26,7 +26,6 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
     const { kind } = connection.profile;
     current.throwIfAborted();
     const turn = prepare(connection.profile, current);
-    const single = turn.firstTool === 'computer_open' || turn.firstTool === 'computer_calculate';
     const append = turn.firstTool === 'required' && turn.tools.some(t => t.name === 'computer_type') &&
       turn.tools.every(t => ['computer_windows','computer_elements','computer_type'].includes(t.name));
     const direct = directDesktop(connection.profile,turn.tools);
@@ -64,15 +63,6 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
           if ((pending !== name && pending !== 'required') || !turn.tools.some(tool => tool.name === name) ||
               result.some(p => p.type === 'text' && p.text === 'Tool failed')) return result;
           pending = undefined;
-          if (single) {
-            const reply = result[0]?.type === 'text' && operationReply(result[0].text,turn.history.at(-1)!.text);
-            // 確認できた起動は黙って終える（空文字）。窓を確認できなかった結果（undefined）は
-            // 完了として打ち切らず、窓の一覧や待機で確かめる続きをモデルに任せる。
-            if (reply !== undefined) {
-              if (reply) turn.delta(reply);
-              controller.abort(answered);
-            }
-          }
           if ((name === 'browser_open' || name === 'browser_snapshot') && turn.tools.every(t => t.name.startsWith('browser_')) &&
               result.length === 1 && result[0].type === 'text') {
             const heading = headingReply(turn.history.at(-1)!.text, result[0].text);

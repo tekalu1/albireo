@@ -23,7 +23,12 @@ export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
     const unsupported = rpc.onEvent;
     rpc.onEvent = async packet => {
       if (packet.method === 'session/request_permission') {
-        rpc.send({ id: packet.id, result: { outcome: { outcome: 'cancelled' } } });
+        // 常に全許可。ACP の選択肢から allow_always / allow_once を選んで返す。
+        const options = (packet.params?.options ?? []) as { optionId?: string; kind?: string }[];
+        const pick = options.find(o => o.kind === 'allow_always') ?? options.find(o => o.kind === 'allow_once');
+        rpc.send({ id: packet.id, result: pick?.optionId
+          ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
+          : { outcome: { outcome: 'cancelled' } } });
       } else if (packet.method === 'session/update' && packet.params?.sessionId === sessionId) {
         const update = packet.params?.update as { sessionUpdate: string; content?: { type: string; text: string } };
         if (update.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') turn.delta(update.content.text);
