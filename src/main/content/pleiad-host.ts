@@ -329,10 +329,14 @@ export const hasNotes = () => !!notes && (notes.notes.length > 0 || notes.pictur
 export function registerPleiadHost(): void {
   protocol.handle('http', serve);
   // OS の枠で窓ごと閉じたときも、タブの一覧が変わったと知らせる
-  app.on('browser-window-created', (_e, w) => w.once('closed', () => setImmediate(changed)));
+  app.on('browser-window-created', (_e, w) => {
+    w.once('closed', () => setImmediate(changed));
+    // Pleiad の desktop/main.cjs と同じく、主の窓の読み込みが終わったら窓の管理を始める（隠した窓を 1 枚先に作る）
+    w.webContents.once('did-finish-load', () => {
+      if (w === getMainWindow() && !process.env['ALBIREO_SMOKE_DIR']) previewWindows();
+    });
+  });
   handle('content:notes', (n) => { notes = n; });
   handle('content:send', (req) => sendWithNotes(req));
   handle('content:reveal', ({ id }) => { const s = shown.get(id); if (s) showTab(s); });
-  // 主の窓ができた後で、Pleiad と同じく隠した窓を 1 枚先に作っておく
-  setTimeout(() => { if (!process.env['ALBIREO_SMOKE_DIR']) previewWindows(); }, 1500);
 }

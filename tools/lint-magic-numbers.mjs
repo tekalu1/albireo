@@ -14,7 +14,7 @@
      max       max を 1 語として名前に含む設定・定数・既定引数への 1 以上の数だけの式の代入（回数の上限。maxTurns・MAX_ROUNDS・max_tokens など）
    台帳: エージェントの実行を縛る上限（時間・回数・トークン）は src/shared/execution-limits.ts だけで定義する。台帳の名前を別のファイルで
    const・let・var・function として定義すると、基準に関係なく失敗する（import して使う。再エクスポートは可）。
-   走査: src の .mjs・.cjs・.js・.ts・.tsx。型定義 .d.ts は外す。
+   走査: src の .mjs・.cjs・.js・.ts・.tsx。型定義 .d.ts と、Pleiad の写し src/pleiad（SKIP_PREFIX）は外す。
    src/renderer（画面）は setTimeout（画面の演出・入力のまとめ待ち・トーストの消えるまで。待ちの代用ではない）を数えない。
    src/renderer の setInterval・Date.now() + 数・sleep・再試行の数・max は、待ちの代用・上限なので数える。
 
@@ -31,7 +31,9 @@ export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '
 export const BASELINE_FILE = path.join(ROOT, 'docs', 'magic-number-limits.json');
 const SCAN_DIRS = ['src'];
 const EXT = new Set(['.mjs', '.cjs', '.js', '.ts', '.tsx']);
-const SKIP_PREFIX = [];
+// src/pleiad は Pleiad のプレビューの写し（src/pleiad/README.md）。数は Pleiad のまま書き換えず、Pleiad 側の lint と基準で見る。
+// ここで数えると基準を上げることになるので、tools/lint-ui.py と同じく対象から外す
+const SKIP_PREFIX = ['src/pleiad/'];
 const LEDGER_FILE = 'src/shared/execution-limits.ts';
 const WAIT_MARK = /\/\/\s*wait\b(?:\s*:\s*(.*?))?\s*$/;
 const NUM = String.raw`\d[\d_]*(?:\.\d+)?`;
