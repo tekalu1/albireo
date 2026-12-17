@@ -308,6 +308,19 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await turn(LINES.req, LINES.done, 'smoke-2');
     await sleep(1200);
     await shot(shotsA, 'reply-orb-bubble');
+    // 次の頼みが始まったら、前の返事の字幕は作業の間に出さない（読み上げを止めた知らせが後から来ても出し直さない）。
+    // 待ちの時間は置かず、知らせが画面に届いた・待機に戻ったのを見てから字幕を読む
+    const old = LINES.done.split('。')[0];
+    await js(`void (window.__stale = new Promise((r) => { const off = window.albireo.on('voice:speaking', (e) => {
+      if (e.done) { off(); requestAnimationFrame(() => r(${M}.S.cap?.text ?? '')); } }); }))`);
+    broadcast('agent:stream', { type: 'start', turnId: 'smoke-next', agentId: '' });
+    setAppState({ state: 'operating', where: 'app' });
+    broadcast('voice:speaking', { text: old + '。', done: true });
+    log.push(`stale-reply=${(await js<string>('window.__stale')).includes(old)}`);
+    broadcast('agent:stream', { type: 'end', turnId: 'smoke-next', text: '' });
+    setAppState({ state: 'on', where: null });
+    const idle = await js<string>(`new Promise((r) => { const t = () => (${M}.S.view === 'on' ? r(${M}.S.cap?.text ?? '') : requestAnimationFrame(t)); t(); })`);
+    log.push(`stale-reply-after=${idle.includes(old)}`);
     await reset();
 
     // --- 影が窓の端で切れていない：机を敷かない透明のまま、窓の外周の画素がすべてアルファ 0 か ---

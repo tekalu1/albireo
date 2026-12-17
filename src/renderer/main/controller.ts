@@ -645,8 +645,9 @@ export function startMain(root: HTMLElement): () => void {
     inp.value = '';
     ui.sfx('send');
     // 作業中なら止めずに足す（本体が次の区切りで AI に渡す。Pleiad の途中送信）。
-    // パネルでは足した頼みを上に出し、AI の字幕はそのまま残す（モックの steer）
-    if (busy() || S.borrow) { last.req = text; setReq(text); }
+    // パネルでは足した頼みを上に出し、AI の字幕はそのまま残す（モックの steer）。
+    // 前の返事を読み上げているだけ（頼みは終わっている）なら新しい頼みなので、前の返事の字幕を頼みに替える
+    if ((busy() && S.view !== 'speaking') || S.running || S.borrow) { last.req = text; setReq(text); }
     else showCap(text, 'human');
     slotForInput();
     S.sending++;
@@ -714,6 +715,12 @@ export function startMain(root: HTMLElement): () => void {
       if (ev.type === 'start') { S.running = true; if (!S.stopped) S.t0 = Date.now(); }
       if (ev.type === 'end' || ev.type === 'error') S.running = false;
       if (S.off) return;
+      // 新しい頼みの始め：前の返事は、この頼みの作業の間に出さない（字幕を消し、待機に戻ったときにも出し直さない）。
+      // 頼みの字幕（声の聞き取り・送った文字）はそのまま残す
+      if (ev.type === 'start') {
+        last.reply = '';
+        if (S.cap?.who === 'ai') void clearCap();
+      }
       // 人が止めた（■・キャラ・Esc・どこでも効く停止キー）。途中までの返事と最後の字幕を薄く残し、［続ける］を出す
       if (ev.type === 'end' && ev.stopped) {
         if (ev.text) last.reply = ev.text;

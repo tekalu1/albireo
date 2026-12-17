@@ -34,7 +34,8 @@ p.on('exit', () => {
     const left = leftovers();
     console.log(left.length ? `left=${left.join(', ')}` : 'left=none');
     const ok = log.includes('typed=true') && log.includes('canvas=true') && /caption=\S/.test(log)
-      && log.includes('edge-ok=true') && log.includes('quit=menu') && !left.length;
+      && log.includes('edge-ok=true') && log.includes('stale-reply=false') && log.includes('stale-reply-after=false')
+      && log.includes('quit=menu') && !left.length;
     console.log(ok ? 'smoke: ok' : 'smoke: NG');
     process.exit(ok ? 0 : 1);
   }, 2000);
