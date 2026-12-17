@@ -71,9 +71,27 @@ export const LOGIN_TIMEOUT_MS = limit('LOGIN_TIMEOUT_MS', 10 * 60_000, {
   protects: 'ログインを始めたまま人が戻らないとき、CLI の待ち受けと状態の見張りがいつまでも残らないこと',
   shown: false, lastResort: true,
 });
+/**
+ * プレビューの窓に出したファイルの変化を、まとめてから知らせる幅。同じファイルへの連続の書き込みは 1 回にまとめる。
+ * Pleiad の core/page-watch.mjs の DEBOUNCE_MS（250）と同じ。写しの src/pleiad/core/page-watch.mjs が使う
+ */
+export const DEBOUNCE_MS = limit('DEBOUNCE_MS', 250, {
+  protects: 'AI が絵やファイルを何度かに分けて書くとき、書き込みのたびにプレビューを読み直さないこと',
+  shown: false, lastResort: false,
+});
 
 // ---- 大きさ --------------------------------------------------------------------------------
 
+/** プレビューの窓に出したファイルの変化の見張りで、fs.watch を張るフォルダーの数の上限（超えたら古いものから外す）。Pleiad の core/page-watch.mjs の MAX_WATCHED_DIRS（150）と同じ */
+export const MAX_WATCHED_DIRS = limit('MAX_WATCHED_DIRS', 150, {
+  protects: 'タブを開き続けても、フォルダーの見張り（OS の資源）が増え続けないこと',
+  shown: false, lastResort: true,
+});
+/** 同じ見張りで追うファイル・フォルダーの数の上限（超えたら古いものから外す）。Pleiad の core/page-watch.mjs の MAX_TRACKED（600）と同じ */
+export const MAX_TRACKED = limit('MAX_TRACKED', 600, {
+  protects: '閉じたタブの見張りが残っても、追う対象が増え続けないこと',
+  shown: false, lastResort: true,
+});
 /**
  * 1 回の要求に載せる画像の合計（base64 にする前のバイト数）。新しい画像から残し、古いものは文に替える（最新の 1 枚は必ず残す）。
  * Pleiad Agent の src/execution-limits.mjs の IMAGE_TOTAL_BYTES（4 MiB）に合わせた。API の鍵で動く AI（pleiad.ts）が使う

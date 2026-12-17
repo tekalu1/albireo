@@ -8,7 +8,8 @@
 //  3. 会話とスレッド。会話の鍵（scope）は Albireo では 1 つ（SCOPE）。AI が見せたものは Pleiad の「回答の中のパスの無いもの」（ChatRef）として扱う。
 //  4. 送る口。Pleiad の web/composer/chat-delivery.mjs が送る時にコメントと書き込みを足すのと同じことを、Albireo の sendTurn の前で行う。
 //  5. 右パネル。Albireo に右パネルは無いので、窓の ⋮ の「右パネルに入れる」は同じタブを窓へ戻す。
-import { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, net, protocol, screen, session, shell } from 'electron';
+//  6. 開いたファイルの変化の見張り（Pleiad の core/page-watch.mjs を写して使う。知らせ方は core/browser-unify-ws.mjs の pageChanged）。
+import { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, net, protocol, screen, session, shell, type WebFrameMain } from 'electron';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -16,6 +17,7 @@ import { dirname, extname, join, normalize, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentInvoke } from '@shared/agent';
 import type { ContentKind, ContentMark, ContentNotes, SentPicture } from '@shared/content';
+import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
 import { handle, sendTo } from '../ipc/handle';
@@ -51,6 +53,11 @@ export interface Shown {
   text?: string;
   delimiter?: string;
   marks?: ContentMark[];
+  /** 中身を読んだ PC のファイル（file の窓と、パスで渡した画像）。変化を見張って読み直す */
+  file?: string;
+  /** ファイルを読み直した回数と時刻（ページの版と「取得」の時刻に出す） */
+  rev?: number;
+  readAt?: number;
 }
 const shown = new Map<string, Shown>();
 const counts = new Map<What, number>();
@@ -63,9 +70,18 @@ export function addShown(s: Omit<Shown, 'n'>): Shown {
   shown.set(s.id, full);
   return full;
 }
-export const forgetShown = (id: string) => { shown.delete(id); htmlKeys.delete(id); };
-/** タブの URL（Pleiad の読み取り専用ページと同じ形。web/pages/bridge.mjs が会話の鍵とページを読む） */
-export const tabUrl = (id: string) => `${APP_ORIGIN}${PAGE_PREFIX}file?path=${encodeURIComponent(id)}`;
+export const forgetShown = (id: string) => {
+  const s = shown.get(id);
+  // 閉じたタブの持ち主の分だけ見張りを外す（Pleiad の pageWatch コマンドの remove と同じ。同じファイルを出しているほかのタブの分は残る）
+  if (s?.file) pageWatch.remove(SCOPE, s.file, 'file', id);
+  shown.delete(id); htmlKeys.delete(id);
+};
+/**
+ * タブの URL（Pleiad の読み取り専用ページと同じ形。web/pages/bridge.mjs が会話の鍵とページを読む）。
+ * watchOwner は見張りの持ち主（Pleiad の core/browser-unify-ws.mjs の pageUrl と同じ。bridge.mjs の api() が API の読み込みに付ける）。
+ * Albireo はタブ 1 枚に見せたもの 1 つなので、持ち主は見せたものの id
+ */
+export const tabUrl = (id: string) => `${APP_ORIGIN}${PAGE_PREFIX}file?path=${encodeURIComponent(id)}&watchOwner=${encodeURIComponent(id)}`;
 const idOfUrl = (url: string) => { try { const u = new URL(url); return u.origin === APP_ORIGIN && u.pathname === `${PAGE_PREFIX}file` ? u.searchParams.get('path') : null; } catch { return null; } };
 
 // ---------- AI の印を画像に描き込む（SVG で包む） ----------
@@ -109,6 +125,38 @@ function rawOf(s: Shown): { body: Buffer; type: string } | null {
   return null;
 }
 
+// ---------- 開いたファイルの変化（Pleiad の core/page-watch.mjs と core/browser-unify-ws.mjs の pageChanged） ----------
+/** ファイルから中身を読み直す口（読み方は index.ts の fileContent・loadContentImage） */
+type Reread = (s: Shown) => Promise<Partial<Shown>>;
+let reread: Reread | null = null;
+export const onReread = (fn: Reread) => { reread = fn; };
+const pageWatch = createPageWatch({ emit: (_scope: string, file: string) => { void pageChanged(file); } });
+/** タブの中のページ（iframe）。Pleiad のサーバーが Chrome のタブへ Runtime.evaluate で届けるのを、Electron の frame で行う */
+function tabFrames(id: string): WebFrameMain[] {
+  const out: WebFrameMain[] = [];
+  for (const e of windows?.entries.values() ?? []) {
+    if (e.win.isDestroyed()) continue;
+    for (const frame of e.win.webContents.mainFrame.framesInSubtree) if (idOfUrl(frame.url) === id) out.push(frame);
+  }
+  return out;
+}
+/** 追っていたファイルが変わった。そのファイルを出しているタブへだけ知らせる（読み直すか「更新を表示」を出すかはページが決める） */
+async function pageChanged(filePath: string): Promise<void> {
+  const norm = (value: string) => String(value ?? '').replaceAll('\\', '/');
+  const target = process.platform === 'win32' ? norm(filePath).toLowerCase() : norm(filePath);
+  const same = (value: string) => (process.platform === 'win32' ? norm(value).toLowerCase() : norm(value)) === target;
+  for (const s of [...shown.values()]) {
+    if (!s.file || !same(s.file) || !reread) continue;
+    // Pleiad のページはファイルを直に読み直す（api/preview）。Albireo の API は読んだ控えから返すので、知らせる前に控えを読み直す。
+    // 読めない（消えた・書きかけ）ときは前の中身のまま知らせない（書き終われば次の変化がまた届く）
+    try { Object.assign(s, await reread(s), { rev: (s.rev ?? 0) + 1, readAt: Date.now() }); } catch { continue; }
+    for (const frame of tabFrames(s.id)) {
+      frame.executeJavaScript(`window.dispatchEvent(new CustomEvent('pleiad:page-command',{detail:${JSON.stringify({ type: 'changed' })}}))`)
+        .catch(() => { /* タブは既に無い・まだページを読んでいない */ });
+    }
+  }
+}
+
 // ---------- ページの API（Pleiad のサーバーの /_pleiad/s/<会話>/api/* の代わり） ----------
 const htmlKeys = new Map<string, string>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
@@ -123,9 +171,12 @@ function api(name: string, q: URLSearchParams): Response {
   const s = shown.get(q.get('path') ?? '');
   if (name === 'content') {
     if (!s) return missing();
+    // 開いたファイルを見張る（Pleiad の core/pages-routes.mjs の api/preview と同じ。持ち主はページの URL の watchOwner）
+    if (s.file) pageWatch.add(SCOPE, s.file, 'file', q.get('watchOwner') || undefined);
+    // 版は AI の印の数とファイルを読み直した回数の和（どちらも増えるだけなので、どちらが変わっても版が変わる。画像の URL の ?v= に使う）
     return json({ id: s.id, name: s.name, title: s.title, coarse: s.coarse, what: s.what, n: s.n, time: hhmm(s.openedAt),
-      fetchedAt: s.openedAt, size: s.bytes?.length ?? Buffer.byteLength(s.text ?? ''), text: s.text, delimiter: s.delimiter,
-      mime: s.mime, version: s.marks?.length ?? 0 });
+      fetchedAt: s.readAt ?? s.openedAt, size: s.bytes?.length ?? Buffer.byteLength(s.text ?? ''), text: s.text, delimiter: s.delimiter,
+      mime: s.mime, version: (s.marks?.length ?? 0) + (s.rev ?? 0) });
   }
   if (name === 'raw') {
     const raw = s && rawOf(s);
@@ -340,6 +391,8 @@ export const hasNotes = () => !!notes && (notes.notes.length > 0 || notes.pictur
 
 export function registerPleiadHost(): void {
   protocol.handle('http', serve);
+  // 終わるときは見張りを全部畳む（Pleiad の core/server.mjs の終わりの pageWatch.close() と同じ）
+  app.on('will-quit', () => pageWatch.close());
   // OS の枠で窓ごと閉じたときも、タブの一覧が変わったと知らせる
   app.on('browser-window-created', (_e, w) => {
     w.once('closed', () => setImmediate(changed));

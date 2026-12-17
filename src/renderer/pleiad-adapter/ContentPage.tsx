@@ -11,6 +11,7 @@ import { markdownContent, parseTable } from '../../pleiad/web/file-preview-conte
 import { t } from '../../pleiad/web/i18n.mjs';
 import { api, date, initializeEnv, previewWindow, query, reportPageState, reportPageView, sendWindowAction, size, text, watchWindow } from '../../pleiad/web/pages/bridge.mjs';
 import { readPdf } from '../../pleiad/web/pages/media.mjs';
+import { Button } from '../../pleiad/web/ui/components/Button';
 import { DelayedWait } from '../../pleiad/web/ui/components/DelayedWait';
 import type { PreviewWindow as PreviewWindowControls } from '../../pleiad/web/ui/preview/Head';
 import type { ChatRef } from '../../pleiad/web/ui/preview/comments';
@@ -79,6 +80,9 @@ function ContentPreview({ content, bytes, source, onSource, finish }: {
     onView={view => { setSplit(view === 'split'); onSource(view === 'source'); }} />;
 }
 
+/** 人が触ったとみなす操作（Pleiad の entry.tsx の activity と同じ） */
+const activity = ['pointerdown', 'keydown', 'scroll', 'input', 'selectstart', 'copy'];
+
 export function ContentPage({ container }: { container: HTMLElement }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -86,19 +90,39 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [revision, setRevision] = useState(0);
   const [languageRevision, setLanguageRevision] = useState(0);
+  const [pending, setPending] = useState(false);
   const [source, setSource] = useState(query.get('view') === 'source');
+  const touched = useRef(false);
   const changeSource = useCallback((next: boolean) => { setSource(next); reportPageView(next ? 'source' : 'preview'); }, []);
   const finish = useCallback((e?: unknown) => setState(e ? 'failed' : 'ready'), []);
+  // 以下の reread と command は Pleiad の web/ui/read-only-pages/entry.tsx（fa5c77882）の ReadOnlyPage と同じ。
+  // 見せているファイルが変わった（main の pleiad-host.ts の pageChanged が 'changed' を届ける）: 人が触っていなければ読み直し、
+  // 触っていれば「更新を表示」を出す
+  const reread = useCallback(() => {
+    touched.current = false;
+    setPending(false);
+    setRevision(value => value + 1);
+  }, []);
   useEffect(() => {
     const lifetime = new AbortController();
     const { signal } = lifetime;
     void initializeEnv(signal).then(() => { if (!signal.aborted) setReady(true); }, e => { if (!signal.aborted) setError(e); });
+    function markTouched() { touched.current = true; }
+    function command(event: Event) {
+      const detail = (event as CustomEvent).detail;
+      const type = detail?.type;
+      if (type === 'view') setSource(detail.view === 'source');
+      if (type === 'reread' || (type === 'changed' && !touched.current)) reread();
+      else if (type === 'changed') setPending(true);
+    }
+    for (const name of activity) document.addEventListener(name, markTouched, { capture:true, passive:true, signal });
+    window.addEventListener('pleiad:page-command', command, { signal });
     window.addEventListener('pleiad:refresh', () => setLanguageRevision(value => value + 1), { signal });
     // AI が印を足した（主の窓が知らせる）: 読み直す
     const channel = new BroadcastChannel(CONTENT_CHANNEL);
     channel.onmessage = (event) => { if (event.data?.type === 'changed' && event.data.id === id) setRevision(value => value + 1); };
     return () => { lifetime.abort(); channel.close(); };
-  }, []);
+  }, [reread]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -123,5 +147,8 @@ export function ContentPage({ container }: { container: HTMLElement }) {
     {ready && content && <ContentPreview key={`${languageRevision}:${content.value.version}`} content={content.value} bytes={content.bytes}
       source={source} onSource={changeSource} finish={finish} />}
     {state === 'loading' && !content && <DelayedWait label={String(t('ui:git.loading'))}><div /></DelayedWait>}
+    {pending && <div className="page-changed">
+      <span>{text('updated.body')}</span><Button onClick={reread}>{text('updated.show')}</Button>
+    </div>}
   </>;
 }

@@ -4,12 +4,13 @@
 // Pleiad につなぐ所は ./pleiad-host.ts にまとめてある。
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { ContentKind, ContentMark, ContentTable, ContentWindowState } from '@shared/content';
 import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
-import { addShown, allShown, closeTab, forgetShown, getShown, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { addShown, allShown, closeTab, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -65,6 +66,20 @@ async function fileContent(path: string): Promise<Omit<Shown, 'id' | 'n' | 'open
   return { name, coarse: 'text', what: 'code', text };
 }
 
+/** 画像の指定（パス・file: の URL・http(s)・data:）のうち、PC のファイルのものはそのパス。変化を見張る対象になる */
+function localFile(src: string): string | undefined {
+  const s = src.trim();
+  if (/^(data|https?):/i.test(s)) return undefined;
+  return resolve(s.startsWith('file:') ? fileURLToPath(s) : s);
+}
+/** 見張っているファイルが変わったときの読み直し（pleiad-host.ts の pageChanged から）。AI の印は残す */
+async function rereadShown(s: Shown): Promise<Partial<Shown>> {
+  if (!s.file) return {};
+  if (s.kind === 'file') return fileContent(s.file);
+  const img = await loadContentImage(s.file);
+  return { bytes: img.bytes, mime: img.mime, w: img.w, h: img.h };
+}
+
 export async function openContent(input: OpenInput): Promise<string> {
   const kind: ContentKind = input.kind ?? (input.file ? 'file' : input.table ? 'table' : input.html !== undefined ? 'html' : input.image ? 'explain' : 'markdown');
   const id = `c${++seq}`;
@@ -74,7 +89,7 @@ export async function openContent(input: OpenInput): Promise<string> {
     if (kind === 'explain' || kind === 'annotate') {
       if (!input.image) return `${kind} の窓には image（画像のパス・URL・data: の URL）が要ります。`;
       const img = await loadContentImage(input.image);
-      body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, marks: input.marks?.length ? input.marks : undefined };
+      body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, marks: input.marks?.length ? input.marks : undefined, file: localFile(input.image) };
     } else if (kind === 'table') {
       if (!input.table?.columns?.length) return 'table の窓には table.columns と table.rows が要ります。';
       body = { name: `${title || 'table'}.csv`, coarse: 'table', what: 'doc', text: tableCsv(input.table), delimiter: ',' };
@@ -82,7 +97,7 @@ export async function openContent(input: OpenInput): Promise<string> {
       body = { name: `${title || 'page'}.html`, coarse: 'html', what: 'html', text: String(input.html ?? '') };
     } else if (kind === 'file') {
       if (!input.file) return 'file の窓には file（PC のファイルのパス）が要ります。';
-      body = await fileContent(input.file);
+      body = { ...(await fileContent(input.file)), file: resolve(input.file) };
     } else {
       body = { name: `${title || 'document'}.md`, coarse: 'markdown', what: 'doc', text: String(input.markdown ?? '') };
     }
@@ -206,6 +221,7 @@ function registerTools(): void {
 export function registerContent(): void {
   registerTools();
   registerPleiadHost();
+  onReread(rereadShown);
   // 人がタブや窓を閉じた → 見せたものの控えを消し、星に知らせる
   onTabsChange(() => {
     const open = openTabs();
