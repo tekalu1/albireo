@@ -114,8 +114,9 @@
   --sh-pop: 0 3px 12px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .07);
   --sh-win: 0 4px 14px rgb(0 0 0 / .5), 0 1px 3px rgb(0 0 0 / .35), 0 0 0 1px rgb(255 255 255 / .08);
   --sh-orb: 0 3px 10px rgb(0 0 0 / .5);
-  /* 星のキャラの絵の形に沿った影（円の面は持たない）。明るい地でも粒と輪が埋もれない大きさ */
-  --sh-orb-art: drop-shadow(0 1px 2px rgb(0 0 0 / .6)) drop-shadow(0 0 4px rgb(0 0 0 / .4));
+  /* 星のキャラの絵の形に沿った金のかすかな光（黒い影は白い地で灰色のもやになるため）。
+     細い縁 2px で白い地でも輪の形が分かり、広い 10px は弱くして暗い地でうるさくしない */
+  --sh-orb-art: drop-shadow(0 0 2px rgb(var(--art-topaz) / .45)) drop-shadow(0 0 10px rgb(var(--art-topaz) / .25));
   --sh-ai-glow: 0 0 0 1px rgb(242 180 92 / .9), 0 0 12px rgb(242 180 92 / .35);
   --art-topaz: 242 180 92;
   --art-sapphire: 123 135 255;
@@ -165,7 +166,7 @@
   --sh-pop: 0 3px 12px rgb(20 20 30 / .18), 0 0 0 1px rgb(0 0 0 / .06);
   --sh-win: 0 4px 14px rgb(20 20 30 / .22), 0 1px 3px rgb(20 20 30 / .14), 0 0 0 1px rgb(0 0 0 / .08);
   --sh-orb: 0 3px 10px rgb(20 20 30 / .22);
-  --sh-orb-art: drop-shadow(0 1px 2px rgb(20 20 30 / .38)) drop-shadow(0 0 3px rgb(20 20 30 / .24));
+  --sh-orb-art: drop-shadow(0 0 2px rgb(var(--art-topaz) / .28)) drop-shadow(0 0 10px rgb(var(--art-topaz) / .14));
   --sh-ai-glow: 0 0 0 1px rgb(143 88 11 / .9), 0 0 12px rgb(143 88 11 / .25);
   --art-topaz: 170 100 12;
   --art-sapphire: 60 76 214;

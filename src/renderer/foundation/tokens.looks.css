@@ -9,3 +9,7 @@
 [data-theme="light"] [data-look="plat"] { --art-topaz: 112 106 94; --art-white: 36 34 30; }
 [data-look="amber"] { --art-topaz: 232 128 52; --art-white: 255 236 214; }
 [data-theme="light"] [data-look="amber"] { --art-topaz: 178 76 16; --art-white: 48 26 12; }
+/* 星のキャラの光（tokens.css の --sh-orb-art と同じ値）。:root で解いた値はテーマの金のままなので、
+   data-look の要素で解き直して、見た目の色（上の --art-topaz）で光らせる。値を変えるときは tokens.css と揃える */
+[data-look] { --sh-orb-art: drop-shadow(0 0 2px rgb(var(--art-topaz) / .45)) drop-shadow(0 0 10px rgb(var(--art-topaz) / .25)); }
+[data-theme="light"] [data-look] { --sh-orb-art: drop-shadow(0 0 2px rgb(var(--art-topaz) / .28)) drop-shadow(0 0 10px rgb(var(--art-topaz) / .14)); }
