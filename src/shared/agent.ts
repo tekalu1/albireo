@@ -108,6 +108,8 @@ export interface ChatMessage {
   text: string;
   /** 声で来たか、文字で来たか */
   via?: 'voice' | 'text';
+  /** その回に使った道具の結果の要約（次の回の手がかりにする） */
+  context?: string;
   at: number;
 }
 

@@ -4,6 +4,9 @@ import { rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
 import { CALL_CUT, createTranscriber } from './stt.mjs';
 import { createTurnHold } from './turn-hold.mjs';
 
+// Pleiad web/voice/engine.mjs の TURN_TICK_MS（100）に合わせた、発話の続き・区切りを見る間隔
+const TURN_TICK_MS = 100;
+
 type Recognition =
   | { type: 'speaking'; on: boolean; startedAt?: number }
   | { type: 'busy'; on: boolean; last: number }
@@ -39,7 +42,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
         return;
       case 'busy':
         hold.setBusy(event.on, Date.now(), event.last);
-        timer ??= setInterval(tick, 40);
+        timer ??= setInterval(tick, TURN_TICK_MS);
         return;
       case 'partial': hold.partial(event.utt, event.text); break;
       case 'final': hold.final(event.utt, event.text); break;

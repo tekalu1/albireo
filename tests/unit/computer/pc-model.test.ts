@@ -125,15 +125,27 @@ function stream(delta: object, done = true) {
 }
 function desktop(model = DEFAULT_AGENT.model) {
   const run = vi.fn(async () => [{ type:'text' as const, text:'ok' }]);
-  const [use] = toolsFor({ ...DEFAULT_AGENT, model }, [
+  // 委譲が要る会話側（Claude Code など）の設定で確かめる。Fireworks の鍵と接続先では道具をそのまま渡す。
+  const [use] = toolsFor({ ...DEFAULT_AGENT, kind: 'claude-code', model }, [
     { name:'computer_click', description:'ボタン', inputSchema:{}, run:vi.fn() },
     { name:'computer_elements', description:'一覧', inputSchema:{}, run:vi.fn() },
   ], run);
   const controller = new AbortController();
-  const invoke = (turnId = 'test', input: object = {task:'押して'}) =>
-    use.run(input, {turnId,signal:controller.signal,setWhere:vi.fn()});
+  const invoke = (turnId = 'test', input?: object) =>
+    use.run(input ?? {task:'押して'}, {turnId,signal:controller.signal,setWhere:vi.fn()});
   return { run, controller, invoke };
 }
+
+test('Fireworks の鍵と接続先では PC の道具をそのまま渡し、computer_use に包まない', () => {
+  const tools = [
+    { name:'computer_click', description:'ボタン', inputSchema:{}, run:vi.fn() },
+    { name:'computer_drag', description:'描く', inputSchema:{}, run:vi.fn() },
+  ];
+  expect(toolsFor({ ...DEFAULT_AGENT, kind: 'fireworks' }, tools, vi.fn())).toBe(tools);
+  expect(toolsFor({ ...DEFAULT_AGENT, kind: 'openai-compatible' }, tools, vi.fn())).toBe(tools);
+  expect(toolsFor({ ...DEFAULT_AGENT, kind: 'claude-code', model: 'claude-haiku-4-5', baseUrl: 'https://api.anthropic.com/v1', secretRef: 'ANTHROPIC_API_KEY' }, tools, vi.fn())
+    .map(t => t.name)).toContain('computer_use');
+});
 
 test('PC 操作の日本語の指示にも、成功時は黙り必要なときだけ一言で話す方針を入れる', async () => {
   const { invoke } = desktop();
@@ -169,7 +181,7 @@ test('時間切れは 1 件ずつ短く区切り、1 巡で止めて直後の新
   vi.stubGlobal('fetch',fetch);
   expect(await invoke()).toContain('接続に失敗');
   expect(await invoke()).toContain('接続に失敗');
-  expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([3500,3500,3500]);
+  expect(timeout.mock.calls.map(([ms]) => ms)).toEqual([3500,3500,3500,3500,3500,3500]);
   timeout.mockRestore();
   expect(await invoke('next')).toBe('完了');
 });
@@ -202,7 +214,7 @@ test('展開済みのメニューの項目を順に渡し、読めないとき�
   expect(fetch).toHaveBeenCalledTimes(2);
 });
 
-test('確認のための再依頼は直前の結果を返す。途中の手と利用者の次の依頼では新たに操作できる', async () => {
+test('実行中の再依頼は待つよう返し、終わった後の再依頼は新たに実行する', async () => {
   const {run, invoke} = desktop();
   run.mockResolvedValue([{type:'text', text:'ok: verified click delivered'}]);
   const fetch = vi.fn(async () => stream({tool_calls:[
@@ -213,11 +225,9 @@ test('確認のための再依頼は直前の結果を返す。途中の手と�
   expect(await invoke()).toContain('実行中');
   expect(await first).toContain('押下通知');
   expect(await invoke()).toContain('押下通知');
-  expect(await invoke('test',{task:'確認して',more:true})).toContain('操作済み');
-  expect(run).toHaveBeenCalledTimes(2);
-  expect(await invoke('next')).toContain('押下通知');
-  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(await invoke('next',{task:'確認して'})).toContain('押下通知');
   expect(run).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledTimes(3);
 });
 
 test('利用者の停止を時間切れとして再試行しない', async () => {

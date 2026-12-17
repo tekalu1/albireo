@@ -35,6 +35,7 @@ function computerResult(name: string, content: string) {
 }
 
 // 会話側には依頼と実行結果だけを渡す。操作の途中で接続先を替えても 1 手を重ねない。
+// ただし Fireworks の鍵と接続先で話しているときは、会話側のモデルがそのまま PC の道具を使う（画像も扱える）。
 // pcDirect は PC 操作の段（routing.pc）で選んだエージェントに、操作の道具をそのまま渡すとき。
 export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn['runTool'], pcDirect = false): ToolDef[] {
   if (pcDirect) return tools;
@@ -42,14 +43,13 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
   const desktop = tools.filter(t => t.name.startsWith('computer_') && !['computer_open','computer_calculate'].includes(t.name));
   const pc = { ...DEFAULT_AGENT, kind: 'openai-compatible' as const };
   if (profile.secretRef === pc.secretRef && profile.model === NEXUS_MODEL) pc.model = NEXUS_MODEL;
-  if (!desktop.length || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
+  const fireworks = profile.kind === 'fireworks' && profile.secretRef === DEFAULT_AGENT.secretRef && profile.baseUrl === DEFAULT_AGENT.baseUrl;
+  if (!desktop.length || fireworks || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
   const other = tools.filter(t => !desktop.includes(t));
-  // 会話側が確認のため再び呼んでも、入力済みの欄を書き換えたり、メニューを閉じたりしない。
-  let finished: { turnId: string; reply: string } | undefined;
   let busy = false;
   other.push({
     name: 'computer_use',
-    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま返します。成功しても完了の報告は不要です。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。OS のキー入力やコマンド実行が要るときは、使える標準の道具（シェルなど）や computer_shell を使ってください。',
+    description: 'デスクトップアプリの窓と要素の特定、クリック・入力・ドラッグ（線を描く）、画面写し、結果確認までをまとめて依頼します。成功しても完了の報告は不要です。新規起動は computer_open、Web は browser_*。OS のキー入力やコマンド実行が要るときは、使える標準の道具（シェルなど）や computer_shell を使ってください。',
     inputSchema: {
       type: 'object', required: ['task'],
       properties: {
@@ -60,7 +60,6 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
     async run(input, { turnId, signal }) {
       if (!input || typeof input !== 'object' || !('task' in input) || typeof input.task !== 'string') return 'Missing task';
       signal.throwIfAborted();
-      if (finished?.turnId === turnId) return finished.reply;
       if (busy) return '前の操作が実行中です。結果を待ってください。';
       let result = '';
       busy = true;
@@ -71,22 +70,19 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
             'computer_windows で窓を選び、computer_elements で要素を確認し、n で直接操作します。' +
             '入力は fill=true の要素に computer_type を直接使います。事前のクリックは不要です。click=false の要素は押せません。' +
             '空欄は empty=true です。直接押せる候補がない時だけ target を使います。computer.windowChanged なら窓を選び直します。' +
+            '窓の様子は computer_screenshot で画像を見て確かめます。ペイントなどで線を描くときは computer_drag（start と end は窓の左上(0,0)〜右下(1000,1000)の整数）を使います。' +
+            '操作の後は computer_screenshot か computer_elements で結果を確かめ、依頼が終わるまで次の手を続けます。成功しても完了の報告は不要です。' +
             '確認だけの依頼ならクリックや入力をせず、確認結果を短く返します。この道具では窓の新規起動はしませんが、computer_open（名前・パス・URL・コマンドを受け付けます）や computer_shell が使えるので、アプリが開いていない場合も手動で開くよう利用者に頼まず、そちらで開きます。操作ができない場合は同じ一覧を繰り返さず、失敗を返します。' +
             QUIET_JA,
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
         }, computerResult);
-        if (!receipt) return result;
-        if (!('more' in input && input.more === true)) {
-          finished = { turnId, reply: 'この依頼は操作済みです。再操作せず、必要なときだけ結果を一言で伝えてください。' + receipt };
-        }
-        return receipt;
+        return receipt ?? result;
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof AgentError && error.reason === 'tool') return 'PC 操作を実行できませんでした。';
         // 接続候補を使い切った後に会話側が同じ依頼で何巡も待たないようにする。
-        finished = { turnId, reply: 'PC 操作の接続に失敗しました。この依頼では再試行せず、利用者に一言伝えてください。' };
-        return finished.reply;
+        return 'PC 操作の接続に失敗しました。この依頼では再試行せず、利用者に一言伝えてください。';
       } finally {
         busy = false;
       }

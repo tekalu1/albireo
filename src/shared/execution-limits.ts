@@ -1,0 +1,43 @@
+// Pleiad の core/execution-limits.mjs（8310b603c）の写し。Albireo の構成（src/shared の TypeScript）に合わせ、
+// 使う側（main と renderer）の両方から読める場所に置いた。台帳に載せるのは、Albireo で Pleiad の同じ役目の上限があるものだけ。
+//
+// エージェントの実行を縛る上限（時間・回数・トークン）はここだけで定義し、使う側は import する。
+// 各項目は limit(名前, 値, { protects, shown, lastResort }) で書く。
+//   protects   … 何を守るか（この上限が無いと何が起きるか）
+//   shown      … 本人（走っているエージェント）に見せるか。Albireo には実行の予算を見せる仕組みがまだ無いので、いまは全部 false
+//   lastResort … 最後の歯止めか（別の仕組みが先に効き、これは超えたときの最後の止め）
+// 台帳の外でこの名前を定義すると tools/lint-magic-numbers.mjs が落とす。ここに無い名前付きの定数（待ち・表示・入力の整形など）は、使う側に置いたままでよい。
+// このモジュールは何も import しない（どこからでも読める）。
+
+export interface LimitEntry {
+  value: number;
+  protects: string;
+  shown: boolean;
+  lastResort: boolean;
+}
+
+/** 名前 → { value, protects, shown, lastResort }（試験と lint が読む） */
+export const LEDGER: Record<string, LimitEntry> = {};
+
+function limit(name: string, value: number, { protects, shown, lastResort }: Omit<LimitEntry, 'value'>): number {
+  LEDGER[name] = Object.freeze({ value, protects, shown, lastResort });
+  return value;
+}
+
+// ---- 時間 ----------------------------------------------------------------------------------
+
+/** 鍵・接続先の確認 1 回の上限。Pleiad の core/compat-endpoints.mjs の CHECK_TIMEOUT_MS（20_000。環境変数で変えられる）に合わせた */
+export const CHECK_TIMEOUT_MS = limit('CHECK_TIMEOUT_MS', 20_000, {
+  protects: '鍵や接続先の確認が応答しないまま、設定画面やオンボーディングの確認が止まらないこと',
+  shown: false, lastResort: true,
+});
+/** 読み上げ（音声 worker）1 回の上限。Pleiad の core/voice/tts.mjs の SYNTHESIS_TIMEOUT_MS（30_000）に合わせた */
+export const SYNTHESIS_TIMEOUT_MS = limit('SYNTHESIS_TIMEOUT_MS', 30_000, {
+  protects: '読み上げの合成が応答しないまま、通話がその文を待ち続けないこと',
+  shown: false, lastResort: true,
+});
+/** モデルの取得で、データがこの間届かなければ止める。Pleiad の core/voice/model-download.mjs の STALL_LIMIT_MS（60_000）に合わせた。取得全体の上限は置かない（遅い回線でも進んでいれば続ける） */
+export const STALL_LIMIT_MS = limit('STALL_LIMIT_MS', 60_000, {
+  protects: 'モデルのダウンロードが、データが届かないまま止まらないこと',
+  shown: false, lastResort: true,
+});

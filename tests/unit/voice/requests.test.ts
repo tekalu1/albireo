@@ -132,6 +132,21 @@ it('操作中の相づちは元の読み上げを再開する。終了後のお�
   expect(send).toHaveBeenLastCalledWith({ text:'お願い。', via:'voice', replaceLast:false });
 });
 
+it('相づちや笑い声だけは送らず、読み上げ中の保留を解く', () => {
+  const { requests, send, hold } = call();
+  requests.submit('質問です。');
+  requests.start(true);
+  requests.stream({ type: 'start', turnId: '1', agentId: 'test' });
+  requests.stream({ type: 'delta', turnId: '1', text: '返事です。' });
+  requests.start(true);
+  requests.submit('ハハハ。');
+  expect(hold).toHaveBeenLastCalledWith(false);
+  expect(send).toHaveBeenCalledOnce();
+  requests.submit('うん');
+  requests.submit('はい。');
+  expect(send).toHaveBeenCalledOnce();
+});
+
 it('操作中でも言い直しや別の依頼は送る', () => {
   const { submit, requests, send } = call();
   submit('検索して。');

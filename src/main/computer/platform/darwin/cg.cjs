@@ -12,6 +12,7 @@ const K_CG_WINDOW_LIST_EXCLUDE_DESKTOP_ELEMENTS = 16;
 const K_CG_EVENT_MOUSE_MOVED = 5;
 const K_CG_EVENT_LEFT_MOUSE_DOWN = 1;
 const K_CG_EVENT_LEFT_MOUSE_UP = 2;
+const K_CG_EVENT_LEFT_MOUSE_DRAGGED = 6;
 const K_CG_HID_EVENT_TAP = 0;
 const K_CG_EVENT_SOURCE_COMBINED_SESSION = 0;
 const K_CG_ANY_INPUT_EVENT_TYPE = 0xffffffff;
@@ -135,6 +136,13 @@ function createMacCg(koffi) {
     postClick() {
       postMouse(K_CG_EVENT_LEFT_MOUSE_DOWN);
       postMouse(K_CG_EVENT_LEFT_MOUSE_UP);
+    },
+    postDown() { postMouse(K_CG_EVENT_LEFT_MOUSE_DOWN); },
+    postUp() { postMouse(K_CG_EVENT_LEFT_MOUSE_UP); },
+    postDrag(x, y) {
+      const event = f.createMouseEvent(null, K_CG_EVENT_LEFT_MOUSE_DRAGGED, { x, y }, 0);
+      if (!event) throw new Error('computer.input');
+      try { f.post(K_CG_HID_EVENT_TAP, event); } finally { f.release(event); }
     },
   };
 }

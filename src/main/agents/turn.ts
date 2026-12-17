@@ -12,17 +12,17 @@ export interface Turn {
   history: ChatMessage[];
   images: string[];
   tools: ToolDef[];
-  /** 最初の推論だけ道具を指定し、結果を得てから通常の応答に戻す。 */
-  firstTool?: 'required' | 'content_open' | 'content_draw' | 'browser_open';
-  /** PC 操作の依頼で、道具の実行結果を確かめてから返事をするための条件。 */
-  verify?: { actionOnly: boolean; openOnly: boolean };
+  /** 最初の推論だけ道具を指定する（注釈画像の content_draw など、添付から機械的に決まる場合だけ）。 */
+  firstTool?: 'content_draw';
   signal: AbortSignal;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;
 }
 
 export function conversation({ history }: Turn): string {
-  const previous = history.slice(0, -1).map(({ role, text }) => ({ role, text }));
+  const previous = history.slice(0, -1).map(({ role, text, context }) => ({
+    role, text: context ? (text ? text + '\n\n' + context : context) : text,
+  }));
   const last = history.at(-1)!.text;
   return previous.length ? `Conversation history:\n${JSON.stringify(previous)}\nLatest user message:\n${last}` : last;
 }

@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
+import { STALL_LIMIT_MS } from '@shared/execution-limits';
 
 export interface Asset { file: string; bytes: number; sha256: string; url: string }
 export interface Model { dirName: string; files: readonly Asset[] }
@@ -50,7 +51,7 @@ export async function download(dir: string, file: Asset, report: (bytes: number)
     let timer: NodeJS.Timeout;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(), 60_000);
+      timer = setTimeout(() => controller.abort(), STALL_LIMIT_MS);
     };
     reset();
     try {

@@ -51,10 +51,19 @@ export function mouseFor(win: WindowTarget, rect: Rect, point: Point, allowed: (
       return r.x === rect.x && r.y === rect.y && r.w === rect.w && r.h === rect.h &&
         api.rootOf(api.windowAt(point.x,point.y)) === win.hwnd;
     },
+    // ドラッグ中は自分が左ボタンを押しているので、ボタンの保持では止めない。
+    dragCheck() {
+      if (!allowed()) return false;
+      const r = bounds(win);
+      return r.x === rect.x && r.y === rect.y && r.w === rect.w && r.h === rect.h &&
+        api.rootOf(api.windowAt(point.x,point.y)) === win.hwnd;
+    },
     move(p) {
       const { x,y,w,h } = api.virtualBounds();
       return send([0x8000 | 0x4000 | 1],absolute(p.x,x,w),absolute(p.y,y,h));
     },
     click: () => send([2,4]),
+    down: () => send([2]),
+    up: () => send([4]),
   };
 }

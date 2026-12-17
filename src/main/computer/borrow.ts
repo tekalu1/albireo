@@ -7,7 +7,11 @@ export interface Mouse {
   cursor(): Point;
   move(point: Point): number;
   click(): number;
+  down?(): number;
+  up?(): number;
+  drag?(point: Point): number;
   check(): boolean;
+  dragCheck?(): boolean;
 }
 
 export interface BorrowUI {
