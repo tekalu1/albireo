@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 /* 直書きの待ち時間の lint。
    Pleiad の tests/lint-magic-numbers.mjs（8310b603c）の写し。Albireo の構成（src の .ts・.tsx・.js・.mjs・.cjs）に合わせ、
    回数の上限（max* の名前）も数える種類に足した。Pleiad の lint-decisions（Decision を要求する仕組み）は写していない。
