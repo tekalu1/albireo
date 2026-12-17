@@ -64,6 +64,10 @@ export async function ensureOverlay(): Promise<BrowserWindow> {
     webPreferences: secureWebPreferences(),
   });
   win.setAlwaysOnTop(true, 'floating');
+  if (process.platform === 'darwin') {
+    win.setAlwaysOnTop(true, 'screen-saver');
+    win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
   win.setIgnoreMouseEvents(true, { forward: true });
   win.on('blur', () => win?.setFocusable(false));
   win.on('closed', () => { win = null; ready = null; });

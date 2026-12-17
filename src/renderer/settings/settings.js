@@ -42,7 +42,7 @@ function blank() {
     usage: null, skipAt: 85,   // usage：キーごとの週の使用率（%）。B から届くまでは出さない
     tiers: { light: [{ a: "cc", c: "fw" }], normal: [{ a: "cc", c: "fw" }], heavy: [{ a: "cc", c: "fw" }] },
     tier: "normal", addOpen: false, add: { a: "cx", c: "oa" },
-    perm: { ax: true, screen: true, mouse: true },
+    perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null,
     prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold" },
@@ -62,7 +62,7 @@ function fixture() {
     normal: [{ a: "cc", c: "fw" }, { a: "cc", c: "an" }, { a: "oc", c: "or" }],
     heavy: [{ a: "cc", c: "an" }, { a: "oc", c: "or" }, { a: "cc", c: "fw" }],
   };
-  s.perm = { ax: true, screen: false, mouse: true };
+  s.perm = { ax: true, screen: false, mic: false, mouse: true };
   s.secrets = [{ n: "BOOKING_API_KEY", tail: "7fQa" }, { n: "MAIL_TOKEN", tail: "02Lm" }];
   s.logins = [{ site: "rooms.example.com", user: "user@example.com" }];
   return s;
@@ -146,7 +146,7 @@ function sums() {
   const conn = failed ? ["danger", f("st.sum.conn.failed", { name: connName(failed) })]
     : S.keys.fw.st === "unset" ? ["warn", f("st.sum.conn.unset", { name: connName("fw") })]
     : ["", f("st.sum.conn", { name: connName("fw"), n })];
-  const permMiss = S.os === "mac" && (!S.perm.ax ? "ax" : !S.perm.screen ? "screen" : null);
+  const permMiss = S.os === "mac" && (!S.perm.ax ? "ax" : !S.perm.screen ? "screen" : !S.perm.mic ? "mic" : null);
   const bad = badCount(), anyFail = allCands().some((c) => S.keys[c.c].st === "failed");
   const agents = new Set(allCands().map((c) => c.a + c.c)).size;
   return {
@@ -178,7 +178,8 @@ function vCall() {
       item(t("st.speed"), seg("speed", [["slow", t("st.speed.slow")], ["mid", t("st.speed.mid")], ["fast", t("st.speed.fast")]], c.speed))
       + item(t("st.barge"), sw("barge", c.barge, t("st.barge"))))
     + sec(t("st.stt"), group(
-      choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.stt.nogpu"), dis: !S.gpu })
+      (S.os === "mac" ? ""
+        : choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.stt.nogpu"), dis: !S.gpu }))
       + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'));
 }
 
@@ -222,9 +223,9 @@ function vPerm() {
   const osRow = (k) => item(t("st.perm." + k), p[k] ? stat("ok", t("st.perm.granted"))
     : p[k] === null ? stat("busy", t("st.perm.wait"))
     : `${stat("warn", t("st.perm.denied"))}${tb(t("st.perm.grant"), `data-act="grant" data-k="${k}"`)}`);
-  const kbd = t("pt.stop.kbd").split("+").map((x) => `<span class="kbd">${esc(x)}</span>`).join("");
+  const kbd = t(S.os === "mac" ? "pt.stop.kbd.mac" : "pt.stop.kbd").split("+").map((x) => `<span class="kbd">${esc(x)}</span>`).join("");
   return `<p class="st-all">${ic("shield")}<span>${esc(t("st.perm.all"))}</span></p>`
-    + (S.os === "mac" ? sec(t("st.perm.mac"), group(osRow("ax") + osRow("screen"), "data-os")) : "")
+    + (S.os === "mac" ? sec(t("st.perm.mac"), group(osRow("ax") + osRow("screen") + osRow("mic"), "data-os")) : "")
     + group(item(t("st.perm.mouse"), sw("mouse", p.mouse, t("st.perm.mouse")))
       + item(t("st.perm.stop"), kbd, esc(f("st.perm.stop.sub", { name: nm() })), "kbd-row"));
 }
@@ -616,14 +617,14 @@ async function testKey(id, quiet = false) {
 async function grant(k) {
   S.perm[k] = null; rerender("perm"); ui.sfx("tick");
   if (SHOT) return;
-  const MK = { ax: "acc", screen: "scr" };
+  const MK = { ax: "acc", screen: "scr", mic: "mic" };
   api.invoke("settings:openMacPerm", { k: MK[k] }).catch(() => {});
   for (let i = 0; i < 90 && S.perm[k] === null; i++) {
     await wait("--dur-beat", 2);
     const got = await api.invoke("settings:macPerms").catch(() => null);
     if (got?.[MK[k]]) {
       S.perm[k] = true; if (S.view === "perm") rerender("perm");
-      const st = qa("[data-os] .st-stat", viewEl("perm"))[k === "ax" ? 0 : 1];
+      const st = qa("[data-os] .st-stat", viewEl("perm"))[["ax", "screen", "mic"].indexOf(k)];
       st && ui.bulge(st, 1.12); ui.sfx("done");
       return;
     }
@@ -1034,7 +1035,7 @@ function readSettings(s) {
   const c = s.call || {};
   S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false,
     stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.gpu ? "cohere" : "nano" };
-  if (!S.gpu) S.call.stt = "nano";
+  if (!S.gpu || S.os === "mac") S.call.stt = "nano";
   S.skipAt = s.routing?.skipAt ?? 85;
   S.tiers = readTiers(s);
   S.perm.mouse = s.permissions?.borrowMouse !== false;
@@ -1062,7 +1063,7 @@ async function boot() {
   const [settings, env, perms, secrets, route] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
-    api.invoke("settings:macPerms").catch(() => ({ acc: true, scr: true })),
+    api.invoke("settings:macPerms").catch(() => ({ acc: true, scr: true, mic: true })),
     api.invoke("secrets:list").catch(() => []),
     api.invoke("agent:fireworks"),
     loadDevices(),
@@ -1070,7 +1071,7 @@ async function boot() {
   claudeInstalled = route.claudeInstalled;
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = !!env.gpu;
-  S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr;
+  S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr; S.perm.mic = !!perms.mic;
   if (settings) readSettings(settings);
   readSecrets(secrets);
   setLook(S.prof.look, true);
@@ -1109,7 +1110,7 @@ async function preset(v) {
   if (mod === "nogpu") { S.gpu = false; S.call.stt = "nano"; }
   if (mod === "unset") { Object.assign(S.keys.fw, { st: "unset", tail: "", ms: null }); S.keyForm = "fw"; }
   if (mod === "failed") { S.keys.fw.st = "failed"; S.failOn = "fw"; }
-  if (mod === "mac") S.os = "mac";
+  if (mod === "mac") { S.os = "mac"; S.call.stt = "nano"; }
   if (mod === "add" && b === "secret") S.secForm = "key";
   if (mod === "tier") S.tier = "heavy";
   if (mod === "add" && b === "char") { S.addOpen = true; S.add = { a: "cx", c: "oa" }; }

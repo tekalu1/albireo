@@ -16,6 +16,8 @@ app.setName('Albireo');
 if (!app.requestSingleInstanceLock()) app.quit();
 
 app.whenReady().then(async () => {
+  // メニューバーの常駐アプリとして使う（Mac では Dock に出さない）
+  if (process.platform === 'darwin') app.dock?.hide();
   registerApp();
   registerSettings();
   registerAgent();

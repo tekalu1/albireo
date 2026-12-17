@@ -23,7 +23,12 @@ const speech = {
   bytes: 47804928, sha256: 'e10422efdad5817119dc0038415478c7be38072e60b0d812a939206582875ebb',
 };
 const root = () => join(app.getPath('userData'), 'models');
-const system = (exe: string) => join(process.env.SystemRoot!, 'System32', exe);
+const gpuSupported = process.platform === 'win32' && process.arch === 'x64';
+const system = (exe: string) => {
+  const dir = process.env.SystemRoot;
+  if (process.platform !== 'win32' || !dir) throw new Error('voice.platform');
+  return join(dir, 'System32', exe);
+};
 const bin = () => join(root(), 'speech-0.17.0');
 
 export const modelPath = (spec: Model) => locate([root(), join(app.getPath('home'), '.agent-host', 'voice-models')], spec);
@@ -48,6 +53,7 @@ function hasNvidia(): boolean {
 }
 
 export function recognitionModel() {
+  if (!gpuSupported) return nano;
   const choice = loadSettings().call.stt;
   return choice === 'cohere-gpu' || (choice === 'auto' && hasNvidia()) ? gpu : nano;
 }
@@ -58,7 +64,7 @@ function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0)
 function item(model: Model): DownloadItem {
   return {
     id: 'stt', owner: 'voice', label: model === gpu ? 'Cohere Transcribe 2.0' : 'Cohere Transcribe 2.0 Nano',
-    bytes: bytes(model) + bytes(tts) + (model === gpu ? archive.bytes : 0),
+    bytes: bytes(model) + bytes(tts) + (model === gpu && gpuSupported ? archive.bytes : 0),
   };
 }
 
@@ -84,7 +90,7 @@ async function install(model: Model, report: (n: number) => void) {
   const offset = bytes(tts);
   await installModel(model, n => report(offset + n));
   const done = offset + bytes(model);
-  if (model !== gpu || await speechPath()) return;
+  if (model !== gpu || !gpuSupported || await speechPath()) return;
   const dir = bin();
   const zip = await download(dir, archive, n => report(done + n));
   const staging = join(dir, 'extract');

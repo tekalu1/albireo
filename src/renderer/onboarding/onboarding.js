@@ -66,7 +66,7 @@ const S = {
   agents: [], first: form(), add: { open: false, p: "an", ...form() },
   hint: {}, ms: {}, saved: {},
   dl: { stt: dlRow(), op: dlRow() }, dlOn: false,
-  mac: { acc: "no", scr: "no" },
+  mac: { acc: "no", scr: "no", mic: "no" },
   os: "win", gpu: "nvidia",
   run: 0, speech: null, woke: false, preview: false,
   settings: null,
@@ -469,6 +469,7 @@ $("kf1").querySelector(".alt").addEventListener("click", () => {
 });
 
 // ---------- 名前・声・見た目 ----------
+const stopKbd = () => t(S.os === "mac" ? "pt.stop.kbd.mac" : "pt.stop.kbd");
 const nameIn = $("name"), play = $("play");
 const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; preview(); });
 // 見た目の色の丸は設定と同じ部品（大きい丸）
@@ -480,6 +481,9 @@ function renderChar() {
   const shown = S.name.trim() || "Albireo";
   plate.textContent = shown;
   orb.setAttribute("aria-label", f("ob.orb", { name: shown }));
+  const kbd = stopKbd();
+  $("stop-l").textContent = f("ob.t.stop", { kbd });
+  $("stop-kbd").textContent = kbd;
   $("stop-sub").textContent = f("ob.t.stop.sub", { name: shown });
   $("name-msg").hidden = !!S.name.trim();
   nameIn.toggleAttribute("data-bad", !S.name.trim());
@@ -514,7 +518,7 @@ function renderTrust() {
   });
   $("p-trust").querySelector(".dl")?.closest(".blk")?.toggleAttribute("hidden", !S.dl.stt.items.length && !S.dl.op.items.length);
   renderDl(true);
-  ["acc", "scr"].forEach((k) => {
+  ["acc", "scr", "mic"].forEach((k) => {
     const row = document.querySelector(`.pm[data-k="${k}"]`), rt = row.querySelector(".rt"), s = S.mac[k];
     if (row.dataset.s === s && rt.childElementCount) return;
     row.dataset.s = s;
@@ -585,7 +589,7 @@ async function go(to, { instant = false, speak = true } = {}) {
   if (to === "trust") renderTrust();
   if (instant || !speak) return;
   if (to === "char") say(t("ob.say.char"));
-  if (to === "trust") say(t("ob.say.trust"));
+  if (to === "trust") say(f("ob.say.trust", { kbd: stopKbd() }));
 }
 steps.addEventListener("click", (e) => { const b = e.target.closest(".st"); if (b && b.getAttribute("aria-disabled") !== "true") { ui.sfx("tick"); go(b.dataset.step); } });
 back.addEventListener("click", () => { const i = ORDER.indexOf(S.step); if (i > 0) { ui.sfx("tick"); go(ORDER[i - 1]); } });
@@ -713,9 +717,9 @@ function preset(v) {
   connectFirst(); S.seen = new Set(ORDER);
   if (main === "char") { go("char", { instant: true }); renderChar(); renderAgents(); requestAnimationFrame(() => voiceSeg.pick(S.voice, true)); sayNow(t("ob.say.char")); startDl(); return; }
   if (main === "trust") {
-    if (P.get("os") === "mac") { S.os = "mac"; S.mac = { acc: "ok", scr: "no" }; }   // 写し用：1 つ許可済み・1 つ未許可
+    if (P.get("os") === "mac") { S.os = "mac"; S.mac = { acc: "ok", scr: "no", mic: "no" }; }   // 写し用：1 つ許可済み・1 つ未許可
     go("trust", { instant: true }); renderChar(); renderAgents(); startDl(); renderTrust();
-    sayNow(t("ob.say.trust"));
+    sayNow(f("ob.say.trust", { kbd: stopKbd() }));
   }
 }
 
@@ -747,7 +751,7 @@ async function boot() {
   const [settings, env, perms, st, route] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
-    api.invoke("settings:macPerms").catch(() => ({ acc: false, scr: false })),
+    api.invoke("settings:macPerms").catch(() => ({ acc: false, scr: false, mic: false })),
     api.invoke("onboarding:state").catch(() => ({ again: false })),
     SHOT ? null : api.invoke("agent:fireworks"),
     loadDownloads(),
@@ -759,7 +763,7 @@ async function boot() {
   applyLook(settings);
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = env.gpu ? "nvidia" : "none";
-  S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no" };
+  S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
   renderChar();
   const want = P.get("state") || (st.again ? "again" : "hello");
   if (want === "hello") { renderPhase(true); intro(); }
