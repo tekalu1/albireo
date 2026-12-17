@@ -35,11 +35,17 @@ it('メモ帳の操作はブラウザーで事前確認せず、追記指定や�
   const {guide} = selectTools(tools, 'メモ帳の内容を消さず、次の行に追記して');
   expect(guide).toContain('never browser tools');
   expect(guide).toContain('append or newline');
+  expect(guide).toContain('say nothing after a successful action');
   expect(selected('メモ帳の次の行に入力して')).not.toContain('browser_press');
   expect(selected('メモ帳のファイルメニューを読んで')).not.toContain('browser_snapshot');
   expect(selected('検索した結果をメモ帳に追記して')).toContain('browser_open');
   expect(selectTools(tools, 'メモ帳のファイルメニューを開いて読んで').guide).toContain('all returned labels in order');
   expect(selectTools(tools, 'ブラウザーの見出しをメモ帳に書いて').guide).not.toContain('never browser tools');
+});
+
+it('起動の案内は成功後に黙るよう伝える', () => {
+  const pc = [...tools, { name: 'computer_open', description: '', inputSchema: {}, run: async () => '' }];
+  expect(selectTools(pc, 'エクスプローラーを開いて').guide).toContain('say nothing after opening an app');
 });
 
 it('窓を開く依頼・複数の操作先・続きの依頼を区別する', () => {

@@ -128,7 +128,10 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
       if (line) endLine();
       closeSentence();
       for (const k of ['code', 'table', 'log']) {
-        if (skipped.has(k) && !announced.has(k)) { announced.add(k); say(phrases[k], { first: false, skip: k }); }
+        if (skipped.has(k) && !announced.has(k)) {
+          announced.add(k);
+          if (phrases[k]) say(phrases[k], { first: false, skip: k });
+        }
       }
       skipped = new Set();
       inFence = false;

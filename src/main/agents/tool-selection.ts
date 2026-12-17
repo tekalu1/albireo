@@ -46,7 +46,8 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   if (first && !attachments?.length && tools.some(t => t.name === first)) return {
     tools: tools.filter(t => t.name === first), firstTool: first, operation: true,
     guide: 'Call the tool exactly once now. For an affirmative follow-up use the app in the last offer. ' +
-      'Opening an app requires a fresh window even if one exists. For folders or display settings use the specific destination. Report only verified results.',
+      'Opening an app requires a fresh window even if one exists. For folders or display settings use the specific destination. ' +
+      'Only claim verified results; say nothing after opening an app unless the result is not visible.',
   };
   const desktop = launchTarget.test(text) || /computer_|アプリ|パソコン|\b(?:desktop|notepad|excel|word|app|pc)\b/i.test(text);
   // 閲覧だけで再読み込みボタンを押したり、追記前に余分な窓を開いたりさせない。
@@ -68,7 +69,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
       'Use the app and title to identify the window. Ask if the target is ambiguous; never guess. ' +
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +
-      'Report only confirmed results. When asked to read a menu, give all returned labels in order.' : '',
+      'Only claim confirmed results; say nothing after a successful action unless the user asked for an answer. When asked to read a menu, give all returned labels in order.' : '',
   };
   const open = content && !web && !desktop &&
     /窓(?:を|が|は)?\s*(?:出して|開いて|開けて|表示して|見せて)|\b(?:open|show|display)\b.*\bwindow\b/i.test(text) &&

@@ -3,7 +3,7 @@ import { listen } from '../../../src/main/voice/listening';
 import { pcmOf, rmsOfS16 } from '../../../src/main/voice/pcm.mjs';
 import { createReplyReader } from '../../../src/main/voice/reply-reader.mjs';
 import { downsample, floatTo16BitPcm, s16leToFloat32 } from '../../../src/renderer/voice/pcm.mjs';
-import { replies } from '../../../src/main/voice/reply';
+import { phrases, replies } from '../../../src/main/voice/reply';
 import type { Settings } from '@shared/settings';
 
 afterEach(() => { vi.useRealTimers(); });
@@ -19,6 +19,15 @@ it('英語の小数点を保ち、差分が日本語の句点まで来たらす�
   reader.push(' sentence! Last\n```\nsecret\n```');
   reader.end();
   expect(lines).toEqual(['3.14 です。', 'Next sentence!', 'Last', 'コード']);
+});
+
+it('画面に出したコード・表・ログの決まり文句は自動で足さず読み上げない', () => {
+  expect(phrases).toEqual({ code: '', table: '', log: '' });
+  const lines: string[] = [];
+  const reader = createReplyReader({ say: text => lines.push(text), phrases });
+  reader.push('見てください。\n```\nsecret\n```\n| a | b |\n');
+  reader.end();
+  expect(lines).toEqual(['見てください。']);
 });
 
 it('取り込みは 48 → 16 kHz、読み上げは 44.1 → 24 kHz にし、音量と符号を保つ', () => {
