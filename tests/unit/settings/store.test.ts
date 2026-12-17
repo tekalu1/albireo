@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
 }));
 
 const { DEFAULT_SETTINGS, loadSettings, resetSettingsCache, saveSettings } = await import('../../../src/main/store/settings');
-const { deleteSecret, getSecret, hasSecret, listSecrets, markSecretUsed, maskHint, setSecret } = await import('../../../src/main/store/secrets');
+const { deleteSecret, getSecret, hasSecret, listSecrets, markSecretUsed, setSecret } = await import('../../../src/main/store/secrets');
 const { classify, testKey } = await import('../../../src/main/settings/keytest');
 const { hasUsableAgent } = await import('../../../src/main/settings/index');
 
@@ -125,29 +125,36 @@ describe('v0.1 の保存の形を読む', () => {
 });
 
 describe('鍵の保存', () => {
-  it('ファイルに平文を書かず、画面には末尾 4 文字だけ', () => {
+  it('ファイルに平文を書かず、画面には名前だけ（末尾の字も返さない）', () => {
     const p = join(dir, 'secrets.json');
     setSecret('FIREWORKS_API_KEY', '  fw_abcdefgh1234  ', undefined, p);
     const raw = readFileSync(p, 'utf8');
     expect(raw).not.toContain('fw_abcdefgh1234');
-    expect(listSecrets(p)).toEqual([{ name: 'FIREWORKS_API_KEY', hint: '1234', updatedAt: expect.any(Number) }]);
+    expect(raw).not.toContain('1234');
+    expect(listSecrets(p)).toEqual([{ name: 'FIREWORKS_API_KEY', updatedAt: expect.any(Number) }]);
     expect(getSecret('FIREWORKS_API_KEY', p)).toBe('fw_abcdefgh1234'); // 前後の空白は落とす
     expect(hasSecret('FIREWORKS_API_KEY', p)).toBe(true);
     deleteSecret('FIREWORKS_API_KEY', p);
     expect(listSecrets(p)).toEqual([]);
   });
-  it('ログイン情報はユーザー名も持ち、パスワードの末尾（hint）は作らない・返さない', () => {
+  it('ログイン情報はユーザー名も持ち、パスワードの末尾は作らない・返さない', () => {
     const p = join(dir, 'secrets.json');
     setSecret('login:github.com', 'password-xyz9', 'me', p);
-    expect(listSecrets(p)[0]).toMatchObject({ name: 'login:github.com', user: 'me', hint: '' });
+    expect(listSecrets(p)[0]).toEqual({ name: 'login:github.com', user: 'me', updatedAt: expect.any(Number) });
     expect(readFileSync(p, 'utf8')).not.toContain('xyz9');
   });
-  it('前の版が保存したログインの hint も返さず、AI が入れたら消して「最後の入力」を残す', () => {
+  it('前の版が保存した hint（キーもログインも）は読むときに捨て、次に書くとファイルから消える', () => {
     const p = join(dir, 'secrets.json');
-    writeFileSync(p, JSON.stringify({ 'login:old.example.com': { enc: 'x', hint: 'abcd', updatedAt: 1, user: 'me' } }));
-    expect(listSecrets(p)[0].hint).toBe('');
+    writeFileSync(p, JSON.stringify({
+      'login:old.example.com': { enc: 'x', hint: 'abcd', updatedAt: 1, user: 'me' },
+      FIREWORKS_API_KEY: { enc: 'y', hint: 'wxyz', updatedAt: 2 },
+    }));
+    expect(listSecrets(p).map((x) => 'hint' in x)).toEqual([false, false]);
     markSecretUsed('login:old.example.com', p);
-    expect(readFileSync(p, 'utf8')).not.toContain('abcd');
+    const raw = readFileSync(p, 'utf8');
+    expect(raw).not.toContain('abcd');
+    expect(raw).not.toContain('wxyz');
+    expect(raw).not.toContain('hint');
     expect(listSecrets(p)[0].usedAt).toBeGreaterThan(0);
   });
   it('ログインの［編集］は、パスワードが空ならユーザー名だけ替える（鍵は空を断る）', () => {
@@ -158,11 +165,9 @@ describe('鍵の保存', () => {
     expect(getSecret('login:github.com', p)).toBe('password-xyz9');
     expect(() => setSecret('SOME_KEY', '', undefined, p)).toThrow();
   });
-  it('空の値は保存しない・短い値は末尾も出さない', () => {
+  it('空の値は保存しない', () => {
     const p = join(dir, 'secrets.json');
     expect(() => setSecret('X', '   ', undefined, p)).toThrow();
-    expect(maskHint('abc1234')).toBe('');
-    expect(maskHint('abcd1234')).toBe('1234');
   });
 });
 

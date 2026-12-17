@@ -99,9 +99,8 @@ export interface Settings {
 export type SecretName = 'FIREWORKS_API_KEY' | 'ANTHROPIC_API_KEY' | 'OPENROUTER_API_KEY' | 'OPENAI_API_KEY' | (string & {});
 
 export interface SecretMeta {
+  /** 名前だけ。値も、値の一部（末尾の字）も返さない */
   name: string;
-  /** 末尾 4 文字だけ（画面の確かめ用）。全体は返さない */
-  hint: string;
   updatedAt: number;
   /** ログイン情報のときのユーザー名（名前は `login:<サイト>`） */
   user?: string;

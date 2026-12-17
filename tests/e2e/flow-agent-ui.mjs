@@ -162,7 +162,7 @@ try {
     const list = await invoke(main, 'secrets:list');
     const login = (list ?? []).find((s) => String(s.name ?? '').includes(LOGIN.site));
     if (!login) throw new Error(`一覧に無い: ${JSON.stringify((list ?? []).map((s) => s.name))}`);
-    if (login.hint) throw new Error('hint がある');
+    if ('hint' in login) throw new Error('hint がある');
     return JSON.stringify({ name: login.name, usedAt: !!login.usedAt });
   });
 

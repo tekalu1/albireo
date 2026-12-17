@@ -8,7 +8,7 @@ vi.mock('../../../src/main/app-ipc', () => ({ setAppState: (s: any) => h.states.
 vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: (c: string, p: any) => { if (c === 'computer:ask') h.asks.push(p); } }));
 vi.mock('../../../src/main/store/secrets', () => ({
   LOGIN_PREFIX: 'login:',
-  listSecrets: () => [{ name: 'login:rooms.example.com', hint: '', updatedAt: 1, user: 'taro' }],
+  listSecrets: () => [{ name: 'login:rooms.example.com', updatedAt: 1, user: 'taro' }],
   setSecret: (...a: any[]) => h.saved.push(a),
 }));
 vi.mock('electron', () => ({ app: { getPath: () => '', getAppPath: () => '' } }));
