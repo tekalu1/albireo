@@ -41,6 +41,21 @@ export async function openSession(turn: Turn, rpc: Rpc, cwd: string, mcpServers:
   return { sessionId, state, text: turn.prompt, images: turn.images };
 }
 
+export interface AcpUpdate {
+  sessionUpdate?: string; content?: { type?: string; text?: string }; toolCallId?: string; title?: string; status?: string;
+}
+
+/** 本文の追記と、CLI の道具（tool_call）の始まり・終わり（返事の記録の toolCalls に残す） */
+export function acpUpdate(turn: Turn, update: AcpUpdate | undefined) {
+  if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text' && typeof update.content.text === 'string') {
+    turn.delta(update.content.text);
+  } else if (update?.sessionUpdate === 'tool_call' && update.toolCallId) {
+    turn.onTool?.(update.toolCallId, update.title ?? '', 'start');
+  } else if (update?.sessionUpdate === 'tool_call_update' && update.toolCallId && (update.status === 'completed' || update.status === 'failed')) {
+    turn.onTool?.(update.toolCallId, '', 'end');
+  }
+}
+
 /** session/prompt の中身。ACP には system の口が無いので、その回の指示を毎回先に置く（続ける会話でも、その回の指示に替わる） */
 export function promptBlocks(turn: Turn, server: unknown, text: string, images: string[]) {
   const tools = server ? '\nFind the Albireo tools with search and call them via tools.albireo.' : '';
@@ -69,11 +84,8 @@ export async function acpSession(turn: Turn, rpc: Rpc, cwd: string, opts: AcpOpt
           ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
           : { outcome: { outcome: 'cancelled' } } });
       } else if (method === 'session/update' || method === '_x.ai/session_notification') {
-        const update = packet.params?.update as { sessionUpdate?: string; content?: { type?: string; text?: string } };
-        if (live.on && packet.params?.sessionId === sessionId && update?.sessionUpdate === 'agent_message_chunk' &&
-            update.content?.type === 'text' && typeof update.content.text === 'string') {
-          turn.delta(update.content.text);
-        }
+        const update = packet.params?.update as AcpUpdate;
+        if (live.on && packet.params?.sessionId === sessionId) acpUpdate(turn, update);
       } else await unsupported(packet);
     };
     const opened = await openSession(turn, rpc, cwd, server ? [server.config] : [], live);

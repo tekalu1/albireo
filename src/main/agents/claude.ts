@@ -139,6 +139,8 @@ export async function runClaude(turn: Turn): Promise<void> {
       options: options(turn, abortController, turn.runTool, resume?.id, turn.ephemeral),
     });
     let streamed = false;
+    /** 道具を使った（黙る方針で、成功しても本文が無いことがある） */
+    let acted = false;
     try {
       // for await の途中 return は子プロセスの終了を最大 2 秒待つ。
       // 結果が確定したら finally で非同期の終了処理を始め、読み上げの末尾をすぐ渡す。
@@ -177,7 +179,9 @@ export async function runClaude(turn: Turn): Promise<void> {
         // Claude Code の道具（Bash など）の始まりと終わり。Albireo の道具は runTool の側で数える
         if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
           for (const block of message.message.content) {
-            if (block.type === 'tool_use' && !block.name.startsWith(`mcp__${SERVER_NAME}__`)) turn.onTool?.(block.id, block.name, 'start');
+            if (block.type !== 'tool_use') continue;
+            acted = true;
+            if (!block.name.startsWith(`mcp__${SERVER_NAME}__`)) turn.onTool?.(block.id, block.name, 'start');
           }
         }
         if (message.type === 'user' && Array.isArray(message.message.content)) {
@@ -206,7 +210,8 @@ export async function runClaude(turn: Turn): Promise<void> {
           // その答えも同じ回の中で流れるので、渡るまで読み続ける（Pleiad の heldResult と同じ考え）
           if (turn.steers?.inFlight) continue;
           if (!streamed && message.result) turn.delta(message.result);
-          if (!streamed && !message.result) throw new AgentError('net');
+          // 道具も本文も無いのは接続先の失敗。道具を使って黙って終えたのは成功（speech.ts の黙る方針）
+          if (!streamed && !message.result && !acted) throw new AgentError('net');
           // 流し込みを閉じる。これ以降に足された頼みは、作業の後で送る（late）
           turn.steers?.seal();
           return;

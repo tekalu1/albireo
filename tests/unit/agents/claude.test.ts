@@ -210,3 +210,15 @@ it('Claude Code の道具の始まりと終わりを知らせ、Albireo の道�
   await runClaude(req);
   expect(onTool.mock.calls).toEqual([['t1', 'Bash', 'start'], ['t1', '', 'end']]);
 });
+
+it('道具を使って本文なしで終えたのは成功（黙る方針）。道具も本文も無いのは接続先の失敗', async () => {
+  const quiet = turn();
+  session([
+    { type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__albireo_computer__open_application', input: {} }] } },
+    { type: 'result', subtype: 'success', result: '' },
+  ]);
+  await expect(runClaude(quiet)).resolves.toBeUndefined();
+  expect(quiet.delta).not.toHaveBeenCalled();
+  session([{ type: 'result', subtype: 'success', result: '' }]);
+  await expect(runClaude(turn())).rejects.toThrow('agent.error.net');
+});

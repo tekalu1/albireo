@@ -1,6 +1,6 @@
 import type { Rpc } from './cli';
 import { toolServer } from './mcp';
-import { openSession, promptBlocks } from './acp';
+import { acpUpdate, openSession, promptBlocks, type AcpUpdate } from './acp';
 import { AgentError, type Turn } from './turn';
 
 // ACP でセッションごとにモデルと道具を指定する。接続先は OpenCode に自分で設定したもの（opencode auth login）をそのまま使う。
@@ -24,9 +24,7 @@ export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
           ? { outcome: { outcome: 'selected', optionId: pick.optionId } }
           : { outcome: { outcome: 'cancelled' } } });
       } else if (packet.method === 'session/update') {
-        const update = packet.params?.update as { sessionUpdate: string; content?: { type: string; text: string } };
-        if (live.on && packet.params?.sessionId === sessionId && update.sessionUpdate === 'agent_message_chunk' &&
-            update.content?.type === 'text') turn.delta(update.content.text);
+        if (live.on && packet.params?.sessionId === sessionId) acpUpdate(turn, packet.params?.update as AcpUpdate);
       } else await unsupported(packet);
     };
     const opened = await openSession(turn, rpc, cwd, server ? [server.config] : [], live);

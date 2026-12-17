@@ -101,7 +101,13 @@ export async function runCli(turn: Turn) {
   };
   let answered = false;
   try {
-    const run = { ...turn, signal, delta(text: string) { if (text) { answered = true; turn.delta(text); } } };
+    // 本文か道具のどちらかがあれば答えた（黙る方針では、道具を使って本文なしで終えることがある）
+    const run = {
+      ...turn, signal,
+      delta(text: string) { if (text) { answered = true; turn.delta(text); } },
+      async runTool(name: string, input: unknown) { answered = true; return turn.runTool(name, input); },
+      onTool(id: string, name: string, phase: 'start' | 'end') { answered = true; turn.onTool?.(id, name, phase); },
+    };
     if (kind === 'codex') await codex(run, rpc, cwd);
     else if (kind === 'opencode') await openCode(run, rpc, cwd);
     else if (kind === 'antigravity') await acpSession(run, rpc, cwd, { model: turn.profile.model || undefined });
