@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // Chrome の OS の層のヘルパー操作（macOS）。
 // WindowServer（CGWindowListCopyWindowInfo）と Accessibility API（AXUIElement）で Chrome の窓・確認のダイアログ・
 // chrome://inspect/#remote-debugging のトグルを扱う。

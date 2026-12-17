@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // core へ返すエラーの code（docs/specs/desktop.mdの error.code）。
 

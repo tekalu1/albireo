@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // darwin の部品。win32.cjs の表の代わりに、service.cjs が使う backend（input・capture・apps・desktop・cursor・listDisplays）を作る。
 // 座標は CoreGraphics のグローバル座標（point）。Electron の screen（mac では DIP = point）と CGEvent と CGDisplayBounds が同じ値で話す。

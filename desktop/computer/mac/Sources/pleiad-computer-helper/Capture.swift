@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // 撮影。macOS 14 以上の SCScreenshotManager。
 // 頼み: { display: CGDirectDisplayID, rect: グローバルの point, width, height: 出力の画素, quality, gray, excludePid }
 // 答え: { jpeg: base64, width, height } か { gray: base64（1 画素 1 バイト）, width, height }

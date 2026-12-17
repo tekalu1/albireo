@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // アプリの特定と起動。ここは事実（pid・bundle id・.app のパス・名前）だけを返し、
 // AppInfo の id・Pleiad 自身の判定・名前の検索の点数は main（desktop/computer/mac-apps.cjs）が付ける。
 #if canImport(AppKit) && canImport(ScreenCaptureKit)

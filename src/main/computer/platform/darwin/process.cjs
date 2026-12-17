@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 // Electron main の側のプロセスの口。
 // main が子を起こす API はここだけ（tests/lint-child-process.mjs が数える）。
 //   forkUtility     サーバーを utilityProcess で起こす（PLEIAD_HANDOVER=off の経路）

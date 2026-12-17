@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // pleiad-computer-helper の入口。macOS では標準入力の JSON Lines を受けて答える。
 // ほかの OS でも `swift build` は通るが、起こしても unsupported を出して終わる。
 import Foundation

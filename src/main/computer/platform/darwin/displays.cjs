@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // モニターの一覧（物理画素の仮想デスクトップ座標）。index は 1 から数えてモデルに見せる番号。
 // 主モニターを 1 にし、残りは左から右・上から下。id は GDI のデバイス名（`\.\DISPLAY1`）。

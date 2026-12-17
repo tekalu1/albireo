@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // xdotool の形のキー名（`cmd+s`・`Return`・`F5`）→ macOS の仮想キーコード（Carbon の kVK_*）。
 // 1 文字のキー（`a`・`/`・`@`）はここでは決めず { char } で返し、ヘルパーが今のキー配列で引く（keys の頼み）。

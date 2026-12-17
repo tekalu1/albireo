@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // アクセシビリティ（AXUIElement）での窓の列挙・要素の一覧・直接の操作（Albireo の Desktop 向けに追加）。
 // Windows の win32-uia.ps1 と同じ面（一覧の番号 n・役割・名前・矩形・actionable・fillable・expanded・empty と、
 // 押す（AXPress）・入力して読み戻す（AXValue の設定と照合））を macOS の AX API で満たす。

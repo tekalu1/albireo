@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // モニター単位の撮影 → 縮小 → JPEG。BitBlt で写し（win32.captureRect）、Electron の nativeImage で縮めて符号化する。
 // 撮影の座標系は物理画素。縮小の倍率は docs/specs/desktop.md。

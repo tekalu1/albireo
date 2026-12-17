@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // main（desktop/computer/mac-helper.cjs）との JSON Lines の契約。
 //   頼み: {"id":1,"op":"capture","args":{...}}
 //   答え: {"id":1,"ok":true,"data":{...}} / {"id":1,"ok":false,"error":{"code":"permission","message":"...","permission":"screen"}}

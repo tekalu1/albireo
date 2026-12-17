@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // macOS のヘルパー（desktop/computer/mac/ の pleiad-computer-helper）を子プロセスとして 1 つ起こし、標準入出力の JSON Lines で話す。
 // 頼み: {"id":1,"op":"capture","args":{...}} / 答え: {"id":1,"ok":true,"data":{...}} か {"id":1,"ok":false,"error":{"code":"...","message":"..."}}

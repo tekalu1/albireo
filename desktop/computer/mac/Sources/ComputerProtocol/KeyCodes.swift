@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // macOS の仮想キーコード（Carbon の kVK_*。HIToolbox/Events.h）。
 // 名前のキーは main（desktop/computer/mac-keymap.cjs）がコードにして渡す。ここの表は、1 文字のキーを
 // 今のキー配列（UCKeyTranslate）で引けなかったときの US 配列の予備。

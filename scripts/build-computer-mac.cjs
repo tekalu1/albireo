@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0）の同名のファイル。Albireo 向けに変更を加えた（NOTICE を参照）。
 // macOS のパッケージを作る前に、同梱する Swift ヘルパー（desktop/computer/mac/）を作る。
 // 既定は両 CPU 向け（universal）。PLY_MAC_ARCH（x64・arm64）でその CPU の分だけ作る（ビルドが半分で済む）。
 // Mac でしか動かない。Windows のパッケージ（dist:win）はこのファイルを呼ばない。開発時は Mac で node で直接実行する。

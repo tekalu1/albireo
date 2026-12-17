@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // TCC の権限。画面収録は撮影の前、アクセシビリティは入力と点の下のアプリの前に確かめる。
 // 無ければ code: permission と permission: screen | accessibility を返す。システム設定を開くのは main（mac.cjs）。
 // 一度拒まれた・許可した直後の結果はこのプロセスの中では古いままのことがあるので、main は permission の後にヘルパーを起こし直す。

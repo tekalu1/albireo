@@ -1,3 +1,4 @@
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/。Albireo 向けに変更を加えた（NOTICE を参照）。
 'use strict';
 // macOS の入力。input.cjs と同じ面（perform・validate・releaseAll・pressed）を、ヘルパーの CGEvent で満たす。
 // 座標は CoreGraphics のグローバル座標（point）。待ち時間は input.cjs にそろえる。
