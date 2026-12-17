@@ -51,6 +51,15 @@ describe('設定の保存', () => {
   it('既定の名前は Albireo（「（仮）」を付けない）', () => {
     expect(DEFAULT_SETTINGS.character.name).toBe('Albireo');
   });
+  it('オンボーディングの途中のページを保存して読み直せる', () => {
+    const p = join(dir, 'settings.json');
+    expect(loadSettings(p).onboarding).toBeUndefined();
+    const onboarding = { step: 'char' as const, seen: ['agent' as const, 'char' as const], agents: ['an'], name: 'ベガ', voice: 'calm' as const, look: 'amber' as const };
+    saveSettings({ onboarding }, p);
+    resetSettingsCache();
+    expect(loadSettings(p).onboarding).toEqual(onboarding);
+    expect(loadSettings(p).onboarded).toBe(false);
+  });
 });
 
 describe('鍵の保存', () => {

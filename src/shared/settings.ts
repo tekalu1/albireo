@@ -15,6 +15,23 @@ export type Look = 'gold' | 'plat' | 'amber';
 /** キャラの声の型（3 つ。D が読み上げの声に当てる） */
 export type VoiceKind = 'soft' | 'calm' | 'crisp';
 
+/** オンボーディングの途中のページ。起動し直しても続きから進める（settings.json に残す） */
+export type OnboardingStep = 'agent' | 'char' | 'trust';
+export interface OnboardingProgress {
+  /** 止まったページ */
+  step: OnboardingStep;
+  /** 開いたことのあるページ */
+  seen: OnboardingStep[];
+  /** つながった組（fw・an・or・oa・oc） */
+  agents: string[];
+  /** Fireworks の組の状態（done = つながった、stopped = アカウント停止中） */
+  first?: 'done' | 'stopped';
+  issue?: 'billing' | 'payment' | 'plan';
+  name?: string;
+  voice?: VoiceKind;
+  look?: Look;
+}
+
 export interface Settings {
   version: 1;
   lang: Lang;
@@ -22,6 +39,8 @@ export interface Settings {
   /** 状態の変わり目の小さな音（Q-05 既定 ON） */
   sound: boolean;
   onboarded: boolean;
+  /** オンボーディングの途中の進み具合（終わっていなければ続きから） */
+  onboarding?: OnboardingProgress;
   call: {
     micOnAtStart: boolean;
     /**

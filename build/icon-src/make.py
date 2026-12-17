@@ -8,6 +8,7 @@
 実行: uv run --no-project --with resvg-py --with pillow python build/icon-src/make.py
 出力:
   build/icon.png（1024）・build/icon-512.png・build/icon.ico（16〜48 は小さい用、64〜256 は C）・build/icon.icns
+  build/installerSidebar.bmp（164×314）・build/installerHeader.bmp（150×57）（NSIS のインストーラーの絵）
   resources/tray/tray.ico・tray.png・tray@2x.png（Windows）・trayTemplate.png・trayTemplate@2x.png（Mac）
   docs/shots/icon/compare.png・chosen-small.png
 """
@@ -178,6 +179,23 @@ def white_template(im):
 
 LARGE = icon_large()
 
+# ---- インストーラーの絵（NSIS の MUI。24 ビット BMP の決まり） ----------------------------
+def dark_panel(w, h, icon_px, xy):
+    """アイコンと同じ暗い地（上 #16171C → 下 #0A0B0E、金の淡い光）に C のキャラ（開いた目）を置く。"""
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    top, bot, gold = (0x16, 0x17, 0x1C), (0x0A, 0x0B, 0x0E), (0xF2, 0xB4, 0x5C)
+    cx, cy, rad = w / 2, h * 0.46, max(w, h) * 0.55
+    for y in range(h):
+        t = y / max(h - 1, 1)
+        base = [top[i] + (bot[i] - top[i]) * t for i in range(3)]
+        for x in range(w):
+            k = max(0.0, 1 - math.hypot(x - cx, y - cy) / rad) ** 2 * 0.16
+            px[x, y] = tuple(round(base[i] + (gold[i] - base[i]) * k) for i in range(3))
+    icon = render(LARGE, icon_px)
+    im.paste(icon, xy, icon)
+    return im
+
 
 def main():
     TRAY.mkdir(parents=True, exist_ok=True)
@@ -205,6 +223,11 @@ def main():
     b = render(LARGE, 824)
     mac.paste(b, (100, 100), b)
     mac.save(ROOT / "build" / "icon.icns", format="ICNS")
+
+    # インストーラーの絵（左の縦長 164×314・右上の横長 150×57）
+    side, head = 116, 41
+    dark_panel(164, 314, side, ((164 - side) // 2, (314 - side) // 2)).save(ROOT / "build" / "installerSidebar.bmp", format="BMP")
+    dark_panel(150, 57, head, (150 - head - 8, (57 - head) // 2)).save(ROOT / "build" / "installerHeader.bmp", format="BMP")
 
     # トレイ
     tw = small(CHOSEN, False)
