@@ -12,9 +12,13 @@ import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const findClaude = vi.hoisted(() => vi.fn<() => string | undefined>());
-vi.mock('../../../src/main/agents/claude-path', async importOriginal => ({
-  ...await importOriginal<typeof import('../../../src/main/agents/claude-path')>(), findClaude,
-}));
+// CLI が入っているかは試す PC で変わるので、既定は本物の判定のまま、試験ごとに差し替えられるようにする
+const findCli = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/main/agents/claude-path', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../src/main/agents/claude-path')>();
+  findCli.mockImplementation(actual.findCli);
+  return { ...actual, findClaude, findCli };
+});
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
 vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
@@ -392,6 +396,7 @@ it('Codex の鍵がない場合は既存のログインを使わず、次の候�
   handlers.get('agent:save')!([{ ...auto, kind: 'codex' }, next]);
   const mock = vi.fn().mockResolvedValueOnce(stream({ content: '予備' }));
   vi.stubGlobal('fetch', mock);
+  findCli.mockReturnValueOnce('codex');
   expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: false, error: 'key' });
   sendTurn({ text: '確認', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '予備' }));
