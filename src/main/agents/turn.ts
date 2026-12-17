@@ -17,8 +17,13 @@ export interface Turn {
   runTool(name: string, input: unknown): Promise<Part[]>;
 }
 
+/** 履歴の返事に、その回に使った道具を添える（道具を呼ばずに「やりました」と返す形を履歴から写させない） */
+export function withContext(text: string, context?: string) {
+  return context ? (text ? text + '\n\n' + context : context) : text;
+}
+
 export function conversation({ history }: Turn): string {
-  const previous = history.slice(0, -1).map(({ role, text }) => ({ role, text }));
+  const previous = history.slice(0, -1).map(({ role, text, context }) => ({ role, text: withContext(text, context) }));
   const last = history.at(-1)!.text;
   return previous.length ? `Conversation history:\n${JSON.stringify(previous)}\nLatest user message:\n${last}` : last;
 }

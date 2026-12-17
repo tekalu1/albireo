@@ -140,11 +140,21 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   signal.addEventListener('abort', () => finish({ type: 'end', turnId, text: reply }), { once: true });
   setAppState({ state: 'thinking', where: null });
 
+  // この回に呼んだ道具。履歴の返事に添え、次の回のモデルが「道具を呼ばずにやったと言う」形を写さないようにする
+  const used: string[] = [];
+  function toolTrace() {
+    if (!used.length) return '[No tools were used in this turn.]';
+    const counts = new Map<string, number>();
+    for (const name of used) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return '[Tools used in this turn: ' + [...counts].map(([name, n]) => n > 1 ? `${name} ×${n}` : name).join(', ') + ']';
+  }
+
   function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {
       signal.throwIfAborted();
       const tool = allowed.find(item => item.name === name);
       committed = true;
+      used.push(name);
       start();
       signal.throwIfAborted();
       if (!tool) {
@@ -241,7 +251,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     }
     if (failure) throw failure;
     working.throwIfAborted();
-    appendMessage('assistant', reply);
+    appendMessage('assistant', reply, undefined, false, toolTrace());
     finish({ type: 'end', turnId, text: reply });
     scheduleClaude();
   } catch (error) {

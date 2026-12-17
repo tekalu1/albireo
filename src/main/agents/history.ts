@@ -25,8 +25,9 @@ export function readHistory(): ChatMessage[] {
   return history;
 }
 
-export function appendMessage(role: 'user' | 'assistant', text: string, via?: ChatMessage['via'], replaceLast = false): void {
-  const message: ChatMessage = { id: randomUUID(), role, text, via, at: Date.now() };
+export function appendMessage(role: 'user' | 'assistant', text: string, via?: ChatMessage['via'], replaceLast = false,
+  context?: string): void {
+  const message: ChatMessage = { id: randomUUID(), role, text, via, at: Date.now(), ...(context ? { context } : {}) };
   try {
     const messages = readHistory();
     const last = role === 'user' && replaceLast ? messages.findLastIndex(m => m.role === 'user') : -1;
