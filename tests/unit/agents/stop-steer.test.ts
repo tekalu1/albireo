@@ -99,6 +99,52 @@ it('作業中に送った頼みは止めずに足し、道具の結果の後の�
   expect(history().slice(-3).map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
 });
 
+it('前の言い方が渡った後の声の言い足しは、渡ったときに記録のその行を置き換え、1 つの頼みとして残す（B）', async () => {
+  const first = slowTool('test_first');
+  const second = slowTool('test_second');
+  const mock = vi.fn()
+    .mockResolvedValueOnce(stream(call('test_first')))
+    .mockResolvedValueOnce(stream(call('test_second')))
+    .mockResolvedValueOnce(stream({ content: '閉じました' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: 'ペイントで絵を描いて', via: 'text' });
+  await first.started;
+  const one = sendTurn({ text: '一旦やっぱ読み上げようか。', via: 'voice' });
+  first.release();
+  await second.started;
+  // 前の言い方はもう渡った。言い足しは新しい頼みとして足し、まだ渡らないうちの言い足しはその本文を替える
+  expect(history().at(-1)!.text).toBe('一旦やっぱ読み上げようか。');
+  const two = sendTurn({ text: '一旦やっぱ読み上げようか。…やめよう。', via: 'voice', replaceLast: true });
+  const three = sendTurn({ text: '一旦やっぱ読み上げようか。…やめよう。あのペイント閉じて。', via: 'voice', replaceLast: true });
+  expect(two.turnId).toBe(turnId);
+  expect(three.steer).toBe(two.steer);
+  second.release();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '閉じました' }));
+  expect(body(mock, 2).messages.at(-1)).toEqual({ role: 'user', content: '一旦やっぱ読み上げようか。…やめよう。あのペイント閉じて。' });
+  // 記録には 1 つの頼みとして残る（前の言い方の行を、最後の言い足しで置き換える）
+  expect(history().slice(-3).map(m => m.text)).toEqual(['ペイントで絵を描いて', '一旦やっぱ読み上げようか。…やめよう。あのペイント閉じて。', '閉じました']);
+  expect(steerEvents().filter(e => e.id === one.steer).map(e => e.state)).toEqual(['pending', 'delivered']);
+});
+
+it('前の言い方が流し込み済みで言い足しと同じ区切りで渡っても、記録には言い足しの 1 行だけを残す（B）', async () => {
+  const tool = slowTool();
+  const mock = vi.fn()
+    .mockResolvedValueOnce(stream(call('test_slow')))
+    .mockResolvedValueOnce(stream({ content: '済み' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: '描いて', via: 'text' });
+  await tool.started;
+  const one = sendTurn({ text: '閉じ', via: 'voice' });
+  // Pleiad Agent に流し込んだ（まだ折り込まれていない）。本文は替えられないので、言い足しを別に足す
+  await new Promise(resolve => setTimeout(resolve, 0));
+  const two = sendTurn({ text: '閉じて', via: 'voice', replaceLast: true });
+  expect(two.steer).toBeTruthy();
+  expect(two.steer).not.toBe(one.steer);
+  tool.release();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '済み' }));
+  expect(history().slice(-3).map(m => m.text)).toEqual(['描いて', '閉じて', '済み']);
+});
+
 it('裏のシェルのジョブの終わりの知らせは、走っている回へ途中送信で渡し（画面には出さない）、空いていれば新しい回で渡す', async () => {
   const tool = slowTool();
   const mock = vi.fn()

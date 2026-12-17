@@ -10,7 +10,7 @@ import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { findClaude } from './claude-path';
-import { AgentError, checkProviderError, modelId, type Turn } from './turn';
+import { AgentError, checkProviderError, ephemeralOf, modelId, promptOf, type Turn } from './turn';
 import { workDir } from './native';
 import { computerShellEnv, SERVER_NAME } from '../computer';
 
@@ -125,6 +125,14 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   };
 }
 
+/** 道具の結果の文（文字の部分だけ。画像などは落とす） */
+function resultText(content: unknown): string | undefined {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return undefined;
+  const texts = content.flatMap(part => part && typeof part === 'object' && part.type === 'text' && typeof part.text === 'string' ? [part.text] : []);
+  return texts.length ? texts.join('\n') : undefined;
+}
+
 export async function runClaude(turn: Turn): Promise<void> {
   turn.signal.throwIfAborted();
   const abortController = new AbortController();
@@ -135,8 +143,8 @@ export async function runClaude(turn: Turn): Promise<void> {
     // 続ける会話の記録が無ければ、新しく始めて引き継ぐ（Pleiad の transcriptFileMissing → 記録から作り直す）
     const resume = turn.resume && transcriptExists(turn.resume.id) ? turn.resume : undefined;
     const session = query({
-      prompt: prompt(turn, resume ? resume.prompt : turn.prompt, resume ? resume.images : turn.images),
-      options: options(turn, abortController, turn.runTool, resume?.id, turn.ephemeral),
+      prompt: prompt(turn, resume ? resume.prompt : promptOf(turn), resume ? resume.images : turn.images),
+      options: options(turn, abortController, turn.runTool, resume?.id, ephemeralOf(turn)),
     });
     let streamed = false;
     /** 道具を使った（黙る方針で、成功しても本文が無いことがある） */
@@ -176,17 +184,22 @@ export async function runClaude(turn: Turn): Promise<void> {
           if (message.error === 'model_not_found' || message.error === 'invalid_request') throw new AgentError('model');
           throw new AgentError('net');
         }
+        // 会話の今の大きさ（Pleiad の claude.mjs と同じく、入力・キャッシュの読み・書きの和）。子のエージェントの分は数えない
+        if (message.type === 'assistant' && !message.parent_tool_use_id && message.message?.usage) {
+          const usage = message.message.usage;
+          turn.onContext?.((usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0));
+        }
         // Claude Code の道具（Bash など）の始まりと終わり。Albireo の道具は runTool の側で数える
         if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
           for (const block of message.message.content) {
             if (block.type !== 'tool_use') continue;
             acted = true;
-            if (!block.name.startsWith(`mcp__${SERVER_NAME}__`)) turn.onTool?.(block.id, block.name, 'start');
+            if (!block.name.startsWith(`mcp__${SERVER_NAME}__`)) turn.onTool?.(block.id, block.name, 'start', block.input);
           }
         }
         if (message.type === 'user' && Array.isArray(message.message.content)) {
           for (const block of message.message.content) {
-            if (typeof block === 'object' && block.type === 'tool_result') turn.onTool?.(block.tool_use_id, '', 'end');
+            if (typeof block === 'object' && block.type === 'tool_result') turn.onTool?.(block.tool_use_id, '', 'end', resultText(block.content));
           }
         }
         // 途中送信の折り込みの echo（Pleiad の takeDelivered）。最初の頼みの echo は覚えていないので素通りする
@@ -197,10 +210,10 @@ export async function runClaude(turn: Turn): Promise<void> {
         if (message.type === 'system' && message.subtype === 'init') {
           // 続けたのに別の会話になったら、そのまま進めない（Pleiad の resumeMismatch）。次の回は新しく始めて引き継ぐ
           if (resume && message.session_id !== resume.id) {
-            turn.onSession(null);
+            turn.onSession?.(null);
             throw new AgentError('net');
           }
-          turn.onSession(message.session_id);
+          turn.onSession?.(message.session_id);
           turn.steers?.started();
         }
         if (message.type === 'result') {
@@ -210,8 +223,8 @@ export async function runClaude(turn: Turn): Promise<void> {
           // その答えも同じ回の中で流れるので、渡るまで読み続ける（Pleiad の heldResult と同じ考え）
           if (turn.steers?.inFlight) continue;
           if (!streamed && message.result) turn.delta(message.result);
-          // 道具も本文も無いのは接続先の失敗。道具を使って黙って終えたのは成功（speech.ts の黙る方針）
-          if (!streamed && !message.result && !acted) throw new AgentError('net');
+          // 道具も本文も無いのは接続先の失敗。道具を使って黙って終えたのは成功（speech.ts の黙る方針）。圧縮の回は本文が無い
+          if (!streamed && !message.result && !acted && !turn.compact) throw new AgentError('net');
           // 流し込みを閉じる。これ以降に足された頼みは、作業の後で送る（late）
           turn.steers?.seal();
           return;

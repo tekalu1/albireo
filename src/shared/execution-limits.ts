@@ -101,26 +101,28 @@ export const IMAGE_TOTAL_BYTES = limit('IMAGE_TOTAL_BYTES', 4 * 1024 * 1024, {
   shown: false, lastResort: false,
 });
 
-// 引き継ぎ（AI の会話を続けられないとき、新しい会話にそれまでの記録を渡す。src/main/agents/native.ts）の大きさ。
-// 4 つとも Pleiad の core/conversations.mjs の引き継ぎ（名前は付いていない）に合わせた。記録の全体は thread.jsonl にあり、AI はそれを読める
+// ---- トークン（自動圧縮） --------------------------------------------------------------------
 
-/** 記録の JSON をそのまま渡す長さ（字）。超えたら、人の発言の抜き出しと直近のやりとりに畳む */
-export const HANDOFF_FULL_CHARS = limit('HANDOFF_FULL_CHARS', 60_000, {
-  protects: '長い会話を引き継ぐとき、記録の全文を毎回の最初の発言に入れて要求が膨らまないこと',
+/**
+ * 会話を離れた後の自動の圧縮の対象にする最小の大きさ（トークン）。Pleiad の core/execution-limits.mjs の COMPACTION_MIN_TOKENS（150_000）と同じ。
+ * 大きさは接続先が返した、直前の要求の文脈のトークン数（src/main/agents/compaction.ts）
+ */
+export const COMPACTION_MIN_TOKENS = limit('COMPACTION_MIN_TOKENS', 150_000, {
+  protects: '小さい会話を圧縮して、要約の分だけ損をしないこと（離れた後の自動の圧縮は、これを超えた会話だけ）',
   shown: false, lastResort: false,
 });
-/** 畳んだときに並べる人の発言の合計（字） */
-export const HANDOFF_INSTRUCTIONS_CHARS = limit('HANDOFF_INSTRUCTIONS_CHARS', 20_000, {
-  protects: '畳んだ引き継ぎでも、人の発言の抜き出しだけで要求が膨らまないこと',
+
+/**
+ * 会話を離れてから自動の圧縮を走らせるまでの待ち（Claude Code の会話）。Pleiad の core/backends/agents.mjs の idleCompaction（claude 50 分）と同じ。
+ * 人が続けて話している間は圧縮しない（新しい回が始まれば予約を取り消す）
+ */
+export const IDLE_COMPACTION_CLAUDE_MS = limit('IDLE_COMPACTION_CLAUDE_MS', 50 * 60_000, {
+  protects: '話している最中の会話を圧縮して、直近の細かい作業の記録を要約に替えてしまわないこと',
   shown: false, lastResort: false,
 });
-/** 畳んだときに並べる直近のやりとりの件数 */
-export const HANDOFF_RECENT_MESSAGES = limit('HANDOFF_RECENT_MESSAGES', 12, {
-  protects: '畳んだ引き継ぎで、直近のやりとりを並べ過ぎないこと',
-  shown: false, lastResort: false,
-});
-/** 畳んだときの直近のやりとり 1 件の長さ（字） */
-export const HANDOFF_MESSAGE_CHARS = limit('HANDOFF_MESSAGE_CHARS', 2_500, {
-  protects: '畳んだ引き継ぎで、長い返事 1 件が要求を膨らませないこと',
+
+/** 同じ待ち（Pleiad Agent の会話）。Pleiad の idleCompaction（pleiad-agent 25 分）と同じ */
+export const IDLE_COMPACTION_AGENT_MS = limit('IDLE_COMPACTION_AGENT_MS', 25 * 60_000, {
+  protects: '話している最中の会話を圧縮して、直近の細かい作業の記録を要約に替えてしまわないこと',
   shown: false, lastResort: false,
 });

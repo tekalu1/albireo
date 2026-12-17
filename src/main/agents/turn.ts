@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { DEFAULT_AGENT, connectionIssue, modelRefused, type AgentProfile, type FireworksIssue } from '@shared/agent';
+import { DEFAULT_AGENT, connectionIssue, modelRefused, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import type { Steers } from './steer';
 
@@ -11,19 +11,29 @@ export interface Turn {
   key: string;
   system: string;
   /** 新しく始めるときに送る文（前の記録があれば引き継ぎの文。native.ts）と画像 */
-  prompt: string;
+  prompt?: string;
   images: string[];
+  /**
+   * 接続の試験（test-connection.ts）の形。prompt の代わりに、この最後の発言を送り、会話を残さない
+   * （Claude Code の persistSession: false、Codex の ephemeral）
+   */
+  history?: ChatMessage[];
   /**
    * 続ける AI の会話（Pleiad の nativeId。native.ts）。prompt はその会話がまだ知らない発言、images はその添付。
    * 続けられない（記録が無い・断られた）ときは、新しく始めて上の prompt と images を送る
    */
   resume?: { id: string; prompt: string; images: string[] };
-  /** 会話を残さない（接続の試験。Claude Code の persistSession: false、Codex の ephemeral） */
-  ephemeral?: boolean;
   /** AI の会話の id が決まった（新しく始めた・続けた）。null はその会話を使えなくなった（次の回は引き継ぐ） */
-  onSession(id: string | null): void;
-  /** AI の側の道具（Claude Code の Bash など。Albireo の道具は runTool で数える）の始まりと終わり。id は AI の側の呼び出しの id */
-  onTool?(id: string, name: string, phase: 'start' | 'end'): void;
+  onSession?(id: string | null): void;
+  /**
+   * AI の側の道具（Claude Code の Bash など。Albireo の道具は runTool で数える）の始まりと終わり。id は AI の側の呼び出しの id。
+   * detail は、始まりなら道具の入力、終わりなら結果の文（取れる経路だけ。引き継ぎの記録に使う）
+   */
+  onTool?(id: string, name: string, phase: 'start' | 'end', detail?: unknown): void;
+  /** AI の会話の今の大きさ（接続先が返した、直前の要求の入力のトークン数）。離れた後の圧縮を決める（compaction.ts） */
+  onContext?(tokens: number): void;
+  /** 圧縮の回（compaction.ts）。本文も道具も無く終わっても誤りにしない */
+  compact?: boolean;
   tools: ToolDef[];
   signal: AbortSignal;
   /** 作業中に足した頼み（次の区切りで渡す。steer.ts）。受けられない実行（CLI）は使わず、作業の後で送られる */
@@ -33,6 +43,11 @@ export interface Turn {
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;
 }
+
+/** 新しく始めるときに送る文 */
+export const promptOf = (turn: Turn): string => turn.prompt ?? turn.history?.at(-1)?.text ?? '';
+/** 会話を残さない回（接続の試験） */
+export const ephemeralOf = (turn: Turn): boolean => turn.prompt === undefined && turn.history !== undefined;
 
 export function modelId(model: string): string {
   // 初期版の保存値。Ultra-fast は Fireworks の /models 一覧では router。

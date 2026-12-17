@@ -1,5 +1,5 @@
 import type { Rpc } from './cli';
-import { AgentError, cliError, type Turn } from './turn';
+import { AgentError, cliError, ephemeralOf, promptOf, type Turn } from './turn';
 
 /** app-server の initialize（Pleiad の core/backends/codex-rpc.mjs と同じ 2 手。initialize の後に initialized を送る） */
 export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true } };
@@ -36,14 +36,14 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   }
   if (!resume) {
     const { thread } = await rpc.request('thread/start', {
-      ...common, ...(turn.ephemeral ? { ephemeral: true } : {}),
+      ...common, ...(ephemeralOf(turn) ? { ephemeral: true } : {}),
       dynamicTools: turn.tools.map(({ name, description, inputSchema }) =>
         ({ type: 'function', name, description, inputSchema, deferLoading: false })),
     });
     threadId = (thread as { id?: string })?.id;
   }
   if (!threadId) throw new AgentError('net');
-  turn.onSession(threadId);
+  turn.onSession?.(threadId);
   let completed = false;
   const streamed = new Set<unknown>();
   const unsupported = rpc.onEvent;
@@ -72,7 +72,7 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
     else await unsupported(packet);
   };
   await rpc.request('turn/start', {
-    threadId, input: [...(turn.note ? [{ type: 'text', text: turn.note }] : []), { type: 'text', text: resume ? resume.prompt : turn.prompt },
+    threadId, input: [...(turn.note ? [{ type: 'text', text: turn.note }] : []), { type: 'text', text: resume ? resume.prompt : promptOf(turn) },
       ...(resume ? resume.images : turn.images).map(url => ({ type: 'image', url }))],
   });
   while (!completed) await rpc.onEvent(await rpc.receive());

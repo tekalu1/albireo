@@ -36,11 +36,11 @@ describe('実行の上限の台帳', () => {
     expect(ledger.UPDATE_CHECK_INTERVAL_MS).toBe(30 * 60_000);
     // Pleiad Agent の src/execution-limits.mjs
     expect(ledger.IMAGE_TOTAL_BYTES).toBe(4 * 1024 * 1024);
-    // Pleiad の core/conversations.mjs の引き継ぎ
-    expect(ledger.HANDOFF_FULL_CHARS).toBe(60_000);
-    expect(ledger.HANDOFF_INSTRUCTIONS_CHARS).toBe(20_000);
-    expect(ledger.HANDOFF_RECENT_MESSAGES).toBe(12);
-    expect(ledger.HANDOFF_MESSAGE_CHARS).toBe(2_500);
+    // Pleiad の core/execution-limits.mjs（離れた後の自動の圧縮）
+    expect(ledger.COMPACTION_MIN_TOKENS).toBe(150_000);
+    // Pleiad の core/backends/agents.mjs の idleCompaction（claude 50 分・pleiad-agent 25 分）
+    expect(ledger.IDLE_COMPACTION_CLAUDE_MS).toBe(50 * 60_000);
+    expect(ledger.IDLE_COMPACTION_AGENT_MS).toBe(25 * 60_000);
   });
 
   it('使う側が台帳の名前を自分で定義していない（import して使う）', () => {
@@ -49,10 +49,9 @@ describe('実行の上限の台帳', () => {
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
       IMAGE_TOTAL_BYTES: 'src/main/agents/pleiad.ts',
-      HANDOFF_FULL_CHARS: 'src/main/agents/native.ts',
-      HANDOFF_INSTRUCTIONS_CHARS: 'src/main/agents/native.ts',
-      HANDOFF_RECENT_MESSAGES: 'src/main/agents/native.ts',
-      HANDOFF_MESSAGE_CHARS: 'src/main/agents/native.ts',
+      COMPACTION_MIN_TOKENS: 'src/main/agents/compaction.ts',
+      IDLE_COMPACTION_CLAUDE_MS: 'src/main/agents/compaction.ts',
+      IDLE_COMPACTION_AGENT_MS: 'src/main/agents/compaction.ts',
       STARTUP_CHECK_MS: 'src/main/update/index.ts',
       UPDATE_CHECK_INTERVAL_MS: 'src/main/update/index.ts',
     };

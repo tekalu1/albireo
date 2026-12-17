@@ -356,6 +356,30 @@
    "statusStopped": "stopped",
    "statusStoppedByHuman": "stopped by a person",
    "statusTimedOut": "stopped because the safety limit (24 hours) passed"
+  },
+  "handoff": {
+   "prompt": "Continue the existing conversation in the same workspace. The following is the record of earlier work, not new tool calls. It may include operations that are already complete. Full conversation: {{ref}}\nHISTORY\n{{context}}\nEND HISTORY\nCurrent user message:\n{{prompt}}",
+   "partialNote": "This preview is only part of the conversation. The full conversation file contains earlier instructions, tool results and attachments.",
+   "rebuild": {
+    "note": "The following is a handoff rebuilt from Pleiad's records (extracted records, not a summary). Full conversation: {{ref}}",
+    "userTitle": "## Your messages ({{count}}, full text)",
+    "userMiddle": "(the {{count}} messages in between, one line each)",
+    "botPostsTitle": "## Thread posts ({{count}}, full text)",
+    "botAnswersTitle": "## Your earlier replies ({{count}}, full text)",
+    "indexTitle": "## Index (things this conversation touched; counts and leading entries, not summaries of contents)",
+    "indexFiles": "- {{count}} files: {{list}}",
+    "indexCommands": "- {{count}} commands: {{list}}",
+    "indexUrls": "- {{count}} URLs",
+    "indexReports": "- {{count}} delegation results: {{list}}",
+    "indexPresents": "- {{count}} deliverables: {{list}}",
+    "itemJoin": ", ",
+    "more": " (+{{count}} more)",
+    "recentTitle": "## Recent exchanges (from the end)",
+    "recentUser": "[user] {{text}}",
+    "recentAssistant": "[you] {{text}}",
+    "recentPost": "[{{from}}] {{text}}",
+    "recentPostHistory": "(earlier post)"
+   }
   }
  },
  "desktop": {

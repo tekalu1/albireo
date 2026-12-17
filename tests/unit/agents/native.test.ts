@@ -4,12 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '@shared/agent';
-import { HANDOFF_FULL_CHARS, HANDOFF_RECENT_MESSAGES } from '@shared/execution-limits';
 
 const dir = vi.hoisted(() => ({ path: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => dir.path } }));
 dir.path = mkdtempSync(join(tmpdir(), 'albireo-native-'));
-const { agentSessionFile, handoff, plan, readAgentSession, saveNative, writeAgentSession } = await import('../../../src/main/agents/native');
+const { agentSessionFile, handoff, plan, readAgentSession, readNative, rewindNative, saveNative, toolInput, toolResult, writeAgentSession } = await import('../../../src/main/agents/native');
 
 afterAll(() => rmSync(dir.path, { recursive: true }));
 beforeEach(() => saveNative(null));
@@ -40,21 +39,43 @@ it('別の接続先・別の AI が答えた後・記録に無い会話は続け
   expect(plan('a', record, 1, 'ja').resume).toBeUndefined();
 });
 
-it('前の発言が無ければ頼みだけを送り、あれば Pleiad の引き継ぎの文で記録を渡す（長ければ畳む）', () => {
+it('前の発言が無ければ頼みだけを送り、あれば記録から組み立て直した引き継ぎの文を渡す（道具の呼び出しと結果も載せる）', () => {
   expect(plan('a', [say('user', 'こんにちは')], 1, 'en').prompt).toBe('こんにちは');
   const short = handoff([say('user', '前の頼み'), say('assistant', '前の返事')], '今の頼み', 'en');
   expect(short).toMatch(/^Continue the existing conversation in the same workspace\./);
   expect(short).toContain('Full conversation: ' + join(dir.path, 'thread.jsonl'));
-  expect(short).toContain('"text":"前の返事"');
+  expect(short).toContain('前の返事');
   expect(short.endsWith('Current user message:\n今の頼み')).toBe(true);
-  const long = [...Array(40)].map((_, i) => say(i % 2 ? 'assistant' : 'user', String(i).repeat(HANDOFF_FULL_CHARS / 20)));
-  const folded = handoff(long, '続き', 'ja');
-  const context = JSON.parse(folded.split('\nHISTORY\n')[1].split('\nEND HISTORY\n')[0]);
-  expect(context.partial).toBe(true);
-  expect(context.recent).toHaveLength(HANDOFF_RECENT_MESSAGES);
-  expect(context.note).toContain('会話の一部');
+  const tools = handoff([
+    say('user', 'メモを書いて'),
+    say('assistant', '書いたよ', { toolCalls: [{ name: 'Bash', at: 1, input: toolInput({ command: 'echo hi > C:\\work\\memo.txt', big: { a: 1 } }), result: toolResult('ok') }] }),
+  ], '続き', 'ja');
+  expect(tools).toContain('## ユーザーの発言');
+  expect(tools).toContain('echo hi');
+  expect(tools).toContain('→ ok');
   // $& などの置き換えの文字を、本文のまま渡す
   expect(handoff([say('user', '$&')], '$1', 'ja').endsWith('$1')).toBe(true);
+});
+
+it('道具の入力は文字・数・真偽の値だけを短くして残し、結果は引き継ぎに載る長さまでにする', () => {
+  expect(toolInput({ path: 'a', n: 1, ok: true, deep: { x: 1 }, list: [1] })).toEqual({ path: 'a', n: 1, ok: true });
+  expect(toolInput({ deep: {} })).toBeUndefined();
+  expect(toolInput('text')).toBeUndefined();
+  expect((toolInput({ command: 'x'.repeat(1000) })!.command as string).length).toBe(400);
+  expect(toolResult('y'.repeat(5000)).text.length).toBe(800);
+});
+
+it('言い直しで記録の後ろを書き換える前に、結んだ会話が知っている所をその手前に戻して続ける', () => {
+  const record = [say('user', '一'), say('assistant', '二'), say('user', '三'), say('assistant', '四')];
+  saveNative({ agent: 'a', id: 'native', through: record[3].id, tokens: 5 });
+  rewindNative(record, 2);
+  expect(readNative()).toEqual({ agent: 'a', id: 'native', through: record[1].id, tokens: 5 });
+  // 知っている所が書き換える行より前なら、そのまま
+  rewindNative(record, 3);
+  expect(readNative()?.through).toBe(record[1].id);
+  // 手前に何も無ければ離す
+  rewindNative(record, 0);
+  expect(readNative()).toBeNull();
 });
 
 it('結ぶ会話を替えると、前の Pleiad Agent の会話の中身を消す', () => {

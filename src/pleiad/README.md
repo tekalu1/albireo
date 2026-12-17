@@ -6,8 +6,9 @@
 | --- | --- | --- |
 | コンテンツの窓（プレビュー） | `fa5c77882` | `src/main/content/pleiad-host.ts`・`src/renderer/pleiad-adapter/` |
 | PC 操作（computer use）とブラウザー（agent-browser） | `8310b60` | `src/main/computer/pleiad-host.ts`（下の「PC 操作とブラウザーの写し」） |
+| AI の会話の引き継ぎと、離れた後の圧縮の予約 | `473b14700` | `src/main/agents/native.ts`・`src/main/agents/compaction.ts`（下の「会話の引き継ぎと圧縮の写し」） |
 
-LICENSE（Apache-2.0 の全文）と NOTICE は 2 組で共有する。
+LICENSE（Apache-2.0 の全文）と NOTICE は各組で共有する。
 
 ## コンテンツの窓（プレビュー）の写し
 
@@ -96,3 +97,17 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
 - `tests/lib`: computer-harness.mjs・fake-openrouter.mjs
 - `tests/unit`: computer-bridge.mjs・computer-driver.mjs・computer-lock.mjs・computer-policy.mjs・computer-wait-until.mjs
 - `web`: computer-prefs.mjs・mode-defaults.mjs
+
+## 会話の引き継ぎと圧縮の写し
+
+Pleiad の main（`473b14700`）から、AI の会話を回をまたいで続けるための部品を、同じ相対パスのまま写したもの。各ファイルの 1 行目に元のパスと commit を書いている。中身は変えない。
+
+- `core/context-rebuild.mjs`: 会話の区切り（エージェントを替えた・結んだ会話が使えない）で、記録から引き継ぎの中身を組み立て直す（要約を AI に頼まない）。`src/main/agents/native.ts` の `handoff` が使う。
+  - Albireo の記録（`thread.jsonl`）の発言は `role`・`text`・`toolCalls`（`name`・`input`・`result.text`）を持ち、Pleiad の発言と同じ形で渡せる。`input` と `result` は、索引と直近のやりとりに使う長さまでを残す（`native.ts` の `toolInput`・`toolResult`）。
+  - Albireo の会話は bot ではないので、`bot` は使わない。`presents`・`taskNotices` も渡さない。
+- `core/bots/silence.mjs`: `context-rebuild.mjs` が import する（bot の会話の黙る印だけ。Albireo では使われない）。
+- `core/compaction-scheduler.mjs`: 会話を離れた後の自動の圧縮の予約（取り消しの版・遅れすぎた予約を走らせない `COMPACTION_GRACE_MS`）。`src/main/agents/compaction.ts` が使う。予約はメモリだけに置き、保存して戻す所（Pleiad の `core/server.mjs`）は写していない。
+- `locales/*.json` の `agent.handoff`: Pleiad の `web/locales/*/agent.json` の `handoff`（`prompt`・`partialNote`・`rebuild.*`）をそのまま足した。
+
+圧縮の数（`COMPACTION_MIN_TOKENS` 15 万）は Pleiad の `core/execution-limits.mjs` と同じ名前と値で、待ち（Claude Code 50 分・Pleiad Agent 25 分）は Pleiad の `core/backends/agents.mjs` の `idleCompaction` と同じ値で、Albireo の台帳（`src/shared/execution-limits.ts`）に置いた。
+Pleiad は Pleiad Agent の会話の離れた後の圧縮を既定で切っているが、Albireo は Pleiad Agent の会話を回をまたいで続けるので入れている。

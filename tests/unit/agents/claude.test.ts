@@ -196,19 +196,32 @@ it('続ける会話の記録が無ければ、新しく始めて引き継ぎの�
   expect(req.onSession).toHaveBeenCalledWith('fresh');
 });
 
-it('Claude Code の道具の始まりと終わりを知らせ、Albireo の道具は数えない（runTool の側で数える）', async () => {
+it('Claude Code の道具の始まり（入力）と終わり（結果の文）を知らせ、Albireo の道具は数えない（runTool の側で数える）', async () => {
   const onTool = vi.fn();
-  const req = { ...turn(), onTool };
+  const onContext = vi.fn();
+  const req = { ...turn(), onTool, onContext };
   session([
-    { type: 'assistant', message: { content: [
-      { type: 'tool_use', id: 't1', name: 'Bash', input: {} },
+    { type: 'assistant', parent_tool_use_id: null, message: { usage: { input_tokens: 10, cache_read_input_tokens: 150_000, cache_creation_input_tokens: 5 }, content: [
+      { type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'dir' } },
       { type: 'tool_use', id: 't2', name: 'mcp__albireo_computer__screenshot', input: {} },
     ] } },
-    { type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } },
+    { type: 'user', message: { content: [
+      { type: 'tool_result', tool_use_id: 't1', content: 'ok' },
+      { type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: 'shot' }, { type: 'image' }] },
+    ] } },
     success,
   ]);
   await runClaude(req);
-  expect(onTool.mock.calls).toEqual([['t1', 'Bash', 'start'], ['t1', '', 'end']]);
+  expect(onTool.mock.calls).toEqual([['t1', 'Bash', 'start', { command: 'dir' }], ['t1', '', 'end', 'ok'], ['t2', '', 'end', 'shot']]);
+  // 会話の大きさは入力・キャッシュの読み・書きの和（離れた後の圧縮を決める）
+  expect(onContext).toHaveBeenCalledWith(150_015);
+});
+
+it('圧縮の回（/compact）は本文も道具も無く終わっても誤りにしない', async () => {
+  session([{ type: 'result', subtype: 'success', is_error: false, result: '' }]);
+  await expect(runClaude({ ...turn(), compact: true })).resolves.toBeUndefined();
+  session([{ type: 'result', subtype: 'success', is_error: false, result: '' }]);
+  await expect(runClaude(turn())).rejects.toThrow();
 });
 
 it('道具を使って本文なしで終えたのは成功（黙る方針）。道具も本文も無いのは接続先の失敗', async () => {

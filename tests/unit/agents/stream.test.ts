@@ -91,9 +91,10 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
   expect(readFileSync(file, 'utf8')).toContain('\n{"id":');
   expect(readFileSync(file, 'utf8')).not.toContain('test-only');
-  // 呼んだ道具と、始まり・終わりの時刻を返事の記録に残す（Pleiad の toolCalls の at・endAt）
+  // 呼んだ道具と、始まり・終わりの時刻・入力・結果を返事の記録に残す（Pleiad の toolCalls の at・endAt・input・result）
   const [timed] = handlers.get('agent:history')!().at(-1).toolCalls;
-  expect(timed).toEqual({ name: 'test_time', at: expect.any(Number), endAt: expect.any(Number) });
+  expect(timed).toEqual({ name: 'test_time', at: expect.any(Number), endAt: expect.any(Number),
+    input: { city: '東京' }, result: { text: '12:00' } });
   expect(timed.endAt).toBeGreaterThanOrEqual(timed.at);
 });
 
@@ -133,14 +134,12 @@ it('言い足しは応答中も終了直後も直前の往復だけを置き換�
   sendTurn({ text, via: 'voice', replaceLast: true });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
   const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  // 言い直しは記録を書き換えるので、新しい会話を始め、書き換えた後の記録を引き継ぎの文で渡す（Pleiad の引き継ぎ）
-  expect(messages).toHaveLength(2);
-  expect(messages[1].role).toBe('user');
-  expect(messages[1].content).toContain('HISTORY');
-  expect(messages[1].content.endsWith(text)).toBe(true);
-  expect(messages[1].content).toContain(JSON.stringify(before.at(-1)!.text));
-  expect(messages[1].content).not.toContain('途中の答え');
-  expect(messages[1].content).not.toContain('"明日の予定"');
+  // 言い直しは記録の後ろを 1 つの頼みに書き換える。結んだ会話は離さず、言い直しをその続きとして渡す
+  // （前の言い方と途中の答えはその会話に残る。引き継ぎの文で新しく始め直さない）
+  expect(messages.at(-1).role).toBe('user');
+  expect(JSON.stringify(messages.at(-1).content)).toContain(text);
+  expect(JSON.stringify(messages.at(-1).content)).not.toContain('HISTORY');
+  expect(JSON.stringify(messages)).toContain('途中の答え');
   const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
     expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);
@@ -646,6 +645,19 @@ it('指示は成功時に黙り、必要なときだけ一言で話す方針を�
   expect(text).toContain('say nothing by default');
   expect(text).toContain('no preamble');
   expect(text).toContain('Do not narrate steps in progress');
+});
+
+it('Pleiad Agent の既定の決まり（道具を使わずにしたと言わない・宣言だけで終えない）と、動いているエージェントとモデルの事実を含む（#24）', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const text = instructions(character, 'text', { ...DEFAULT_AGENT, id: 'a', model: 'auto' });
+  expect(text).toContain('Do not claim you did');
+  expect(text).toContain('you must call the tools that do it before giving the final answer');
+  expect(text).toContain('Do not end a turn with phrases like');
+  expect(text).toContain(`the agent "${DEFAULT_AGENT.label}" with the model "auto"`);
+  expect(instructions(character, 'text', { ...DEFAULT_AGENT, id: 'c', kind: 'claude-code', label: 'Claude Code', model: '' }))
+    .toContain('the agent "Claude Code" with that agent\'s default model');
+  // 声のときも、短い言葉の返事を雑談として道具を使わずに終えない
+  expect(instructions(character, 'voice')).not.toContain('Do not use tools');
 });
 
 it('声のときも黙る方針を上書きせず、話すときの形と、聞き違いを候補を挙げて確かめることを足す', () => {

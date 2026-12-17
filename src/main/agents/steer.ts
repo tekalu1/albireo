@@ -21,6 +21,15 @@ export interface SteerItem {
   sawResult?: boolean;
   /** 添付（画像）。区切りでは渡せないので、作業の後で送る */
   attachments?: string[];
+  /**
+   * 声の言い足しで書き替えた前の頼み（前の言い方がもう AI に流れていて、本文を替えられなかったとき）。
+   * 渡ったら記録のその行を置き換え、渡らずに残ったら前の頼みは送らない（言い足しの本文が前の言い方を含む）
+   */
+  replaces?: SteerItem;
+  /** 後の言い足しで書き替えられた（渡らずに残っても送らない。言い足しの本文がこの言い方を含む） */
+  superseded?: boolean;
+  /** 渡ったときに足した記録の行の id */
+  recordId?: string;
 }
 
 export type Steers = ReturnType<typeof createSteers>;

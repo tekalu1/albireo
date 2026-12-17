@@ -164,10 +164,11 @@ export interface ChatMessage {
   /** 頼みに付けた絵のパス（userData に残したもの）。同じ作業が続く間は、次の回にも AI に渡す */
   attachments?: string[];
   /**
-   * 返事の回で呼んだ道具と、始まり（at）・終わり（endAt）の時刻（ms）。Pleiad の発言の toolCalls の at・endAt と同じ。
-   * 終わりは結果が返ったときだけ付く（止めた回の走っていた道具には無い）
+   * 返事の回で呼んだ道具と、始まり（at）・終わり（endAt）の時刻（ms）。Pleiad の発言の toolCalls（name・input・result.text・at・endAt）と同じ形。
+   * 終わりは結果が返ったときだけ付く（止めた回の走っていた道具には無い）。input と result は、エージェントを替えたときの引き継ぎ
+   * （src/pleiad/core/context-rebuild.mjs の索引と直近のやりとり）に使う分だけを短くして残す（src/main/agents/native.ts の toolInput・toolResult）
    */
-  toolCalls?: { name: string; at: number; endAt?: number }[];
+  toolCalls?: { name: string; at: number; endAt?: number; input?: unknown; result?: { text: string } }[];
 }
 
 /**

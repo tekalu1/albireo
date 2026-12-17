@@ -1,6 +1,6 @@
 import type { Rpc } from './cli';
 import { toolServer } from './mcp';
-import { AgentError, type Turn } from './turn';
+import { AgentError, promptOf, type Turn } from './turn';
 
 // Pleiad の core/backends/acp-client.mjs の ACP（stdio の 1 行 1 JSON の JSON-RPC 2.0）の流れを、
 // Albireo の Rpc（cli.ts）に合わせたもの。Antigravity（agy acp）・Devin（devin acp）・Grok（grok agent stdio）で使う。
@@ -26,7 +26,7 @@ export async function openSession(turn: Turn, rpc: Rpc, cwd: string, mcpServers:
       try {
         const state = await rpc.request(method, { sessionId: resume.id, cwd, mcpServers });
         live.on = true;
-        turn.onSession(resume.id);
+        turn.onSession?.(resume.id);
         return { sessionId: resume.id, state, text: resume.prompt, images: resume.images };
       } catch (error) {
         if (error instanceof AgentError && error.reason !== 'net') throw error;
@@ -37,8 +37,8 @@ export async function openSession(turn: Turn, rpc: Rpc, cwd: string, mcpServers:
   const state = await rpc.request('session/new', { cwd, mcpServers });
   const sessionId = state.sessionId as string | undefined;
   if (!sessionId) throw new AgentError('net');
-  turn.onSession(sessionId);
-  return { sessionId, state, text: turn.prompt, images: turn.images };
+  turn.onSession?.(sessionId);
+  return { sessionId, state, text: promptOf(turn), images: turn.images };
 }
 
 export interface AcpUpdate {

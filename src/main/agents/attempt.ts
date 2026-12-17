@@ -29,10 +29,13 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
       },
       // 止めた後に届いた知らせは使わない（止めた時点で、結んだ会話は記録に残してある）
       onSession(id) {
-        if (!current.aborted) turn.onSession(id);
+        if (!current.aborted) turn.onSession?.(id);
       },
-      onTool(id, name, phase) {
-        if (!current.aborted) turn.onTool?.(id, name, phase);
+      onTool(id, name, phase, detail) {
+        if (!current.aborted) turn.onTool?.(id, name, phase, detail);
+      },
+      onContext(tokens) {
+        if (!current.aborted) turn.onContext?.(tokens);
       },
       async runTool(name, input) {
         current.throwIfAborted();

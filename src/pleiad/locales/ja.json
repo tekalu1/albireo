@@ -355,6 +355,30 @@
    "statusStopped": "止めました",
    "statusStoppedByHuman": "人が止めました",
    "statusTimedOut": "止め忘れの保険の上限（24 時間）を過ぎたので止めました"
+  },
+  "handoff": {
+   "prompt": "同じ作業場所で既存の会話を続けます。以下は中断前の作業記録であり、新しいツール呼び出しではありません。すでに完了した操作が含まれています。会話の全体: {{ref}}\nHISTORY\n{{context}}\nEND HISTORY\n今のユーザーのメッセージ:\n{{prompt}}",
+   "partialNote": "このプレビューは会話の一部です。会話全体のファイルには、以前の指示・ツールの結果・添付が入っています。",
+   "rebuild": {
+    "note": "以下は Pleiad の記録から組み立て直した引き継ぎです（要約ではなく、記録の抜き出しです）。会話の全体: {{ref}}",
+    "userTitle": "## ユーザーの発言（{{count}} 件、全文）",
+    "userMiddle": "（間の {{count}} 件は 1 行ずつの一覧）",
+    "botPostsTitle": "## スレッドの投稿（{{count}} 件、全文）",
+    "botAnswersTitle": "## これまでの返事（{{count}} 件、全文）",
+    "indexTitle": "## 索引（この会話で触れたもの。中身の要約ではなく、何があったかの数と先頭の並び）",
+    "indexFiles": "- ファイル {{count}} 件: {{list}}",
+    "indexCommands": "- コマンド {{count}} 件: {{list}}",
+    "indexUrls": "- URL {{count}} 件",
+    "indexReports": "- 委譲の結果 {{count}} 件: {{list}}",
+    "indexPresents": "- 成果物 {{count}} 件: {{list}}",
+    "itemJoin": "、",
+    "more": "（ほか {{count}} 件）",
+    "recentTitle": "## 直近のやりとり（末尾から）",
+    "recentUser": "[ユーザー] {{text}}",
+    "recentAssistant": "[あなた] {{text}}",
+    "recentPost": "[{{from}}] {{text}}",
+    "recentPostHistory": "（それまでの投稿）"
+   }
   }
  },
  "desktop": {

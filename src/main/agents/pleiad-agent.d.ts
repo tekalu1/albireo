@@ -10,6 +10,8 @@ declare module 'pleiad-agent' {
     runTurn(prompt: string, options?: { runProviderImpl?: unknown }): Promise<{ error?: { code?: string; message?: string } } | undefined>;
     steer(prompt: string, options?: { clientMessageId?: string | null }): boolean;
     abort(): boolean;
+    /** 会話を詰め直す（llm-summary は runProviderImpl で要約を作る）。compacted が false なら何も変えていない */
+    compact(options?: { strategy?: string; runProviderImpl?: unknown; signal?: AbortSignal }): Promise<{ compacted?: boolean } | undefined>;
   }
   export function createAgentSession(input: {
     settings: object; cwd?: string; sessionId?: string; messages?: unknown[]; wake?: boolean; mcpRegistry?: object;

@@ -13,7 +13,7 @@ import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
 import { SERVER_NAME } from '../computer';
 import { checkChat, sendChat } from './connections';
 import { readAgentSession, workDir, writeAgentSession } from './native';
-import { AgentError, checkProviderError, modelId, type Part, type Turn } from './turn';
+import { AgentError, checkProviderError, modelId, promptOf, type Part, type Turn } from './turn';
 
 /** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
 const PREFIX = `mcp__${SERVER_NAME}__`;
@@ -93,11 +93,19 @@ function text(content: unknown): string {
   return Array.isArray(content) ? content.map(b => (b as Block)?.kind === 'text' ? (b as Block).text ?? '' : '').join('') : '';
 }
 
-export async function runPleiad(turn: Turn) {
+/** 道具の結果の文（Pleiad Agent の道具の結果の summary。無ければ全体を JSON で） */
+function resultText(result: unknown): string | undefined {
+  if (result == null) return undefined;
+  if (typeof result === 'string') return result;
+  const summary = (result as { summary?: unknown }).summary;
+  return typeof summary === 'string' ? summary : JSON.stringify(result);
+}
+
+/** Pleiad Agent の設定と、鍵を付けて送る接続先（回と圧縮で同じものを使う） */
+async function prepare({ profile, key, signal }: Pick<Turn, 'profile' | 'key' | 'signal'>) {
   const { createAgentSession, createMessage, primeDisplayToolAvailability } = await import('pleiad-agent');
   const { DEFAULT_SETTINGS } = await import('pleiad-agent/default-settings');
   const { hostProvider } = await import('pleiad-agent/adapters/stdio/model.mjs');
-  const { profile, key, signal } = turn;
   signal.throwIfAborted();
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
   const model = modelId(profile.model);
@@ -141,6 +149,31 @@ export async function runPleiad(turn: Turn) {
   };
   const provider = hostProvider({ protocol: 'openai-compatible', model, vision: true, reasoningEffort, request });
   const runProviderImpl = (args: ProviderArgs) => provider({ ...args, messages: boundImages(args.messages) });
+  return { createAgentSession, createMessage, settings, runProviderImpl, failure: () => failure };
+}
+
+/**
+ * 結んだ会話を Pleiad Agent の圧縮（llm-summary。Pleiad の stdio の 'compact' と同じ）で詰め直し、残し直す。
+ * 離れた後の圧縮（compaction.ts）から呼ぶ。会話の中身が無ければ何もしない
+ */
+export async function compactPleiad(setup: Pick<Turn, 'profile' | 'key' | 'signal'>, sessionId: string): Promise<boolean> {
+  const saved = readAgentSession(sessionId);
+  if (!saved) return false;
+  const { createAgentSession, settings, runProviderImpl, failure } = await prepare(setup);
+  const session = await createAgentSession({ settings, cwd: workDir(), sessionId, wake: false, messages: saved });
+  session.runProviderImpl = runProviderImpl;
+  const result = await session.compact({ strategy: 'llm-summary', runProviderImpl, signal: setup.signal });
+  setup.signal.throwIfAborted();
+  const issue = failure();
+  if (issue) throw issue;
+  if (result?.compacted) writeAgentSession(sessionId, session.messages);
+  return !!result?.compacted;
+}
+
+export async function runPleiad(turn: Turn) {
+  const { signal } = turn;
+  const { createAgentSession, createMessage, settings, runProviderImpl, failure } = await prepare(turn);
+  const throwFailure = () => { const issue = failure(); if (issue) throw issue; };
 
   const message = (role: string, value: string, images: string[] = []) => createMessage({
     role, sessionId, content: [
@@ -166,7 +199,7 @@ export async function runPleiad(turn: Turn) {
     // 添付の画像は、頼みの直前に同じ人の発言として置く（runTurn は本文だけを受ける）
     ...(images.length ? [message('user', '', images)] : []),
   ];
-  turn.onSession(sessionId);
+  turn.onSession?.(sessionId);
 
   const session = await createAgentSession({
     settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn),
@@ -175,6 +208,8 @@ export async function runPleiad(turn: Turn) {
   session.runProviderImpl = runProviderImpl;
 
   let produced = false;
+  /** 道具の入力（予定の知らせにだけ載る）。始まりの知らせで onTool に渡す */
+  const args = new Map<string, unknown>();
   let pump: Promise<void> | undefined;
   const steers = turn.steers;
   const handlers: [string, (event: Record<string, unknown>) => void][] = [
@@ -184,12 +219,16 @@ export async function runPleiad(turn: Turn) {
       produced = true;
       turn.delta(delta);
     }],
-    ['tool.call.scheduled', () => { produced = true; }],
+    ['tool.call.scheduled', event => { produced = true; args.set(String(event.toolCallId), event.args); }],
     // Pleiad Agent の道具（シェル・ファイルなど）の始まりと終わり（Albireo の道具は runTool の側で数える）
     ['tool.call.started', event => {
-      if (typeof event.name === 'string' && !event.name.startsWith(PREFIX)) turn.onTool?.(String(event.toolCallId), event.name, 'start');
+      const id = String(event.toolCallId);
+      if (typeof event.name === 'string' && !event.name.startsWith(PREFIX)) turn.onTool?.(id, event.name, 'start', args.get(id));
+      args.delete(id);
     }],
-    ['tool.call.completed', event => { turn.onTool?.(String(event.toolCallId), '', 'end'); }],
+    ['tool.call.completed', event => { turn.onTool?.(String(event.toolCallId), '', 'end', resultText(event.result)); }],
+    // 会話の今の大きさ（OpenAI 互換の prompt_tokens。キャッシュの読みを含む）
+    ['usage.recorded', event => { if (typeof event.inputTokens === 'number' && event.inputTokens > 0) turn.onContext?.(event.inputTokens); }],
     ['user.prompt.submitted', event => {
       // 区切りで折り込まれた途中送信（渡った）。最初の頼みの知らせで、流し込みを始める
       if (event.steer) { steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
@@ -209,18 +248,18 @@ export async function runPleiad(turn: Turn) {
     signal.throwIfAborted();
     let result: { error?: { code?: string; message?: string } } | undefined;
     try {
-      result = await session.runTurn(resume ? resume.prompt : turn.prompt, { runProviderImpl });
+      result = await session.runTurn(resume ? resume.prompt : promptOf(turn), { runProviderImpl });
     } catch (error) {
       signal.throwIfAborted();
-      if (failure) throw failure;
+      throwFailure();
       if (error instanceof AgentError) throw error;
       // 流れの途中の誤り（SSE の error）は、本文から上限・請求・画像の誤りを拾う（以前の openai.ts と同じ）
       const { status, code, message: detail } = (error ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
-      checkProviderError(profile, Number(status ?? code), String(detail ?? ''));
+      checkProviderError(turn.profile, Number(status ?? code), String(detail ?? ''));
       throw new AgentError('net');
     }
     signal.throwIfAborted();
-    if (failure) throw failure;
+    throwFailure();
     // 道具の回数の上限・書くと言って書かない繰り返しの打ち切りなど、Pleiad Agent が回を止めた
     if (result?.error) throw new AgentError('tool');
     // 1 回目から何も返らない（本文も道具も無い）のは、接続先の失敗として扱う（以前の openai.ts と同じ）
