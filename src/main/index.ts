@@ -35,6 +35,10 @@ app.whenReady().then(async () => {
     // 止める仕組みの画面写し（tests/shots/stop-shots.mjs）
     const dir = process.env.ALBIREO_STOP_SHOTS;
     void import('./stop-shots').then((m) => m.runStopShots(main, dir));
+  } else if (process.env.ALBIREO_SMOKE_DIR && process.env.ALBIREO_AGENT_UI_SHOTS) {
+    // 作業中の画面の直し（承認済みモック agent-ui）の画面写し（tests/shots/agent-ui-shots.mjs）
+    const dir = process.env.ALBIREO_AGENT_UI_SHOTS, fixture = process.env.ALBIREO_AGENT_UI_FIXTURE ?? '';
+    void import('./agent-ui-shots').then((m) => m.runAgentUiShots(main, dir, fixture));
   } else if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
 });
