@@ -25,6 +25,24 @@ function sheetBounds(): { x: number; y: number; width: number; height: number } 
   return { x: Math.max(wa.x, sheetRight + SHEET.pad - width), y: bottom - height, width, height };
 }
 
+// 窓の高さを板の中身に合わせる（中身の短い画面で窓の下半分が空かないように）。
+// 設定の窓は下端をパネルにそろえたまま上端だけ動かす。画面写しの窓（枠つき）は今の下端を保ち、高さの差だけ動かす。
+// height は中身に要る高さ、inner は今の innerHeight（どちらも CSS px。枠・メニューの分は差で消える）。
+const MIN_H = 320;
+export function fitSheet(win: BrowserWindow | null, height: number, inner: number): void {
+  if (!win || win.isDestroyed() || !Number.isFinite(height) || !Number.isFinite(inner)) return;
+  const now = win.getBounds();
+  if (win === pageWindow('settings')) {
+    const b = sheetBounds();
+    const h = Math.round(Math.min(b.height, Math.max(MIN_H, height)));
+    if (now.height === h && now.y + now.height === b.y + b.height) return;
+    win.setBounds({ x: b.x, y: b.y + b.height - h, width: b.width, height: h });
+    return;
+  }
+  const d = Math.round(Math.min(SHEET.maxH, Math.max(MIN_H, height)) - inner);
+  if (d) win.setBounds({ y: now.y - d, height: now.height + d });
+}
+
 /** A の win:open からも呼ばれる（返り値は void のまま） */
 export function openPageWindow(page: Page, query: Record<string, string> = {}): void {
   ensurePageWindow(page, query);

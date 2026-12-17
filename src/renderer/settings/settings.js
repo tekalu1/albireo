@@ -430,8 +430,28 @@ function render(v, keepScroll = true) {
   qa('[data-s="busy"] .ico', el).forEach(spin);
   if (v === "root") spinUp(el);
   if (keepScroll) el.scrollTop = top;
+  if (v === S.view) watchFit(el);
   return el;
 }
+// 窓の高さを今の画面の中身に合わせる（板の上下の余白＋見出し＋中身）。長い画面は main の上限で止まり、板の中を巻く
+let fitT = 0, fitLast = 0, fitHold = 0;
+const fitRO = new ResizeObserver(() => fitLater());
+function needH(v) {
+  const el = viewEl(v);
+  let b = 0;
+  for (const c of el.children) if (getComputedStyle(c).position !== "absolute") b = Math.max(b, c.offsetTop + c.offsetHeight);
+  return Math.ceil(sheet.offsetTop * 2 + $("views").offsetTop + b + parseFloat(getComputedStyle(el).paddingBottom));
+}
+function fitLater() {
+  cancelAnimationFrame(fitT);
+  fitT = requestAnimationFrame(() => {
+    const h = Math.max(needH(S.view), fitHold);
+    if (h === fitLast) return;
+    fitLast = h;
+    api.invoke("settings:fit", { height: h, inner: innerHeight }).catch(() => {});
+  });
+}
+function watchFit(el) { fitRO.disconnect(); for (const c of el.children) fitRO.observe(c); fitLater(); }
 function rerender(v, focusSel) {
   const had = document.activeElement && viewEl(v).contains(document.activeElement);
   render(v);
@@ -1043,6 +1063,8 @@ async function go(v, { back = false, hl = null, instant = false } = {}) {
   closeMenu(true);
   if (S.view === "call") stopMeter();
   const id = ++S.nav, from = S.view, oldEl = viewEl(from);
+  // 長い画面へは滑る前に窓を伸ばし、短い画面へは滑り終えてから縮める
+  fitHold = instant || ui.reduce ? 0 : needH(from);
   S.view = v;
   const newEl = render(v, false);
   newEl.scrollTop = 0;
@@ -1064,7 +1086,7 @@ async function go(v, { back = false, hl = null, instant = false } = {}) {
   ui.animate(newEl, { x: dir * W, opacity: 1 }, { duration: 0 });
   ui.move(oldEl, { x: -dir * W * .25, opacity: 0 }, "slide", "--dur-fast").then(() => { if (S.view !== from) { oldEl.hidden = true; ui.animate(oldEl, { x: 0, opacity: 1 }, { duration: 0 }); } });
   await ui.move(newEl, { x: 0 }, "slide");
-  if (S.nav === id) focusNext();
+  if (S.nav === id) { fitHold = 0; fitLater(); focusNext(); }
 }
 function highlight(v, what) {
   const el = viewEl(v);

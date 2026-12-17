@@ -121,6 +121,8 @@ export type SettingsInvoke = {
   /** Mac の許可（アクセシビリティ・画面収録・マイク）。Mac 以外はすべて true */
   'settings:macPerms': { req: void; res: Record<MacPerm, boolean> };
   'settings:openMacPerm': { req: { k: MacPerm }; res: void };
+  /** 設定の窓の高さを、板の中身に要る高さ（影の余白を含む）に合わせる。上限は画面とパネルで決まる。inner は今の innerHeight */
+  'settings:fit': { req: { height: number; inner: number }; res: void };
   'secrets:list': { req: void; res: SecretMeta[] };
   'secrets:set': { req: { name: SecretName; value: string; user?: string }; res: void };
   'secrets:delete': { req: { name: SecretName }; res: void };

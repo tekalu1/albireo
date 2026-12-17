@@ -1,7 +1,7 @@
 // 設定・秘密情報・オンボーディングの IPC。持ち主：単位 F。
 // 起動のとき：まだオンボーディングを終えていなければ開く。終えていても、使えるエージェントが無ければ
 // エージェントの手順だけ（?state=again）で開く（O-01・O-22）。
-import { app, shell, systemPreferences } from 'electron';
+import { app, BrowserWindow, shell, systemPreferences } from 'electron';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
@@ -14,7 +14,7 @@ import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../s
 import { listDownloads, startDownload } from './downloads';
 import { testKey } from './keytest';
 import { runShots } from './shots';
-import { closePageWindow, openPageWindow } from './windows';
+import { closePageWindow, fitSheet, openPageWindow } from './windows';
 
 /** 使えるエージェントがあるか（鍵が要るものは鍵があるか。Claude Code は手元の認証を使う） */
 export function hasUsableAgent(agents: AgentProfile[], has: (name: string) => boolean = hasSecret): boolean {
@@ -77,6 +77,7 @@ export function registerSettings(): void {
     void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);
   });
 
+  handle('settings:fit', ({ height, inner }, e) => fitSheet(BrowserWindow.fromWebContents(e.sender), height, inner));
   handle('secrets:list', () => listSecrets());
   handle('secrets:set', ({ name, value, user }) => {
     setSecret(name, value, user);
