@@ -101,6 +101,9 @@ function inventory($root) {
     if (!$c.IsEnabled -or $c.IsOffscreen -or $c.IsPassword) { continue }
     $b = $c.BoundingRectangle
     if ($b.IsEmpty -or $b.Width -lt 1 -or $b.Height -lt 1) { continue }
+    # Explorer can return untyped descendants. One missing provider must
+    # not discard the controls of the entire window.
+    if (!$c.ControlType -or !$c.ControlType.ProgrammaticName) { continue }
     $role = $c.ControlType.ProgrammaticName.Substring(12)
     if ($role -eq 'TitleBar') { $caption = $b; continue }
     # A standard menu bar shares an edge with the caption. Rect.IntersectsWith
@@ -112,34 +115,40 @@ function inventory($root) {
       $key = 'Is' + $p + 'PatternAvailableProperty'
       if ($e.GetCachedPropertyValue([AutomationElement]::$key)) { $pattern = $p; break }
     }
-    if ($role -eq 'MenuItem' -and $c.AutomationId -match '^Item \d+$') {
-      if ($pattern -ne 'ExpandCollapse' -or $e.Current.AccessKey -notmatch '^Alt\+[A-Z0-9]$') { continue }
-      $pattern = 'NativeMenu'
-    } elseif ($role -eq 'MenuItem' -and $pattern -in 'Invoke','ExpandCollapse') {
-      # WinUI offers both Invoke and ExpandCollapse. Only the menu bar opens a
-      # list here. Invoking a command inside it would perform a different action.
-      $parent = [TreeWalker]::ControlViewWalker.GetParent($e)
-      if ($e.Current.ClassName -like '*MenuBarItem' -or ($parent -and $parent.Current.ControlType -eq [ControlType]::MenuBar)) {
-        $pattern = 'MenuBarItem'
+    try {
+      if ($role -eq 'MenuItem' -and $c.AutomationId -match '^Item \d+$') {
+        if ($pattern -ne 'ExpandCollapse' -or $e.Current.AccessKey -notmatch '^Alt\+[A-Z0-9]$') { continue }
+        $pattern = 'NativeMenu'
+      } elseif ($role -eq 'MenuItem' -and $pattern -in 'Invoke','ExpandCollapse') {
+        # WinUI offers both Invoke and ExpandCollapse. Only the menu bar opens a
+        # list here. Invoking a command inside it would perform a different action.
+        $parent = [TreeWalker]::ControlViewWalker.GetParent($e)
+        if ($e.Current.ClassName -like '*MenuBarItem' -or ($parent -and $parent.Current.ControlType -eq [ControlType]::MenuBar)) {
+          $pattern = 'MenuBarItem'
+        }
       }
-    }
-    $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
-    $edit = $null
-    if ($role -in 'Document','Edit' -and $e.Current.NativeWindowHandle -and $e.Current.ClassName -match '^(WindowsForms\d+\.)?(RichEdit\w*|Edit)(\.|$)') {
-      $edit = [IntPtr]$e.Current.NativeWindowHandle
-      $fill = [Memo]::Writable([IntPtr]([long]$q.hwnd),$edit)
-    }
-    if (!$pattern -and !$fill) { continue }
-    $name = $c.Name
-    if (!$name -and !$fill) { continue }
-    $n = $items.Count + 1
+      $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
+      $edit = $null
+      if ($role -in 'Document','Edit' -and $e.Current.NativeWindowHandle -and $e.Current.ClassName -match '^(WindowsForms\d+\.)?(RichEdit\w*|Edit)(\.|$)') {
+        $edit = [IntPtr]$e.Current.NativeWindowHandle
+        $fill = [Memo]::Writable([IntPtr]([long]$q.hwnd),$edit)
+      }
+      if (!$pattern -and !$fill -and $c.AutomationId -ne 'CalculatorResults') { continue }
+      $name = $c.Name
+      if (!$name -and !$fill) { continue }
+      $n = $items.Count + 1
+      $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
+         rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
+      if ($c.AutomationId -match '^(CalculatorResults|num[0-9]Button|plusButton|minusButton|multiplyButton|divideButton|equalButton|SystemSettings_Display_)') {
+        $entry.automationId = $c.AutomationId
+      }
+      if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
+      if ($pattern -in 'NativeMenu','MenuBarItem' -and $e.GetCachedPropertyValue([AutomationElement]::IsExpandCollapsePatternAvailableProperty)) {
+        $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
+      }
+    } catch [ElementNotAvailableException] { continue }
+      catch [InvalidOperationException] { continue }
     $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit; document=($role -eq 'Document') }
-    $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
-       rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
-    if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
-    if ($pattern -in 'NativeMenu','MenuBarItem' -and $e.GetCachedPropertyValue([AutomationElement]::IsExpandCollapsePatternAvailableProperty)) {
-      $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
-    }
     $entry
     if ($n -ge 512) { break }
   }

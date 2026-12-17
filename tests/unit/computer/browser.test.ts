@@ -38,7 +38,7 @@ test.skipIf(process.platform !== 'win32' || !process.env.ALBIREO_SMOKE_DIR)(
       expect(next.items[0].name).toBe('完了');
       expect(next.headings).toEqual([{level:'H1',name:'受付結果'}]);
       expect(await browser.stream(signal)).toBeGreaterThan(0);
-      expect((await browser.open(url+'/canvas',signal)).items).toEqual([]);
+      expect((await browser.open(url+'/canvas',signal,true)).items).toEqual([]);
       const shot = await browser.capture(signal);
       expect(shot.rect.w).toBeGreaterThan(350);
       expect(shot.png.readUInt32BE(16)).toBe(shot.rect.w);

@@ -18,6 +18,7 @@ import { browserExecutable } from './helper';
 import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
+import { calculate, destinations, launch } from './platform/win32/launch';
 import { win32, windowsDesktop } from './platform/win32';
 
 export function registerComputer(): void {
@@ -108,8 +109,8 @@ export function registerComputer(): void {
       return 'ok';
     });
 
-  tool('browser_open', '専用ブラウザーの裏の窓で URL を開き、見出しと番号付きの操作できる要素を返す。',
-    z.object({ url: z.string() }), async (q,s) => show(await browser().open(q.url,s)));
+  tool('browser_open', '専用ブラウザーで URL を開く。新しいタブの指定時は newTab=true。見出しと番号付きの操作できる要素を返す。',
+    z.object({ url: z.string(), newTab:z.boolean().optional() }), async (q,s) => show(await browser().open(q.url,s,q.newTab)));
   tool('browser_snapshot', '専用ブラウザーの現在の要素一覧を更新する。', z.object({}),
     async (_,s) => show(await browser().snapshot(s)));
   tool('browser_click', '専用ブラウザーのリンクやボタンを n で押す。番号が無ければ target で指定する。',
@@ -127,6 +128,18 @@ export function registerComputer(): void {
     z.enum(['Enter','Tab','Escape','ArrowDown','ArrowUp','PageUp','PageDown']) }),
     async (q,s) => show(await browser().press(q.key,s)));
 
+  if (process.platform === 'win32') {
+    tool('computer_open', 'Windows アプリやフォルダーを直接開き、窓を確認する。既に開いていても新規に開く。設定は既存の窓も使う。display はディスプレイ設定。',
+      z.object({ app:z.enum(destinations) }), async ({app},s) => {
+        const win = await launch(app,s);
+        return JSON.stringify({ opened:app, window:apps.remember(win) });
+      });
+    tool('computer_calculate', '新しい Windows 電卓で整数2つの四則演算をボタンで行い、表示を読む。例 15*7。',
+      z.object({ expression:z.string().max(80) }), async ({expression},s) => {
+        const { win, display } = await calculate(expression,s,overlay.appMark);
+        return JSON.stringify({ display, window:apps.remember(win) });
+      });
+  }
   tool('computer_windows', 'デスクトップアプリの窓の一覧。Web 操作は browser_open を使う。',
     z.object({}), async () => JSON.stringify(apps.windows()));
   tool('computer_elements', '窓を前面に出さず直接操作できる要素の一覧を返す。',

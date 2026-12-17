@@ -1,5 +1,5 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import koffi from 'koffi';
 import { helperEnvironment } from '../../env';
@@ -26,7 +26,7 @@ function windows(): WindowTarget[] {
     // 人が使うブラウザーを UIA や実マウスで操作しない。Web は専用のセッションだけにする。
     const exe = api.processPath(w.pid);
     if (exe && /[\\/](?:chrome|msedge|firefox|opera|brave|vivaldi|arc)\.exe$/i.test(exe)) return [];
-    return [{ hwnd, pid: w.pid, title: w.title }];
+    return [{ hwnd, pid: w.pid, title: w.title, app: exe ? basename(exe) : undefined }];
   });
 }
 

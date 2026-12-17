@@ -88,12 +88,16 @@ export class Browser {
 
   reset() { this.last = undefined; }
 
-  async open(url: string, signal: AbortSignal) {
+  async open(url: string, signal: AbortSignal, newTab = false) {
     const u = new URL(url);
     if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('computer.url');
     this.last = undefined;
-    await this.batch(signal, ['open',u.href]);
-    return this.snapshot(signal);
+    // tab new URL はナビゲーションを待たず about:blank を返す。open で遷移を待つ。
+    if (newTab) await this.batch(signal, ['tab','new'], ['open',u.href]);
+    else await this.batch(signal, ['open',u.href]);
+    const page = await this.snapshot(signal);
+    if (!/^https?:/.test(page.url)) throw new Error('computer.pageUnverified');
+    return page;
   }
 
   async snapshot(signal: AbortSignal) {

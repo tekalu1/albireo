@@ -18,7 +18,15 @@ function defineTypes(koffi) {
   const INPUT = koffi.struct('CU_INPUT', { type: 'uint32_t', u: koffi.union({ mi: MOUSEINPUT, ki: KEYBDINPUT, hi: HARDWAREINPUT }) });
   // 最後に人が入力した時刻（GetLastInputInfo）
   const LASTINPUTINFO = koffi.struct('PLY_LASTINPUTINFO', { cbSize: 'uint32_t', dwTime: 'uint32_t' });
-  const defined = { RECT, POINT, INPUT, LASTINPUTINFO };
+  const STARTUP = koffi.struct('CU_STARTUPINFOW', {
+    cb: 'uint32_t', lpReserved: 'void *', lpDesktop: 'void *', lpTitle: 'void *',
+    dwX: 'uint32_t', dwY: 'uint32_t', dwXSize: 'uint32_t', dwYSize: 'uint32_t',
+    dwXCountChars: 'uint32_t', dwYCountChars: 'uint32_t', dwFillAttribute: 'uint32_t',
+    dwFlags: 'uint32_t', wShowWindow: 'uint16_t', cbReserved2: 'uint16_t', lpReserved2: 'void *',
+    hStdInput: 'intptr_t', hStdOutput: 'intptr_t', hStdError: 'intptr_t',
+  });
+  koffi.struct('CU_PROCESS_INFORMATION', { process: 'intptr_t', thread: 'intptr_t', pid: 'uint32_t', tid: 'uint32_t' });
+  const defined = { RECT, POINT, INPUT, LASTINPUTINFO, STARTUP };
   types.set(koffi, defined);
   return defined;
 }
@@ -63,6 +71,7 @@ function createWin32(koffi) {
     DeleteDC: gdi32.func('bool __stdcall DeleteDC(intptr_t hdc)'),
     GetDIBits: gdi32.func('int __stdcall GetDIBits(intptr_t hdc, intptr_t bmp, uint32_t start, uint32_t lines, _Out_ uint8_t *bits, _Inout_ uint8_t *bmi, uint32_t usage)'),
     DwmGetWindowAttribute: dwmapi.func('int32_t __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32_t attr, _Out_ uint32_t *value, uint32_t size)'),
+    CreateProcessW: kernel32.func('int __stdcall CreateProcessW(str16, void *, void *, void *, int, uint32_t, void *, str16, CU_STARTUPINFOW *, _Out_ CU_PROCESS_INFORMATION *)'),
     OpenProcess: kernel32.func('intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'),
     CloseHandle: kernel32.func('bool __stdcall CloseHandle(intptr_t h)'),
     QueryFullProcessImageNameW: kernel32.func('bool __stdcall QueryFullProcessImageNameW(intptr_t h, uint32_t flags, _Out_ uint8_t *buf, _Inout_ uint32_t *len)'),
@@ -138,6 +147,16 @@ function createWin32(koffi) {
     windowAt: (x, y) => num(f.WindowFromPoint({ x, y })),
     rootOf: hwnd => num(f.GetAncestor(hwnd, 2)), // GA_ROOT
     foreground: () => num(f.GetForegroundWindow()),
+    // STARTF_USESHOWWINDOW / SW_SHOWNOACTIVATE。人の入力先を切り替えずに起動を依頼する。
+    async launch(exe, args, env, cwd) {
+      const command = Buffer.from('"' + exe + '" ' + args + '\0', 'utf16le');
+      const block = Buffer.from(Object.keys(env).sort().map(k => k + '=' + env[k]).join('\0') + '\0\0', 'utf16le');
+      const pi = {};
+      if (!await callAsync(f.CreateProcessW, exe, command, null, null, 0, 0x08000400, block, cwd,
+        { cb: koffi.sizeof(t.STARTUP), dwFlags: 1, wShowWindow: 4 }, pi)) throw new Error('computer.launch');
+      f.CloseHandle(pi.thread);
+      f.CloseHandle(pi.process);
+    },
     windowInfo,
     topLevelWindows: () => walk(f.GetTopWindow(0), h => f.GetWindow(h, GW_HWNDNEXT)),
     processPath(pid) {

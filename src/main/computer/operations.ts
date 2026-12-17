@@ -55,7 +55,12 @@ export class Apps {
   windows() {
     this.last = undefined;
     this.targets = this.desktop.windows();
-    return this.targets.map(({ title }, i) => ({ window: i+1, title }));
+    return this.targets.map(({ title, app }, i) => ({ window: i+1, title, app }));
+  }
+
+  remember(win: WindowTarget) {
+    this.last = undefined;
+    return this.targets.push(win);
   }
 
   target(id: number) {
