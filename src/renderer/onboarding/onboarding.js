@@ -11,6 +11,7 @@
 import { previewVoice } from "../voice/preview";
 import { addIcons, PROV, PROFILE, profileOf, savedKey, prefs, wirePrefs, esc, mask, modelOf as connModel, stl, stat, looks, wireLooks, applyTheme } from "../foundation/setup/parts.js";
 import { defaultFireworks, fireworksDisplay, fireworksIssue } from "@shared/agent";
+import { progressFromState, sanitizeProgress, nextDisabled, showKeyHint, addRowVisible } from "./progress.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -58,7 +59,7 @@ shGo.set({ color: "--c-ai", hi: "--c-ai-hi", gl: 1, gp: 8 }); shGo.speed(1.4);
 shAgree.set({ color: "--c-ai", hi: "--c-ai-hi", gl: 1, gp: 8 }); shAgree.speed(1.4);
 
 // ---------- 状態 ----------
-const form = () => ({ st: "edit", fail: null, chk: [null, null] });
+const form = () => ({ st: "edit", fail: null, chk: [null, null], needKey: false });
 const dlRow = () => ({ items: [], got: {}, s: "wait" });
 const S = {
   phase: "hello", step: "agent", seen: new Set(["agent"]), again: false,
@@ -191,7 +192,7 @@ function renderFoot() {
   const onTrust = S.step === "trust" && !S.again;
   next.hidden = onTrust; agree.hidden = !onTrust;
   next.querySelector(".nl").dataset.i18n = S.again ? "ob.go" : "ob.next"; A.i18n.apply(next);
-  setDis(next, S.step === "agent" ? !connected() : S.step === "char" ? !S.name.trim() : false);
+  setDis(next, nextDisabled({ step: S.step, connected: connected(), name: S.name }));
 }
 
 // ---------- キーの欄（入力・確かめ中・失敗・完了） ----------
@@ -202,6 +203,8 @@ function renderForm(root, F, p) {
   const mk = root.querySelector(".lnk"); mk.href = OB[p].url;
   inp.placeholder = t("ob.key.ph"); inp.setAttribute("aria-label", f("ob.key.label", { prov: OB[p].prov }));
   const busy = F.st === "verifying";
+  const empty = root.querySelector(".key-msg");
+  if (empty) empty.hidden = !showKeyHint({ needKey: F.needKey, busy, hasValue: !!inp.value.trim(), connected: connected() });
   // 足すときに同じ接続先のキーが保存済みなら、それを使うのが既定（欄は 1 行）。「別のキーを入れる」で入力に替える
   const tail = F === S.add ? savedTail(p) : "", saved = usesSaved(F, p);
   const sv = root.querySelector(".savedf"), alt = root.querySelector(".alt");
@@ -270,8 +273,8 @@ function renderAgents() {
     statusLine(r.querySelector(".ag-st"), p);
   });
   const left = ADDABLE.filter((p) => !S.agents.includes(p));
-  // 最初の組が通らなくても、ほかの組を足せる（確かめている間と、まだ何も試していない間は出さない）
-  addrow.hidden = S.again || S.add.open || !left.length || !(ok || stopped || S.first.st === "failed" || S.agents.length);
+  // 「エージェントを足す」は最初から出す（Fireworks の鍵の有無や試した結果で変えない）
+  addrow.hidden = !addRowVisible({ addOpen: S.add.open, leftCount: left.length });
   renderAdd();
   renderRoute();
   renderFoot();
@@ -302,7 +305,7 @@ function removeAgent(p) {
   S.agents = S.agents.filter((x) => x !== p);
   live.textContent = f("ob.removed", { name: nameOf(p) });
   ui.sfx("close");
-  saveAgents();
+  saveAgents(); saveProgress();
   (r ? ui.hide(r) : Promise.resolve()).then(renderAgents);
 }
 
@@ -353,6 +356,14 @@ async function saveAgents() {
   try { S.settings = await api.invoke("settings:set", S.again ? { agents } : { agents, routing: { ...S.settings.routing, tiers } }); } catch { /* 保存できなくても手順は進める */ }
 }
 
+/** 途中のページを設定に覚える（起動し直しても続きから。画面写し・2 回目は書かない） */
+function saveProgress() {
+  if (SHOT || S.again || !S.settings) return;
+  const onboarding = progressFromState(S);
+  S.settings = { ...S.settings, onboarding };
+  api.invoke("settings:set", { onboarding }).catch(() => {});
+}
+
 // ---------- キーを確かめる（キー → モデルの応答の 2 段） ----------
 async function verify(which) {
   const F = which === 0 ? S.first : S.add, p = which === 0 ? "fw" : S.add.p;
@@ -361,7 +372,7 @@ async function verify(which) {
   const saved = usesSaved(F, p), value = saved ? undefined : inp.value.trim();
   if ((!saved && !value) || F.st === "verifying") return;
   const id = ++S.run, alive = () => id === S.run;
-  F.st = "verifying"; F.fail = null; F.chk = ["run", null];
+  F.st = "verifying"; F.fail = null; F.chk = ["run", null]; F.needKey = false;
   const rr = () => (which === 0 ? renderAgents() : renderAdd(), renderFoot());
   rr(); live.textContent = t("pt.testing");
   if (which === 0 && S.woke === false) ch.setState("thinking");
@@ -377,7 +388,7 @@ async function verify(which) {
     S.saved[name] = tail; S.hint[p] = tail; inp.value = "";
     F.st = "stopped"; F.issue = issue; F.chk = [null, null];
     if (!S.agents.includes("fw")) S.agents.unshift("fw");
-    saveAgents(); rr();
+    saveAgents(); saveProgress(); rr();
     if (!S.woke) ch.setState("off");
     ui.sfx("off");
     live.textContent = t("ob.stop." + issue);
@@ -422,7 +433,7 @@ function failed(F, kind, chk, root, rr) {
 }
 async function onFirst() {
   if (!S.agents.includes("fw")) S.agents.unshift("fw");
-  saveAgents();
+  saveAgents(); saveProgress();
   renderAgents();
   const r = $("ag0");
   ui.bulge(r, 1.01);
@@ -434,7 +445,7 @@ async function onFirst() {
 function onAdded(p) {
   const second = S.agents.length === 1;
   S.agents.push(p); S.add.open = false;
-  saveAgents();
+  saveAgents(); saveProgress();
   live.textContent = f("ob.added", { name: nameOf(p) });
   ui.hide(addp); ui.sfx("done");
   renderAgents(); renderRoute(true);
@@ -449,13 +460,13 @@ async function pasteInto(inp) {
 }
 [0, 1].forEach((w) => {
   const root = w === 0 ? $("kf0") : $("kf1"), inp = root.querySelector("input"), F = () => (w === 0 ? S.first : S.add);
-  inp.addEventListener("input", () => { const x = F(); if (x.st !== "verifying") { x.st = inp.value ? "typing" : "edit"; x.fail = null; } w === 0 ? renderAgents() : renderAdd(); });
+  inp.addEventListener("input", () => { const x = F(); if (x.st !== "verifying") { x.st = inp.value ? "typing" : "edit"; x.fail = null; x.needKey = false; } w === 0 ? renderAgents() : renderAdd(); });
   inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); verify(w); } });
   root.querySelector(".go").addEventListener("click", (e) => { if (e.currentTarget.getAttribute("aria-disabled") !== "true") verify(w); });
   root.querySelector(".paste").addEventListener("click", async () => {
     const x = F(); if (x.st === "verifying") return;
     await pasteInto(inp);
-    if (inp.value) { x.st = "typing"; x.fail = null; ui.sfx("tick"); }
+    if (inp.value) { x.st = "typing"; x.fail = null; x.needKey = false; ui.sfx("tick"); }
     w === 0 ? renderAgents() : renderAdd(); inp.focus({ preventScroll: true });
   });
 });
@@ -471,11 +482,11 @@ $("kf1").querySelector(".alt").addEventListener("click", () => {
 // ---------- 名前・声・見た目 ----------
 const stopKbd = () => t(S.os === "mac" ? "pt.stop.kbd.mac" : "pt.stop.kbd");
 const nameIn = $("name"), play = $("play");
-const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; preview(); });
+const voiceSeg = ui.segmented($("voiceseg"), (v) => { S.voice = v; saveProgress(); preview(); });
 // 見た目の色の丸は設定と同じ部品（大きい丸）
 $("looks").innerHTML = looks(S.look, { lg: true, label: t("pt.look") });
 ui.mount($("looks"));
-const lookSel = wireLooks($("looks").firstElementChild, (v) => { S.look = v; renderChar(); ui.bulge(charEl, 1.05); ui.sfx("tick"); });
+const lookSel = wireLooks($("looks").firstElementChild, (v) => { S.look = v; renderChar(); saveProgress(); ui.bulge(charEl, 1.05); ui.sfx("tick"); });
 function renderChar() {
   if (nameIn.value !== S.name) nameIn.value = S.name;
   const shown = S.name.trim() || "Albireo";
@@ -505,6 +516,7 @@ async function preview() {
 }
 play.addEventListener("click", () => { if (S.preview) { stopSpeech(); S.preview = false; renderChar(); ch.setState("on"); } else preview(); });
 nameIn.addEventListener("input", () => { S.name = nameIn.value; renderChar(); });
+nameIn.addEventListener("change", () => saveProgress());
 
 // ---------- 操作の権限・ダウンロード・Mac の許可 ----------
 function renderTrust() {
@@ -567,11 +579,12 @@ function renderDl(force = false) {
 }
 
 // ---------- 手順の行き来 ----------
-async function go(to, { instant = false, speak = true } = {}) {
+async function go(to, { instant = false, speak = true, save = true } = {}) {
   if (to === S.step && !instant) return;
   const dir = ORDER.indexOf(to) >= ORDER.indexOf(S.step) ? 1 : -1;
   const from = panes[S.step];
   S.step = to; S.seen.add(to);
+  if (save) saveProgress();
   stopSpeech(); S.preview = false;
   if (!instant && !from.hidden && from !== panes[to]) {
     const dx = ui.num("--sp-6");
@@ -596,6 +609,10 @@ back.addEventListener("click", () => { const i = ORDER.indexOf(S.step); if (i > 
 next.addEventListener("click", () => {
   if (next.getAttribute("aria-disabled") === "true") {
     if (S.step === "char") { ui.bulge($("name-msg"), 1.04); nameIn.focus(); }
+    if (S.step === "agent" && S.first.st !== "verifying") {
+      S.first.needKey = true; renderAgents();
+      ui.bulge($("kf0").querySelector(".key-msg"), 1.04); $("key0").focus();
+    }
     return;
   }
   if (S.again) return finish();
@@ -747,6 +764,31 @@ function applyLook(s) {
   S.look = s.character?.look || "gold";
 }
 
+// 途中のページから続ける（設定に覚えた進み具合を戻す。鍵の末尾は secrets:list の値を使う）
+function resume(prog) {
+  S.agents = prog.agents.slice();
+  S.seen = new Set(prog.seen);
+  if (prog.first === "done" || prog.first === "stopped") {
+    S.first.st = prog.first;
+    if (prog.first === "stopped" && prog.issue) S.first.issue = prog.issue;
+  }
+  if (prog.name !== undefined) S.name = prog.name;
+  if (prog.voice) S.voice = prog.voice;
+  if (prog.look) S.look = prog.look;
+  for (const p of S.agents) {
+    const tail = S.saved[OB[p].secret];
+    if (tail) S.hint[p] = tail;
+  }
+  if (connected()) { S.woke = true; ch.setState("on"); }
+  S.phase = "flow";
+  renderPhase(true);
+  flow.hidden = false;
+  renderAgents();
+  go(prog.step, { instant: true, speak: false, save: false });
+  renderChar();
+  startDl();
+}
+
 async function boot() {
   const [settings, env, perms, st, route] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
@@ -759,15 +801,21 @@ async function boot() {
   ]);
   S.settings = settings;
   claudeInstalled = route?.claudeInstalled ?? true;
-  renderAgents();
   applyLook(settings);
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = env.gpu ? "nvidia" : "none";
   S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
-  renderChar();
   const want = P.get("state") || (st.again ? "again" : "hello");
-  if (want === "hello") { renderPhase(true); intro(); }
-  else preset(want);
+  if (want === "hello") {
+    // 前回の途中（あいさつを過ぎたページ）が残っていれば、そこから続ける
+    const prog = sanitizeProgress(settings?.onboarding);
+    if (prog) { resume(prog); return; }
+    renderAgents(); renderChar();
+    renderPhase(true); intro();
+    return;
+  }
+  renderAgents(); renderChar();
+  preset(want);
 }
 renderPhase(true);
 boot();
