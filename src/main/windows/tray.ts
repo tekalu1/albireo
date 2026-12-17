@@ -3,6 +3,7 @@
 // 左クリックでパネルを開く・閉じる。右クリック（と星の右クリック）で同じメニューを出す。
 // アイコンはアイコンの担当（I）が作る resources/tray/（作り方は build/icon-src/make.py）。
 import { app, Menu, nativeImage, Tray, type BrowserWindow } from 'electron';
+import { readFileSync } from 'node:fs';
 import trayIco from '../../../resources/tray/tray.ico?asset';
 import trayPng from '../../../resources/tray/tray.png?asset';
 import trayPng2x from '../../../resources/tray/tray@2x.png?asset';
@@ -28,8 +29,10 @@ export function setMenuState(next: { muted: boolean; off: boolean }): void {
 }
 
 /** Windows は倍率ごとの大きさを持つ ICO。Mac は黒＋透明のテンプレート（メニューバーの色に OS が合わせる） */
-function trayImage(): Electron.NativeImage {
-  if (process.platform === 'win32') return nativeImage.createFromPath(trayIco);
+function trayImage(): string | Electron.NativeImage {
+  // ICO は 16・20・24・32・48 を描き分け済み。縮めずにそのまま渡し、倍率に合う大きさを OS が選ぶ
+  if (process.platform === 'win32') return trayIco;
+  // resources/ は electron-vite がコピーせず元の場所を指すので、@2x は同じフォルダーに並んだまま。念のため両方を明示して足す
   const mac = process.platform === 'darwin';
   const img = nativeImage.createEmpty();
   img.addRepresentation({ scaleFactor: 1, buffer: nativeImage.createFromPath(mac ? macPng : trayPng).toPNG() });
@@ -39,7 +42,26 @@ function trayImage(): Electron.NativeImage {
 }
 
 /** smoke が確かめる：トレイの画像が読めたか */
-export const trayIconLoaded = (): boolean => !trayImage().isEmpty();
+export function trayIconLoaded(): boolean {
+  const img = trayImage();
+  return !(typeof img === 'string' ? nativeImage.createFromPath(img) : img).isEmpty();
+}
+
+/**
+ * smoke の見本用：ICO の中の大きさごとの画像（Windows は倍率 ×1・×1.25・×1.5・×2 に 16・20・24・32 を選ぶ）と、
+ * Mac のテンプレートの ×1・×2 を data URL で返す
+ */
+export function trayPreview(): { win: Array<{ px: number; url: string }>; mac: string[] } {
+  const ico = readFileSync(trayIco);
+  const win = Array.from({ length: ico.readUInt16LE(4) }, (_, i) => {
+    const e = 6 + i * 16;
+    const px = ico[e] || 256;
+    const data = ico.subarray(ico.readUInt32LE(e + 12), ico.readUInt32LE(e + 12) + ico.readUInt32LE(e + 8));
+    const url = data.subarray(1, 4).toString() === 'PNG' ? `data:image/png;base64,${data.toString('base64')}` : '';
+    return { px, url };
+  }).filter((f) => f.url).sort((a, b) => a.px - b.px);
+  return { win, mac: [macPng, macPng2x].map((p) => nativeImage.createFromPath(p).toDataURL()) };
+}
 
 const togglePanel = () => setMainMode(getMainMode() === 'panel' ? 'orb' : 'panel');
 

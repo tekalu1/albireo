@@ -10,7 +10,40 @@ import { broadcast, sendTo } from './ipc/handle';
 import { setAppState } from './app-ipc';
 import { loadSettings } from './store/settings';
 import { setMainMode } from './windows/main-window';
-import { buildMenu, trayIconLoaded } from './windows/tray';
+import { buildMenu, trayIconLoaded, trayPreview } from './windows/tray';
+
+/**
+ * トレイのアイコンの見本：本物のタスクバーは人の画面なので撮らず、Windows 11 のタスクバーの色（ライト・ダーク）の
+ * 自前の窓に、トレイに渡すのと同じ画像を置いて撮る。上の段は実寸（この画面の倍率で OS が選ぶ大きさ）、
+ * 下の段は倍率ごとの画像を 4 倍の画素のまま拡大。Mac のテンプレートは、OS が色を付ける形（ライトは黒・ダークは白）で並べる。
+ */
+async function trayShot(to: string, name: string): Promise<string> {
+  const sf = screen.getPrimaryDisplay().scaleFactor;
+  const { win, mac } = trayPreview();
+  if (!win.length) return 'no-ico-frames';
+  // 実寸：この画面の倍率で Windows が選ぶ大きさ（16 × 倍率に一番近い、それ以上のもの）を 16px の枠に置く
+  const pick = win.find((f) => f.px >= Math.round(16 * sf)) ?? win[win.length - 1];
+  const bars = [{ label: 'ライト', bg: '#eeeeee', fg: '#1a1a1a', mac: '' }, { label: 'ダーク', bg: '#1c1c1c', fg: '#f3f3f3', mac: 'filter:invert(1)' }];
+  const zoom = (src: string, px: number, css = '') => `<img src="${src}" style="image-rendering:pixelated;width:${px * 2}px;height:${px * 2}px;flex:none;${css}">`;
+  const html = `<body style="margin:0;overflow:hidden;white-space:nowrap;font:12px 'Segoe UI','Yu Gothic UI',sans-serif">${bars.map((b) => `
+    <div style="background:${b.bg};color:${b.fg};padding:10px 14px;display:flex;gap:14px;align-items:center">
+      <b style="width:44px">${b.label}</b>
+      <span>実寸 ×${sf}</span><img src="${pick.url}" style="width:16px;height:16px">
+      <span>Mac</span><img src="${mac[1]}" style="width:16px;height:16px;${b.mac}">
+      ${win.map((f) => `<span>${f.px}</span>${zoom(f.url, f.px)}`).join('')}
+      <span>Mac 16・32</span>${zoom(mac[0], 16, b.mac)}${zoom(mac[1], 32, b.mac)}
+    </div>`).join('')}</body>`;
+  const w = new BrowserWindow({ width: 900, height: 280, frame: false, resizable: false, focusable: false, skipTaskbar: true, show: false, backgroundColor: '#ffffff' });
+  try {
+    await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
+    w.showInactive();
+    await sleep(500);
+    writeFileSync(join(to, `${name}.png`), (await w.webContents.capturePage()).toPNG());
+    return 'ok';
+  } finally {
+    w.destroy();
+  }
+}
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -280,6 +313,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await sleep(200);
     log.push(`menu-en=${await menuShot(shotsA, 'tray-menu-en-muted', 'en')}`);
     log.push(`tray-icon=${trayIconLoaded()}`);
+    log.push(`tray-taskbar=${await trayShot(shotsA, 'tray-icon-taskbar')}`);
     log.push('quit=menu');
     writeFileSync(join(dir, 'smoke.txt'), log.join('\n') + '\n');
   } catch (e) {
