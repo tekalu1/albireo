@@ -5,7 +5,7 @@
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { app, BrowserWindow, globalShortcut, nativeImage, screen } from 'electron';
-import { parentPortComputer } from '../pleiad/core/computer-use/driver.mjs';
+import { ComputerError, parentPortComputer } from '../pleiad/core/computer-use/driver.mjs';
 import { createComputerLock } from '../pleiad/core/computer-use/lock.mjs';
 import { createShots } from '../pleiad/core/computer-use/shots.mjs';
 import { createComputerBridge } from '../pleiad/core/computer-bridge.mjs';
@@ -25,6 +25,8 @@ const PREFS = { computerUse: { enabled: true, allowAllApps: true, introduced: tr
 export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
 /** マウスとキーボードを借りる前の予告の秒数 */
 export const NOTICE_SECONDS = 3;
+const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(?:\.exe)?\b|google chrome|microsoft edge/i;
+const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
 /** 自分の入力の後、これより後に入力があれば人の入力とみなす（ミリ秒） */
 const OWN_INPUT_GRACE_MS = 400;
 
@@ -112,7 +114,11 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
   }
   const guarded: Any = {
     ...driver,
-    async call(owner: string, op: string, args: object) {
+    async call(owner: string, op: string, args: Any) {
+      // Albireo の方針: 人のブラウザーは前に出さず、マウスでも操作しない。Web は専用の Chrome をシェルの agent-browser で使う
+      if (op === 'launch' && BROWSER.test(`${args?.app?.path ?? ''} ${args?.app?.id ?? ''} ${args?.app?.name ?? ''}`)) {
+        throw new ComputerError('failed', BROWSER_HINT);
+      }
       if (op !== 'input') return driver.call(owner, op, args);
       const turn = current();
       await notice(owner, turn?.signal);
