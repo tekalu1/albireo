@@ -1,24 +1,44 @@
-// 版を上げる道具（パッチだけ上げる）。手本は Pleiad の scripts/release-bump.mjs を小さくしたもの。
-// `node scripts/release.mjs` で実行する（shebang は付けない。vitest が読み込むとき、変換後のコードの先頭に来ずに構文エラーになるため）。
-//   node scripts/release.mjs            版を 1 つ上げ、package.json と package-lock.json を書き換えてコミットし、v<版> のタグを打つ
-//   node scripts/release.mjs --dry-run  何をするかだけ出す（ファイルも git も変えない）
-//   node scripts/release.mjs --push     コミットとタグの後に、今の枝とタグを origin へ送る（送ると Release のワークフローが走る）
-// 送るかどうかは人の指示で決める。既定では送らない。タグを送る前に push するかは --push を付けたときだけ。
+// 版を出す道具（パッチだけ上げる）。手本は Pleiad の scripts/release-bump.mjs を小さくしたもの。
+// `node scripts/release.mjs <段>` で実行する（shebang は付けない。vitest が読み込むとき、変換後のコードの先頭に来ずに構文エラーになるため）。
+//
+// main は CI の check が通らないと入らない（リポジトリの ruleset）。GitHub の画面で入れるとコミッターに GitHub のプロフィール名が入るので、
+// 画面では入れず、CI が通った release/<版> の head を main へ fast-forward で送る。流れは 2 段に分ける。
+// CI を待つのは人（か依頼元）で、このスクリプトは待ち続けない。
+//
+//   node scripts/release.mjs prepare [--dry-run]
+//     origin/main を含む今の HEAD から release/<版> の枝を作り（今の枝が release/<版> ならそのまま使う）、
+//     package.json と package-lock.json の版を上げてコミットし、枝を origin へ送って main への PR を作る（gh）。
+//   node scripts/release.mjs publish [<版>] [--dry-run]
+//     origin/release/<版> の head で CI の check が通ったことを 1 回だけ確かめ（終わっていなければ止まる）、
+//     その head を main へ fast-forward で送り、注釈付きタグ v<版> を一緒に送る（git push --atomic。タグで Release のワークフローが走る）。
+//     <版> を省くと、今の枝の名前（release/<版>）から取る。
+//
+// コミットの作者・コミッター・タグを打つ人は git の設定（user.name・user.email）になる。公開のリポジトリなので、GitHub の noreply のメールにしておく。
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+// main で必須にしている CI のジョブ（.github/workflows/ci.yml の jobs.check）
+const CI_CHECK = 'check';
+const USAGE = '使い方: node scripts/release.mjs prepare [--dry-run] | publish [<版>] [--dry-run]';
 
 export function parseArgs(argv) {
-  const opts = { dryRun: false, push: false };
+  const opts = { step: null, version: null, dryRun: false, help: false };
   for (const a of argv) {
     if (a === '--dry-run') opts.dryRun = true;
-    else if (a === '--push') opts.push = true;
     else if (a === '--help' || a === '-h') opts.help = true;
-    else throw new Error(`知らない引数: ${a}（--dry-run・--push だけ）`);
+    else if (a.startsWith('-')) throw new Error(`知らない引数: ${a}（--dry-run だけ）`);
+    else if (!opts.step) {
+      if (a !== 'prepare' && a !== 'publish') throw new Error(`知らない段: ${a}（prepare か publish）`);
+      opts.step = a;
+    } else if (opts.step === 'publish' && !opts.version) {
+      opts.version = a.replace(/^v/, '');
+      if (!/^\d+\.\d+\.\d+$/.test(opts.version)) throw new Error(`版が X.Y.Z の形ではありません: ${a}`);
+    } else throw new Error(`知らない引数: ${a}`);
   }
+  if (!opts.step && !opts.help) throw new Error(USAGE);
   return opts;
 }
 
@@ -27,6 +47,8 @@ export function bumpPatch(version) {
   if (!m) throw new Error(`版が X.Y.Z の形ではありません: ${JSON.stringify(version)}`);
   return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
 }
+
+export const releaseBranch = (version) => `release/${version}`;
 
 function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -55,56 +77,133 @@ export function bumpPackageLock(text, oldVersion, newVersion) {
   return out;
 }
 
-export function main(argv = process.argv.slice(2), root = ROOT) {
+/**
+ * GitHub の check-runs（gh api …/commits/<sha>/check-runs の check_runs）から、必須の check の結果を読む。
+ * 同じ名前が何度も走っていれば（PR と push、やり直し）最後に始まったものを見る。
+ * 返り値: 'success'・'pending'（まだ終わっていない）・'missing'（まだ走っていない）・それ以外は失敗の結論（failure など）
+ */
+export function ciState(checkRuns, name = CI_CHECK) {
+  const runs = (checkRuns ?? []).filter((r) => r?.name === name)
+    .sort((a, b) => String(a.started_at ?? '').localeCompare(String(b.started_at ?? '')));
+  const last = runs.at(-1);
+  if (!last) return 'missing';
+  if (last.status !== 'completed') return 'pending';
+  return last.conclusion ?? 'pending';
+}
+
+function defaultRun(cmd, args, cwd) {
+  return execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+}
+
+export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultRun, log = console.log } = {}) {
   const opts = parseArgs(argv);
   if (opts.help) {
-    console.log('使い方: node scripts/release.mjs [--dry-run] [--push]');
+    log(USAGE);
     return;
   }
-  const runGit = (args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  const branch = runGit(['rev-parse', '--abbrev-ref', 'HEAD']);
-  // 版を上げるのは main の枝だけ。--dry-run なら他の枝でも中身だけ見せる
-  if (branch !== 'main' && !opts.dryRun) throw new Error(`main の枝で実行してください（今: ${branch}）`);
-  const dirty = runGit(['status', '--porcelain', '--untracked-files=no']);
-  if (dirty) throw new Error(`変更が残っています。コミットか stash をしてから実行してください:\n${dirty}`);
+  const git = (...args) => run('git', args, root);
+  const gh = (...args) => run('gh', args, root);
+  const ok = (...args) => {
+    try { git(...args); return true; } catch { return false; }
+  };
+  const remoteHas = (ref) => git('ls-remote', 'origin', ref) !== '';
+  const tagFree = (tag) => {
+    if (ok('rev-parse', '-q', '--verify', `refs/tags/${tag}`)) throw new Error(`タグ ${tag} は手元に既にあります`);
+    if (remoteHas(`refs/tags/${tag}`)) throw new Error(`タグ ${tag} は origin に既にあります`);
+  };
+  git('fetch', '-q', 'origin');
+  return opts.step === 'prepare' ? prepare() : publish();
 
-  const pkgPath = path.join(root, 'package.json');
-  const lockPath = path.join(root, 'package-lock.json');
-  const pkgText = fs.readFileSync(pkgPath, 'utf8');
-  const lockText = fs.readFileSync(lockPath, 'utf8');
-  const oldVersion = JSON.parse(pkgText).version;
-  const newVersion = bumpPatch(oldVersion);
-  const tag = `v${newVersion}`;
-  let tagExists = false;
-  try {
-    runGit(['rev-parse', '-q', '--verify', `refs/tags/${tag}`]);
-    tagExists = true;
-  } catch {
-    // 無ければそのまま
+  function prepare() {
+    const dirty = git('status', '--porcelain', '--untracked-files=no');
+    if (dirty) throw new Error(`変更が残っています。コミットか stash をしてから実行してください:\n${dirty}`);
+    // main へ fast-forward で入れるので、今の HEAD が origin/main を含んでいること
+    if (!ok('merge-base', '--is-ancestor', 'origin/main', 'HEAD')) {
+      throw new Error('今の HEAD が origin/main を含んでいません。origin/main に載せ直してから実行してください');
+    }
+    const pkgPath = path.join(root, 'package.json');
+    const lockPath = path.join(root, 'package-lock.json');
+    const pkgText = fs.readFileSync(pkgPath, 'utf8');
+    const lockText = fs.readFileSync(lockPath, 'utf8');
+    const oldVersion = JSON.parse(pkgText).version;
+    const mainVersion = JSON.parse(git('show', 'origin/main:package.json')).version;
+    if (oldVersion !== mainVersion) throw new Error(`版がもう上がっています（main: ${mainVersion}・今: ${oldVersion}）`);
+    const newVersion = bumpPatch(oldVersion);
+    const tag = `v${newVersion}`;
+    const branch = releaseBranch(newVersion);
+    tagFree(tag);
+    const current = git('rev-parse', '--abbrev-ref', 'HEAD');
+    if (current !== branch) {
+      if (ok('rev-parse', '-q', '--verify', `refs/heads/${branch}`)) throw new Error(`枝 ${branch} は手元に既にあります`);
+      if (remoteHas(`refs/heads/${branch}`)) throw new Error(`枝 ${branch} は origin に既にあります`);
+    }
+    const message = `R: 版を ${newVersion} にする`;
+    const commits = git('log', '--reverse', '--format=- %s', 'origin/main..HEAD');
+    log(`${oldVersion} → ${newVersion}（枝 ${branch}・コミット「${message}」・main への PR）`);
+    if (opts.dryRun) {
+      log('--dry-run: ファイルも git も変えていません');
+      return { step: 'prepare', oldVersion, newVersion, branch, dryRun: true };
+    }
+    const nextPkg = bumpPackageJson(pkgText, oldVersion, newVersion);
+    const nextLock = bumpPackageLock(lockText, oldVersion, newVersion);
+    if (current !== branch) git('switch', '-q', '-c', branch);
+    fs.writeFileSync(pkgPath, nextPkg);
+    fs.writeFileSync(lockPath, nextLock);
+    git('add', 'package.json', 'package-lock.json');
+    git('commit', '-q', '-m', message);
+    git('push', '-q', '-u', 'origin', branch);
+    const body = [`${newVersion} を出す。`, '', commits ? `入るもの:\n${commits}\n- ${message}` : `- ${message}`, '',
+      `CI の ${CI_CHECK} が通ったら \`node scripts/release.mjs publish ${newVersion}\` で main へ fast-forward し、タグ ${tag} を打つ（画面では入れない）。`].join('\n');
+    let pr = null;
+    try {
+      pr = gh('pr', 'create', '--base', 'main', '--head', branch, '--title', newVersion, '--body', body);
+      log(`PR を作りました: ${pr}`);
+    } catch (e) {
+      log(`PR を作れませんでした（${String(e.message).split('\n')[0]}）。手で作ってください: gh pr create --base main --head ${branch}`);
+    }
+    log(`CI の ${CI_CHECK} が通ったら: node scripts/release.mjs publish ${newVersion}`);
+    return { step: 'prepare', oldVersion, newVersion, branch, pr, dryRun: false };
   }
-  if (tagExists) throw new Error(`タグ ${tag} は既にあります`);
 
-  const nextPkg = bumpPackageJson(pkgText, oldVersion, newVersion);
-  const nextLock = bumpPackageLock(lockText, oldVersion, newVersion);
-  const message = `R: 版を ${newVersion} にする`;
-  console.log(`${oldVersion} → ${newVersion}（タグ ${tag}・コミット「${message}」）`);
-  if (opts.dryRun) {
-    console.log('--dry-run: ファイルも git も変えていません');
-    return { oldVersion, newVersion, tag, dryRun: true };
+  function publish() {
+    let version = opts.version;
+    if (!version) {
+      const m = /^release\/(\d+\.\d+\.\d+)$/.exec(git('rev-parse', '--abbrev-ref', 'HEAD'));
+      if (!m) throw new Error('版を指定してください（例: node scripts/release.mjs publish 0.1.3）。今の枝が release/<版> なら省けます');
+      version = m[1];
+    }
+    const branch = releaseBranch(version);
+    const tag = `v${version}`;
+    if (!ok('rev-parse', '-q', '--verify', `refs/remotes/origin/${branch}`)) throw new Error(`origin に枝 ${branch} がありません`);
+    const head = git('rev-parse', `refs/remotes/origin/${branch}`);
+    const headVersion = JSON.parse(git('show', `${head}:package.json`)).version;
+    if (headVersion !== version) throw new Error(`${branch} の package.json の版が ${headVersion} です（${version} のはず）`);
+    if (!ok('merge-base', '--is-ancestor', 'origin/main', head)) {
+      throw new Error(`main が ${branch} の外へ進んでいます。${branch} を origin/main に載せ直して送り、CI が通ってからやり直してください`);
+    }
+    tagFree(tag);
+    const runs = JSON.parse(gh('api', `repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`)).check_runs;
+    const state = ciState(runs);
+    if (state === 'missing' || state === 'pending') {
+      throw new Error(`${branch} の head（${head.slice(0, 7)}）の CI の ${CI_CHECK} がまだ終わっていません。通ってから実行し直してください`);
+    }
+    if (state !== 'success') throw new Error(`${branch} の head（${head.slice(0, 7)}）の CI の ${CI_CHECK} が通っていません（${state}）`);
+    log(`${branch} の head ${head.slice(0, 7)}（CI ${CI_CHECK} は通過）を main へ fast-forward し、タグ ${tag} を打って送ります`);
+    if (opts.dryRun) {
+      log('--dry-run: git は変えていません');
+      return { step: 'publish', version, head, tag, dryRun: true };
+    }
+    git('tag', '-a', tag, '-m', `Albireo ${version}`, head);
+    try {
+      // fast-forward でなければ（--force を付けないので）main は拒まれ、--atomic でタグも送られない
+      git('push', '-q', '--atomic', 'origin', `${head}:refs/heads/main`, `refs/tags/${tag}`);
+    } catch (e) {
+      git('tag', '-d', tag);
+      throw new Error(`main とタグを送れませんでした（どちらも送っていません）: ${String(e.message).split('\n')[0]}`);
+    }
+    log(`main を ${head.slice(0, 7)} にし、タグ ${tag} を送りました（Release のワークフローが走ります）`);
+    return { step: 'publish', version, head, tag, dryRun: false };
   }
-  fs.writeFileSync(pkgPath, nextPkg);
-  fs.writeFileSync(lockPath, nextLock);
-  runGit(['add', 'package.json', 'package-lock.json']);
-  runGit(['commit', '-m', message]);
-  runGit(['tag', '-a', tag, '-m', `Albireo ${newVersion}`]);
-  console.log(`コミットとタグ ${tag} を作りました`);
-  if (opts.push) {
-    runGit(['push', '--atomic', 'origin', 'HEAD', `refs/tags/${tag}`]);
-    console.log(`origin へ送りました（Release のワークフローが走ります）`);
-  } else {
-    console.log(`送るときは: git push --atomic origin HEAD refs/tags/${tag}（または --push を付けて実行）`);
-  }
-  return { oldVersion, newVersion, tag, dryRun: false };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
