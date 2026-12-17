@@ -1,15 +1,37 @@
-// 自動更新の IPC を登録する。electron-updater の autoUpdater を controller に渡すだけ。
-// 確かめるのは利用者が頼んだときだけ（起動時に自動で確かめない）。開発中・app-update.yml が無いときは何もしない。
-import { app } from 'electron';
+// 自動更新の本体側の入口。electron-updater の autoUpdater と、作業中か（app-ipc）・トレイのメニュー・
+// 更新後の字幕の覚え書き（store.ts）を flow.ts につなぐ。
+// - 起動したら裏で 1 回確かめる（新しい版があれば自動でダウンロードする。設定にしない・いつもオン）
+// - 画面（パネルの見出し・トレイ・設定の行）は update:state を見て、［再起動して更新］などを出す
+// - 署名のない Mac では electron-updater で入れられないので mode: 'page'：GitHub の最新リリースを見て、
+//   新しい版があればダウンロードのページを開く
+// - 開発中（未パッケージ）・app-update.yml が無いときは何もしない
+import { app, net, shell } from 'electron';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { autoUpdater } from 'electron-updater';
+import { getAppState, onAppStateChange } from '../app-ipc';
 import { broadcast, handle } from '../ipc/handle';
-import { createUpdateController, type UpdaterLike } from './controller';
+import { setUpdateMenu } from '../windows/tray';
+import type { UpdateState } from '@shared/update';
+import type { UpdaterLike } from './controller';
+import { createUpdateFlow, type UpdateFlow } from './flow';
+import { UPDATE_LABELS, updateMenuRows } from './menu';
+import { isDeveloperIdSigned, latestReleaseApiUrl, parsePublish, releasesPageUrl } from './platform';
+import { compareVersions } from './version';
+import { readUpdateStore, resolveUpdated, writeUpdateStore } from './store';
 
-/** 更新を確かめられる状態か。配布版で、publish の設定から作られた app-update.yml があるときだけ */
-export function updaterEnabled(): boolean {
+const BUSY = new Set(['thinking', 'operating', 'speaking']);
+const DEFAULT_REPO = { owner: 'tekalu1', repo: 'albireo' };
+const STARTUP_CHECK_MS = 3000;
+
+let flow: UpdateFlow | null = null;
+let releaseRepo = DEFAULT_REPO;
+
+/** 更新を確かめられる状態か（auto：配布版で app-update.yml があるとき。page：配布版） */
+export function updaterEnabled(mode: 'auto' | 'page' = 'auto'): boolean {
   if (!app.isPackaged) return false;
+  if (mode === 'page') return true;
   try {
     return fs.existsSync(path.join(process.resourcesPath, 'app-update.yml'));
   } catch {
@@ -17,14 +39,120 @@ export function updaterEnabled(): boolean {
   }
 }
 
+/** 署名のない Mac は electron-updater（Squirrel.Mac）で入れられないので page にする */
+export function updateMode(): 'auto' | 'page' {
+  if (process.platform !== 'darwin') return 'auto';
+  try {
+    const r = spawnSync('codesign', ['-dv', '--verbose=2', app.getPath('exe')], { encoding: 'utf8' });
+    return isDeveloperIdSigned(`${r.stdout ?? ''}\n${r.stderr ?? ''}`) ? 'auto' : 'page';
+  } catch {
+    return 'page';
+  }
+}
+
+function publishRepo(): { owner: string; repo: string } {
+  try {
+    const p = path.join(process.resourcesPath, 'app-update.yml');
+    if (fs.existsSync(p)) return parsePublish(fs.readFileSync(p, 'utf8')) ?? DEFAULT_REPO;
+  } catch {
+    // 読めなければ既定の配布先
+  }
+  return DEFAULT_REPO;
+}
+
+/** 画面・トレイが見る今の状態（まだ登録されていなければ無効の状態） */
+export function getUpdateState(): UpdateState {
+  return flow?.state() ?? {
+    phase: 'none', current: app.getVersion(), version: null, percent: null, error: null,
+    enabled: false, mode: 'auto', waiting: false, restarting: false, updated: null,
+  };
+}
+
+export function updateCheck(): Promise<UpdateState> {
+  return flow?.check() ?? Promise.resolve(getUpdateState());
+}
+export function updateInstall(): void { flow?.install(); }
+export function updateCancel(): void { flow?.cancel(); }
+
 export function registerUpdate(): void {
-  const controller = createUpdateController(autoUpdater as unknown as UpdaterLike, {
-    enabled: updaterEnabled(),
+  const mode = updateMode();
+  releaseRepo = publishRepo();
+  const enabled = updaterEnabled(mode);
+  const storePath = path.join(app.getPath('userData'), 'update.json');
+  let store = readUpdateStore(storePath);
+  const resolved = resolveUpdated(store, app.getVersion(), compareVersions);
+  if (resolved.store.pending !== store.pending) writeUpdateStore(storePath, resolved.store);
+  store = resolved.store;
+
+  const quiet = !!process.env.ALBIREO_QUIET || !!process.env.ALBIREO_SMOKE_DIR || !!process.env.ALBIREO_SHOT_DIR || !!process.env.ALBIREO_UPDATE_SHOTS;
+  const updater = enabled && mode === 'auto' ? (autoUpdater as unknown as UpdaterLike) : null;
+  flow = createUpdateFlow({
+    enabled,
+    mode,
     currentVersion: app.getVersion(),
+    updater,
+    isBusy: () => { const s = getAppState(); return !s.off && BUSY.has(s.state); },
+    onBusyChange: (cb) => onAppStateChange(cb),
+    openPage: () => { void shell.openExternal(releasesPageUrl(releaseRepo.owner, releaseRepo.repo)); },
+    fetchLatest: async () => {
+      const res = await net.fetch(latestReleaseApiUrl(releaseRepo.owner, releaseRepo.repo), {
+        headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'Albireo' },
+      });
+      if (!res.ok) throw new Error(`update.http.${res.status}`);
+      const json = (await res.json()) as { tag_name?: unknown };
+      return typeof json.tag_name === 'string' ? json.tag_name : null;
+    },
+    rememberUpdate: (version) => { store = { pending: version }; writeUpdateStore(storePath, store); },
+    forgetUpdate: () => {
+      if (store.pending === app.getVersion()) { store = { pending: null }; writeUpdateStore(storePath, store); }
+    },
+    initialUpdated: resolved.updated,
     onChange: (s) => broadcast('update:state', s),
   });
-  handle('update:state', () => controller.state());
-  handle('update:check', () => controller.check());
-  handle('update:download', () => controller.download());
-  handle('update:install', () => controller.install());
+  const f = flow;
+
+  handle('update:state', () => f.state());
+  handle('update:check', () => f.check());
+  handle('update:download', () => f.download());
+  handle('update:install', () => { f.install(); });
+  handle('update:cancel', () => { f.cancel(); return f.state(); });
+  handle('update:seen', () => f.seen());
+
+  // トレイ（通知領域）のメニューの先頭の行。開くたびに今の状態から作る
+  setUpdateMenu((lang) => {
+    const L = UPDATE_LABELS[lang] ?? UPDATE_LABELS.ja;
+    return updateMenuRows(f.state(), (k) => L[k]).map((r) => ({
+      id: `update-${r.action}`,
+      label: r.label,
+      checked: r.checked,
+      run: () => {
+        if (r.action === 'install' || r.action === 'open') f.install();
+        else if (r.action === 'cancel') f.cancel();
+        else if (r.action === 'retry') void f.check();
+      },
+    }));
+  });
+
+  // 終了したときに入る（autoInstallOnAppQuit）ので、ready のまま閉じるときも次の起動で字幕を出せるように覚える
+  app.on('before-quit', () => f.noteQuit());
+
+  // 起動したら裏で 1 回確かめる（新しい版は自動でダウンロードされる）
+  if (enabled && !quiet) {
+    const timer = setTimeout(() => { void f.check(); }, STARTUP_CHECK_MS);
+    timer.unref?.();
+  }
+
+  // 更新の画面写し（ALBIREO_UPDATE_SHOTS）：見えない窓で各状態を撮って終わる（モックと並べて比べるため）
+  if (process.env.ALBIREO_UPDATE_SHOTS) {
+    const dir = process.env.ALBIREO_UPDATE_SHOTS;
+    void app.whenReady().then(() => setImmediate(async () => {
+      try {
+        const { runUpdateShots } = await import('./shots');
+        await runUpdateShots(dir);
+      } catch (e) {
+        console.error('update shots:', e);
+      }
+      app.quit();
+    }));
+  }
 }

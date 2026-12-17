@@ -73,11 +73,29 @@ gh secret set APPLE_API_ISSUER
 
 ## 自動更新
 
-アプリ（本体）は `electron-updater` で `update:state`・`update:check`・`update:download`・`update:install` の IPC を出す。
-確かめる・ダウンロードする・入れて再起動するのは、利用者の操作のときだけ。
-自動ではダウンロードせず、閉じたときにも入れない。
-先行版（版に `-` がある）のときだけ、先行版も確かめる。
+アプリ（本体）は `electron-updater` で更新を確かめ、見つかった版を裏でダウンロードする（設定にしない・いつもオン。起動の 3 秒後に 1 回確かめ、設定の［確認］で手でも確かめられる）。
+画面はモック（`mockups/update`）と同じく 3 か所に出す。
+
+- パネルの見出し：準備できたときだけ［再起動して更新］（1 クリックで再起動して入れる）。AI が作業中に押すと［作業のあとで再起動 ×］に変わり、作業が終わってから自動で再起動する（× で取り消せる）。失敗したら［更新を再試行］。最新・ダウンロード中は何も出さない。
+- トレイ（通知領域）のメニューの先頭：同じ操作を 1 つ（準備できた → 再起動して更新／待つ → 作業のあとで再起動（チェック付き）／失敗 → 更新を再試行）。
+- 設定の最初の画面のいちばん下の「アップデート」の行：今の版と状態、［確認］［再起動して更新］［取り消す］［再試行］、ダウンロードの進み具合（％と輪）。
+
+入れて再起動したあと、最初の起動でキャラの字幕に「{版} にアップデートしました」を 1 回だけ出す（声では言わない。覚え書きは `<userData>/update.json`）。
+終了したときにも入れる（`autoInstallOnAppQuit`）。準備できたまま終了すると、次の起動で入っていて字幕が出る。
+IPC は `update:state`・`update:check`・`update:download`・`update:install`・`update:cancel`・`update:seen`。
+先行版（版に `-` がある）のときだけ、先行版も確かめる（正式版のときは先行版を新しい版とみなさない）。ダウングレードはしない。
 開発中（未パッケージ）と `app-update.yml` が無いときは何もしない。
+
+### 署名のない Mac
+
+electron-updater（Squirrel.Mac）は Developer ID Application で署名された Mac でしか入れ替えられない。
+署名のない Mac 版（`MAC_CSC_LINK` が未設定のとき）は `mode: 'page'` にし、GitHub の最新リリース（`api.github.com`）を見て、新しい版があればパネルの見出し・トレイ・設定に［ダウンロード］を出す。
+押すと `https://github.com/<owner>/<repo>/releases/latest` を既定のブラウザーで開く（自分で dmg を入れ直す）。
+
+### 更新を探す先
+
+`app-update.yml`（electron-builder が publish の設定から作る）の owner/repo が更新を探す先。`electron-builder.yml` の publish は `tekalu1/albireo`（`ALBIREO_RELEASE_REPOSITORY` で替えられる）。
+GitHub Releases が公開（public）であることが要る。非公開のうちは確かめが失敗し、画面に［更新を再試行］が出る。
 
 ## 手元で確かめる
 

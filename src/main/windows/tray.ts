@@ -28,6 +28,13 @@ export function setMenuState(next: { muted: boolean; off: boolean }): void {
   ui = next;
 }
 
+/** 更新の行（先頭に出す）。持ち主は update/index.ts が setUpdateMenu で渡す（tray が update を読み込まないため） */
+export type TrayUpdateRow = { id: string; label: string; checked?: boolean; run: () => void };
+let updateMenu: ((lang: 'ja' | 'en') => TrayUpdateRow[]) | null = null;
+export function setUpdateMenu(fn: ((lang: 'ja' | 'en') => TrayUpdateRow[]) | null): void {
+  updateMenu = fn;
+}
+
 /** Windows は倍率ごとの大きさを持つ ICO。Mac は黒＋透明のテンプレート（メニューバーの色に OS が合わせる） */
 function trayImage(): string | Electron.NativeImage {
   // ICO は 16・20・24・32・48 を描き分け済み。縮めずにそのまま渡し、倍率に合う大きさを OS が選ぶ
@@ -79,7 +86,15 @@ export function quitApp(): void {
 export function buildMenu(lang = loadSettings().lang): Menu {
   const L = LABELS[lang] ?? LABELS.ja;
   const open = getMainMode() === 'panel';
+  // 更新の行はモックと同じくメニューの先頭。あるときだけ、その下に区切りを入れる
+  const top = (updateMenu?.(lang === 'en' ? 'en' : 'ja') ?? []).map((r) => (
+    r.checked !== undefined
+      ? { id: r.id, label: r.label, type: 'checkbox' as const, checked: r.checked, click: r.run }
+      : { id: r.id, label: r.label, click: r.run }
+  ));
   return Menu.buildFromTemplate([
+    ...top,
+    ...(top.length ? [{ type: 'separator' as const }] : []),
     { id: 'panel', label: open ? L.close : L.open, click: togglePanel },
     { id: 'settings', label: L.settings, click: () => openPageWindow('settings') },
     {

@@ -5,6 +5,7 @@
 //   キャラを押したときは、作業中なら止める・そうでなければ ON/OFF。星を押したときは、作業中なら止める・そうでなければ開く。
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import type { Settings } from '@shared/settings';
+import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 
@@ -102,6 +103,7 @@ export function startMain(root: HTMLElement): () => void {
     busyLabel: false,
     sending: 0, // 送った頼みを本体が受け取るまで（その間に来る前の頼みの終わり・読み上げの止まりは字幕に出さない）
     holdT: 0 as ReturnType<typeof setTimeout> | 0, // 考える・操作する → 待機 の間を 1 拍待つ（すぐ話し始めるなら待機を挟まない）
+    restarting: false, // 更新で再起動に入った（キャラを休ませる）
   };
   const capEl = () => $(S.panel ? '[data-cap-p]' : '[data-cap]');
   const whereEl = () => $(S.panel ? '[data-where-p]' : '[data-where]');
@@ -222,7 +224,7 @@ export function startMain(root: HTMLElement): () => void {
 
   // ---------- 状態の見た目 ----------
   function viewOf(): CharacterState {
-    if (S.off || S.base === 'off') return 'off';
+    if (S.off || S.base === 'off' || S.restarting) return 'off';
     if (S.base === 'on' || S.base === 'muted') return S.muted ? 'muted' : 'on';
     return S.base;
   }
@@ -349,6 +351,7 @@ export function startMain(root: HTMLElement): () => void {
     if (open) {
       if (!bubble.hidden) ui.hide(bubble);
       panel.hidden = false;
+      setChip(upKindOf(upState), true);
       ui.animate(panel, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: k }, { duration: 0 });
       ui.move(orb, { opacity: 0, scale: 0.6 }, 'press', '--dur-fast').then(() => { if (S.panel) orb.style.visibility = 'hidden'; });
       ui.sfx('emerge');
@@ -529,7 +532,122 @@ export function startMain(root: HTMLElement): () => void {
       cancelClear();
       S.clearT = setTimeout(() => { S.clearT = 0; if (!busy() && S.view !== 'listening') void clearCap(); }, ui.sec('--dur-beat') * 6 * 1000);
     }),
+    bridge.on('update:state', (s) => applyUpdate(s)),
   ];
+
+  // ---------- 更新（update:state。モック mockups/update の setChip・chipEl） ----------
+  // パネルの見出しに、準備できたら［再起動して更新］、作業中に押したら［作業のあとで再起動 ×］、
+  // 失敗したら［更新を再試行］、署名のない Mac で新しい版があれば［ダウンロード］を出す。
+  const upSlot = $('[data-up]');
+  let upState: UpdateState | null = null;
+  let upChip: HTMLElement | null = null;
+  let upKind: string | null = null;
+  let upSeen = false;
+  const tf = (k: string, o: Record<string, string>) => t(k).replace(/\{(\w+)\}/g, (_, n: string) => o[n] ?? '');
+  const escHtml = (s: string) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string));
+  const upKindOf = (s: UpdateState | null): string | null => {
+    if (!s || !s.enabled) return null;
+    if (s.restarting) return 'restarting';
+    if (s.waiting) return 'waiting';
+    if (s.phase === 'ready') return 'ready';
+    if (s.phase === 'error') return 'error';
+    if (s.phase === 'available' && s.mode === 'page') return 'page';
+    return null;
+  };
+  function upChipEl(kind: string): HTMLElement {
+    const ver = upState?.version ?? '';
+    if (kind === 'waiting') {
+      const w = document.createElement('span');
+      w.className = 'up-wait'; w.setAttribute('role', 'status');
+      w.innerHTML = `${ui.icon('u-clock')}<span>${escHtml(t('update.after'))}</span><button class="ui-btn" type="button" data-icon="close" aria-label="${escHtml(t('update.cancel'))}" data-tip data-tip-side="bottom" data-act="cancel"></button>`;
+      return w;
+    }
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'up-chip'; b.dataset.k = kind; b.dataset.press = ''; b.dataset.pressScale = '--press-chip';
+    if (kind === 'restarting') {
+      b.setAttribute('aria-disabled', 'true');
+      b.innerHTML = `${ui.icon('u-spin')}<span>${escHtml(t('update.restarting'))}</span>`;
+    } else if (kind === 'error') {
+      b.innerHTML = `${ui.icon('u-alert')}<span>${escHtml(t('update.retry'))}</span>`;
+      b.setAttribute('aria-label', tf('update.aria.error', { label: t('update.retry') }));
+      b.dataset.act = 'retry';
+    } else if (kind === 'page') {
+      b.innerHTML = `${ui.icon('u-up')}<span>${escHtml(t('update.download'))}</span>`;
+      b.setAttribute('aria-label', tf('update.aria.download', { label: t('update.download'), version: ver }));
+      b.dataset.act = 'open';
+    } else {
+      b.innerHTML = `${ui.icon('u-up')}<span>${escHtml(t('update.restart'))}</span>`;
+      b.setAttribute('aria-label', tf('update.aria.install', { label: t('update.restart'), version: ver }));
+      b.dataset.act = 'install';
+    }
+    return b;
+  }
+  function spinUp(scope: Element) {
+    scope.querySelectorAll('use[href="#i-u-spin"]').forEach((u) => {
+      const svg = u.closest('svg') as (SVGElement & { __upSpin?: boolean }) | null;
+      if (!svg || svg.__upSpin) return;
+      svg.__upSpin = true; svg.classList.add('spin');
+      if (!ui.reduce) ui.animate(svg, { rotate: 360 }, { duration: ui.sec('--dur-up-spin'), ease: 'linear', repeat: Infinity });
+    });
+  }
+  function setChip(kind: string | null, instant = false) {
+    if (kind === upKind && (kind === null || upChip)) return;
+    const old = upChip; upChip = null; upKind = kind;
+    // パネルを閉じている間は幅を測れないので、開いたときに instant で作り直す
+    if (!S.panel) {
+      old?.remove();
+      ui.animate(upSlot, { width: 0 }, { duration: 0 });
+      upKind = null;
+      return;
+    }
+    let el: HTMLElement | null = null, w = 0;
+    if (kind) {
+      el = upChipEl(kind); el.style.opacity = '0';
+      upSlot.append(el); ui.mount(el.parentNode as HTMLElement); spinUp(el);
+      w = el.offsetWidth + ui.num('--sp-1'); upChip = el;
+    }
+    if (instant) {
+      old?.remove();
+      ui.animate(upSlot, { width: w }, { duration: 0 });
+      if (el) el.style.opacity = '1';
+      return;
+    }
+    if (old) ui.move(old, { opacity: 0, scale: 0.9 }, 'press', '--dur-fast').then(() => old.remove());
+    ui.move(upSlot, { width: w }, 'morph');
+    if (el) {
+      ui.animate(el, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.86, x: 8 }, { duration: 0 });
+      ui.move(el, { opacity: 1, scale: 1, x: 0 }, 'pop', '--dur-base');
+    }
+  }
+  function applyUpdate(s: UpdateState) {
+    upState = s;
+    // 再起動に入ったらキャラを休ませる（モックの restarting は setState('off')）
+    const restarting = !!(s.restarting && s.enabled);
+    if (S.restarting !== restarting) { S.restarting = restarting; render(); }
+    // 更新した直後の起動：字幕で 1 回だけ知らせる（声では言わない）
+    if (s.updated && !upSeen) {
+      upSeen = true;
+      if (!S.off) showCap(tf('update.done', { version: s.updated }), 'ai');
+      call(bridge.invoke('update:seen', undefined));
+    }
+    setChip(upKindOf(s));
+  }
+  upSlot.addEventListener('click', (e) => {
+    const b = (e.target as Element | null)?.closest('[data-act]');
+    if (!b || b.getAttribute('aria-disabled') === 'true') return;
+    const act = (b as HTMLElement).dataset.act;
+    ui.sfx('tick');
+    if (act === 'install' || act === 'open') call(bridge.invoke('update:install', undefined));
+    else if (act === 'cancel') call(bridge.invoke('update:cancel', undefined));
+    else if (act === 'retry') call(bridge.invoke('update:check', undefined));
+  });
+  const onLang = () => {
+    if (!upState) return;
+    upChip?.remove(); upChip = null; upKind = null;
+    setChip(upKindOf(upState), true);
+  };
+  addEventListener('albireo:lang', onLang);
+  bridge.invoke('update:state', undefined).then((s) => applyUpdate(s)).catch(() => undefined);
 
   // ---------- 設定（音・言語・テーマ・見た目の色・名前・大きさ・マイクの既定） ----------
   const offSettings = liveSettings({
@@ -562,6 +680,7 @@ export function startMain(root: HTMLElement): () => void {
     ro.disconnect();
     scrolls.forEach((s) => s.off());
     offs.forEach((f) => f());
+    removeEventListener('albireo:lang', onLang);
     removeEventListener('keydown', onKey);
     removeEventListener('mousemove', onMove);
     document.documentElement.removeEventListener('mouseleave', onLeave);

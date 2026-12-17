@@ -13,8 +13,8 @@ const RES_BOTTOM = 24;
 const ORB_SIZE = 64;
 const PANEL = { w: 380, h: 520 }; // tokens.css の --sz-panel-w・--sz-panel-h
 
-/** 煙試験（tests/smoke）：人の画面に見える形で出さない・焦点もクリックも取らない */
-const SMOKE = !!process.env.ALBIREO_SMOKE_DIR;
+/** 煙試験（tests/smoke）と更新の画面写し：人の画面に見える形で出さない・焦点もクリックも取らない */
+const SMOKE = !!process.env.ALBIREO_SMOKE_DIR || !!process.env.ALBIREO_UPDATE_SHOTS;
 let win: BrowserWindow | null = null;
 let mode: MainWindowMode = 'orb';
 let hit = false;

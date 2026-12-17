@@ -28,6 +28,8 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
   display: flex; flex-direction: column; gap: var(--sp-5);
   padding: var(--sp-1) var(--sp-3) var(--sp-6); background: var(--c-panel);
 }
+/* 最初の画面：5 つの節のまとまりと、いちばん下の「アップデート」のまとまり（モック update の .body と同じ間隔） */
+.st-view[data-view="root"] { gap: var(--sp-3); }
 
 /* ============ 節・まとまり ============ */
 .st-sec { display: grid; gap: var(--sp-2); }
@@ -49,6 +51,25 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-row .sub[data-s="warn"] { color: var(--c-warn); }
 .st-row .sub[data-s="danger"] { color: var(--c-danger); }
 .st-row > .ico:last-child { color: var(--c-ink-4); }
+
+/* アップデートの行（モック mockups/update の .up-row・.tbtn・.ring・.pct）。押せるのは右のボタンだけ */
+.up-row { cursor: default; background: none; box-shadow: none; padding-right: var(--sp-2); }
+.up-row .tail { display: inline-flex; align-items: center; min-height: var(--sz-btn-sm); }
+.tbtn {
+  --h: 0; --p: 0; --f: 0;
+  height: var(--sz-btn-sm); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-3); font-weight: var(--fw-medium);
+  white-space: nowrap; cursor: pointer; outline: none; color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.tbtn.pri { color: var(--c-on-pri); background: color-mix(in srgb, var(--c-ink-3) calc(var(--p) * 100%), color-mix(in srgb, var(--c-ink-2) calc(var(--h) * 100%), var(--c-pri))); }
+.ring { width: var(--sz-btn-sm); height: var(--sz-btn-sm); display: grid; place-items: center; color: var(--c-ink-2); }
+.ring svg { width: var(--sz-up-ring); height: var(--sz-up-ring); transform: rotate(-90deg); }
+.ring > .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.ring .trk { fill: none; stroke: var(--c-btn-hi); stroke-width: 2.4; }
+.ring .arc { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.pct { font-size: var(--fs-2); color: var(--c-ink-3); font-variant-numeric: tabular-nums; margin-right: var(--sp-1); }
+.spin { transform-origin: 50% 50%; }
 
 /* 1 行の設定（名前｜操作） */
 .st-item {

@@ -19,6 +19,7 @@ const wait = (name, k = 1) => new Promise((r) => setTimeout(r, ui.sec(name) * 10
 const ic = (n, s = "") => ui.icon(n, s);
 const STATE = ui.params.get("state");
 const SHOT = !!STATE;   // 画面写し（見本のデータ。保存しない・IPC に書かない）
+const UP_STATE = ui.params.get("up");   // 画面写しの「アップデート」の行の状態（?state=root&up=downloading など）
 
 addIcons();
 
@@ -68,6 +69,8 @@ function fixture() {
   return s;
 }
 S = blank();
+// アップデートの状態（update:state。画面写しでは見本）。upChecking は「確認」を押して返事を待っている間
+let up = null, upChecking = false;
 const nm = () => S.prof.name.trim() || "Albireo";
 let claudeInstalled = true;
 const fw = () => fireworksDisplay(defaultFireworks(base?.agents ?? []), claudeInstalled, A.i18n.lang);
@@ -165,7 +168,100 @@ function vRoot() {
     const [s, text] = sm[v];
     return `<button class="b-setrow st-row" type="button" data-go="${v}" data-press data-press-scale="--press-row" data-stagger>
       ${ic(icon)}<span class="tx"><span class="lb">${esc(key ? t(key) : nm())}</span><span class="sub"${s ? ` data-s="${s}"` : ""}>${s ? ic("alert", "sm") : ""}<span>${esc(text)}</span></span></span>${ic("chev-r", "sm")}</button>`;
-  }).join(""));
+  }).join("")) + group(upRow(), "data-uprow");
+}
+
+// ---------- アップデート（最初の画面のいちばん下のまとまり。モック mockups/update の upRow） ----------
+// 状態は本体の update:state（1 つ）。最新・ダウンロード中・準備できた・作業のあとで再起動・再起動中・失敗・
+// ダウンロードのページ（署名のない Mac）を、同じ行の言葉と操作 1 つで表す。
+function fixtureUp(kind) {
+  const base = { phase: "none", current: "0.4.2", version: null, percent: null, error: null, enabled: true, mode: "auto", waiting: false, restarting: false, updated: null };
+  if (kind === "downloading") return { ...base, phase: "downloading", version: "0.5.0", percent: 42 };
+  if (kind === "ready") return { ...base, phase: "ready", version: "0.5.0", percent: 100 };
+  if (kind === "waiting") return { ...base, phase: "ready", version: "0.5.0", percent: 100, waiting: true };
+  if (kind === "restarting") return { ...base, phase: "ready", version: "0.5.0", percent: 100, restarting: true };
+  if (kind === "after") return { ...base, updated: "0.5.0" };
+  if (kind === "error") return { ...base, phase: "error", error: "update.error.download" };
+  if (kind === "page") return { ...base, phase: "available", mode: "page", version: "0.5.0" };
+  return base;
+}
+function upRowKind() {
+  if (upChecking) return "checking";
+  const s = up;
+  if (!s) return "current";
+  if (s.restarting) return "restarting";
+  if (s.waiting) return "waiting";
+  if (s.phase === "downloading" || (s.phase === "available" && s.mode !== "page")) return "downloading";
+  if (s.phase === "available" && s.mode === "page") return "page";
+  if (s.phase === "ready") return "ready";
+  if (s.phase === "error") return "error";
+  return "current";
+}
+const ringSVG = (p) => { const c = 2 * Math.PI * 8; return `<svg viewBox="0 0 20 20"><circle class="trk" cx="10" cy="10" r="8"/><circle class="arc" cx="10" cy="10" r="8" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/></svg>`; };
+function upRow() {
+  const s = up, kind = upRowKind();
+  const ver = s ? (s.updated ?? s.current) : "", NEW = s?.version ?? "";
+  let sub = "", tail = "", danger = false;
+  switch (kind) {
+    case "current": sub = f("update.latest", { version: ver }); tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="check">${esc(t("update.check"))}</button>`; break;
+    case "checking": sub = t("update.checking"); tail = `<span class="ring">${ic("u-spin")}</span>`; break;
+    case "downloading": {
+      const p = Math.max(0, Math.min(100, Math.round(s?.percent ?? 0)));
+      sub = f("update.downloading", { version: NEW });
+      tail = `<span class="pct" data-pct>${p}%</span><span class="ring" data-ring role="progressbar" aria-label="${esc(t("update.aria.progress"))}" aria-valuenow="${p}">${ringSVG(p)}</span>`;
+      break;
+    }
+    case "page": sub = f("update.available", { version: NEW }); tail = `<button class="tbtn pri" type="button" data-press data-press-scale="--press-chip" data-act="open">${esc(t("update.download"))}</button>`; break;
+    case "ready": sub = f("update.ready", { version: NEW }); tail = `<button class="tbtn pri" type="button" data-press data-press-scale="--press-chip" data-act="install">${esc(t("update.restart"))}</button>`; break;
+    case "waiting": sub = t("update.waiting"); tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="cancel">${esc(t("update.cancel"))}</button>`; break;
+    case "restarting": sub = t("update.restarting"); tail = `<span class="ring">${ic("u-spin")}</span>`; break;
+    case "error": sub = t("update.error"); danger = true; tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="retry">${esc(t("update.retryShort"))}</button>`; break;
+  }
+  return `<div class="b-setrow st-row up-row" data-up="${kind === "checking" ? "checking" : kind}">${ic("u-up")}<span class="tx"><span class="lb">${esc(t("update.title"))}</span><span class="sub"${danger ? ' data-s="danger"' : ""}>${danger ? ic("u-alert", "sm") : ""}<span>${esc(sub)}</span></span></span><span class="tail">${tail}</span></div>`;
+}
+function spinUp(scope) {
+  qa('use[href="#i-u-spin"]', scope).forEach((u) => {
+    const svg = u.closest("svg");
+    if (!svg || svg.__upSpin) return;
+    svg.__upSpin = true; svg.classList.add("spin");
+    if (!ui.reduce) ui.animate(svg, { rotate: 360 }, { duration: ui.sec("--dur-up-spin"), ease: "linear", repeat: Infinity });
+  });
+}
+/** 根の画面を描き直さずに、アップデートの行だけ今の状態に合わせる（進み具合は文字と輪だけ直す） */
+function refreshUp() {
+  const el = viewEl("root"), g = el && q("[data-uprow]", el);
+  if (!g) return;
+  const kind = upRowKind(), cur = q(".up-row", g);
+  if (cur && cur.dataset.up === kind) {
+    if (kind === "downloading") {
+      const p = Math.max(0, Math.min(100, Math.round(up?.percent ?? 0)));
+      const pc = q("[data-pct]", cur), rg = q("[data-ring]", cur);
+      if (pc) pc.textContent = `${p}%`;
+      if (rg) { rg.innerHTML = ringSVG(p); rg.setAttribute("aria-valuenow", String(p)); }
+    }
+    return;
+  }
+  g.innerHTML = upRow();
+  ui.mount(g);
+  spinUp(g);
+}
+async function upAct(act) {
+  if (SHOT) return;
+  ui.sfx("tick");
+  if (act === "check" || act === "retry") {
+    upChecking = true; refreshUp();
+    try { up = await api.invoke("update:check", undefined); } catch { /* 失敗は update:state で届く */ }
+    upChecking = false; refreshUp();
+  } else if (act === "install" || act === "open") {
+    await api.invoke("update:install", undefined).catch(() => {});
+  } else if (act === "cancel") {
+    up = await api.invoke("update:cancel", undefined).catch(() => up);
+    refreshUp();
+  }
+}
+function onUpdate(s) {
+  up = s;
+  if (S.view === "root") refreshUp();
 }
 
 // ---------- 通話 ----------
@@ -332,6 +428,7 @@ function render(v, keepScroll = true) {
   ui.mount(el);
   wire(v, el);
   qa('[data-s="busy"] .ico', el).forEach(spin);
+  if (v === "root") spinUp(el);
   if (keepScroll) el.scrollTop = top;
   return el;
 }
@@ -342,6 +439,7 @@ function rerender(v, focusSel) {
 }
 function wire(v, el) {
   qa("[data-go]", el).forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+  if (v === "root") qa("[data-uprow] [data-act]", el).forEach((b) => b.addEventListener("click", () => upAct(b.dataset.act)));
   qa("[data-sel]", el).forEach((b) => {
     b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") toggleMenu(b); });
     b.addEventListener("keydown", (e) => menuKey(e, b));
@@ -1060,14 +1158,16 @@ async function readUsage() {
   if (S.view === "root") render("root");
 }
 async function boot() {
-  const [settings, env, perms, secrets, route] = await Promise.all([
+  const [settings, env, perms, secrets, route, , upState] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
     api.invoke("settings:macPerms").catch(() => ({ acc: true, scr: true, mic: true })),
     api.invoke("secrets:list").catch(() => []),
     api.invoke("agent:fireworks"),
     loadDevices(),
+    api.invoke("update:state").catch(() => null),
   ]);
+  up = upState;
   claudeInstalled = route.claudeInstalled;
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = !!env.gpu;
@@ -1081,6 +1181,7 @@ async function boot() {
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
   CONNS.filter((c) => S.keys[c].st === "ok").forEach((c) => testKey(c, true));
   readUsage();
+  api.on("update:state", onUpdate);
   api.on("agent:fireworksIssue", (issue) => {
     const k = S.keys.fw;
     if (k.st === "unset" || k.st === "testing" || (!issue && !k.accountIssue)) return;
@@ -1106,6 +1207,8 @@ async function boot() {
 const STATES = ["root", "call", "call-nogpu", "conn", "conn-unset", "conn-failed", "perm", "perm-mac", "secret", "secret-add", "char", "char-tier", "char-add", "char-addsaved", "char-drag", "char-skip", "char-failed", "char-pc", "char-look"];
 async function preset(v) {
   S = fixture();
+  up = fixtureUp(UP_STATE || "current");
+  upChecking = UP_STATE === "checking";
   const [b, mod] = v.split("-");
   if (mod === "nogpu") { S.gpu = false; S.call.stt = "nano"; }
   if (mod === "unset") { Object.assign(S.keys.fw, { st: "unset", tail: "", ms: null }); S.keyForm = "fw"; }

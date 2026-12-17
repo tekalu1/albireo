@@ -94,6 +94,11 @@
     paste: '<rect x="5.5" y="5" width="13" height="16" rx="2"/><rect x="9" y="3" width="6" height="4" rx="1"/>',
     external: '<path d="M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
     download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+    // 更新（モック mockups/update/update.src.html の u-*）
+    "u-up": '<circle cx="12" cy="12" r="8.5"/><path d="M12 16V8.5M8.5 11.8 12 8.3l3.5 3.5"/>',
+    "u-clock": '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
+    "u-alert": '<path d="M12 4.2 20.8 19.5H3.2z"/><path d="M12 10v4.2M12 17h.01"/>',
+    "u-spin": '<circle cx="12" cy="12" r="8" opacity=".28"/><path d="M12 4a8 8 0 0 1 8 8"/>',
   };
   function sprite() {
     if (document.getElementById("albireo-icons")) return;
