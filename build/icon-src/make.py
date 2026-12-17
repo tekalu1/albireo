@@ -1,18 +1,20 @@
 """Albireo のアイコンを SVG から書き出す。
 
-元: QuiverAI arrow-2.5 の生成（quiver/ に保存）を、トークンの色・線の太さ・余白に揃えて描き直したもの。
-案は A（光る体）・B（平らな体＋輪）・C（粒子の体）。B を選んだ: 16〜32px でも丸・目・輪の形が残り、
-ライト・ダークのどちらの地でも輪郭が立つ（A は光が小さいサイズで濁り、C は 48px 以下で粒子が潰れる）。
-16〜32px は icon-small.svg（体を大きく、線を太く、口を落とした版）から書き出す。
+元: QuiverAI arrow-2.5 の生成（quiver/c-dots-0.svg。粒でできた体＋細い輪）を土台に、
+顔をふだんの姿（src/renderer/foundation/character.js の BASE。縦長の楕円の開いた目・にっこりの口）に描き直し、
+粒の色をトークンの金に揃えたもの。
+48px 以下は粒が潰れるので、C の見た目（暗い地に金の粒の縁・白い目・横の細い輪）を保って抽象化した版を使う。
+候補 S1（縁だけ粒・中は暗い琥珀で塗る）・S2（金で塗る・墨の目）・S3（大きな粒を少し）を compare.png で比べ、S1 を選んだ。
 実行: uv run --no-project --with resvg-py --with pillow python build/icon-src/make.py
 出力:
-  build/icon.png（1024）・build/icon-512.png・build/icon.ico（16〜256）・build/icon.icns
-  resources/tray/tray.png・tray@2x.png・tray.ico（Windows。ライト・ダークの両方のタスクバー）
-  resources/tray/trayTemplate.png・trayTemplate@2x.png（Mac のメニューバー。黒＋透明）
-  docs/shots/icon/compare.png（案 A・B・C の比べ）・chosen.png（選んだ案の各サイズ）
+  build/icon.png（1024）・build/icon-512.png・build/icon.ico（16〜48 は小さい用、64〜256 は C）・build/icon.icns
+  resources/tray/tray.ico・tray.png・tray@2x.png（Windows）・trayTemplate.png・trayTemplate@2x.png（Mac）
+  docs/shots/icon/compare.png・chosen-small.png
 """
+import colorsys
 import io
 import math
+import re
 from pathlib import Path
 
 import resvg_py
@@ -24,126 +26,141 @@ TRAY = ROOT / "resources" / "tray"
 SHOTS = ROOT / "docs" / "shots" / "icon"
 
 # トークン（src/renderer/foundation/tokens.looks.css の gold）
-GOLD = "#F2B45C"        # --art-topaz 242 180 92（暗い地）
-GOLD_DEEP = "#AA640C"   # --art-topaz 170 100 12（明るい地）
-WHITE = "#FFF6E8"       # --art-white 255 246 232
-INK = "#0E0F12"         # 地・目の線
+GOLD = "#F2B45C"       # --art-topaz 242 180 92
+WHITE = "#FFF6E8"      # --art-white 255 246 232
+INK = "#0E0F12"
+GOLD_HSV = colorsys.rgb_to_hsv(0xF2 / 255, 0xB4 / 255, 0x5C / 255)
+
+# ふだんの顔（character.js の BASE。球の半径を 1 とした顔の座標。y は上向き）
+EYE_X, EYE_Y, EYE_W, EYE_H = 0.33, 0.10, 0.075, 0.12
+MOUTH_Y, MOUTH_W, MOUTH_CURVE = -0.30, 0.15, 1.6
 
 
-def ring_parts(cx, cy, rx, ry, rot):
-    """傾いた輪を、奥（上半分）と手前（下半分）の 2 本の弧の path に分ける。"""
-    def pt(t):
-        x, y = rx * math.cos(t), ry * math.sin(t)
-        a = math.radians(rot)
-        return cx + x * math.cos(a) - y * math.sin(a), cy + x * math.sin(a) + y * math.cos(a)
-
-    def arc(t0, t1):
-        x0, y0 = pt(t0)
-        x1, y1 = pt(t1)
-        return f"M{x0:.2f} {y0:.2f}A{rx} {ry} {rot} 0 1 {x1:.2f} {y1:.2f}"
-
-    # SVG の y は下向き。t=0..pi が下側（手前）
-    return arc(math.pi, 2 * math.pi), arc(0, math.pi)
+def svg(body, size=1024, vb=None):
+    vb = vb or size
+    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {vb} {vb}">{body}</svg>'
 
 
-def eyes(cx, cy, dx, w, h, sw, color):
-    """閉じた目（下に弧を描く線）を 2 本。"""
-    out = []
+def face(cx, cy, r, color, k=1.0, mouth_w=None, glow=False):
+    """ふだんの顔。k は目と口を大きくする倍率（小さいサイズ用）。"""
+    ew, eh = EYE_W * r * k, EYE_H * r * k
+    ex = EYE_X * r * (1 + (k - 1) * 0.25)
+    ey = cy - EYE_Y * r
+    out = ""
+    if glow:
+        out += ('<defs><radialGradient id="eg"><stop offset="0" stop-color="#FFE2A8" stop-opacity="0.55"/>'
+                '<stop offset="1" stop-color="#FFB542" stop-opacity="0"/></radialGradient></defs>')
+        for s in (-1, 1):
+            out += f'<circle cx="{cx + s * ex:.2f}" cy="{ey:.2f}" r="{eh * 2.6:.2f}" fill="url(#eg)"/>'
     for s in (-1, 1):
-        ex = cx + s * dx
-        out.append(
-            f'<path d="M{ex - w / 2:.2f} {cy:.2f}Q{ex:.2f} {cy + h:.2f} {ex + w / 2:.2f} {cy:.2f}" '
-            f'stroke="{color}" stroke-width="{sw}" stroke-linecap="round" fill="none"/>'
-        )
-    return "".join(out)
+        out += (f'<rect x="{cx + s * ex - ew:.2f}" y="{ey - eh:.2f}" width="{2 * ew:.2f}" height="{2 * eh:.2f}" '
+                f'rx="{ew:.2f}" fill="{color}"/>')
+    mw = (mouth_w or MOUTH_W) * r * k
+    my = cy - MOUTH_Y * r * (1 + (k - 1) * 0.15)
+    lift = MOUTH_CURVE * (mw / r) ** 2 * r  # 端の持ち上がり
+    sw = max(0.05 * r * k, 0.028 * r)
+    out += (f'<path d="M{cx - mw:.2f} {my - lift:.2f}Q{cx:.2f} {my + lift:.2f} {cx + mw:.2f} {my - lift:.2f}" '
+            f'stroke="{color}" stroke-width="{sw:.2f}" stroke-linecap="round" fill="none"/>')
+    return out
 
 
-def bg_squircle(size=1024, r=228):
-    return (
-        '<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
-        '<stop offset="0" stop-color="#17181D"/><stop offset="1" stop-color="#0B0C0F"/></linearGradient>'
-        '<radialGradient id="halo" cx="0.5" cy="0.49" r="0.42">'
-        f'<stop offset="0" stop-color="{GOLD}" stop-opacity="0.30"/>'
-        f'<stop offset="1" stop-color="{GOLD}" stop-opacity="0"/></radialGradient></defs>'
-        f'<rect width="{size}" height="{size}" rx="{r}" fill="url(#bg)"/>'
-        f'<rect width="{size}" height="{size}" rx="{r}" fill="url(#halo)"/>'
-    )
+def recolor(hexcol):
+    rgb = [int(hexcol[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    h, s, v = colorsys.rgb_to_hsv(*rgb)
+    if s < 0.15:  # 白・黒はそのまま
+        return hexcol
+    r, g, b = colorsys.hsv_to_rgb(GOLD_HSV[0], min(s, GOLD_HSV[1] + 0.06), min(v, 0.97))
+    return "#%02X%02X%02X" % (round(r * 255), round(g * 255), round(b * 255))
 
 
-def planet(cx, cy, r, ring, ring_w, ring_color, gap, gap_color, body, face):
-    """丸い体・傾いた輪（奥は体の後ろ、手前は体の前に、地の色のすき間を挟んで）・顔。"""
-    back, front = ring_parts(*ring)
-    return (
-        f'<path d="{back}" stroke="{ring_color}" stroke-width="{ring_w}" stroke-linecap="round" fill="none"/>'
-        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="{body}"/>'
-        f"{face}"
-        f'<clipPath id="inbody"><circle cx="{cx}" cy="{cy}" r="{r + 1}"/></clipPath>'
-        f'<path d="{front}" stroke="{gap_color}" stroke-width="{ring_w + 2 * gap}" fill="none" clip-path="url(#inbody)"/>'
-        f'<path d="{front}" stroke="{ring_color}" stroke-width="{ring_w}" stroke-linecap="round" fill="none"/>'
-    )
+def bg_squircle(size=1024, r=228, halo=0.0):
+    s = ('<defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">'
+         '<stop offset="0" stop-color="#16171C"/><stop offset="1" stop-color="#0A0B0E"/></linearGradient>'
+         '<radialGradient id="halo" cx="0.5" cy="0.48" r="0.45">'
+         f'<stop offset="0" stop-color="{GOLD}" stop-opacity="{halo}"/>'
+         f'<stop offset="1" stop-color="{GOLD}" stop-opacity="0"/></radialGradient></defs>'
+         f'<rect width="{size}" height="{size}" rx="{r}" fill="url(#bg)"/>')
+    if halo:
+        s += f'<rect width="{size}" height="{size}" rx="{r}" fill="url(#halo)"/>'
+    return s
 
 
-def svg(body, size=1024):
-    return f'<svg xmlns="http://www.w3.org/2000/svg" width="{size}" height="{size}" viewBox="0 0 {size} {size}">{body}</svg>'
+# ---- 大きい版（64px 以上）: 案 C の生成を土台に、顔をふだんの姿へ ----------------------------
+def icon_large():
+    s = (SRC / "quiver" / "c-dots-0.svg").read_text(encoding="utf-8")
+    inner = s[s.index(">", s.index("<svg")) + 1: s.rindex("</svg>")]
+    drop = []
+    for m in re.finditer(r"<(path|circle)\b[^>]*/>", inner):
+        t = m.group(0)
+        if 'fill="#0B0C0D"' in t and t.startswith("<path"):        # 生成の地（自前の地に揃える）
+            drop.append(m.span())
+        elif re.search(r'fill="url\(#paint[12]_', t):              # 閉じた目の位置の光
+            drop.append(m.span())
+        elif 'stroke="#FFF9E7"' in t:                              # 閉じた目と口
+            drop.append(m.span())
+    for a, b in reversed(drop):
+        inner = inner[:a] + inner[b:]
+    inner = re.sub(r"#[0-9A-Fa-f]{6}\b", lambda m: recolor(m.group(0).upper()), inner)
+    # 生成の球: 中心 (256, 241)・半径 140（縁の粒から測った値）
+    f = face(256, 241, 140, WHITE, k=1.05, glow=True)
+    return svg(bg_squircle() + f'<g transform="scale(2)">{inner}{f}</g>')
 
 
-# ---- 案 B（選んだ案）: 平らな金の体・眠った目・小さな口・白の輪 ------------------------------
-def icon_b(small=False):
-    cx, cy = 512, 492
-    if small:  # 16〜32px 用: 体を大きく、線を太く、口を落とす
-        r, ring, rw, gap = 300, (512, 540, 440, 118, -18), 78, 30
-        face = eyes(cx, cy - 6, 112, 118, 52, 62, INK)
-    else:
-        r, ring, rw, gap = 252, (512, 540, 388, 104, -18), 46, 22
-        face = eyes(cx, cy - 18, 94, 100, 42, 40, INK) + f'<circle cx="{cx}" cy="{cy + 62}" r="17" fill="{INK}"/>'
-    body = '<defs><radialGradient id="orb" cx="0.38" cy="0.32" r="0.75">' \
-           '<stop offset="0" stop-color="#F8C97E"/>' \
-           f'<stop offset="0.6" stop-color="{GOLD}"/><stop offset="1" stop-color="#E29C3E"/></radialGradient></defs>'
-    return svg(bg_squircle() + body + planet(cx, cy, r, ring, rw, WHITE, gap, "#121317", "url(#orb)", face))
+# ---- 小さい版（48px 以下）の候補。64 の格子で描く ------------------------------------------
+def side_ring(cx, cy, r, w, color, uid):
+    """C と同じ、体の左右にだけ見える細い傾いた輪。"""
+    rx, ry, rot = r * 1.5, r * 0.44, -10
+    return (f'<defs><mask id="out{uid}" maskUnits="userSpaceOnUse"><rect width="64" height="64" fill="#fff"/>'
+            f'<circle cx="{cx}" cy="{cy}" r="{r + w * 1.3:.2f}" fill="#000"/></mask></defs>'
+            f'<ellipse cx="{cx}" cy="{cy + r * 0.12:.2f}" rx="{rx:.2f}" ry="{ry:.2f}" transform="rotate({rot} {cx} {cy})" '
+            f'stroke="{color}" stroke-width="{w:.2f}" fill="none" mask="url(#out{uid})"/>')
 
 
-# ---- 案 A: 光る体（金の光の輪郭）・白い目と口・白の輪 -----------------------------------------
-def icon_a(small=False):
-    cx, cy, r = 512, 500, 250
-    glow = (
-        '<defs><radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">'
-        f'<stop offset="0.55" stop-color="{GOLD}" stop-opacity="0.55"/><stop offset="1" stop-color="{GOLD}" stop-opacity="0"/></radialGradient>'
-        '<radialGradient id="orbA" cx="0.4" cy="0.35" r="0.7"><stop offset="0" stop-color="#FFD58F"/>'
-        f'<stop offset="1" stop-color="#E8A748"/></radialGradient></defs>'
-        f'<circle cx="{cx}" cy="{cy}" r="{r * 1.45}" fill="url(#glow)"/>'
-    )
-    face = eyes(cx, cy - 16, 96, 104, 40, 34, WHITE) + f'<circle cx="{cx}" cy="{cy + 58}" r="15" fill="{WHITE}"/>'
-    return svg(bg_squircle() + glow + planet(cx, cy, r, (512, 548, 400, 112, -22), 30, WHITE, 16, "#E8A748", "url(#orbA)", face))
+def rim_dots(cx, cy, r, n, dr, color):
+    out = ""
+    for i in range(n):
+        a = 2 * math.pi * i / n - math.pi / 2
+        out += f'<circle cx="{cx + r * math.cos(a):.2f}" cy="{cy + r * math.sin(a):.2f}" r="{dr:.2f}" fill="{color}"/>'
+    return out
 
 
-# ---- トレイ（Windows）: 地なし。金の体に濃い金の縁、目は墨、輪は濃い金。ライト・ダークの両方で見える ----
-def tray_win(px):
-    # 16 の格子で描いて px に拡大（@2x は 32）
-    s = px / 16
-    cx, cy, r = 8 * s, 7.6 * s, 5.0 * s
-    ring = (8 * s, 8.6 * s, 7.4 * s, 2.3 * s, -20)
-    face = eyes(cx, cy - 0.2 * s, 1.9 * s, 1.9 * s, 1.0 * s, 1.15 * s, "#24160A")
-    body = f'<circle cx="{cx}" cy="{cy}" r="{r + 0.5 * s}" fill="{GOLD_DEEP}"/>'
-    return svg(body + planet(cx, cy, r, ring, 1.3 * s, GOLD_DEEP, 0.0, GOLD_DEEP, GOLD, face), px)
+def small(kind, with_bg, mono=False):
+    """kind: s1 / s2 / s3。with_bg: アプリのアイコン（暗い角丸の地）か、トレイ（地なし）か。mono: Mac のテンプレート。"""
+    cx, cy = 32, 32
+    r = 19.5 if with_bg else 22.5
+    gold, white = ("#000", None) if mono else (GOLD, WHITE)
+    body = bg_squircle(64, 14) if with_bg else ""
+    ring = side_ring(cx, cy, r, 2.6 if not with_bg else 2.2, "#000" if mono else "#E0A048", kind)
+    if kind == "s1":  # 縁だけ粒、中は暗い琥珀で塗る、白い目
+        fill = ("#000" if mono else "url(#core)")
+        body += ('<defs><radialGradient id="core" cx="0.5" cy="0.42" r="0.62"><stop offset="0" stop-color="#9A611E"/>'
+                 '<stop offset="1" stop-color="#3A240C"/></radialGradient></defs>')
+        body += ring + f'<circle cx="{cx}" cy="{cy}" r="{r * 0.88:.2f}" fill="{fill}"/>' + rim_dots(cx, cy, r * 0.9, 18, r * 0.12, gold)
+        fc = white
+    elif kind == "s2":  # 金で塗る、墨の目
+        body += ('<defs><radialGradient id="core" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#F8C97E"/>'
+                 f'<stop offset="1" stop-color="#E29C3E"/></radialGradient></defs>')
+        body += ring + f'<circle cx="{cx}" cy="{cy}" r="{r:.2f}" fill="{"#000" if mono else "url(#core)"}"/>'
+        fc = INK
+    else:  # s3: 大きな粒を少し
+        body += ring
+        step = r * 0.36
+        for j in range(-3, 4):
+            for i in range(-3, 4):
+                x = cx + (i + (0.5 if j % 2 else 0)) * step
+                y = cy + j * step * 0.87
+                d = math.hypot(x - cx, y - cy)
+                if d < r * 0.98:
+                    body += f'<circle cx="{x:.2f}" cy="{y:.2f}" r="{step * 0.36:.2f}" fill="{gold}"/>'
+        fc = white
+    if mono:  # 目と口を抜く
+        f = face(cx, cy, r, "#000", k=1.9, mouth_w=0.2)
+        return svg(f'<defs><mask id="m" maskUnits="userSpaceOnUse"><rect width="64" height="64" fill="#fff"/>{f}</mask></defs>'
+                   f'<g mask="url(#m)">{body}</g>', 64)
+    return svg(body + face(cx, cy, r, fc, k=1.9, mouth_w=0.2), 64)
 
 
-# ---- トレイ（Mac のテンプレート）: 黒一色＋透明。目と輪の手前のすき間は抜く ----
-def tray_mac(px):
-    s = px / 16
-    cx, cy, r = 8 * s, 7.6 * s, 5.0 * s
-    back, front = ring_parts(8 * s, 8.6 * s, 7.4 * s, 2.3 * s, -20)
-    rw = 1.3 * s
-    eye = eyes(cx, cy - 0.2 * s, 1.9 * s, 1.9 * s, 1.0 * s, 1.15 * s, "#000")
-    return svg(
-        f'<defs><clipPath id="inbody"><circle cx="{cx}" cy="{cy}" r="{r + 0.5}"/></clipPath>'
-        '<mask id="m" maskUnits="userSpaceOnUse">'
-        f'<rect width="{px}" height="{px}" fill="#fff"/>{eye}'
-        f'<path d="{front}" stroke="#000" stroke-width="{rw + 2 * 0.9 * s}" fill="none" clip-path="url(#inbody)"/></mask></defs>'
-        f'<g mask="url(#m)"><path d="{back}" stroke="#000" stroke-width="{rw}" stroke-linecap="round" fill="none"/>'
-        f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="#000"/></g>'
-        f'<path d="{front}" stroke="#000" stroke-width="{rw}" stroke-linecap="round" fill="none"/>',
-        px,
-    )
+CHOSEN = "s1"
 
 
 def render(svg_text, px):
@@ -151,8 +168,15 @@ def render(svg_text, px):
     return Image.open(io.BytesIO(bytes(png))).convert("RGBA")
 
 
-def render_icon(make, px):
-    return render(make(small=px <= 32), px)
+def app_icon(px):
+    return render(small(CHOSEN, True) if px <= 48 else LARGE, px)
+
+
+def white_template(im):
+    return Image.merge("RGBA", (*Image.new("RGB", im.size, (255, 255, 255)).split(), im.getchannel("A")))
+
+
+LARGE = icon_large()
 
 
 def main():
@@ -160,80 +184,85 @@ def main():
     SHOTS.mkdir(parents=True, exist_ok=True)
     cand = SRC / "candidates"
     cand.mkdir(exist_ok=True)
+    for old in list(cand.glob("*.svg")) + [SRC / "icon-small.svg"]:
+        old.unlink(missing_ok=True)
 
     # 元の SVG を残す
-    (SRC / "icon.svg").write_text(icon_b(), encoding="utf-8")
-    (SRC / "icon-small.svg").write_text(icon_b(small=True), encoding="utf-8")
-    (SRC / "tray.svg").write_text(tray_win(16), encoding="utf-8")
-    (SRC / "trayTemplate.svg").write_text(tray_mac(16), encoding="utf-8")
-    (cand / "a-glow.svg").write_text(icon_a(), encoding="utf-8")
-    (cand / "b-planet.svg").write_text(icon_b(), encoding="utf-8")
-    c_text = (SRC / "quiver" / "c-dots-0.svg").read_text(encoding="utf-8")
+    (SRC / "icon.svg").write_text(LARGE, encoding="utf-8")
+    (SRC / "icon-small.svg").write_text(small(CHOSEN, True), encoding="utf-8")
+    (SRC / "tray.svg").write_text(small(CHOSEN, False), encoding="utf-8")
+    (SRC / "trayTemplate.svg").write_text(small(CHOSEN, False, mono=True), encoding="utf-8")
+    for k in ("s1", "s2", "s3"):
+        (cand / f"small-{k}.svg").write_text(small(k, True), encoding="utf-8")
 
     # アプリのアイコン
-    render_icon(icon_b, 1024).save(ROOT / "build" / "icon.png")
-    render_icon(icon_b, 512).save(ROOT / "build" / "icon-512.png")
+    app_icon(1024).save(ROOT / "build" / "icon.png")
+    app_icon(512).save(ROOT / "build" / "icon-512.png")
     ico_sizes = [16, 24, 32, 48, 64, 128, 256]
-    imgs = [render_icon(icon_b, s) for s in ico_sizes]
+    imgs = [app_icon(s) for s in ico_sizes]
     imgs[-1].save(ROOT / "build" / "icon.ico", format="ICO", sizes=[(s, s) for s in ico_sizes], append_images=imgs[:-1])
-    # Mac: 1024 の中に 824 の体（Apple の格子の余白）
     mac = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
-    body = render_icon(icon_b, 824)
-    mac.paste(body, (100, 100), body)
+    b = render(LARGE, 824)
+    mac.paste(b, (100, 100), b)
     mac.save(ROOT / "build" / "icon.icns", format="ICNS")
 
     # トレイ
-    render(tray_win(16), 16).save(TRAY / "tray.png")
-    render(tray_win(32), 32).save(TRAY / "tray@2x.png")
+    tw = small(CHOSEN, False)
+    tm = small(CHOSEN, False, mono=True)
+    render(tw, 16).save(TRAY / "tray.png")
+    render(tw, 32).save(TRAY / "tray@2x.png")
     tsz = [16, 20, 24, 32, 48]
-    timgs = [render(tray_win(s), s) for s in tsz]
+    timgs = [render(tw, s) for s in tsz]
     timgs[-1].save(TRAY / "tray.ico", format="ICO", sizes=[(s, s) for s in tsz], append_images=timgs[:-1])
-    render(tray_mac(16), 16).save(TRAY / "trayTemplate.png")
-    render(tray_mac(32), 32).save(TRAY / "trayTemplate@2x.png")
+    render(tm, 16).save(TRAY / "trayTemplate.png")
+    render(tm, 32).save(TRAY / "trayTemplate@2x.png")
 
-    # 比べの画像
-    sizes = [256, 64, 48, 32, 24, 16]
-    rows = [
-        ("A 光る体", lambda px: render(icon_a(), px)),
-        ("B 平らな体＋輪（選んだ案）", lambda px: render_icon(icon_b, px)),
-        ("C 粒子の体（生成のまま）", lambda px: render(c_text, px)),
-        ("トレイ Windows", lambda px: render(tray_win(16 if px <= 16 else 32), min(px, 32)) if px <= 32 else None),
-        ("トレイ Mac テンプレート", lambda px: render(tray_mac(16 if px <= 16 else 32), min(px, 32)) if px <= 32 else None),
-    ]
+    # 比べの画像: 行ごとに、暗い地（#202020）と明るい地（#F3F3F3）
+    sizes = [256, 128, 64, 48, 32, 24, 16]
+    rows = [("C large (64+)", lambda px: render(LARGE, px), sizes)]
+    for k in ("s1", "s2", "s3"):
+        rows.append((f"small {k}{' (chosen)' if k == CHOSEN else ''} / app", lambda px, k=k: render(small(k, True), px), [48, 32, 24, 16]))
+        rows.append((f"small {k} / tray", lambda px, k=k: render(small(k, False), px), [48, 32, 24, 16]))
+    rows.append(("tray Mac template (chosen)", lambda px: render(small(CHOSEN, False, mono=True), px), [32, 16]))
+    rows.append(("app icon as shipped (ico)", app_icon, sizes))
     bgs = [("dark", (32, 32, 32)), ("light", (243, 243, 243))]
-    colw = sum(sizes) + 24 * len(sizes) + 24
-    rowh = 256 + 48
-    sheet = Image.new("RGB", (colw * 2, rowh * len(rows)), (90, 90, 90))
+    colw = sum(sizes) + 20 * len(sizes) + 24
+    hs = [max(sz) + 40 for _, _, sz in rows]
+    sheet = Image.new("RGB", (colw * 2, sum(hs)), (90, 90, 90))
     d = ImageDraw.Draw(sheet)
-    for ri, (label, fn) in enumerate(rows):
+    y0 = 0
+    for (label, fn, sz), h in zip(rows, hs):
         for bi, (bname, bg) in enumerate(bgs):
-            x0, y0 = bi * colw, ri * rowh
-            d.rectangle([x0, y0, x0 + colw - 3, y0 + rowh - 3], fill=bg)
+            x0 = bi * colw
+            d.rectangle([x0, y0, x0 + colw - 3, y0 + h - 3], fill=bg)
             x = x0 + 24
-            for s in sizes:
+            for s in sz:
                 im = fn(s)
-                if im is not None and label.startswith("トレイ Mac") and bname == "dark":
-                    # macOS は暗いメニューバーでテンプレートを白に塗り替える。その見え方で並べる
-                    im = Image.merge("RGBA", (*Image.new("RGB", im.size, (255, 255, 255)).split(), im.getchannel("A")))
-                if im is not None:
-                    sheet.paste(im, (x, y0 + 32 + (256 - s) // 2), im)
-                x += s + 24
-            d.text((x0 + 6, y0 + 6), f"{label.encode('ascii', 'ignore').decode().strip() or label[:1]} / {bname} / 256 64 48 32 24 16",
-                   fill=(200, 60, 60))
+                if "Mac" in label and bname == "dark":
+                    im = white_template(im)  # macOS は暗いメニューバーでテンプレートを白に塗る
+                sheet.paste(im, (x, y0 + 26 + (max(sz) - s) // 2), im)
+                x += s + 20
+            d.text((x0 + 6, y0 + 6), f"{label} / {bname} / " + " ".join(map(str, sz)), fill=(220, 60, 60))
+        y0 += h
     sheet.save(SHOTS / "compare.png")
 
-    # 選んだ案を実寸で（タスクバーの 2 色の地、拡大なし）＋ 拡大した 16/32
-    z = Image.new("RGB", (1100, 420), (90, 90, 90))
+    # 小さい候補の拡大（実寸を上に、8 倍・4 倍を下に）
+    z = Image.new("RGB", (1700, 2 * 230), (90, 90, 90))
     for bi, (_, bg) in enumerate(bgs):
-        y0 = bi * 210
-        ImageDraw.Draw(z).rectangle([0, y0, 1099, y0 + 207], fill=bg)
-        x = 16
-        for im in [render_icon(icon_b, 16), render_icon(icon_b, 32), render(tray_win(16), 16), render(tray_win(32), 32),
-                   render(tray_mac(16), 16), render(tray_mac(32), 32)]:
-            big = im.resize((im.width * (8 if im.width == 16 else 4),) * 2, Image.NEAREST)
-            z.paste(big, (x, y0 + 40), big)
-            z.paste(im, (x, y0 + 8), im)
-            x += 136 + 40
+        yb = bi * 230
+        ImageDraw.Draw(z).rectangle([0, yb, 1699, yb + 227], fill=bg)
+        x = 12
+        for k in ("s1", "s2", "s3"):
+            for withbg in (True, False):
+                im = render(small(k, withbg), 16)
+                big = im.resize((128, 128), Image.NEAREST)
+                z.paste(im, (x, yb + 8), im)
+                z.paste(big, (x, yb + 32), big)
+                im = render(small(k, withbg), 32)
+                big = im.resize((128, 128), Image.NEAREST)
+                z.paste(im, (x + 136, yb + 0), im)
+                z.paste(big, (x + 136, yb + 32), big)
+                x += 280
     z.save(SHOTS / "chosen-small.png")
 
 
