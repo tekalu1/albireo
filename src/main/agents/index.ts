@@ -1,7 +1,7 @@
 // 声・文字・コンテンツの窓で 1 本の会話を共有する。
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { DEFAULT_AGENT, defaultFireworks, fireworksDisplay, type AgentInvoke, type AgentStreamEvent } from '@shared/agent';
+import { DEFAULT_AGENT, type AgentInvoke, type AgentStreamEvent } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
@@ -12,8 +12,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
-import { findClaude, usesClaude } from './claude-path';
-import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
+import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
@@ -21,7 +20,9 @@ import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
 import { QUIET_EN } from './speech';
 import { testConnection } from './test-connection';
-import { cliInfos } from './cli-status';
+import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
+import { login } from './cli-login';
+import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
@@ -149,20 +150,9 @@ function shellNotice(prompt: string): void {
   scheduleShellNotices();
 }
 
-async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
+// Claude Code などの CLI の候補は、その PC に無ければ実行で notInstalled になり、次の候補へ進む（別のエージェントに差し替えない）。
+async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
   startRequest();
-  if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
-    // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
-    const routed = routing.tiers && new Set(Object.values(routing.tiers).flat());
-    const direct = agents.filter(a => a.enabled && (!routed || routed.has(a.id)) &&
-      a.kind === 'openai-compatible' && a.secretRef === 'FIREWORKS_API_KEY');
-    agents = agents.flatMap(a => {
-      if (!usesClaude(a)) return [a];
-      if (a.secretRef !== 'FIREWORKS_API_KEY' || direct.some(d => d.model === a.model)) return [];
-      return [{ ...a, kind: 'openai-compatible' as const, label: fireworksDisplay(a, false, lang).label }];
-    });
-    if (!agents.some(a => a.enabled)) throw new AgentError('notInstalled');
-  }
   await refreshRouterUsage(agents.filter(a => a.enabled));
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
@@ -173,7 +163,8 @@ async function select({ agents, routing, lang }: Settings, text: string, signal:
     if (issue) throw issue;
     throw new AgentError(enabled.some(a => (status.get(a.id)?.usage ?? 0) >= routing.skipAt) ? 'limit' : 'model');
   }
-  // 同じ順なら判定のために本文を送る必要はない。
+  // 仕事ごとに分けないときは、どの段も同じ並び。同じ順なら判定のために本文を送る必要はない。
+  if (!routing.split) return light;
   const varies = light.length > 1 && ([2, 3] as const).some(n =>
     candidates(agents, n, status, routing).some((a, i) => a.id !== light[i].id));
   if (!varies) return light;
@@ -182,7 +173,7 @@ async function select({ agents, routing, lang }: Settings, text: string, signal:
   return level === 1 ? light : candidates(agents, level, status, routing);
 }
 
-export function instructions(character: Settings['character'], via: 'voice' | 'text' | 'auto') {
+export function instructions(character: Settings['character'], via: 'voice' | 'text') {
   const style = { polite: 'Be polite.', casual: 'Be friendly.', short: 'Give just the essential point.' };
   return [
     `You are ${character.name}. ${style[character.persona]}`,
@@ -194,29 +185,12 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     QUIET_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
-    via !== 'text' && (via === 'auto' ? 'Only for input prefixed [Voice]: ' : '') +
+    via === 'voice' &&
       'This is a live voice conversation. Start with a short spoken sentence with punctuation. For greetings and small talk, reply in just one brief sentence. Do not use tools or offer help for small talk.',
   ].filter(Boolean).join('\n');
 }
 
 let closed = false;
-let discard: (() => void) | undefined;
-async function prepareClaude() {
-  const { agents, character, onboarded } = loadSettings();
-  if (closed || !onboarded || process.env.ALBIREO_SMOKE_DIR) return;
-  const agent = agents.find(a => a.enabled);
-  if (agent?.kind !== 'fireworks' || agent.model !== DEFAULT_AGENT.model || agent.secretRef !== 'FIREWORKS_API_KEY') return;
-  if (!findClaude()) return;
-  const connection = await connect(agent, new AbortController().signal);
-  const claude = await import('./claude');
-  if (closed) return;
-  discard = claude.discardVoice;
-  await claude.prepareVoice({ ...connection, tools: [...listTools(), ...computerToolDefs()], system: instructions(character, 'auto') });
-}
-
-function scheduleClaude() {
-  setImmediate(() => { void prepareClaude().catch(() => { /* 未設定なら依頼時に通常の手順で接続する */ }); });
-}
 
 async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false) {
   const settings = loadSettings();
@@ -354,7 +328,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       try {
         await attempt(agent, working, (profile, current) => {
           return {
-            system: instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via),
+            system: instructions(character, req.via),
             images, history, note, steers,
             tools, runTool: toolRunner(tools, current),
             delta(text) {
@@ -369,17 +343,20 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
           };
         });
         if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', null);
+        if (loginKind(agent.kind)) noteLoginWorked(agent.kind);
         failure = undefined;
         break;
       } catch (error) {
         working.throwIfAborted();
         const issue = error instanceof AgentError ? error : new AgentError('net');
-        // 登録が既定の 1 件だけでも、SDK の応答がなければ同じモデルに一度だけ直接つなぐ。
-        if (!committed && issue.reason === 'net' && order.length === 1 && agent.kind === 'fireworks' &&
-            agent.secretRef === DEFAULT_AGENT.secretRef && agent.baseUrl === DEFAULT_AGENT.baseUrl) {
-          order.push({ ...agent, kind: 'openai-compatible' });
+        // 登録が Fireworks の 1 件だけなら、つながらなかったときに同じ組で一度だけつなぎ直す。
+        if (!committed && issue.reason === 'net' && order.length === 1 && agent.kind === 'openai-compatible' &&
+            agent.secretRef === DEFAULT_AGENT.secretRef) {
+          order.push({ ...agent });
           continue;
         }
+        // CLI のエージェントがログインを断られた（期限切れなど）。状態の行に「ログインし直す」を出す
+        if (issue.reason === 'key' && loginKind(agent.kind)) noteLoginRejected(agent.kind);
         if (issue.accountIssue) {
           accountFailure = issue;
           if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', issue.accountIssue);
@@ -394,7 +371,6 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     working.throwIfAborted();
     appendMessage('assistant', reply);
     finish({ type: 'end', turnId, text: reply });
-    scheduleClaude();
   } catch (error) {
     if (signal.aborted) return;
     const issue = error instanceof AgentError ? error : new AgentError('net');
@@ -406,37 +382,23 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 export function registerAgent(): void {
   registerStopHandler('agent', () => stop('user'));
   setShellEndHandler(shellNotice);
-  // 後続の単位が道具を登録してから準備する。
-  scheduleClaude();
-  app.once('before-quit', () => { closed = true; stop('quit'); discard?.(); });
+  app.once('before-quit', () => { closed = true; stop('quit'); });
   handle('agent:send', req => sendTurn(req));
   handle('agent:stop', () => stop('user'));
   handle('agent:resume', () => resumeTurn());
   handle('agent:history', readHistory);
-  handle('agent:fireworks', () => {
-    const { agents, lang } = loadSettings();
-    return fireworksDisplay(defaultFireworks(agents), !!findClaude(), lang);
-  });
-  handle('agent:list', () => {
-    const { agents, lang } = loadSettings();
-    const fw = defaultFireworks(agents);
-    return agents.map(a => a === fw ? { ...a, label: fireworksDisplay(a, !!findClaude(), lang).label } : a);
-  });
+  handle('agent:list', () => loadSettings().agents);
   handle('agent:usage', () => weeklyUsage(loadSettings().agents));
   handle('agent:save', input => {
     const agents = profiles(input);
     const previous = loadSettings();
-    // 一覧を並べ替えて保存するとき、この PC だけの表示名を登録名に書き戻さない。
-    const fw = defaultFireworks(agents);
-    const old = defaultFireworks(previous.agents);
-    if (fw !== DEFAULT_AGENT && fw.label === fireworksDisplay(old, !!findClaude(), previous.lang).label) fw.label = old.label;
     const settings = saveSettings({ agents, routing: updateTiers(previous, agents) });
-    discard?.();
-    scheduleClaude();
     agents.forEach(retry);
     broadcast('settings:changed', settings);
   });
   handle('agent:cli', async req => cliInfos(req ?? {}));
+  handle('agent:models', req => agentModels(req));
+  handle('agent:login', req => login(req));
   handle('agent:test', ({ id, agent: transient, value }) => {
     // 保存前の候補（カスタムの接続先・ログインの接続先）は、保存も切り替えもしないで確かめる。
     if (transient) return testConnection(transient, () => {}, value);

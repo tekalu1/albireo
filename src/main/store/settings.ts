@@ -3,7 +3,7 @@
 import { app } from 'electron';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DEFAULT_AGENT } from '@shared/agent';
+import { API_PROVIDERS, DEFAULT_AGENT, sameEntry, type AgentProfile } from '@shared/agent';
 import type { Settings } from '@shared/settings';
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -26,11 +26,80 @@ let cache: Settings | null = null;
 export function loadSettings(path = settingsPath()): Settings {
   if (cache) return cache;
   try {
-    cache = existsSync(path) ? mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(path, 'utf8'))) : firstSettings();
+    if (!existsSync(path)) cache = firstSettings();
+    else {
+      const read = mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(path, 'utf8')));
+      cache = readOldShape(read);
+      // 以前の形を読み替えたら、1 度だけ書き戻す（書けなくても読み替えたものを使う）
+      if (cache !== read) try { writeSettings(path, cache); } catch { /* 次の起動でまた読み替える */ }
+    }
   } catch {
     cache = firstSettings();
   }
   return cache!;
+}
+
+/**
+ * v0.1 の保存の形を読む分岐。次の版で消す。変えるものが無ければ同じものを返す。
+ * - fireworks（Claude Code ＋ Fireworks）と、鍵を持つ claude-code・codex・opencode は Pleiad Agent（openai-compatible）にする。
+ *   組み込みの鍵はその接続先の URL、カスタムの鍵は保存の URL のまま。名前は「Pleiad Agent · 接続先」
+ * - 同じ組（sameEntry）は最初の 1 つだけ残し、振り分けの id を残した方へ付け替える
+ * - routing.split が無ければ、4 つの並び（軽い・ふつう・重い・PC 操作）が同じかで決める。同じなら分けない（list はその並び）。
+ *   違えば分ける（tiers・pc を埋め、list はふつうの段の並び）
+ */
+export function readOldShape(settings: Settings): Settings {
+  let changed = false;
+  const converted = settings.agents.map((agent): AgentProfile => {
+    const kind = agent.kind as string;
+    const keyed = kind === 'fireworks' ||
+      (!!agent.secretRef && (kind === 'claude-code' || kind === 'codex' || kind === 'opencode'));
+    const provider = agent.secretRef ? API_PROVIDERS[agent.secretRef] : undefined;
+    // 組み込みの鍵の Pleiad Agent は、URL をその接続先の口にそろえる（以前の Anthropic の URL など。同じ組を見分けるため）
+    if (!keyed && (kind !== 'openai-compatible' || !provider || agent.baseUrl === provider.baseUrl)) return agent;
+    changed = true;
+    const ref = agent.secretRef ?? (kind === 'fireworks' ? DEFAULT_AGENT.secretRef : undefined);
+    const builtin = ref ? API_PROVIDERS[ref] : undefined;
+    const baseUrl = builtin?.baseUrl ?? agent.baseUrl;
+    const next: AgentProfile = { ...agent, kind: 'openai-compatible', secretRef: ref, baseUrl };
+    if (keyed) {
+      let host = '';
+      try { host = baseUrl ? new URL(baseUrl).host : ''; } catch { /* 読めない URL は名前で */ }
+      next.label = 'Pleiad Agent · ' + (builtin?.name ?? (agent.name || host || agent.label));
+    }
+    return next;
+  });
+  // 同じ組は最初の 1 つだけ残す。消した id → 残した id
+  const agents: AgentProfile[] = [];
+  const moved = new Map<string, string>();
+  for (const agent of converted) {
+    const kept = agents.find(a => sameEntry(a, agent));
+    if (kept) { moved.set(agent.id, kept.id); changed = true; } else agents.push(agent);
+  }
+  const ids = new Set(agents.map(a => a.id));
+  const fix = (list?: string[]) => list && [...new Set(list.map(id => moved.get(id) ?? id))].filter(id => ids.has(id));
+  let routing = settings.routing;
+  if (moved.size) {
+    routing = {
+      ...routing,
+      ...(routing.list && { list: fix(routing.list) }),
+      ...(routing.pc && { pc: fix(routing.pc) }),
+      ...(routing.tiers && { tiers: { light: fix(routing.tiers.light)!, normal: fix(routing.tiers.normal)!, heavy: fix(routing.tiers.heavy)! } }),
+    };
+  }
+  if (routing.split === undefined) {
+    changed = true;
+    const tierNames = ['light', 'normal', 'heavy'] as const;
+    const tierIds = (n: 1 | 2 | 3) => (routing.tiers?.[tierNames[n - 1]] ?? agents.filter(a => a.level === n).map(a => a.id)).filter(id => ids.has(id));
+    // 段ごとの試す順（以前の candidates と同じ：指定の段、その上の段、最後に下の段）
+    const order = (level: 1 | 2 | 3) => [...new Set((level === 1 ? [1, 2, 3] as const : level === 2 ? [2, 3, 1] as const : [3, 2, 1] as const).flatMap(tierIds))];
+    const pc = (routing.pc ?? agents.filter(a => a.enabled).map(a => a.id)).filter(id => ids.has(id));
+    // 比べるのは実際に試す候補（有効なもの）の順
+    const enabled = new Set(agents.filter(a => a.enabled).map(a => a.id));
+    const lists = [order(1), order(2), order(3), pc].map(list => list.filter(id => enabled.has(id)).join('\n'));
+    if (lists.every(list => list === lists[0])) routing = { ...routing, split: false, list: order(1) };
+    else routing = { ...routing, split: true, list: order(2), tiers: { light: tierIds(1), normal: tierIds(2), heavy: tierIds(3) }, pc };
+  }
+  return changed ? { ...settings, agents, routing } : settings;
 }
 
 /** 初回（保存が無いとき）の設定。言葉は OS に合わせる（ja なら ja、ほかは en）。保存済みの設定は変えない */
@@ -44,12 +113,16 @@ function firstSettings(): Settings {
 
 export function saveSettings(patch: Partial<Settings>, path = settingsPath()): Settings {
   const next = mergeSettings(loadSettings(path), patch);
-  mkdirSync(dirname(path), { recursive: true });
-  // 途中で落ちても壊れないよう、別の名前に書いてから置き換える
-  writeFileSync(`${path}.tmp`, JSON.stringify(next, null, 2));
-  renameSync(`${path}.tmp`, path);
+  writeSettings(path, next);
   cache = next;
   return next;
+}
+
+function writeSettings(path: string, settings: Settings): void {
+  mkdirSync(dirname(path), { recursive: true });
+  // 途中で落ちても壊れないよう、別の名前に書いてから置き換える
+  writeFileSync(`${path}.tmp`, JSON.stringify(settings, null, 2));
+  renameSync(`${path}.tmp`, path);
 }
 
 /** 1 段目の節ごとに重ねる（配列はそのまま置き換え） */

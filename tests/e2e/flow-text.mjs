@@ -3,7 +3,7 @@
 //   op run --env-file=<op 参照だけのファイル> -- node tests/e2e/flow-text.mjs [exe のパス]
 //   env: ALBIREO_E2E_KEY（Fireworks / Nexus のキー）。exe 省略時は開発のビルド（out/）。
 import { join } from 'node:path';
-import { Flow, launch, pageOf, invoke, sleep, cleanDir, writeJson, addFallback, ROOT } from './lib.mjs';
+import { Flow, launch, pageOf, invoke, sleep, cleanDir, writeJson, addFallback, obConnect, ROOT } from './lib.mjs';
 
 const exe = process.argv[2];
 const key = process.env.ALBIREO_E2E_KEY;
@@ -18,52 +18,31 @@ try {
   app = await launch({ exe, userData });
   let ob, main;
   await f.step('起動してオンボーディングの窓が出る', async () => { ob = await pageOf(app, 'onboarding'); await sleep(2500); await f.shot(ob, '01-onboarding-hello'); });
-  await f.step('「はじめる」で接続先の手順へ', async () => {
+  await f.step('「はじめる」でエージェントの手順へ', async () => {
     await ob.click('#go');
-    await ob.waitForSelector('#key0', { state: 'visible', timeout: 10_000 });
+    await ob.waitForSelector('#obp .st-choice', { state: 'visible', timeout: 10_000 });
     await f.shot(ob, '02-onboarding-agent');
   });
-  // Fireworks の試験用キーが止まっている（412）ときは、画面の確かめが通らない。その表示を記録し、先は IPC で進める
-  let fwOk = false;
-  await f.step('Fireworks のキーを入れた後の画面（通る、または止まりの表示）', async () => {
-    await ob.fill('#key0', key);
-    await ob.press('#key0', 'Enter');
-    const r = await ob.waitForFunction(() => {
-      const n = document.querySelector('#next');
-      const s = document.querySelector('#ag0-st');
-      if (s && !s.hidden && s.offsetParent && s.textContent.includes('停止中')) return 'stopped';
-      if (n && n.getAttribute('aria-disabled') !== 'true' && !n.hidden) return 'ok';
-      const e = document.querySelector('#kf0 .et');
-      if (e && e.textContent.trim() && getComputedStyle(e).display !== 'none' && e.offsetParent) return 'fail';
-      return false;
-    }, null, { timeout: 40_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => 'none');
+  // Fireworks の試験用キーが止まっている（412）ときは、行に「停止中」と出る。そのときは［編集］で OpenRouter に替えて進む
+  let r = 'none';
+  await f.step('Pleiad Agent · Fireworks のキーを入れた後の画面（つながる、または止まりの表示）', async () => {
+    r = await obConnect(ob, { conn: 'fw', key });
     await sleep(800);
     await f.shot(ob, '03-onboarding-key-result');
-    fwOk = r === 'ok';
-    const et = await ob.evaluate(() => document.querySelector('#kf0 .et')?.textContent.trim() || '');
+    const et = await ob.evaluate(() => document.querySelector('#obp .err .et')?.textContent.trim() || '');
     const adv = await ob.evaluate(() => document.querySelector('#next')?.getAttribute('aria-disabled') !== 'true');
-    const add = await ob.evaluate(() => { const a = document.querySelector('#addrow'); return !!a && !a.hidden; });
     const list = await invoke(ob, 'secrets:list');
-    if (r === 'ok') return `通った。secrets:list の名前 = ${list.map((x) => x.name).join(', ')}（値と末尾の文字は出さない）`;
-    if (r === 'stopped') return `停止中と出た（キーは保存済み）／次へ=${adv ? '押せる' : '押せない（ほかのエージェントを足すまで）'}／足す行=${add ? '出る' : '出ない'}`;
-    f.notes.push(`Fireworks のキーの確かめが通らない（${r}）。表示: 「${et.slice(0, 60)}」。次へ=${adv ? '押せる' : '押せない'}、エージェントを足す行=${add ? '出る' : '出ない'}。`
-      + ' キーが通らないとオンボーディングを先へ進められず、2 つ目のエージェント（OpenRouter）も足せない（持ち場: F・B）。以降は IPC で進める。');
-    return `通らない（${r}）。表示: 「${et.slice(0, 60)}」／次へ=${adv ? '押せる' : '押せない'}／足す行=${add ? '出る' : '出ない'}`;
+    if (r === 'ok') return `つながった。secrets:list の名前 = ${list.map((x) => x.name).join(', ')}（値と末尾の文字は出さない）`;
+    if (r === 'stopped') return `停止中と出た（キーは保存済み）／次へ=${adv ? '押せる' : '押せない（［編集］でほかを選ぶまで）'}`;
+    f.notes.push(`Fireworks のキーの確かめが通らない（${r}）。表示: 「${et.slice(0, 60)}」。以降は IPC で進める。`);
+    return `通らない（${r}）。表示: 「${et.slice(0, 60)}」／次へ=${adv ? '押せる' : '押せない'}`;
   });
-  const stopped = !fwOk && await ob.evaluate(() => /停止中/.test(document.querySelector('#ag0-st')?.textContent || ''));
-  if (stopped) {
-    // 停止中でも画面から OpenRouter を足して先へ進める（IPC で飛ばさない）
-    await f.step('停止中のまま「エージェントを足す」で OpenRouter を足す', async () => {
-      if (!process.env.ALBIREO_E2E_OR_KEY) throw new Error('ALBIREO_E2E_OR_KEY が無い');
-      await ob.click('#addrow');
-      await ob.waitForSelector('#addp', { state: 'visible', timeout: 10_000 });
-      await ob.click('#provseg [data-v="or"]');
-      await ob.fill('#key1', process.env.ALBIREO_E2E_OR_KEY);
-      await ob.press('#key1', 'Enter');
-      await ob.waitForSelector('#agents .ag[data-p="or"]', { state: 'attached', timeout: 60_000 });
-      await sleep(1500);
-    });
-  }
+  const fwOk = r === 'ok';
+  const stopped = r === 'stopped' && !!process.env.ALBIREO_E2E_OR_KEY && await f.step('停止中なので［編集］で接続先を OpenRouter に替える', async () => {
+    const r2 = await obConnect(ob, { conn: 'or', key: process.env.ALBIREO_E2E_OR_KEY, edit: true });
+    await sleep(1500);
+    if (r2 !== 'ok') throw new Error(`結果: ${r2}`);
+  });
   if (fwOk || stopped) {
     await f.step('次へ → 名前・声・見た目', async () => {
       await ob.click('#next');

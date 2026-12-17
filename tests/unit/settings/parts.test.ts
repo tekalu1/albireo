@@ -1,62 +1,80 @@
-// 設定とオンボーディングで共通の部品のうち、設定に書く形（振り分けの段）の読み書き
-import { describe, expect, it } from 'vitest';
-import { profileOf, pairOf, CONNS, AGENT_NAME, AGENT_CONNS, PROV, CUSTOM } from '../../../src/renderer/foundation/setup/parts.js';
+// 設定とオンボーディングで共通の部品のうち、設定に書く形（並びの 1 行 = エージェント・接続先・モデルの組）の読み書き
+import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_AGENT } from '../../../src/shared/agent';
 
-describe('振り分けの候補（エージェント × 接続先）', () => {
-  it('どの組も、設定に書いた形から同じ組に読み戻せる', () => {
-    for (const a of Object.keys(AGENT_NAME) as (keyof typeof AGENT_CONNS)[]) {
-      for (const c of AGENT_CONNS[a]) {
-        if (c === CUSTOM) continue;
-        const p = profileOf(a, c) as any;
-        expect(p).not.toBeNull();
-        expect(pairOf(p)).toEqual({ a, c });
-        if (PROV[c as keyof typeof PROV].kind === 'key') expect(p.secretRef).toBe((PROV[c as keyof typeof PROV] as any).secret);
+const WORDS: Record<string, string> = { 'pt.pa.with': 'Pleiad Agent · {conn}', 'pt.conn.custom': 'カスタム' };
+let parts: typeof import('../../../src/renderer/foundation/setup/parts.js');
+beforeAll(async () => {
+  // 部品は言葉を window.Albireo.i18n から引く（呼んだときだけ）
+  (globalThis as any).window = { Albireo: { i18n: { t: (k: string) => WORDS[k] ?? k } } };
+  parts = await import('../../../src/renderer/foundation/setup/parts.js');
+});
+
+describe('並びの 1 行（エージェント・接続先・モデル）', () => {
+  it('Pleiad Agent · Fireworks の既定のモデルは、既定のエージェントそのもの', () => {
+    const { profileOf, entryOf, idOf } = parts;
+    expect(profileOf({ a: 'pa', c: 'fw', m: '' })).toEqual(DEFAULT_AGENT);
+    expect(idOf({ a: 'pa', c: 'fw', m: '' })).toBe(DEFAULT_AGENT.id);
+    expect(entryOf(DEFAULT_AGENT)).toEqual({ id: DEFAULT_AGENT.id, a: 'pa', c: 'fw', m: '' });
+    // 既定のモデルを名前で選んでも、既定と同じ（画面は「既定のモデル」）
+    expect(entryOf({ ...DEFAULT_AGENT, model: DEFAULT_AGENT.model })?.m).toBe('');
+  });
+
+  it('どの組も、設定に書いた形から同じ組に読み戻せる（CLI はログインで、キーを持たない）', () => {
+    const { profileOf, entryOf, AGENT_IDS, CONNS, PROV } = parts;
+    for (const a of AGENT_IDS) {
+      const conns = a === 'pa' ? CONNS : [undefined];
+      for (const c of conns) {
+        for (const m of ['', 'some-model']) {
+          const e = a === 'pa' ? { a, c, m } : { a, m };
+          const p = profileOf(e) as any;
+          const back = entryOf(p)!;
+          expect({ a: back.a, c: back.c, m: back.m }).toEqual({ a, c: a === 'pa' ? c : undefined, m });
+          if (a === 'pa') expect(p).toMatchObject({ kind: 'openai-compatible', secretRef: (PROV as any)[c!].secret, baseUrl: (PROV as any)[c!].base });
+          else expect(p.secretRef).toBeUndefined();
+        }
       }
     }
   });
 
-  it('Claude Code × Fireworks は既定のエージェントそのもの', () => {
-    expect(profileOf('cc', 'fw')).toBe(DEFAULT_AGENT);
-    expect(pairOf(DEFAULT_AGENT)).toEqual({ a: 'cc', c: 'fw' });
-  });
-
-  it('組ごとに id が重ならない（段には id で書く）', () => {
-    const ids = (Object.keys(AGENT_CONNS) as (keyof typeof AGENT_CONNS)[]).flatMap((a) => AGENT_CONNS[a].filter((c) => c !== CUSTOM).map((c) => (profileOf(a, c) as any).id));
+  it('同じエージェントでもモデルが違えば別の行（id が重ならない）', () => {
+    const { idOf, sameEntry } = parts;
+    const rows = [
+      { a: 'cc', m: '' }, { a: 'cc', m: 'claude-opus-5-5' }, { a: 'cx', m: '' },
+      { a: 'pa', c: 'fw', m: '' }, { a: 'pa', c: 'fw', m: 'accounts/fireworks/models/kimi-k3' }, { a: 'pa', c: 'or', m: '' },
+    ];
+    const ids = rows.map(idOf);
     expect(new Set(ids).size).toBe(ids.length);
+    expect(sameEntry({ a: 'cc', m: 'x' }, { a: 'cc', c: 'fw', m: 'x' })).toBe(true);   // CLI は接続先を見ない
+    expect(sameEntry({ a: 'pa', c: 'fw', m: '' }, { a: 'pa', c: 'or', m: '' })).toBe(false);
   });
 
-  it('Codex は OpenAI、OpenCode は OpenRouter の鍵のほか、カスタムの接続先も選べる', () => {
-    expect(AGENT_CONNS.cx).toEqual(['oa', 'cu']);
-    expect(AGENT_CONNS.oc).toEqual(['or', 'cu']);
-    expect(profileOf('cx', 'oa')).toMatchObject({ kind: 'codex', secretRef: 'OPENAI_API_KEY' });
-    expect(profileOf('oc', 'or')).toMatchObject({ kind: 'opencode', secretRef: 'OPENROUTER_API_KEY' });
-    expect(pairOf({ ...profileOf('oc', 'or'), id: 'other' })).toEqual({ a: 'oc', c: 'or' });
-    expect(CONNS).toContain('oa');
+  it('Pleiad Agent の名前は「Pleiad Agent · 接続先」、Anthropic も OpenAI 互換の口（/v1）', () => {
+    const { profileOf, entryName } = parts;
+    expect(entryName({ a: 'pa', c: 'or', m: '' })).toBe('Pleiad Agent · OpenRouter');
+    expect(entryName({ a: 'cx', m: '' })).toBe('Codex');
+    expect(profileOf({ a: 'pa', c: 'an', m: '' })).toMatchObject({ baseUrl: 'https://api.anthropic.com/v1', secretRef: 'ANTHROPIC_API_KEY', label: 'Pleiad Agent · Anthropic' });
   });
 
-  it('カスタムの接続先は名前・URL・モデル・鍵の名前を持ち、鍵の名前で読み戻せる', () => {
-    const custom = { id: 'custom-codex-1', name: '社内の API', url: 'https://llm.example.com/v1', model: 'qwen3-coder-480b', secretRef: 'CUSTOM_AB12_API_KEY' };
-    const p = profileOf('cx', CUSTOM, custom);
-    expect(p).toMatchObject({ kind: 'codex', label: 'Codex · 社内の API', baseUrl: custom.url, model: custom.model, secretRef: custom.secretRef, name: custom.name });
-    expect(pairOf(p)).toEqual({ a: 'cx', c: 'CUSTOM_AB12_API_KEY' });
-    expect(pairOf({ ...p, kind: 'claude-code' })).toEqual({ a: 'cc', c: 'CUSTOM_AB12_API_KEY' });
+  it('カスタムの接続先は名前・URL・鍵の名前を持ち、鍵の名前で読み戻せる', () => {
+    const { profileOf, entryOf } = parts;
+    const ref = 'CUSTOM_AB12_API_KEY', custom = { [ref]: { name: '社内の API', url: 'https://llm.example.com/v1' } };
+    const p = profileOf({ a: 'pa', c: ref, m: 'qwen3-coder-480b' }, custom) as any;
+    expect(p).toMatchObject({ kind: 'openai-compatible', label: 'Pleiad Agent · 社内の API', name: '社内の API', baseUrl: custom[ref].url, model: 'qwen3-coder-480b', secretRef: ref });
+    expect(entryOf(p)).toMatchObject({ a: 'pa', c: ref, m: 'qwen3-coder-480b' });
   });
 
-  it('ログインだけの接続先（Claude・Antigravity・Devin・Grok）は鍵を持たない組として読み戻せる', () => {
-    const cc = profileOf('cc', 'login') as any;
-    expect(cc).toMatchObject({ kind: 'claude-code', label: 'Claude Code' });
-    expect(cc.secretRef).toBeUndefined();
-    expect(pairOf(cc)).toEqual({ a: 'cc', c: 'login' });
-    for (const [a, kind] of [['ag', 'antigravity'], ['dv', 'devin'], ['gk', 'grok']] as const) {
-      const p = profileOf(a, a);
-      expect(p).toMatchObject({ kind, label: AGENT_NAME[a] });
-      expect(pairOf(p)).toEqual({ a, c: a });
-    }
+  it('知らない組は読み戻さない（画面に出さない）', () => {
+    const { entryOf } = parts;
+    expect(entryOf(undefined)).toBeNull();
+    expect(entryOf({ ...DEFAULT_AGENT, id: 'x', secretRef: 'SOMETHING_ELSE', baseUrl: undefined } as any)).toBeNull();
+    expect(entryOf({ ...DEFAULT_AGENT, kind: 'fireworks' } as any)).toBeNull();
   });
 
-  it('知らない鍵の組は読み戻さない（画面に出さない）', () => {
-    expect(pairOf(undefined)).toBeNull();
-    expect(pairOf({ ...DEFAULT_AGENT, id: 'x', secretRef: 'SOMETHING_ELSE' })).toBeNull();
+  it('モデルの名前は、Fireworks の長い名前を短くして出す', () => {
+    const { modelText } = parts;
+    expect(modelText({ a: 'pa', c: 'fw', m: 'accounts/fireworks/models/kimi-k3' })).toBe('kimi-k3');
+    expect(modelText({ a: 'cc', m: '' })).toBeNull();
+    expect(modelText({ a: 'cc', m: 'claude-opus-5-5' })).toBe('claude-opus-5-5');
   });
 });

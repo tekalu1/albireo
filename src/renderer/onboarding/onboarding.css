@@ -159,9 +159,6 @@ body { overflow: hidden; }
 .keyf input::placeholder { font-family: var(--font); letter-spacing: 0; color: var(--c-ink-4); }
 .keyf[data-bad] { outline: var(--sz-line) solid var(--c-danger); outline-offset: calc(var(--sz-line) * -1); }
 .kf-row .go { min-width: calc(var(--sz-btn) * 2.4); }
-/* 同じ接続先のキーが保存済み：欄は「保存済みのキーを使う（••••••••Q7k2）」の 1 行。「別のキーを入れる」は右上 */
-.savedf { flex: 1; display: flex; align-items: center; min-width: 0; padding: 0 var(--sp-3); font-size: var(--fs-3); }
-.kf-top .alt { margin-left: auto; }
 .checks { display: grid; gap: var(--sp-1); margin: 0; padding: var(--sp-1) 0 0; list-style: none; }
 .checks li { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); }
 .checks li[data-s="ok"] { color: var(--c-ink-2); }
@@ -172,49 +169,9 @@ body { overflow: hidden; }
 .checks li[data-s="wait"] .ci { color: var(--c-ink-4); }
 .err { display: flex; align-items: center; gap: var(--sp-2); margin: 0; font-size: var(--fs-2); color: var(--c-danger); }
 
-/* エージェントを足す */
-.addrow {
-  --h: 0; --f: 0; display: grid; grid-template-columns: var(--sz-set-mk) minmax(0, 1fr); align-items: center; gap: var(--sp-3);
-  width: 100%; padding: var(--sp-3); border-radius: var(--r-lg); text-align: start;
-  background: color-mix(in srgb, var(--c-hover) calc(var(--h) * 100%), var(--c-panel));
-  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); outline: none;
-}
-.addrow .tx { display: grid; }
-.addrow .lb { font-size: var(--fs-4); font-weight: var(--fw-medium); }
-.addrow .sub { font-size: var(--fs-2); color: var(--c-ink-3); }
-
-.addp { display: grid; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3) var(--sp-3); }
-.addp-hd { display: flex; align-items: center; justify-content: space-between; min-height: var(--sz-btn-sm); padding-left: var(--sp-1); }
-.addp-hd b { font-size: var(--fs-3); font-weight: var(--fw-medium); }
-.addp .ag.pv { padding: 0 var(--sp-1); }
-.addp .kf { padding: 0 var(--sp-1); }
-
 /* 幅いっぱいの切り替え */
 .ui-seg.full { display: flex; width: 100%; }
 .ui-seg.full button { flex: 1 1 0; justify-content: center; height: var(--sz-btn); font-size: var(--fs-3); }
-
-/* 振り分け */
-.route { display: grid; gap: var(--sp-2); }
-.route-hd { display: grid; gap: var(--sp-0); padding: 0 var(--sp-1); }
-.route-hd h3 { margin: 0; font-size: var(--fs-3); font-weight: var(--fw-medium); color: var(--c-ink); }
-.route-hd p { margin: 0; font-size: var(--fs-2); color: var(--c-ink-3); }
-.tiers { margin: 0; display: grid; }
-.tier { display: grid; grid-template-columns: calc(var(--sz-btn) * 2.6) minmax(0, 1fr); align-items: center; gap: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); }
-.tier dt { display: flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-2); }
-.tier dt .ic { color: var(--c-ink-3); }
-.tier dd { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1); min-width: 0; }
-.tier .to { display: grid; place-items: center; color: var(--c-ink-4); }
-.chip {
-  display: inline-flex; align-items: center; height: var(--sz-chip); padding: 0 var(--sp-2); border-radius: var(--r-pill);
-  background: var(--c-btn); color: var(--c-ink-3); font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap;
-}
-.chip.first { background: var(--c-pri); color: var(--c-on-pri); }
-/* 止まっている組（Fireworks のアカウント停止）：段に残し、「停止中」の印を付ける */
-.chip.off { gap: var(--sp-1); color: var(--c-ink-4); }
-.chip .cs { color: var(--c-danger); font-size: var(--fs-1); }
-/* PC 操作：設定と同じく、読める名前の下に等幅のモデル名 */
-.tier.pc dd { flex-direction: column; align-items: flex-start; }
-.tier .mdl { min-width: 0; padding-left: var(--sp-1); font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* 名前・声・見た目 */
 .ui-field.name { width: 100%; height: var(--sz-btn-lg); font-size: var(--fs-5); }
@@ -287,24 +244,24 @@ body { overflow: hidden; }
 .ob > .prefs { position: absolute; z-index: 4; top: var(--sp-5); right: var(--sp-6); }
 .ob:not([data-phase="hello"]) > .prefs { display: none; }
 
-/* エージェントをつなぐ（モック agents-v2 04：エージェント → 接続先 → キー・ログイン・カスタム） */
+/* エージェントをつなぐ（モック agent-settings 06：7 つから 1 つ → 状態・キー → モデル → つなぐ） */
 .mk-obp { display: grid; gap: var(--sp-2); padding: var(--sp-2) var(--sp-1) var(--sp-3); }
-.mk-obp .addp-hd { padding: 0 var(--sp-1) 0 var(--sp-2); }
 .mk-obp .seg-k { padding: 0 var(--sp-2); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
-.mk-obp #agseg { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
-.mk-obp #agseg button { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-1); padding: 0 var(--sp-3); height: var(--sz-btn); font-size: var(--fs-3); }
-.mk-obp #agseg button .brand { width: var(--sz-brand-sm); height: var(--sz-brand-sm); }
+/* 7 つの選ぶ行を 2 列に並べる（960×640 の窓で、7 つと［つなぐ］までをスクロールせずに見せる。行の部品はそのまま） */
+.mk-obp .mk-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: var(--sp-0); }
+/* 1 語は 1 行に（「ログインを待っている」で行の高さが変わらないように。全文は下の状態の行にある） */
+.mk-obp .mk-choices .st-choice .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mk-obp .kf { padding: var(--sp-1) var(--sp-2) 0; grid-template-columns: minmax(0, 1fr); }
-.mk-obp .kf p.kt { margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
 .mk-obp .kf-row.end { justify-content: flex-end; }
 .mk-obp .kf .ui-field:not(.keyf) { width: 100%; }
 .mk-obp .kf .ui-field.mono { font-size: var(--fs-3); }
-.mk-obp .kf-row .mdl { flex: 1; min-width: 0; }
 .mk-obp .kf > .st-stl { padding: 0 var(--sp-1); }
-.mk-obp .st-install { margin: var(--sp-1) var(--sp-2) 0; }
-.st-stl.bad { color: var(--c-danger); }
-.st-stl .mask { font-family: var(--font-mono); color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
+.mk-obp .kf-top > .st-stl { flex: 1; }
+/* つないだ行は押すと編集が開く（設定の並びの行と同じ） */
+.list .ag { cursor: pointer; }
 .pane { min-width: 0; }
 .mk-obp { min-width: 0; max-width: 100%; }
 .mk-obp > *, #obp { min-width: 0; max-width: 100%; }
-.mk-obp #agseg { width: 100%; }
+@media (max-width: 720px) {
+  .mk-obp .mk-choices { grid-template-columns: minmax(0, 1fr); }
+}

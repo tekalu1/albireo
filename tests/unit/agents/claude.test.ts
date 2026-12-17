@@ -1,15 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT } from '@shared/agent';
-import { discardVoice, prepareVoice, runClaude } from '../../../src/main/agents/claude';
+import { runClaude } from '../../../src/main/agents/claude';
 import { availability } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
 import { createSteers } from '../../../src/main/agents/steer';
 
-const { query, startup } = vi.hoisted(() => ({ query: vi.fn(), startup: vi.fn() }));
+const { query } = vi.hoisted(() => ({ query: vi.fn() }));
 vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe' }));
 vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
-  ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query, startup,
+  ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query,
 }));
 vi.mock('electron', () => ({ app: {} }));
 vi.mock('../../../src/main/computer', () => ({ computerShellEnv: () => null, SERVER_NAME: 'albireo_computer' }));
@@ -27,15 +27,14 @@ function turn(): Turn {
 }
 
 afterEach(() => {
-  discardVoice();
   vi.clearAllMocks();
   vi.useRealTimers();
 });
 
-function session(events: unknown[], start = query) {
+function session(events: unknown[]) {
   const close = vi.fn();
   const messages = (async function* () { yield* events; })();
-  start.mockReturnValueOnce(Object.assign(messages, { close }));
+  query.mockReturnValueOnce(Object.assign(messages, { close }));
   return close;
 }
 
@@ -75,68 +74,6 @@ it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
   expect(close).toHaveBeenCalledOnce();
 });
 
-it.each(['voice', 'text'] as const)('先行起動したプロセスで %s の履歴を一度だけ送り、終了処理を待たない', async via => {
-  const warm = { query: vi.fn(), close: vi.fn() };
-  startup.mockResolvedValueOnce(warm);
-  await Promise.all([prepareVoice(turn()), prepareVoice(turn())]);
-  expect(startup).toHaveBeenCalledOnce();
-  expect(startup.mock.calls[0][0].options.pathToClaudeCodeExecutable).toBe('local/claude.exe');
-  expect(startup.mock.calls[0][0].prompt).toBeUndefined();
-  expect(warm.query).not.toHaveBeenCalled();
-  const req = turn();
-  req.history.push({ id: '2', role: 'user', text: 'Hello!', via, at: 2 });
-  const close = vi.fn();
-  const cleanup = vi.fn();
-  const messages = (async function* () { yield success; })();
-  warm.query.mockReturnValueOnce(Object.assign(messages, { close, return: cleanup }));
-  await runClaude(req);
-  const { value } = await warm.query.mock.calls[0][0].next();
-  expect(value.message.content[0].text.startsWith('[Voice]')).toBe(via === 'voice');
-  expect(value.message.content[0].text).toMatch(/説明[\s\S]*Latest user message:\nHello!$/);
-  expect(req.delta).toHaveBeenCalledWith('Hello!');
-  expect(query).not.toHaveBeenCalled();
-  expect(close).toHaveBeenCalledOnce();
-  expect(cleanup).not.toHaveBeenCalled();
-  session([success]);
-  await runClaude(turn());
-  expect(query).toHaveBeenCalledOnce();
-  expect(warm.query).toHaveBeenCalledOnce();
-});
-
-it('準備後に鍵や道具が変わったら流用しない。使われなかったプロセスは時間では閉じず、破棄したときに閉じる', async () => {
-  vi.useFakeTimers();
-  const warm = { query: vi.fn(), close: vi.fn() };
-  startup.mockResolvedValueOnce(warm);
-  await prepareVoice(turn());
-  for (const change of [{ key: 'other' }, { tools: [] }]) {
-    session([success]);
-    await runClaude({ ...turn(), ...change });
-  }
-  expect(warm.query).not.toHaveBeenCalled();
-  expect(query).toHaveBeenCalledTimes(2);
-  vi.advanceTimersByTime(60 * 60_000);
-  expect(warm.close).not.toHaveBeenCalled();
-  discardVoice();
-  expect(warm.close).toHaveBeenCalledOnce();
-});
-
-it('先行起動中に発話が確定しても同じプロセスで送信する', async () => {
-  const warm = { query: vi.fn(), close: vi.fn() };
-  session([success], warm.query);
-  startup.mockResolvedValueOnce(warm);
-  await Promise.all([prepareVoice(turn()), runClaude(turn())]);
-  expect(query).not.toHaveBeenCalled();
-  expect(warm.query).toHaveBeenCalledOnce();
-});
-
-it('先行起動に失敗しても通常の手順で送信できる', async () => {
-  startup.mockRejectedValueOnce(new Error());
-  await prepareVoice(turn());
-  session([success]);
-  await runClaude(turn());
-  expect(query).toHaveBeenCalledOnce();
-});
-
 it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許可で、Albireo の道具も足す。画像と本文を送り、最終文を二重に流さない', async () => {
   const req = turn();
   const close = session([
@@ -148,8 +85,11 @@ it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許�
   await runClaude(req);
   const { options, prompt } = query.mock.calls.at(-1)![0];
   expect(options.pathToClaudeCodeExecutable).toBe('local/claude.exe');
-  expect(options.env.ANTHROPIC_BASE_URL).toBe('https://api.fireworks.ai/inference');
-  expect(options.env.OPENROUTER_API_KEY).toBeUndefined();
+  // その PC のログインのまま使う（接続先・鍵・モデルの差し替えを渡さない）
+  for (const name of ['ANTHROPIC_BASE_URL', 'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_MODEL', 'OPENROUTER_API_KEY']) {
+    expect(options.env[name]).toBeUndefined();
+  }
+  expect(JSON.stringify(options.env)).not.toContain('test-only');
   expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
   expect(options.allowedTools).toBeUndefined();
   expect(options.permissionMode).toBe('bypassPermissions');

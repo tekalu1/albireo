@@ -104,25 +104,6 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-choice[aria-checked="false"] .ck { opacity: 0; }
 .st-choice[aria-disabled="true"] { opacity: .38; cursor: default; }
 
-/* API キーの行 */
-.st-key {
-  --hl: 0; display: grid; grid-template-columns: var(--sz-set-mk) minmax(0, 1fr); column-gap: var(--sp-3); row-gap: var(--sp-1);
-  padding: var(--sp-3) var(--sp-2) var(--sp-3) var(--sp-3); border-radius: var(--r-md);
-  background: color-mix(in srgb, var(--c-hover) calc(var(--hl) * 100%), transparent);
-  box-shadow: 0 0 0 calc(var(--hl) * var(--sz-ring)) var(--c-focus);
-}
-.st-key > .st-mk { grid-row: 1 / span 2; align-self: center; }
-.st-key > :not(.st-mk) { grid-column: 2; }
-.st-key .hd { display: flex; align-items: center; min-width: 0; }
-.st-key .lb { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-4); font-weight: var(--fw-medium); }
-.st-key .lb > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.st-key .ft { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-0) var(--sp-2); min-height: var(--sz-btn-sm); }
-.st-key .ft .uses { flex-wrap: nowrap; white-space: nowrap; }
-.st-key .acts { display: flex; align-items: center; gap: var(--sp-1); margin-left: auto; flex: none; }
-.st-key .uses { display: flex; align-items: center; gap: var(--sp-1) var(--sp-2); flex-wrap: wrap; font-size: var(--fs-2); color: var(--c-ink-3); }
-.st-key .st-form { padding-top: var(--sp-2); }
-.st-key .st-form .acts .st-link { margin-right: auto; }
-
 /* その場で開く入力 */
 .st-form { display: grid; gap: var(--sp-2); overflow: hidden; }
 .st-form .acts { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-2); flex-wrap: wrap; }
@@ -205,6 +186,36 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-cand .pct { font-variant-numeric: tabular-nums; }
 .st-cand .pct.is-over { color: var(--c-warn); }
 
+/* 並びの 1 行（押すと編集の欄が行の下に開く）。ホバー・押した瞬間・キーの印は .st-row と同じ面の明るさ。右の列は［編集］ */
+.st-li { display: grid; gap: var(--sp-0); }
+.st-cand.is-edit {
+  --h: 0; --p: 0; --f: 0;
+  grid-template-columns: var(--sz-btn-sm) var(--sz-set-mk) minmax(0, 1fr) auto;
+  cursor: pointer; outline: none;
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f), var(--hl)) * 100%), var(--c-set-group)));
+  box-shadow: 0 0 0 calc(max(var(--f), var(--hl)) * var(--sz-ring)) var(--c-focus);
+}
+/* 1 行だけのとき：つまみの列を持たない（印の左を「＋ エージェントを足す」の印にそろえる） */
+.st-cand.is-edit.is-solo { grid-template-columns: var(--sz-set-mk) minmax(0, 1fr) auto; padding-left: var(--sp-3); }
+.st-cand.is-edit.is-solo > .st-mk { margin-left: 0; }
+.st-cand.is-edit > .st-tbtn { align-self: center; }
+.st-cand.is-open { --hl: 0; }
+.st-cand.is-lift { background: var(--c-raised-2); }
+.st-cand .l3 .st-stl { row-gap: var(--sp-1); }
+.st-cand .l3 .st-tbtn { margin-left: var(--sp-1); }
+
+/* 編集の欄（足す欄と同じ .st-form。行の下に開く） */
+.st-li > .st-form { padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-4); }
+.st-form .acts [data-act="rm"] { margin-right: auto; }
+.st-form .st-sub { padding: 0; }
+/* キーの欄：入力のすぐ下の右に「キーを作る ↗」（横に置くと、保存済みのときの案内が切れる） */
+.st-fld.mk-wide.has-link { row-gap: var(--sp-1); }
+.st-fld.mk-wide.has-link > .st-link { grid-column: 2; justify-self: end; gap: var(--sp-1); font-size: var(--fs-2); white-space: nowrap; }
+.st-fld.has-link > .st-link .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+/* 状態の行と、要るときだけのボタン 1 つ（左に状態、右にボタン） */
+.st-fld.is-stat { grid-template-columns: minmax(0, 1fr) auto; }
+.st-fld.is-stat > :first-child { justify-self: start; }
+
 /* ============ 名前・声・見た目 ============ */
 /* 色の丸は共通の .st-looks（parts.css）。選んだ輪の内側はまとまりの地の色 */
 .st-look { --sw-gap: var(--c-set-group); }
@@ -217,8 +228,6 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-play { display: flex; justify-content: flex-end; padding-top: var(--sp-2); }
 .kbd-row .kbd { margin-left: var(--sp-1); }
 
-/* カスタムの接続先の行（名前・URL・状態・操作の 4 段。印は全体の真ん中） */
-.st-key.has-url > .st-mk { grid-row: 1 / span 3; }
 .st-err { margin: 0; }
 
 /* 足すフォームの広い欄（カスタムの接続先の名前・URL・キー・モデル）。ラベルをそろえ、入力は左寄せ */

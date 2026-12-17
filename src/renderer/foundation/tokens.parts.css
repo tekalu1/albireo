@@ -11,6 +11,7 @@
   --sz-set-tag: 18px;       /* 「既定」の札の高さ */
   --sz-set-sel: 200px;      /* 選ぶボタン（今の値＋下向きの矢印）の最大の幅 */
   --sz-set-menu: 220px;     /* 選ぶボタンから出る一覧の最小の幅 */
+  --sz-set-mopts: 240px;    /* モデルの一覧の高さの上限（長い一覧は中を巻く） */
   --press-row: .985;        /* 幅の広い行を押したときの縮み（--press-btn では縮みすぎる） */
   /* 中で送れる欄（.ui-scroll）：矢印の無い細い棒と、続きがあるときの下端のフェード */
   --sz-scroll: 6px;         /* 棒の幅（つまみはこの中で縁を 1px 空ける） */
@@ -28,9 +29,22 @@
   --brand-or-dark: #C8FF00;  /* OpenRouter（ダークの地） */
   --brand-fw-bg: #f9f7f5;   /* Fireworks のアイコンの地 */
   --brand-fw-fg: #280016;   /* Fireworks のアイコンの印 */
+  /* Pleiad Agent の印（Pleiad の web/tokens.css の --ink・--ink-blue・--fill-primary）。-on は「使う」の塗った印の上（逆のテーマの色） */
+  --brand-pleiad-ink: #dfe3f2;
+  --brand-pleiad-blue: #9eabde;
+  --brand-pleiad-pri: #5665cd;
+  --brand-pleiad-ink-on: #1c2247;
+  --brand-pleiad-blue-on: #3a499e;
+  --brand-pleiad-pri-on: #3a499e;
 }
 [data-theme="light"] {
   --c-scroll: rgb(0 0 0 / .1);
   --c-scroll-hi: rgb(0 0 0 / .34);
+  --brand-pleiad-ink: #1c2247;
+  --brand-pleiad-blue: #3a499e;
+  --brand-pleiad-pri: #3a499e;
+  --brand-pleiad-ink-on: #dfe3f2;
+  --brand-pleiad-blue-on: #9eabde;
+  --brand-pleiad-pri-on: #5665cd;
 }
 :root { --sz-brand-sm: 14px; }

@@ -63,6 +63,15 @@ export const UPDATE_CHECK_INTERVAL_MS = limit('UPDATE_CHECK_INTERVAL_MS', 30 * 6
   shown: false, lastResort: false,
 });
 
+/**
+ * CLI のエージェントのログイン（ブラウザー・端末）が済むのを待つ上限。Pleiad の core/claude-login.mjs・backends/devin.mjs・grok.mjs・
+ * opencode.mjs・antigravity-accounts.mjs の LOGIN_TIMEOUT_MS（10 分）に合わせた。設定の［ログイン］（agent:login）が使う
+ */
+export const LOGIN_TIMEOUT_MS = limit('LOGIN_TIMEOUT_MS', 10 * 60_000, {
+  protects: 'ログインを始めたまま人が戻らないとき、CLI の待ち受けと状態の見張りがいつまでも残らないこと',
+  shown: false, lastResort: true,
+});
+
 // ---- 大きさ --------------------------------------------------------------------------------
 
 /**

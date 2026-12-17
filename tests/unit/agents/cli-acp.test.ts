@@ -101,16 +101,21 @@ it('ログイン型のエージェントは鍵なしで接続できる', async (
   }
 });
 
-it('カスタムの接続先（独自の URL と鍵の名前）は Codex・OpenCode でも使える', async () => {
+it('カスタムの接続先（独自の URL と鍵の名前）は Pleiad Agent で使う。組み込みの鍵を独自の URL に渡さない', async () => {
   vi.stubEnv('CUSTOM_AB12_API_KEY', 'custom-key');
-  const [cx] = profiles([{ id: 'custom-codex-1', kind: 'codex', name: '社内の API', label: 'Codex · 社内の API', model: 'qwen3-coder-480b', baseUrl: 'https://llm.example.com/v1', secretRef: 'CUSTOM_AB12_API_KEY', level: 3, enabled: true }]);
+  const [custom] = profiles([{ id: 'custom-1', kind: 'openai-compatible', name: '社内の API', label: 'Pleiad Agent · 社内の API', model: 'qwen3-coder-480b', baseUrl: 'https://llm.example.com/v1/', secretRef: 'CUSTOM_AB12_API_KEY', level: 3, enabled: true }]);
   const signal = new AbortController().signal;
-  await expect(connect(cx, signal)).resolves.toMatchObject({ key: 'custom-key', profile: { baseUrl: 'https://llm.example.com/v1', secretRef: 'CUSTOM_AB12_API_KEY', name: '社内の API' } });
+  await expect(connect(custom, signal)).resolves.toMatchObject({ key: 'custom-key', profile: { baseUrl: 'https://llm.example.com/v1', secretRef: 'CUSTOM_AB12_API_KEY', name: '社内の API' } });
   // 保存前の鍵で確かめるときは、保存先ではなく渡した値を使う
-  await expect(connect(cx, signal, 'other-key')).resolves.toMatchObject({ key: 'other-key' });
-  const [oc] = profiles([{ id: 'custom-opencode-1', kind: 'opencode', label: 'OpenCode · 社内の API', model: 'qwen3-coder-480b', baseUrl: 'https://llm.example.com/v1', secretRef: 'CUSTOM_AB12_API_KEY', level: 3, enabled: true }]);
-  await expect(connect(oc, signal)).resolves.toMatchObject({ key: 'custom-key', profile: { baseUrl: 'https://llm.example.com/v1' } });
-  // 組み込みの鍵を独自の URL に渡さない
-  await expect(connect({ ...cx, secretRef: 'OPENAI_API_KEY' }, signal)).rejects.toMatchObject({ reason: 'key' });
+  await expect(connect(custom, signal, 'other-key')).resolves.toMatchObject({ key: 'other-key' });
+  await expect(connect({ ...custom, secretRef: 'OPENAI_API_KEY' }, signal)).rejects.toMatchObject({ reason: 'key' });
+  // 組み込みの鍵の URL は、その接続先の口にそろえる（以前の Anthropic の URL も読める）
+  vi.stubEnv('ANTHROPIC_API_KEY', 'test-only');
+  await expect(connect({ ...custom, secretRef: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com' }, signal))
+    .resolves.toMatchObject({ profile: { baseUrl: 'https://api.anthropic.com/v1' } });
+  // Fireworks の空のモデルは既定のモデル（一覧を読まない）
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
+  await expect(connect({ ...custom, secretRef: 'FIREWORKS_API_KEY', baseUrl: undefined, model: '' }, signal))
+    .resolves.toMatchObject({ profile: { model: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast', baseUrl: 'https://api.fireworks.ai/inference/v1' } });
   expect(existsSync).toBeDefined();
 });

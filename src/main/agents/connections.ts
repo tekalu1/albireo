@@ -1,17 +1,15 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
-import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
+import { API_PROVIDERS, CLI_KINDS, DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
 import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 import { getSecret } from '../store/secrets';
 import { AgentError, checkResponseError, modelId } from './turn';
 import type { Availability } from './routing';
 
-const endpoints = new Map([
-  ['FIREWORKS_API_KEY', DEFAULT_AGENT.baseUrl!],
-  ['OPENAI_API_KEY', 'https://api.openai.com/v1'],
-  ['ANTHROPIC_API_KEY', 'https://api.anthropic.com'],
-  ['OPENROUTER_API_KEY', 'https://openrouter.ai/api/v1'],
-]);
+/** 鍵の名前 → 組み込みの接続先の URL（Pleiad Agent の OpenAI 互換の口） */
+const endpoints = new Map(Object.entries(API_PROVIDERS).map(([ref, { baseUrl }]) => [ref, baseUrl]));
+/** Anthropic の一覧（/v1/models）だけは Anthropic の形の認証（x-api-key・anthropic-version）で読む */
+const anthropicHeaders = (key: string) => ({ 'x-api-key': key, 'anthropic-version': '2023-06-01' });
 
 function validUrl(value: string): boolean {
   try {
@@ -22,21 +20,12 @@ function validUrl(value: string): boolean {
 }
 
 const profileSchema = z.object({
-  id: z.string().trim().min(1), kind: z.enum(['fireworks', 'openai-compatible', 'claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok']),
+  id: z.string().trim().min(1), kind: z.enum(['openai-compatible', ...CLI_KINDS]),
   label: z.string(), model: z.string().trim(), enabled: z.boolean(),
   level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   baseUrl: z.string().trim().refine(validUrl).optional(),
   secretRef: z.string().regex(/^[A-Z][A-Z0-9_]*_API_KEY$/).optional(),
   name: z.string().trim().max(60).optional(),
-}).transform(profile => {
-  // 専用の種類ができる前に設定画面から登録された組。
-  if (profile.kind === 'openai-compatible') {
-    if (profile.id === 'openai-codex' && profile.secretRef === 'OPENAI_API_KEY') profile.kind = 'codex';
-    if (profile.id === 'openrouter-opencode' && profile.secretRef === 'OPENROUTER_API_KEY') profile.kind = 'opencode';
-  }
-  if (profile.kind === 'codex') profile.secretRef ??= 'OPENAI_API_KEY';
-  if (profile.kind === 'opencode') profile.secretRef ??= 'OPENROUTER_API_KEY';
-  return profile;
 });
 
 export function profiles(input: unknown): AgentProfile[] {
@@ -45,55 +34,94 @@ export function profiles(input: unknown): AgentProfile[] {
   return parsed.data;
 }
 
-/** ログインだけで使うエージェント（鍵を持たない。CLI のログインをそのまま使う） */
-export function loginKind(kind: AgentProfile['kind']): boolean {
-  return kind === 'antigravity' || kind === 'devin' || kind === 'grok';
+/** ログインだけで使うエージェント（CLI のエージェントすべて。鍵を持たず、その PC の CLI のログインをそのまま使う） */
+export function loginKind(kind: AgentProfile['kind']): kind is (typeof CLI_KINDS)[number] {
+  return (CLI_KINDS as readonly string[]).includes(kind);
 }
 
-// 接続先を指定しなかったときだけ、キーの種類から補う。独自の URL に既定のキーを渡さない。
-// value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
-export async function connect(agent: AgentProfile, signal: AbortSignal, value?: string) {
+/**
+ * Pleiad Agent の接続先と鍵を決める（モデルは決めない）。接続先を指定しなかったときだけ、キーの種類から補う。
+ * 独自の URL に組み込みの鍵を渡さない。組み込みの鍵なら URL はその接続先の口にそろえる（以前の保存の URL も読める）。
+ * value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
+ */
+function endpointOf(agent: AgentProfile, value?: string) {
   const parsed = profileSchema.safeParse(agent);
   if (!parsed.success) throw new AgentError('model');
   const profile = parsed.data;
-  if (loginKind(profile.kind)) return { profile: { ...profile, secretRef: undefined, baseUrl: undefined }, key: '' };
-  if (profile.kind === 'claude-code' && !profile.secretRef && !profile.baseUrl) return { profile, key: '' };
-  const builtin = profile.secretRef ? endpoints.has(profile.secretRef) : false;
-  // 組み込みの接続先は、そのエージェントのものだけを使う（Codex は OpenAI、OpenCode は OpenRouter）。
-  if (profile.kind === 'codex' && builtin && profile.secretRef !== 'OPENAI_API_KEY') throw new AgentError('key');
-  if (profile.kind === 'opencode' && builtin && profile.secretRef !== 'OPENROUTER_API_KEY') throw new AgentError('key');
-  // 独自の URL（カスタム）は鍵の名前が要る（組み込みの鍵を独自の URL に渡さない）。
-  if (profile.kind === 'codex' || profile.kind === 'opencode') {
-    if (profile.baseUrl && !profile.secretRef) throw new AgentError('key');
-    if (!profile.baseUrl && !profile.secretRef) profile.secretRef = profile.kind === 'codex' ? 'OPENAI_API_KEY' : 'OPENROUTER_API_KEY';
-  }
-  const customUrl = !!profile.baseUrl && !builtin;
-  profile.baseUrl = profile.baseUrl?.replace(/\/+$/, '') || endpoints.get(profile.secretRef ?? 'FIREWORKS_API_KEY');
+  profile.baseUrl = profile.baseUrl?.replace(/\/+$/, '') || endpoints.get(profile.secretRef ?? DEFAULT_AGENT.secretRef!);
   if (!profile.baseUrl) throw new AgentError('net');
   const ref = profile.secretRef ?? refForUrl(profile.baseUrl);
   if (!ref) throw new AgentError('noKey');
   const endpoint = endpoints.get(ref);
   if (endpoint && new URL(endpoint).origin !== new URL(profile.baseUrl).origin) throw new AgentError('key');
-  if (!customUrl && (profile.kind === 'opencode' || profile.kind === 'codex') && endpoint) profile.baseUrl = endpoint;
+  if (endpoint) profile.baseUrl = endpoint;
   const key = value ?? getSecret(ref);
   if (!key) throw new AgentError('noKey');
   profile.secretRef = ref;
-  profile.model = modelId(profile.model) || await discoverModel(profile, key, signal);
   return { profile, key };
 }
 
-// モデル一覧は順不同。音声・画像・コード専用やプレビュー版は自動で選ばない。
+// CLI のエージェントは鍵も接続先も持たない（その PC のログインのまま）。Pleiad Agent は接続先・鍵・モデルを決める。
+// value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
+export async function connect(agent: AgentProfile, signal: AbortSignal, value?: string) {
+  if (loginKind(agent.kind)) {
+    const parsed = profileSchema.safeParse(agent);
+    if (!parsed.success) throw new AgentError('model');
+    return { profile: { ...parsed.data, secretRef: undefined, baseUrl: undefined }, key: '' };
+  }
+  const { profile, key } = endpointOf(agent, value);
+  const model = modelId(profile.model);
+  // Fireworks の空のモデルは既定のモデル（Ultra-fast）。拒否されたら接続試験の probeModel が Nexus を試す
+  profile.model = model || (profile.secretRef === DEFAULT_AGENT.secretRef ? DEFAULT_AGENT.model : await discoverModel(profile, key, signal));
+  return { profile, key };
+}
+
+/** 接続先のモデルの一覧の要求（<baseUrl>/models。Anthropic は Anthropic の形の認証で、1 回で全部読む） */
+function fetchModels(profile: AgentProfile, key: string, signal: AbortSignal) {
+  const anthropic = profile.secretRef === 'ANTHROPIC_API_KEY';
+  return fetch(profile.baseUrl! + '/models' + (anthropic ? '?limit=1000' : ''), {
+    method: 'GET', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
+    headers: anthropic ? anthropicHeaders(key) : { Authorization: 'Bearer ' + key },
+  });
+}
+
+const modelRows = z.array(z.object({
+  id: z.string().min(1), created: z.number().optional(), created_at: z.string().optional(),
+  shutdown_date: z.string().nullish(),
+}).nullable().catch(null));
+type ModelRow = NonNullable<z.infer<typeof modelRows>[number]>;
+const created = (m: ModelRow) => m.created ?? (Date.parse(m.created_at ?? '') / 1000 || 0);
+
+/**
+ * /models の data から、選ぶ欄に出す ID の並び（絞らない）。新しいものから、同じ日付なら名前の順。重なりは 1 つにする。
+ * 終了日の決まったもの（Anthropic の shutdown_date）だけ外す。読めない形なら空
+ */
+export function modelIds(data: unknown): string[] {
+  const parsed = modelRows.safeParse(data);
+  if (!parsed.success) return [];
+  const rows = parsed.data.filter((m): m is ModelRow => m !== null && !m.shutdown_date);
+  rows.sort((a, b) => created(b) - created(a) || a.id.localeCompare(b.id, 'en', { numeric: true }));
+  return [...new Set(rows.map(m => m.id))];
+}
+
+/** Pleiad Agent の接続先のモデルの一覧（選ぶ欄）。読めなければ null（画面は ID を打つ） */
+export async function providerModels(agent: AgentProfile, signal: AbortSignal, value?: string): Promise<string[] | null> {
+  const { profile, key } = endpointOf(agent, value);
+  const response = await fetchModels(profile, key, signal);
+  if (!response.ok) { await response.body?.cancel(); return null; }
+  const { data } = await response.json() as { data?: unknown };
+  const ids = modelIds(data);
+  return ids.length ? ids : null;
+}
+
+// モデル一覧は順不同。音声・画像・コード専用やプレビュー版は自動で選ばない（空のモデルで送るときだけ）。
 async function discoverModel(profile: AgentProfile, key: string, signal: AbortSignal): Promise<string> {
   const ref = profile.secretRef;
   const router = ref === 'OPENROUTER_API_KEY';
   const anthropic = ref === 'ANTHROPIC_API_KEY';
   if (!router && !anthropic && ref !== 'OPENAI_API_KEY') throw new AgentError('model');
-  const base = profile.baseUrl!.replace(/\/v1$/, '');
   try {
-    const response = await fetch(base + '/v1/models', {
-      method: 'GET', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
-      headers: anthropic ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key },
-    });
+    const response = await fetchModels(profile, key, signal);
     readUsage(profile, response.headers);
     if (!response.ok) {
       await response.body?.cancel();
@@ -104,17 +132,13 @@ async function discoverModel(profile: AgentProfile, key: string, signal: AbortSi
     const { data } = await response.json() as { data?: unknown };
     const gpt = /^gpt-\d+(?:\.\d+)*o?(?:-mini|-nano)?(?:-\d{4}-\d{2}-\d{2})?$/;
     const claude = /^claude-(?:opus|sonnet|haiku)-\d+(?:[.-]\d+)*$/;
-    const choices = z.array(z.object({
-      id: z.string(), created: z.number().optional(), created_at: z.string().optional(),
-      shutdown_date: z.string().nullish(),
-    }).nullable().catch(null)).parse(data).filter(m => m !== null).filter(({ id, shutdown_date }) => {
+    const choices = modelRows.parse(data).filter((m): m is ModelRow => m !== null).filter(({ id, shutdown_date }) => {
       if (shutdown_date) return false;
       if (!router) return (anthropic ? claude : gpt).test(id);
       const [provider, name] = id.split('/');
       return (provider === 'anthropic' && claude.test(name)) || (provider === 'openai' && gpt.test(name));
     });
-    const date = (m: typeof choices[number]) => m.created ?? (Date.parse(m.created_at ?? '') / 1000 || 0);
-    choices.sort((a, b) => date(b) - date(a) || b.id.localeCompare(a.id, 'en', { numeric: true }));
+    choices.sort((a, b) => created(b) - created(a) || b.id.localeCompare(a.id, 'en', { numeric: true }));
     if (choices.length) return choices[0].id;
   } catch (error) {
     signal.throwIfAborted();
@@ -138,12 +162,11 @@ function refForUrl(baseUrl: string): string | undefined {
   return [...endpoints].find(([, url]) => new URL(url).origin === origin)?.[0];
 }
 
+/** 使用量・上限を数える単位。CLI のエージェントはエージェントごと（その PC のログイン）、Pleiad Agent は鍵ごと */
 export function account(profile: AgentProfile): string {
-  if (profile.secretRef) return profile.secretRef;
   if (loginKind(profile.kind)) return profile.kind;
-  if (profile.kind === 'opencode') return 'OPENROUTER_API_KEY';
-  if (profile.kind === 'codex') return 'OPENAI_API_KEY';
-  if (!profile.baseUrl) return profile.kind === 'claude-code' ? 'claude-code' : 'FIREWORKS_API_KEY';
+  if (profile.secretRef) return profile.secretRef;
+  if (!profile.baseUrl) return DEFAULT_AGENT.secretRef!;
   return (validUrl(profile.baseUrl) && refForUrl(profile.baseUrl)) || profile.id;
 }
 

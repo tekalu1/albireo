@@ -9,15 +9,17 @@ const BRANDS = {
   grok: '<svg class="brand brand-grok" viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/></svg>',
   fireworks: '<svg class="brand brand-fw" viewBox="0 0 32 32" aria-hidden="true"><rect class="bg" width="32" height="32" rx="7"/><g transform="translate(3.2 3.2) scale(0.301176)"><path class="fg" d="M81.7059 54.1818C78.5142 54.6039 55.4095 56.7847 55.4095 56.7847C55.4095 56.7847 73.5555 41.8118 75.8594 40.0496L72.5652 32.0864L53.2692 51.3455C47.3171 57.2857 49.3284 62.1476 57.7376 62.1466L85 62.1447L81.7059 54.1818ZM12.4348 32.0864L9.14057 40.0496C11.4445 41.8118 29.5906 56.7847 29.5906 56.7847C29.5906 56.7847 6.48583 54.6039 3.29425 54.1818L3.8147e-06 62.1447L27.2625 62.1466C35.6717 62.1476 37.683 57.2857 31.7308 51.3455L12.4348 32.0864ZM58.7645 22.8534L48.3445 48.046C45.1308 55.8169 39.8694 55.8169 36.6556 48.046L26.2356 22.8534H34.8532C35.6009 25.6561 42.5 48.1476 42.5 48.1476C42.5 48.1476 49.3169 25.9641 50.147 22.8534H58.7645Z"/></g></svg>',
   openrouter: '<svg class="brand brand-or" viewBox="0 0 401.4 293.7" aria-hidden="true"><path d="M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"/></svg>',
+  // Pleiad Agent（Pleiad の web/brand/pleiad-icon.svg。色は Pleiad の --ink・--ink-blue・--fill-primary）
+  pleiad: '<svg class="brand brand-pleiad" viewBox="0 0 96 96" aria-hidden="true"><g transform="translate(0 -3)"><path class="ink" d="M8 8H57C77 8 88 22 88 42C88 48 87 53 84 58C78 68 65 72 48 75L30 78C30 85 20 91 8 94V73C8 64 16 58 30 55L50 50C61 47 66 36 55 32H31C16 32 8 24 8 8Z"/><path class="blue" d="M55 32C68 33 80 44 84 58C78 68 65 72 48 75L30 78V55L50 50C61 47 66 36 55 32Z"/><path class="pri" d="M30 55V78C30 85 20 91 8 94V73C8 64 16 58 30 55Z"/></g></svg>',
   custom: '<svg class="brand brand-cu" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3v5M15 3v5M6.5 8h11v3a5.5 5.5 0 0 1-11 0zM12 16.5V21"/></svg>',
 };
 
-/** 接続先・エージェントのアイコン。id は claude・openai・opencode・antigravity・devin・grok・fireworks・openrouter・custom */
+/** 接続先・エージェントのアイコン。id は claude・openai・opencode・antigravity・devin・grok・pleiad・fireworks・openrouter・custom */
 export function brandIcon(id) {
   return BRANDS[id] ?? BRANDS.custom;
 }
 
-const ALIAS = { an: "claude", login: "claude", cc: "claude", oa: "openai", cx: "openai", oc: "opencode", ag: "antigravity", dv: "devin", gk: "grok", fw: "fireworks", or: "openrouter", cu: "custom" };
+const ALIAS = { an: "claude", login: "claude", cc: "claude", oa: "openai", cx: "openai", oc: "opencode", ag: "antigravity", dv: "devin", gk: "grok", pa: "pleiad", fw: "fireworks", or: "openrouter", cu: "custom" };
 export function brandOf(id) {
   return brandIcon(ALIAS[id] ?? id);
 }

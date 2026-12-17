@@ -10,6 +10,7 @@
   --sz-set-char-s: 184px; /* 見た目の大きさ「小」のパネルのキャラ（中＝--sz-stage-sm） */
   --sz-set-char-l: 296px; /* 見た目の大きさ「大」のパネルのキャラ */
   --press-lift: 1.02;    /* 並べ替えで持ち上げた行の大きさ */
+  --sz-set-maxh: 720px;  /* 窓の高さの上限（main の windows.ts の SHEET.maxH と同じ。一覧を開くときに伸ばせる高さ） */
 }
 :root, [data-theme="dark"] { --c-set-group: var(--c-raised); }
 [data-theme="light"] { --c-set-group: var(--c-raised-2); }

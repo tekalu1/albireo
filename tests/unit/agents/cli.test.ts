@@ -1,11 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runCli } from '../../../src/main/agents/cli';
-import { connect, profiles } from '../../../src/main/agents/connections';
+import { connect, loginKind, profiles } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
 
 const spawn = vi.hoisted(() => vi.fn());
@@ -34,9 +32,10 @@ function setup(kind: 'codex' | 'opencode') {
   return { turn, child, send };
 }
 
-it('Codex は指定したキーだけで起動し、同じ本文を完了通知で二重に渡さない', async () => {
+it('Codex はその PC の設定とログインのまま起動し、Albireo の鍵を渡さず、同じ本文を完了通知で二重に渡さない', async () => {
   const { child, turn, send } = setup('codex');
   vi.stubEnv('OPENROUTER_API_KEY', 'other-key');
+  vi.stubEnv('OPENAI_API_KEY', 'other-key');
   const sent: object[] = [];
   child.stdin.on('data', chunk => {
     const packet = JSON.parse(chunk.toString());
@@ -58,27 +57,45 @@ it('Codex は指定したキーだけで起動し、同じ本文を完了通知�
   const [, args, { env, cwd }] = spawn.mock.calls[0];
   expect(args).toEqual(['app-server']);
   expect(cwd).toBe(homedir());
-  expect(env.CODEX_HOME).not.toBe(cwd);
-  expect(existsSync(env.CODEX_HOME)).toBe(false);
+  expect(env.CODEX_HOME).toBe(process.env.CODEX_HOME);
   expect(env.HOME).toBe(process.env.HOME);
-  expect(env.OPENAI_API_KEY).toBe(turn.key);
+  expect(env.OPENAI_API_KEY).toBeUndefined();
   expect(env.OPENROUTER_API_KEY).toBeUndefined();
   expect(JSON.stringify(sent)).not.toContain(turn.key);
   const start = sent.find((p: any) => p.method === 'thread/start') as any;
-  expect(start.params).toMatchObject({ cwd: homedir(), approvalPolicy: 'never', sandbox: 'danger-full-access' });
-  expect(start.params.config['features.shell_tool']).toBeUndefined();
-  expect(start.params.config.web_search).toBe('live');
+  expect(start.params).toMatchObject({ cwd: homedir(), approvalPolicy: 'never', sandbox: 'danger-full-access', model: 'model' });
+  expect(start.params.modelProvider).toBeUndefined();
+  expect(start.params.config).toEqual({ web_search: 'live' });
   expect(start.params.dynamicTools.map((t: any) => t.name)).toEqual(['test_time']);
   expect(sent.at(-1)).toMatchObject({ id: 1, result: { contentItems: [{ type: 'inputText', text: '14:38' }] } });
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('Hello!');
   expect(child.killed).toBe(true);
-  expect(existsSync(env.CODEX_HOME)).toBe(false);
+});
+
+it('Codex のモデルが空なら渡さない（Codex の既定）', async () => {
+  const { child, turn, send } = setup('codex');
+  turn.profile.model = '';
+  let start: any;
+  child.stdin.on('data', chunk => {
+    const packet = JSON.parse(chunk.toString());
+    if (packet.method === 'initialize') send({ id: packet.id, result: {} });
+    if (packet.method === 'thread/start') { start = packet; send({ id: packet.id, result: { thread: { id: 'thread' } } }); }
+    if (packet.method === 'turn/start') {
+      send({ id: packet.id, result: {} });
+      send({ method: 'item/agentMessage/delta', params: { itemId: 'a', delta: 'OK' } });
+      send({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+    }
+  });
+  await runCli(turn);
+  expect(start.params).not.toHaveProperty('model');
 });
 
 it('OpenCode は標準の道具をすべて許可し、追加の承認も自動で通し、登録した道具も呼べる', async () => {
   const { child, turn, send } = setup('opencode');
+  turn.profile.model = 'openrouter/anthropic/claude-sonnet-4-5';
   vi.stubEnv('OPENAI_API_KEY', 'other-key');
-  let url = '', model = '', config = '';
+  vi.stubEnv('OPENROUTER_API_KEY', 'other-key');
+  let url = '', model = '';
   let permission: unknown;
   child.stdin.on('data', async chunk => {
     const { id, method, params, result } = JSON.parse(chunk.toString());
@@ -88,7 +105,6 @@ it('OpenCode は標準の道具をすべて許可し、追加の承認も自動�
     }
     if (method === 'initialize') send({ id, result: {} });
     if (method === 'session/new') {
-      config = readFileSync(join(envDir(), 'opencode.json'), 'utf8');
       url = params.mcpServers[0].url;
       expect(params.cwd).toBe(homedir());
       send({ id, result: { sessionId: 's' } });
@@ -117,21 +133,21 @@ it('OpenCode は標準の道具をすべて許可し、追加の承認も自動�
       send({ id, result: { stopReason: 'end_turn' } });
     }
   });
-  const envDir = () => spawn.mock.calls[0][2].env.XDG_CONFIG_HOME as string;
   await runCli(turn);
   const [, args, { env, cwd }] = spawn.mock.calls[0];
   expect(args).toEqual(['acp']);
   expect(cwd).toBe(homedir());
-  expect(env.XDG_DATA_HOME).not.toBe(cwd);
-  expect(env.OPENROUTER_API_KEY).toBe(turn.key);
+  // OpenCode は自分で設定した接続先のまま（設定・データの置き場を差し替えない）。Albireo の鍵は渡さない
+  expect(env.XDG_DATA_HOME).toBe(process.env.XDG_DATA_HOME);
+  expect(env.XDG_CONFIG_HOME).toBe(process.env.XDG_CONFIG_HOME);
+  expect(env.OPENCODE_DB).toBeUndefined();
+  expect(env.OPENROUTER_API_KEY).toBeUndefined();
   expect(env.OPENAI_API_KEY).toBeUndefined();
-  expect(config).not.toContain(turn.key);
-  expect(JSON.parse(config).permissions).toEqual([{ action: '*', resource: '*', effect: 'allow' }]);
   expect(permission).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } });
-  expect(model).toBe('openrouter/model');
+  // モデルは指定したまま渡す（openrouter/ を足さない・版の書き方を直さない）
+  expect(model).toBe('openrouter/anthropic/claude-sonnet-4-5');
   expect(turn.runTool).toHaveBeenCalledExactlyOnceWith('test_time', {});
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('14:38');
-  expect(existsSync(env.XDG_DATA_HOME)).toBe(false);
 });
 
 it('停止すると応答を待たずに子プロセスを終える', async () => {
@@ -143,15 +159,18 @@ it('停止すると応答を待たずに子プロセスを終える', async () =
   expect(turn.delta).not.toHaveBeenCalled();
 });
 
-it.each([
-  ['openai-codex', 'codex', 'OPENAI_API_KEY'],
-  ['openrouter-opencode', 'opencode', 'OPENROUTER_API_KEY'],
-])('旧設定 %s を移し、未設定ならログイン済みでも起動しない', async (id, kind, secretRef) => {
-  vi.stubEnv(secretRef, '');
-  const [agent] = profiles([{ kind: 'openai-compatible', id, label: id, level: 2, secretRef, model: '', enabled: true }]);
-  expect(agent.kind).toBe(kind);
-  const signal = new AbortController().signal;
-  await expect(connect(agent, signal)).rejects.toMatchObject({ reason: 'noKey' });
-  await expect(connect({ ...agent, secretRef: 'FIREWORKS_API_KEY' }, signal)).rejects.toMatchObject({ reason: 'key' });
+it.each(['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok'] as const)('%s はログインだけで使い、鍵と接続先を渡さない', async kind => {
+  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+  expect(loginKind(kind)).toBe(true);
+  const [agent] = profiles([{ kind, id: kind, label: kind, level: 1, model: '', enabled: true, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  const { profile, key } = await connect(agent, new AbortController().signal);
+  expect(key).toBe('');
+  expect(profile.secretRef).toBeUndefined();
+  expect(profile.baseUrl).toBeUndefined();
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('fireworks の種類は保存の口では受けない（読み替えは設定を読むときだけ）', () => {
+  expect(() => profiles([{ kind: 'fireworks', id: 'f', label: 'f', level: 1, model: '', enabled: true }])).toThrow('agent.error.model');
+  expect(loginKind('openai-compatible')).toBe(false);
 });

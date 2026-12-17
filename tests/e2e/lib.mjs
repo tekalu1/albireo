@@ -117,6 +117,31 @@ export async function bootstrap({ exe, userData, key, env = {}, args = [] }) {
 }
 
 /**
+ * はじめての画面で Pleiad Agent を選び、接続先（conn：fw・or…）とキーを入れて［確かめてつなぐ］を押す。
+ * 行が出るか、欄に失敗が出るまで待つ。返り値：'ok' | 'stopped' | 'fail' | 'none'。鍵の値は欄へ入れるだけで、表示・記録しない。
+ */
+export async function obConnect(ob, { conn = 'fw', key, edit = false } = {}) {
+  if (edit) { await ob.click('#agents [data-act="edit"]'); await ob.waitForSelector('#obp .st-choice', { state: 'visible', timeout: 10_000 }); }
+  await ob.click('#obp .st-choice[data-v="pa"]');
+  if (conn !== 'fw') {
+    await ob.click('#obp [data-sel="conn"]');
+    await ob.waitForSelector('#obMenu:not([hidden]) .st-opt', { timeout: 10_000 });
+    const name = { fw: 'Fireworks', or: 'OpenRouter', oa: 'OpenAI', an: 'Anthropic' }[conn] || conn;
+    await ob.click(`#obMenu .st-opt:has-text("${name}")`);
+  }
+  await ob.fill('#ob-key', key);
+  await ob.click('#obp [data-act="go"]');
+  return ob.waitForFunction(() => {
+    const row = document.querySelector('#agents:not([hidden]) .ag');
+    if (row && /停止中|stopped/i.test(row.textContent)) return 'stopped';
+    if (row && document.querySelector('#addp')?.hidden) return 'ok';
+    const e = document.querySelector('#obp .err');
+    if (e && !e.hidden && e.textContent.trim()) return 'fail';
+    return false;
+  }, null, { timeout: 90_000, polling: 500 }).then((h) => h.jsonValue()).catch(() => 'none');
+}
+
+/**
  * 2 つ目の接続先として OpenRouter（OpenAI 互換・claude-haiku-4.5）を足す。Fireworks は無効にせず先頭のまま。
  * 鍵の値は渡された変数から本体の保管庫へ入れるだけで、表示・記録しない。返り値は「id:on/off」の並び。
  */

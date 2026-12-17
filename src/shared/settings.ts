@@ -66,9 +66,16 @@ export interface Settings {
   /** 振り分け：使った量（%）がこれを超えた候補は飛ばして次へ */
   routing: {
     skipAt: number;
-    /** 段ごとの候補の順（AgentProfile の id。左から試す）。無ければ B が agents の順と level から決める */
+    /**
+     * 仕事ごとに分ける（既定は分けない）。分けないときは list の 1 つの並びを、どの仕事にも PC 操作にも使う。
+     * 分けるときだけ tiers・pc を使う。OFF に戻しても tiers・pc は消さない
+     */
+    split?: boolean;
+    /** 分けないときの並び（AgentProfile の id。上から順に試す）。無ければ agents の順 */
+    list?: string[];
+    /** 段ごとの候補の順（AgentProfile の id。上から順に試す）。split のときだけ使う */
     tiers?: Record<Tier, string[]>;
-    /** PC 操作の段の候補の順（AgentProfile の id。画像を読めるものだけ）。無ければ agents の順 */
+    /** PC 操作の段の候補の順（AgentProfile の id）。split のときだけ使う */
     pc?: string[];
   };
   permissions: {

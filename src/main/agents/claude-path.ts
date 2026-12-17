@@ -3,8 +3,18 @@ import { execFileSync } from 'node:child_process';
 import { delimiter, isAbsolute, join } from 'node:path';
 import type { AgentKind } from '@shared/agent';
 
-export function usesClaude(agent: { kind: AgentKind }): boolean {
-  return agent.kind === 'fireworks' || agent.kind === 'claude-code';
+/** CLI の子に渡さない環境変数（Albireo の接続先の鍵。開発中は環境変数で渡すことがある） */
+const PROVIDER_KEYS = ['FIREWORKS_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY', 'OPENAI_API_KEY'];
+
+/**
+ * CLI のエージェントの子に渡す env。その PC の設定とログインはそのまま使い（閉じ込めない）、Albireo の接続先の鍵は渡さない。
+ * Mac の GUI 起動でも CLI の中身（/usr/bin/env node など）が見つかるように、探した場所を PATH に足す
+ */
+export function cliEnv(): NodeJS.ProcessEnv {
+  const env = { ...process.env };
+  for (const name of PROVIDER_KEYS) delete env[name];
+  if (process.platform === 'darwin') env.PATH = [process.env.PATH, ...searchDirs()].filter(Boolean).join(delimiter);
+  return env;
 }
 
 /** CLI を使うエージェントの実行ファイル名（Pleiad の core/backends/agents.mjs の cli.exe と同じ） */
@@ -66,7 +76,8 @@ function filesFor(name: string, windows: boolean): string[] {
     'node_modules/@anthropic-ai/claude-code/claude.exe',
     'node_modules/@anthropic-ai/claude-code/cli.js',
   ];
-  if (name === 'opencode') return ['opencode.exe', 'node_modules/@opencode/cli/bin/opencode.exe'];
+  // npm の包みは opencode-ai（PATH の opencode.cmd はその bin/opencode.exe を呼ぶだけ）
+  if (name === 'opencode') return ['opencode.exe', 'node_modules/opencode-ai/bin/opencode.exe', 'node_modules/@opencode/cli/bin/opencode.exe'];
   return [name + '.exe'];
 }
 

@@ -1,7 +1,7 @@
 import { Worker } from 'node:worker_threads';
 import {
-  createSdkMcpServer, query, startup, tool,
-  type Options, type SDKUserMessage, type WarmQuery, type SpawnOptions, type SpawnedProcess,
+  createSdkMcpServer, query, tool,
+  type Options, type SDKUserMessage, type SpawnOptions, type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
@@ -10,41 +10,22 @@ import { findClaude } from './claude-path';
 import { AgentError, checkProviderError, conversation, modelId, type Turn } from './turn';
 import { computerShellEnv, SERVER_NAME } from '../computer';
 
-type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
+type Setup = Pick<Turn, 'profile' | 'system' | 'tools'>;
 
-function environment(turn: Setup) {
-  // Pleiad の claudeCompatVars と同様、別の接続先の認証や追加ヘッダーを混ぜない。
+// Claude Code はその PC のログインのまま使う（鍵も接続先も渡さない）。
+// Pleiad の claudeCompatVars と同様、別の接続先の認証や追加ヘッダーを混ぜない（決まった名前だけ渡す）。
+function environment() {
   const env: NodeJS.ProcessEnv = {};
   for (const name of ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
     env[name] = process.env[name];
   }
   // ブラウザー: Claude Code の Bash から agent-browser を呼べるよう、接続先と PATH を渡す（Pleiad と同じ形）
   Object.assign(env, computerShellEnv() ?? {});
-  if (!turn.profile.baseUrl && !turn.key) return env;
-  const model = modelId(turn.profile.model);
-  const native = turn.profile.secretRef === 'ANTHROPIC_API_KEY';
-  return {
-    ...env,
-    ANTHROPIC_BASE_URL: turn.profile.baseUrl?.replace(/\/(v1\/?)?$/, ''),
-    ANTHROPIC_AUTH_TOKEN: native ? '' : turn.key,
-    ANTHROPIC_API_KEY: native ? turn.key : '',
-    CLAUDE_CODE_OAUTH_TOKEN: '',
-    ANTHROPIC_MODEL: model,
-    ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-    ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-    ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-    CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1',
-    CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
-    CLAUDE_CODE_ATTRIBUTION_HEADER: '0',
-    CLAUDE_CODE_DISABLE_THINKING: '1',
-    CLAUDE_CODE_EFFORT_LEVEL: 'unset',
-    MAX_RETRIES: '0',
-  };
+  return env;
 }
 
 async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
-  const live = turn.profile.kind === 'fireworks' && turn.history.at(-1)?.via === 'voice';
-  const text = (live ? '[Voice]\n' : '') + conversation(turn);
+  const text = conversation(turn);
   const images = turn.images.map(url => {
     const [header, data] = url.split(',');
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
@@ -62,7 +43,7 @@ async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
   for await (const item of turn.steers.stream()) {
     yield {
       type: 'user', parent_tool_use_id: null, uuid: item.uuid as `${string}-${string}-${string}-${string}-${string}`, priority: 'next',
-      message: { role: 'user', content: (item.via === 'voice' && live ? '[Voice]\n' : '') + item.text },
+      message: { role: 'user', content: item.text },
     };
   }
 }
@@ -111,7 +92,7 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   return {
     pathToClaudeCodeExecutable,
     model: modelId(setup.profile.model) || undefined,
-    env: environment(setup), abortController,
+    env: environment(), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     systemPrompt: setup.system, settingSources: [], persistSession: false,
     includePartialMessages: true, thinking: { type: 'disabled' },
@@ -125,70 +106,14 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   };
 }
 
-// 声と文字で共用する 1 回分だけ先に起動する。依頼・履歴・道具の実行先は依頼時まで渡さない。
-interface Spare {
-  controller: AbortController;
-  matches(turn: Setup): boolean;
-  initializing?: Promise<WarmQuery>;
-  ready?: WarmQuery;
-  runTool?: Turn['runTool'];
-}
-let spare: Spare | undefined;
-
-export function discardVoice(): void {
-  const old = spare;
-  spare = undefined;
-  if (old?.ready) old.ready.close();
-  else old?.controller.abort();
-}
-
-function signature({ profile, system, tools }: Setup): string {
-  return JSON.stringify([profile, system, tools.map(t => [t.name, t.description, t.inputSchema])]);
-}
-
-export async function prepareVoice(setup: Setup): Promise<void> {
-  if (spare?.matches(setup)) return;
-  discardVoice();
-  const expected = signature(setup);
-  const next: Spare = {
-    controller: new AbortController(),
-    matches: turn => turn.key === setup.key && signature(turn) === expected,
-  };
-  spare = next;
-  try {
-    next.initializing = startup({
-      options: options(setup, next.controller, (name, input) => {
-        if (!next.runTool) throw new AgentError('tool');
-        return next.runTool(name, input);
-      }),
-    });
-    const ready = await next.initializing;
-    if (spare !== next) { ready.close(); return; }
-    next.ready = ready;
-  } catch {
-    if (spare === next) discardVoice();
-  }
-}
-
 export async function runClaude(turn: Turn): Promise<void> {
   turn.signal.throwIfAborted();
-  // 発話が準備の完了に先行した場合も、同じ起動を二重に始めない。
-  if (spare && !spare.ready && spare.matches(turn)) {
-    await spare.initializing?.catch(() => undefined);
-    turn.signal.throwIfAborted();
-  }
-  const prepared = spare?.ready && spare.matches(turn) ? spare : undefined;
-  if (prepared) {
-    spare = undefined;
-    prepared.runTool = turn.runTool;
-  }
-  const abortController = prepared?.controller ?? new AbortController();
+  const abortController = new AbortController();
   const abort = () => abortController.abort();
   // Pleiad と同じく、回の全体にも道具の回数にも上限は置かない。止めるのは人の停止（turn.signal）だけ。
   turn.signal.addEventListener('abort', abort, { once: true });
   try {
-    const session = prepared?.ready?.query(prompt(turn)) ??
-      query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });
+    const session = query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });
     let streamed = false;
     try {
       // for await の途中 return は子プロセスの終了を最大 2 秒待つ。
@@ -248,7 +173,6 @@ export async function runClaude(turn: Turn): Promise<void> {
       session.close();
     }
   } finally {
-    if (prepared) prepared.runTool = undefined;
     turn.signal.removeEventListener('abort', abort);
   }
 }

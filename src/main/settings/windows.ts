@@ -75,6 +75,8 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
     webPreferences: secureWebPreferences(),
   } : {
     ...SIZE[page],
+    // 中身を 960×640 にする（題の帯の分を引かない。エージェントの 7 つと［つなぐ］までをスクロールせずに見せる）
+    useContentSize: true,
     show: false,
     title: 'Albireo',
     backgroundColor: '#0b0c0f',

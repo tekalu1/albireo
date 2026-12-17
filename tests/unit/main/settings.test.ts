@@ -10,8 +10,9 @@ describe('設定の重ね方', () => {
     expect(s.agents).toEqual([]);
     expect(DEFAULT_SETTINGS.agents.length).toBe(1); // 既定を壊さない
   });
-  it('既定のエージェントは Fireworks の Ultra-fast', () => {
-    expect(DEFAULT_SETTINGS.agents[0].kind).toBe('fireworks');
+  it('既定のエージェントは Pleiad Agent · Fireworks の Ultra-fast', () => {
+    expect(DEFAULT_SETTINGS.agents[0].kind).toBe('openai-compatible');
+    expect(DEFAULT_SETTINGS.agents[0].label).toBe('Pleiad Agent · Fireworks');
     expect(DEFAULT_SETTINGS.agents[0].model).toMatch(/ultrafast/);
   });
 });

@@ -62,6 +62,68 @@ describe('設定の保存', () => {
   });
 });
 
+describe('v0.1 の保存の形を読む', () => {
+  const fw = { id: 'fireworks-ultrafast', kind: 'fireworks', label: 'Claude Code · Fireworks Ultra-fast', model: DEFAULT_SETTINGS.agents[0].model,
+    baseUrl: 'https://api.fireworks.ai/inference/v1', secretRef: 'FIREWORKS_API_KEY', level: 1, enabled: true };
+  const write = (p: string, data: object) => writeFileSync(p, JSON.stringify(data));
+
+  it('Claude Code · Fireworks は Pleiad Agent · Fireworks に読み替え、1 度だけ書き戻す。並びが 1 つなら分けない', () => {
+    const p = join(dir, 'settings.json');
+    write(p, { agents: [fw], routing: { skipAt: 85 } });
+    const s = loadSettings(p);
+    expect(s.agents).toEqual([{ ...fw, kind: 'openai-compatible', label: 'Pleiad Agent · Fireworks' }]);
+    expect(s.routing).toEqual({ skipAt: 85, split: false, list: ['fireworks-ultrafast'] });
+    expect(JSON.parse(readFileSync(p, 'utf8')).agents[0].kind).toBe('openai-compatible');
+    resetSettingsCache();
+    expect(loadSettings(p)).toEqual(s);
+  });
+
+  it('鍵を持つ Claude Code・Codex・OpenCode は Pleiad Agent にし、同じ組は最初の 1 つにまとめて振り分けの id を付け替える', () => {
+    const p = join(dir, 'settings.json');
+    const agents = [
+      fw,
+      { id: 'cc-fw', kind: 'claude-code', label: 'Claude Code · Fireworks', model: fw.model, secretRef: 'FIREWORKS_API_KEY', baseUrl: 'https://api.fireworks.ai/inference', level: 2, enabled: true },
+      { id: 'cc-an', kind: 'claude-code', label: 'Claude Code · Anthropic', model: 'claude-x', secretRef: 'ANTHROPIC_API_KEY', baseUrl: 'https://api.anthropic.com', level: 2, enabled: true },
+      { id: 'openai-codex', kind: 'codex', label: 'Codex', model: 'gpt-x', secretRef: 'OPENAI_API_KEY', level: 3, enabled: true },
+      { id: 'oc-custom', kind: 'opencode', label: 'OpenCode', name: 'My LLM', model: 'm', secretRef: 'MY_API_KEY', baseUrl: 'https://llm.example/v1', level: 3, enabled: true },
+      { id: 'login', kind: 'codex', label: 'Codex', model: '', level: 1, enabled: true },
+    ];
+    const tiers = { light: ['fireworks-ultrafast', 'login'], normal: ['cc-fw', 'cc-an'], heavy: ['openai-codex', 'oc-custom', 'cc-fw'] };
+    write(p, { agents, routing: { skipAt: 85, tiers } });
+    const s = loadSettings(p);
+    expect(s.agents.map(a => [a.id, a.kind, a.label, a.baseUrl])).toEqual([
+      ['fireworks-ultrafast', 'openai-compatible', 'Pleiad Agent · Fireworks', 'https://api.fireworks.ai/inference/v1'],
+      ['cc-an', 'openai-compatible', 'Pleiad Agent · Anthropic', 'https://api.anthropic.com/v1'],
+      ['openai-codex', 'openai-compatible', 'Pleiad Agent · OpenAI', 'https://api.openai.com/v1'],
+      ['oc-custom', 'openai-compatible', 'Pleiad Agent · My LLM', 'https://llm.example/v1'],
+      ['login', 'codex', 'Codex', undefined],
+    ]);
+    // cc-fw は fireworks-ultrafast と同じ組（Fireworks の既定のモデル）。並びでは fireworks-ultrafast に付け替える
+    expect(s.routing.split).toBe(true);
+    expect(s.routing.tiers).toEqual({
+      light: ['fireworks-ultrafast', 'login'], normal: ['fireworks-ultrafast', 'cc-an'], heavy: ['openai-codex', 'oc-custom', 'fireworks-ultrafast'],
+    });
+    expect(s.routing.list).toEqual(['fireworks-ultrafast', 'cc-an', 'openai-codex', 'oc-custom', 'login']);
+    expect(s.routing.pc).toEqual(['fireworks-ultrafast', 'cc-an', 'openai-codex', 'oc-custom', 'login']);
+  });
+
+  it('段と PC 操作の試す順がどれも同じなら分けない。違えば分ける（段は登録と level から埋める）', () => {
+    const a = { ...fw, kind: 'openai-compatible', id: 'a' };
+    const b = { ...a, id: 'b', model: 'other' };
+    const p = join(dir, 'settings.json');
+    write(p, { agents: [a, b], routing: { skipAt: 85 } });
+    expect(loadSettings(p).routing).toEqual({ skipAt: 85, split: false, list: ['a', 'b'] });
+    resetSettingsCache();
+    write(p, { agents: [a, { ...b, level: 2 }], routing: { skipAt: 85 } });
+    expect(loadSettings(p).routing).toEqual({
+      skipAt: 85, split: true, list: ['b', 'a'], tiers: { light: ['a'], normal: ['b'], heavy: [] }, pc: ['a', 'b'],
+    });
+    resetSettingsCache();
+    write(p, { agents: [a, b], routing: { skipAt: 85, split: false, list: ['b'] } });
+    expect(loadSettings(p).routing).toEqual({ skipAt: 85, split: false, list: ['b'] });
+  });
+});
+
 describe('鍵の保存', () => {
   it('ファイルに平文を書かず、画面には末尾 4 文字だけ', () => {
     const p = join(dir, 'secrets.json');

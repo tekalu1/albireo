@@ -27,6 +27,15 @@ it('絶対パスだけで探し、PATH、個人のインストール先、npm �
   expect(findClaude(env, 'win32')).toBe(path);
 });
 
+it('Windows の OpenCode は npm の包み（opencode-ai）の中の exe も見つける（.cmd は使わない）', () => {
+  const bin = join(root, 'node-dir');
+  const env = { PATH: bin, USERPROFILE: join(root, 'oc-home') };
+  executable('node-dir/opencode.cmd');
+  expect(findExecutable('opencode', env, 'win32')).toBeUndefined();
+  const exe = executable('node-dir/node_modules/opencode-ai/bin/opencode.exe');
+  expect(findExecutable('opencode', env, 'win32')).toBe(exe);
+});
+
 it('Mac では PATH に加えて /opt/homebrew/bin・/usr/local/bin・個人のインストール先も探す', () => {
   const home = join(root, 'mac-home');
   // ログインシェルは試験では呼ばない（存在しないパスを SHELL にして、呼ばれたら空で返るようにする）

@@ -1,8 +1,11 @@
 // 単位 B（エージェントの実行と振り分け）の型と IPC。持ち主：単位 B。
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
-/** fireworks は Claude Code ＋ Fireworks の組。直結は openai-compatible を選ぶ。 */
-export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible' | 'codex' | 'opencode' | 'antigravity' | 'devin' | 'grok';
+/**
+ * openai-compatible は Pleiad Agent（API のキーで使う接続先：Fireworks・OpenRouter・OpenAI・Anthropic・カスタム）。
+ * ほかは CLI のエージェントで、その PC のログインをそのまま使う（キーは持たない）。
+ */
+export type AgentKind = 'claude-code' | 'openai-compatible' | 'codex' | 'opencode' | 'antigravity' | 'devin' | 'grok';
 
 /** CLI を使うエージェントの種類（入っているか・ログインの有無を画面に出す） */
 export const CLI_KINDS = ['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok'] as const;
@@ -11,6 +14,8 @@ export interface AgentLoginStatus {
   loggedIn: boolean;
   /** 確かめられなかった（CLI が答えない・時間切れ）。ログインしていないとは断定しない */
   unconfirmed?: boolean;
+  /** ログインの有効期限が切れている（ログインし直す） */
+  expired?: boolean;
   account?: string | null;
 }
 
@@ -20,9 +25,9 @@ export interface AgentCliInfo {
   /** 公式の 1 行の入れ方（OS で違う。無ければ省く） */
   installCommand?: string;
   installUrl?: string;
-  /** ログインで使う CLI（claude-code・antigravity・devin・grok）だけ */
+  /** ログインの状態（CLI のエージェントすべて） */
   login?: AgentLoginStatus;
-  /** ログインのコマンド（人が端末で打つもの） */
+  /** ログインのコマンド（人が端末で打つもの。画面の［ログイン］で始められないときの控え） */
   loginCommand?: string;
 }
 
@@ -32,7 +37,7 @@ export interface AgentProfile {
   kind: AgentKind;
   label: string;
   model: string;
-  /** 接続先の URL。Claude Code を Fireworks に向けるときは Anthropic 互換の URL */
+  /** 接続先の URL（Pleiad Agent だけ。OpenAI 互換の口。組み込みの接続先は API_PROVIDERS の URL） */
   baseUrl?: string;
   /** 秘密情報の名前（src/shared/settings.ts の SecretName）。値はここに持たない */
   secretRef?: string;
@@ -43,11 +48,11 @@ export interface AgentProfile {
   enabled: boolean;
 }
 
-/** 登録時の既定。画面の表示は保存したモデルと Claude Code の有無から決める。 */
+/** 登録時の既定（Pleiad Agent · Fireworks）。Claude Code の有無で差し替えない */
 export const DEFAULT_AGENT: AgentProfile = {
   id: 'fireworks-ultrafast',
-  kind: 'fireworks',
-  label: 'Claude Code · Fireworks Ultra-fast',
+  kind: 'openai-compatible',
+  label: 'Pleiad Agent · Fireworks',
   model: 'accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast',
   baseUrl: 'https://api.fireworks.ai/inference/v1',
   secretRef: 'FIREWORKS_API_KEY',
@@ -56,6 +61,17 @@ export const DEFAULT_AGENT: AgentProfile = {
 };
 
 export const NEXUS_MODEL = 'accounts/fireworks/routers/nexus';
+
+/**
+ * Pleiad Agent の組み込みの接続先（鍵の名前 → 画面の名前・URL）。どれも OpenAI 互換の口（<baseUrl>/chat/completions・/models）で使う。
+ * Anthropic も OpenAI 互換の口（Authorization: Bearer を受ける）。ここに無い鍵の名前はカスタムの接続先
+ */
+export const API_PROVIDERS: Readonly<Record<string, { name: string; baseUrl: string }>> = {
+  FIREWORKS_API_KEY: { name: 'Fireworks', baseUrl: 'https://api.fireworks.ai/inference/v1' },
+  OPENROUTER_API_KEY: { name: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1' },
+  OPENAI_API_KEY: { name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' },
+  ANTHROPIC_API_KEY: { name: 'Anthropic', baseUrl: 'https://api.anthropic.com/v1' },
+};
 
 /** 403 は別のモデルなら使える可能性がある。401（鍵）や 429（一時的な制限）とは区別する。 */
 export function fireworksIssue(ref: string | undefined, status: number) {
@@ -78,17 +94,18 @@ export function defaultFireworks(agents: AgentProfile[]) {
   return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
 }
 
-/** 登録は変えず、実行する経路を表示する。モデルの再確認や言語変更の後も同じ規則を使う。 */
-export function fireworksDisplay(agent: AgentProfile, claudeInstalled: boolean, lang: 'ja' | 'en') {
-  const direct = agent.kind === 'openai-compatible' || !claudeInstalled;
-  const nexus = agent.model === NEXUS_MODEL;
-  const modelName = nexus ? 'Nexus' : agent.model.replace(/^accounts\/fireworks\/routers\//, '');
-  const provider = nexus ? 'Fireworks Nexus' : agent.model === DEFAULT_AGENT.model ? 'Fireworks Ultra-fast' : 'Fireworks';
-  const label = (direct ? 'Pleiad Agent · ' : 'Claude Code · ') + provider;
-  const note = claudeInstalled ? '' : lang === 'ja'
-    ? 'Claude Code がないため Pleiad Agent で動かします。'
-    : 'Claude Code not installed. Using Pleiad Agent.';
-  return { claudeInstalled, direct, provider, label, modelName, note };
+/** 画面に出すモデルの名前。空と接続先の既定のモデルは null（画面は「既定のモデル」） */
+export function modelLabel(agent: Pick<AgentProfile, 'model' | 'secretRef'>): string | null {
+  const m = agent.model.trim();
+  if (!m || (agent.secretRef === DEFAULT_AGENT.secretRef && m === DEFAULT_AGENT.model)) return null;
+  return m.replace(/^accounts\/fireworks\/(?:routers|models)\//, '');
+}
+
+/** 同じ組か（エージェント・接続先・モデル）。並びに同じ組を 2 つ置かない */
+export function sameEntry(a: AgentProfile, b: AgentProfile): boolean {
+  const conn = (p: AgentProfile) => p.kind === 'openai-compatible' ? `${p.secretRef ?? ''}|${(p.baseUrl ?? '').replace(/\/+$/, '')}` : '';
+  const model = (p: AgentProfile) => modelLabel(p) ?? '';
+  return a.kind === b.kind && conn(a) === conn(b) && model(a) === model(b);
 }
 
 /** 鍵が通った後、Fireworks の既定モデルだけが拒否されたら一度だけ Nexus を試す。 */
@@ -151,8 +168,17 @@ export type AgentInvoke = {
   'agent:resume': { req: void; res: { turnId: string } | null };
   'agent:history': { req: void; res: ChatMessage[] };
   'agent:list': { req: void; res: AgentProfile[] };
-  /** 初回設定では登録前でも既定の経路を表示できる。実行ファイルの場所は返さない。 */
-  'agent:fireworks': { req: void; res: ReturnType<typeof fireworksDisplay> };
+  /**
+   * モデルの一覧（選ぶ欄）。Pleiad Agent は接続先の /v1/models、Codex は app-server の model/list、
+   * Antigravity は agy models。読めないとき・一覧を持たないエージェントは null（画面は ID を打つ）。
+   * value は保存前の鍵（キーを打った直後に一覧を読む）
+   */
+  'agent:models': { req: { agent: AgentProfile; value?: string }; res: { models: string[] | null } };
+  /**
+   * ログインを始める（Pleiad の［ログイン］）。ブラウザーや端末でログインが済むまで待って返す。
+   * cancel で待つのをやめる。返った後の状態は agent:cli（refresh）で読む
+   */
+  'agent:login': { req: { kind: AgentKind; cancel?: boolean }; res: { ok: boolean; error?: 'notInstalled' | 'cancelled' | 'failed' | 'unsupported' } };
   /** API キーの名前 → 週の使用率（0〜100）。週の上限または使用量が不明なら null */
   'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
@@ -164,7 +190,7 @@ export type AgentInvoke = {
     req: { id?: string; agent?: AgentProfile; value?: string };
     res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' | 'notInstalled' | 'login' };
   };
-  /** CLI が入っているか・ログインしているか（エージェントの選択肢と接続先の画面） */
+  /** CLI が入っているか・ログインしているか（エージェントの選ぶ欄と状態の行） */
   'agent:cli': { req: { refresh?: boolean } | void; res: Partial<Record<AgentKind, AgentCliInfo>> };
 };
 

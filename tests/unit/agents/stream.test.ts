@@ -20,7 +20,8 @@ vi.mock('../../../src/main/agents/claude-path', async importOriginal => {
   return { ...actual, findClaude, findCli };
 });
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
-vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
+vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() }, shell: { openExternal: vi.fn() } }));
+vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
   beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
@@ -183,8 +184,8 @@ it.each([[412, 'billing'], [402, 'payment'], [403, 'plan']] as const)(
 
 it('全候補の失敗時も、再送で通信の失敗した候補だけを試し直すときも、最後の通信失敗を主にして Fireworks の停止を添える', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'test-only');
-  // 登録順の逆に試す（段 1 の first → 段 2 の next）。
-  handlers.get('agent:save')!([{ ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }, first]);
+  // 並びの順に試す（first → next）。
+  handlers.get('agent:save')!([first, { ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
   const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 412 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
@@ -284,6 +285,19 @@ it('応答を待つ時間では打ち切らない。止めるのは人の停止�
   expect(mock).toHaveBeenCalledOnce();
 });
 
+it('登録が Fireworks の 1 件だけなら、つながらなかったときに同じ組で一度だけつなぎ直す', async () => {
+  const fetchMock = vi.fn().mockRejectedValueOnce(new Error('test-only'))
+    .mockResolvedValueOnce(stream({ content: 'つながった' }))
+    .mockRejectedValueOnce(new Error('test-only')).mockRejectedValueOnce(new Error('test-only'));
+  vi.stubGlobal('fetch', fetchMock);
+  sendTurn({ text: '確認', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'つながった' }));
+  expect(fetchMock).toHaveBeenCalledTimes(2);
+  sendTurn({ text: '再送', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.net' }));
+  expect(fetchMock).toHaveBeenCalledTimes(4);
+});
+
 it('長い道具の後に応答が途絶えても打ち切らず、道具を二重に実行しない', async () => {
   handlers.get('agent:save')!([first, next]);
   vi.useFakeTimers();
@@ -344,10 +358,9 @@ it('上限に近いキーは同じキーを使う別候補でも飛ばし、別�
   expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(['https://other.example/v1/chat/completions', DEFAULT_AGENT.baseUrl + '/chat/completions']);
 });
 
-it.each([
-  ['fireworks', '/messages'], ['openai-compatible', '/chat/completions'],
-])('接続試験は %s の鍵、モデルの順に確かめ、道具や会話を送らない', async (kind, path) => {
-  handlers.get('agent:save')!([{ ...first, kind, enabled: false }]);
+it('接続試験は Pleiad Agent の鍵、モデルの順に確かめ、道具や会話を送らない', async () => {
+  const path = '/chat/completions';
+  handlers.get('agent:save')!([{ ...first, enabled: false }]);
   const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({})).mockResolvedValueOnce(Response.json({}));
   vi.stubGlobal('fetch', fetchMock);
   const result = await handlers.get('agent:test')!({ id: first.id });
@@ -360,51 +373,40 @@ it.each([
   expect(events).toEqual([]);
 });
 
-it('初回設定と一覧は実際の経路を示し、一覧を保存しても Claude Code の登録は残る', () => {
+it('一覧は保存した名前のまま返し、Claude Code の有無で名前も経路も差し替えない', () => {
   handlers.get('agent:save')!([DEFAULT_AGENT, next]);
-  const display = handlers.get('agent:fireworks')!;
-  const list = handlers.get('agent:list')!;
-  expect(display()).toMatchObject({ direct: false, label: DEFAULT_AGENT.label, note: '' });
   findClaude.mockReturnValue(undefined);
-  expect(display()).toMatchObject({
-    claudeInstalled: false, direct: true, label: 'Pleiad Agent · Fireworks Ultra-fast', note: 'Claude Code がないため Pleiad Agent で動かします。',
-  });
-  expect(list()).toEqual([{ ...DEFAULT_AGENT, label: display().label }, next]);
-  handlers.get('agent:save')!(list());
-  expect(loadSettings().agents).toEqual([DEFAULT_AGENT, next]);
-  findClaude.mockReturnValue('local/claude.exe');
-  expect(list()[0].label).toBe(DEFAULT_AGENT.label);
-  expect(JSON.stringify(display())).not.toContain('local/claude.exe');
+  expect(handlers.get('agent:list')!()).toEqual([DEFAULT_AGENT, next]);
+  expect(handlers.has('agent:fireworks')).toBe(false);
 });
 
-it.each([false, true])('Claude Code 未導入時は元の設定を保ち直結する（直結の登録 %s）', async registered => {
+const claudeCode = { ...DEFAULT_AGENT, id: 'claude', kind: 'claude-code' as const, label: 'Claude Code', model: '', secretRef: undefined, baseUrl: undefined };
+it.each([false, true])('Claude Code が無い PC では notInstalled になり、次の候補へ進む（次の候補 %s）', async registered => {
   findClaude.mockReturnValue(undefined);
-  const profiles = registered ? [DEFAULT_AGENT, first] : [DEFAULT_AGENT];
+  findCli.mockReturnValue(undefined);
+  const profiles = registered ? [claudeCode, first] : [claudeCode];
   handlers.get('agent:save')!(profiles);
   const fetchMock = vi.fn().mockResolvedValueOnce(stream({ content: 'Hello' }));
   vi.stubGlobal('fetch', fetchMock);
-  expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toMatchObject({
-    ok: false, message: 'agent.error.notInstalled',
-  });
+  expect(await handlers.get('agent:test')!({ id: claudeCode.id })).toMatchObject({ ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' });
   sendTurn({ text: 'Hi', via: 'voice' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
-  expect(events[0]).toMatchObject({ agentId: registered ? first.id : DEFAULT_AGENT.id });
-  expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+  if (registered) {
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
+    expect(events[0]).toMatchObject({ agentId: first.id });
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+  } else {
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.notInstalled' }));
+    expect(fetchMock).not.toHaveBeenCalled();
+  }
   expect(loadSettings().agents).toEqual(profiles);
+  findCli.mockReset();
 });
 
 const auto = { ...first, baseUrl: undefined, model: '', secretRef: 'OPENAI_API_KEY' };
-it('Codex の鍵がない場合は既存のログインを使わず、次の候補へ進む', async () => {
+it('CLI のエージェントは鍵を見ず、入っていなければ notInstalled を返す', async () => {
   vi.stubEnv('OPENAI_API_KEY', '');
-  handlers.get('agent:save')!([{ ...auto, kind: 'codex' }, next]);
-  const mock = vi.fn().mockResolvedValueOnce(stream({ content: '予備' }));
-  vi.stubGlobal('fetch', mock);
-  findCli.mockReturnValueOnce('codex');
-  expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: false, error: 'key' });
-  sendTurn({ text: '確認', via: 'text' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '予備' }));
-  expect(events[0]).toMatchObject({ type: 'start', agentId: next.id });
-  expect(mock.mock.calls.map(([url]) => url)).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+  findCli.mockReturnValueOnce(undefined);
+  expect(await handlers.get('agent:test')!({ agent: { ...auto, id: 'codex', kind: 'codex' } })).toMatchObject({ ok: false, error: 'notInstalled' });
 });
 
 it('使用率の通知は週の分だけ返し、期限切れ・鍵の交換・短時間の上限は不明とする', async () => {
@@ -455,13 +457,17 @@ it.each([
 ])('モデル未指定なら %s の一覧から最新の汎用モデルを試す', async (secretRef, base, model, older, special) => {
   vi.stubEnv(secretRef, 'test-only');
   const native = secretRef === 'ANTHROPIC_API_KEY';
-  handlers.get('agent:save')!([{ ...auto, secretRef, kind: native ? 'claude-code' : auto.kind }]);
+  handlers.get('agent:save')!([{ ...auto, secretRef }]);
   const data = [older, model, special].map((id, i) => native
     ? { id, created_at: new Date(i * 1000).toISOString() } : { id, created: i });
   const mock = vi.fn().mockResolvedValueOnce(Response.json({ data })).mockImplementation(() => Response.json({}));
   vi.stubGlobal('fetch', mock);
   expect(await handlers.get('agent:test')!({ id: auto.id })).toMatchObject({ ok: true });
-  expect(mock.mock.calls[0]).toMatchObject([base + '/models', { method: 'GET' }]);
+  expect(mock.mock.calls[0]).toMatchObject([base + '/models' + (native ? '?limit=1000' : ''), { method: 'GET' }]);
+  // Anthropic の一覧は Anthropic の形の認証、会話は OpenAI 互換の口（Bearer）
+  expect(mock.mock.calls[0][1].headers).toEqual(native ? { 'x-api-key': 'test-only', 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer test-only' });
+  expect(mock.mock.calls.at(-1)![0]).toBe(base + '/chat/completions');
+  expect(mock.mock.calls.at(-1)![1].headers.get('Authorization')).toBe('Bearer test-only');
   expect(JSON.parse(mock.mock.calls.at(-1)![1].body).model).toBe(model);
 });
 
@@ -496,8 +502,8 @@ it.each([
   expect(loadSettings().agents[0].model).toBe(DEFAULT_AGENT.model);
 });
 
-it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデルだけが拒否されたら Nexus を試し保存する', async kind => {
-  handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind }, next]);
+it('接続試験で Fireworks の既定モデルだけが拒否されたら Nexus を試し保存する', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT, next]);
   const mock = vi.fn().mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(new Response(null, { status: 403 })).mockResolvedValueOnce(Response.json({}))
     .mockResolvedValueOnce(stream({ content: 'Hello' }));
@@ -505,11 +511,7 @@ it.each(['fireworks', 'openai-compatible'])('接続試験で %s の既定モデ�
   expect(await handlers.get('agent:test')!({ id: DEFAULT_AGENT.id })).toMatchObject({ ok: true });
   expect(mock.mock.calls.slice(1).map(([, init]) => JSON.parse(init.body).model)).toEqual([DEFAULT_AGENT.model, NEXUS_MODEL]);
   expect(loadSettings().agents.map(a => a.model)).toEqual([NEXUS_MODEL, next.model]);
-  const display = handlers.get('agent:fireworks')!;
-  expect(display()).toMatchObject({ direct: kind === 'openai-compatible', modelName: 'Nexus', note: '' });
-  findClaude.mockReturnValue(undefined);
-  expect(display().label).toBe('Pleiad Agent · Fireworks Nexus');
-  expect(handlers.get('agent:list')!()[0]).toMatchObject({ model: NEXUS_MODEL, label: display().label });
+  expect(handlers.get('agent:list')!()[0]).toMatchObject({ model: NEXUS_MODEL, label: DEFAULT_AGENT.label });
   sendTurn({ text: 'Hi', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Hello' }));
   expect(JSON.parse(mock.mock.calls[3][1].body).model).toBe(NEXUS_MODEL);
@@ -529,7 +531,7 @@ it('初回設定の段を更新した直後に順序を反映し、追加・削�
   try {
     handlers.get('agent:save')!([first, next]);
     const tiers = { light: ['next', 'first'], normal: ['next'], heavy: ['first'] };
-    saveSettings({ routing: { skipAt: 85, tiers } });
+    saveSettings({ routing: { skipAt: 85, split: true, tiers } });
     const mock = vi.fn().mockResolvedValueOnce(stream({ content: '有効' }))
       .mockResolvedValueOnce(stream({ content: '変更後' }));
     vi.stubGlobal('fetch', mock);
@@ -537,13 +539,33 @@ it('初回設定の段を更新した直後に順序を反映し、追加・削�
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '有効' }));
     expect(events[0]).toMatchObject({ type: 'start', agentId: 'next' });
     events.length = 0;
-    saveSettings({ routing: { skipAt: 85, tiers: { ...tiers, light: ['first', 'next'] } } });
+    saveSettings({ routing: { skipAt: 85, split: true, tiers: { ...tiers, light: ['first', 'next'] } } });
     sendTurn({ text: '並べ替え', via: 'text' });
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '変更後' }));
     expect(events[0]).toMatchObject({ type: 'start', agentId: 'first' });
     handlers.get('agent:save')!([first, { ...next, id: 'new' }]);
     expect(loadSettings().routing.tiers).toEqual({ light: ['first'], normal: ['new'], heavy: ['first'] });
-  } finally { saveSettings({ routing: { ...initial, tiers: initial.tiers } }); }
+  } finally { saveSettings({ routing: { ...initial, split: initial.split, tiers: initial.tiers } }); }
+});
+
+it('仕事ごとに分けないときは 1 つの並びだけで試し、難しさを判定しない。保存で並びに増えた候補を足す', async () => {
+  const initial = loadSettings().routing;
+  try {
+    vi.stubEnv('OPENROUTER_API_KEY', 'judge-key');
+    handlers.get('agent:save')!([first, next]);
+    saveSettings({ routing: { skipAt: 85, split: false, list: ['next', 'first'], tiers: { light: ['first'], normal: ['first'], heavy: ['first'] } } });
+    const mock = vi.fn().mockResolvedValueOnce(stream({ content: '一つの並び' }));
+    vi.stubGlobal('fetch', mock);
+    sendTurn({ text: '難しい仕事', via: 'text' });
+    await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '一つの並び' }));
+    expect(events[0]).toMatchObject({ type: 'start', agentId: 'next' });
+    // 判定（OpenRouter の decisions）は呼ばない
+    expect(mock.mock.calls.map(([url]) => String(url))).toEqual([DEFAULT_AGENT.baseUrl + '/chat/completions']);
+    handlers.get('agent:save')!([first, next, { ...next, id: 'third' }]);
+    expect(loadSettings().routing.list).toEqual(['next', 'first', 'third']);
+    handlers.get('agent:save')!([first, { ...next, id: 'third' }]);
+    expect(loadSettings().routing.list).toEqual(['first', 'third']);
+  } finally { saveSettings({ routing: { ...initial, split: initial.split, list: initial.list, tiers: initial.tiers } }); }
 });
 
 it('接続試験で鍵を拒否された候補は試し直しに成功するまで直後の振り分けから外す', async () => {

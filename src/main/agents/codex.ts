@@ -1,22 +1,18 @@
 import type { Rpc } from './cli';
 import { AgentError, cliError, conversation, type Turn } from './turn';
 
+/** app-server の initialize（Pleiad の core/backends/codex-rpc.mjs と同じ 2 手。initialize の後に initialized を送る） */
+export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true } };
+
 // app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具（シェル・ファイル・検索・Web）も全部使う。
+// 接続先とログインは、その PC の Codex の設定（~/.codex）のまま。モデルは指定したときだけ渡す（無ければ Codex の既定）。
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
-  await rpc.request('initialize', {
-    clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true },
-  });
+  await rpc.request('initialize', CODEX_INITIALIZE);
   rpc.send({ method: 'initialized' });
   const { thread } = await rpc.request('thread/start', {
     ephemeral: true, cwd, approvalPolicy: 'never', sandbox: 'danger-full-access',
-    model: turn.profile.model, modelProvider: 'albireo', baseInstructions: turn.system,
-    config: {
-      'model_providers.albireo': {
-        name: 'OpenAI', env_key: 'OPENAI_API_KEY', base_url: turn.profile.baseUrl, wire_api: 'responses',
-        request_max_retries: 0, stream_max_retries: 0,
-      },
-      web_search: 'live',
-    },
+    ...(turn.profile.model ? { model: turn.profile.model } : {}), baseInstructions: turn.system,
+    config: { web_search: 'live' },
     dynamicTools: turn.tools.map(({ name, description, inputSchema }) =>
       ({ type: 'function', name, description, inputSchema, deferLoading: false })),
   });

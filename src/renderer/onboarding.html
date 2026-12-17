@@ -39,25 +39,11 @@
 
     <div class="body" id="body">
 
-      <!-- 1 エージェント（モック agents-v2 04：エージェント → 接続先 → キー/URL/モデル） -->
+      <!-- 1 エージェント（モック agent-settings 06：7 つから 1 つ選ぶ → 状態・キー → モデル → つなぐ。つないだ後は 1 行と［編集］） -->
       <section class="pane" id="p-agent" data-pane="agent">
         <h2 class="h" id="agent-h"></h2>
         <div class="b-group list" id="agents" hidden></div>
-
-        <button class="addrow" id="addrow" type="button" data-press data-press-scale="--press-ob-row" hidden>
-          <span class="st-mk is-add"><span class="ic" data-icon="plus" data-icon-size="sm"></span></span>
-          <span class="tx"><span class="lb" data-i18n="ob.add"></span><span class="sub" data-i18n="ob.add.sub"></span></span>
-        </button>
-
-        <div class="b-group addp mk-obp" id="addp">
-          <div class="addp-hd" id="addp-hd" hidden><b id="addp-title"></b><button class="ui-btn" id="addx" type="button" data-size="sm" data-icon="close" data-tip data-i18n-label="ob.add.close"></button></div>
-          <div id="obp"></div>
-        </div>
-
-        <section class="route" id="route" hidden>
-          <div class="route-hd"><h3 data-i18n="ob.route.h"></h3><p data-i18n="ob.route.sub"></p></div>
-          <dl class="b-group tiers" id="tiers"></dl>
-        </section>
+        <div class="b-group mk-obp" id="addp"><div id="obp"></div></div>
       </section>
 
       <!-- 2 名前・声・見た目 -->

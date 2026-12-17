@@ -1,8 +1,7 @@
 {
   "about": "tools/lint-magic-numbers.mjs の基準。ファイルごとの直書きの待ち時間・トークンの上限・回数の上限の件数。増やせない（増やすときはこのファイルを手で書き換える）。減ったら node tools/lint-magic-numbers.mjs --update-baseline で下げる",
-  "total": 105,
+  "total": 104,
   "files": {
-    "src/main/agents/cli.ts": 1,
     "src/main/agents/test-connection.ts": 2,
     "src/main/computer/platform/darwin/mac-helper.cjs": 1,
     "src/main/computer/platform/darwin/mac-input.cjs": 10,

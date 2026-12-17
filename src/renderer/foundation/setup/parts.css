@@ -26,28 +26,23 @@
 .mask { font-family: var(--font-mono); font-size: var(--fs-2); color: var(--c-ink-2); letter-spacing: var(--ls-wide); white-space: nowrap; }
 
 /* 足すときのキーの欄の 1 行：保存済みのキーを使う（••••••••Q7k2） */
-.st-saved { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; color: var(--c-ink-2); }
-.st-saved > svg, .st-saved > .ico { flex: none; color: var(--c-ink-3); }
-.st-saved .mask { color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
 
 /* 状態の行：✓ つながっています 0.38 秒 · ••••••••Q7k2 */
 .st-stl { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--sp-2); row-gap: var(--sp-0); min-width: 0; margin: 0; font-size: var(--fs-2); color: var(--c-ink-2); }
 .st-stl > * { white-space: nowrap; }
 /* 「· ••••••••Q7k2」は 1 かたまり（末尾 4 文字だけが次の行に行かない） */
-.st-stl .tl { display: inline-flex; align-items: center; column-gap: var(--sp-2); }
 .st-stl .st-stat[data-s="ok"] { color: var(--c-ok); }
 .st-stl .dim { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
 .st-stl .sep { color: var(--c-ink-4); }
 .st-stl .mask { color: var(--c-ink-3); letter-spacing: var(--ls-tight); }
 
-/* 接続先の 2 文字の印。使う候補だけ塗る（.is-use）。足す行は .is-add */
+/* エージェント・接続先の印。使う候補だけ塗る（.is-use） */
 .st-mk {
   display: grid; place-items: center; flex: none; width: var(--sz-set-mk); height: var(--sz-set-mk); border-radius: var(--r-sm);
   background: var(--c-raised-2); color: var(--c-ink-2);
   font-family: var(--font-mono); font-size: var(--fs-1); font-weight: var(--fw-bold); letter-spacing: var(--ls-tight);
 }
 [data-theme="light"] .st-mk { background: var(--c-btn); }
-.st-mk.is-add { background: var(--c-btn); color: var(--c-ink); }
 .st-mk.is-use, [data-theme="light"] .st-mk.is-use { background: var(--c-pri); color: var(--c-on-pri); }
 
 /* 文字のボタン（ui-btn の色の変数をそのまま使う） */
@@ -104,6 +99,12 @@
 .st-opt[aria-disabled="true"] { opacity: .38; cursor: default; }
 .st-opt.is-link { color: var(--c-ink-2); margin-top: var(--sp-1); }
 .st-opt.is-link .ico { visibility: visible; color: var(--c-ink-3); }
+/* モデルの一覧（設定・オンボーディング）：頭に検索の欄。一覧が長いときは一覧だけを巻く */
+.st-msearch { padding: var(--sp-0) var(--sp-0) var(--sp-1); }
+.st-msearch .ui-field { width: 100%; box-sizing: border-box; font-size: var(--fs-3); }
+.st-mopts { display: grid; gap: var(--sp-0); max-height: var(--sz-set-mopts); overflow-y: auto; }
+.st-menu .st-mnote { margin: 0; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-2); color: var(--c-ink-3); max-width: var(--sz-set-menu); }
+.st-opt .tx > .mono { font-family: var(--font-mono); font-size: var(--fs-2); }
 
 /* 使用率の棒（縦の線は飛ばす使用率） */
 .st-use { position: relative; display: inline-block; width: var(--sz-set-use); height: var(--sz-set-use-h); border-radius: var(--r-pill); background: var(--c-btn-hi); }
@@ -150,6 +151,12 @@
 [data-theme="light"] .brand-or path { fill: var(--brand-or-light); }
 .brand-fw .bg { fill: var(--brand-fw-bg); }
 .brand-fw .fg { fill: var(--brand-fw-fg); }
+.brand-pleiad .ink { fill: var(--brand-pleiad-ink); }
+.brand-pleiad .blue { fill: var(--brand-pleiad-blue); }
+.brand-pleiad .pri { fill: var(--brand-pleiad-pri); }
+.st-mk.is-use .brand-pleiad .ink { fill: var(--brand-pleiad-ink-on); }
+.st-mk.is-use .brand-pleiad .blue { fill: var(--brand-pleiad-blue-on); }
+.st-mk.is-use .brand-pleiad .pri { fill: var(--brand-pleiad-pri-on); }
 .brand-cu path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* 選ぶボタンの一覧でアイコンを添える行（接続先・エージェント） */
@@ -160,7 +167,6 @@
 .st-opt .opt-mk .brand { width: var(--sz-brand); height: var(--sz-brand); }
 
 /* 接続先の行の URL（カスタムの接続先） */
-.st-key .url { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-fld .ro { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-2); overflow-wrap: anywhere; text-align: right; }
 .st-fld .mask { font-size: var(--fs-1); }
 
@@ -173,11 +179,6 @@
 .mk-choices .st-choice[aria-checked="true"] { background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f), .6) * 100%), transparent)); }
 
 /* 入れ方・ログインの案内 */
-.st-install { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--c-btn); font-size: var(--fs-2); color: var(--c-ink-2); min-width: 0; }
-.st-install .cmd { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.st-install code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-2); color: var(--c-ink); overflow-wrap: anywhere; }
-.st-install .acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
-.st-install .st-link { font-size: var(--fs-2); }
 .st-fld .kv { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); font-size: var(--fs-2); }
 .st-err { margin: 0; }
 

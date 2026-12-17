@@ -1,14 +1,18 @@
-// CLI の有無とログインの有無（エージェントの選択肢と接続先の画面に出す）。
-// Pleiad の core/backends/agents.mjs（入れ方）・antigravity.mjs / devin.mjs / grok.mjs（ログインの見分け）に合わせる。
-// 鍵もトークンの中身も読まない・返さない（ログインしているかどうかだけ）。
+// CLI の有無とログインの有無（エージェントの選ぶ欄と状態の行に出す）。
+// Pleiad の core/backends/agents.mjs（入れ方）・claude.mjs / codex.mjs / opencode.mjs / antigravity.mjs / devin.mjs / grok.mjs（ログインの見分け）に合わせる。
+// 鍵もトークンの中身も読まない・返さない（ログインしているかどうかと、アカウントの名前だけ）。
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { CLI_KINDS, type AgentCliInfo, type AgentKind, type AgentLoginStatus } from '@shared/agent';
-import { findCli } from './claude-path';
+import { cliEnv, findCli } from './claude-path';
+import { codexLogin } from './codex-app';
 
 const home = () => process.env.USERPROFILE || process.env.HOME || homedir();
+/** 状態を確かめる CLI の 1 回の上限（agy models・devin auth status・grok models・codex の account/read） */
+const STATUS_TIMEOUT_MS = 8_000;
 
 const INSTALL: Partial<Record<AgentKind, { url: string; command?: string }>> = {
   'claude-code': {
@@ -25,13 +29,15 @@ const INSTALL: Partial<Record<AgentKind, { url: string; command?: string }>> = {
   grok: { url: 'https://x.ai/cli' },
 };
 
-const LOGIN_COMMAND: Partial<Record<AgentKind, string>> = {
-  'claude-code': 'claude', antigravity: 'agy', devin: 'devin auth login', grok: 'grok login',
+/** 人が端末で打つログインのコマンド（Pleiad の各 backend の案内と同じ。agy は login を持たず、起動すると案内する） */
+export const LOGIN_COMMAND: Record<(typeof CLI_KINDS)[number], string> = {
+  'claude-code': 'claude auth login', codex: 'codex login', opencode: 'opencode auth login',
+  antigravity: 'agy', devin: 'devin auth login', grok: 'grok login',
 };
 
 interface RunResult { ran: boolean; code: number | null; out: string; err: string }
 
-function runCapture(file: string, args: string[], timeoutMs: number): Promise<RunResult> {
+export function runCapture(file: string, args: string[], timeoutMs: number): Promise<RunResult> {
   return new Promise(resolve => {
     let out = '', err = '', settled = false;
     let child: ReturnType<typeof spawn>;
@@ -41,7 +47,7 @@ function runCapture(file: string, args: string[], timeoutMs: number): Promise<Ru
     };
     const timer = setTimeout(() => { try { child?.kill(); } catch { /* 既に終わっている */ } finish(false, null); }, timeoutMs);
     try {
-      child = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: process.env });
+      child = spawn(file, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: cliEnv() });
     } catch { finish(false, null); return; }
     child.stdout?.setEncoding('utf8'); child.stdout?.on('data', c => { out += c; });
     child.stderr?.setEncoding('utf8'); child.stderr?.on('data', c => { err += c; });
@@ -66,22 +72,42 @@ function claudeLogin(): AgentLoginStatus {
   return { loggedIn: false, ...(process.platform === 'darwin' ? { unconfirmed: true } : {}) };
 }
 
-// Antigravity：`agy models` が通るか。未ログインは「Please sign in」で落ちる（Pleiad の auth.status と同じ）。
-async function antigravityLogin(file: string): Promise<AgentLoginStatus> {
+/**
+ * `agy models` の出力を ID に分ける（Pleiad の core/backends/antigravity-models.mjs の parseAgyModels と同じ）。
+ * 「id<TAB>表示名」（タブが無ければ 2 つ以上の空白）。見出し（Fetching… など）と ID でない行は捨てる
+ */
+export function parseAgyModels(text: string): string[] {
+  const ids: string[] = [];
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/\r$/, '').trim();
+    if (!line || /^(Fetching|Available|Error)/i.test(line)) continue;
+    const id = line.split(/\t|\s{2,}/)[0]?.trim() ?? '';
+    if (/^[A-Za-z0-9][\w.-]*$/.test(id) && !ids.includes(id)) ids.push(id);
+  }
+  return ids;
+}
+
+/** `agy models`。--log-file は agy 全体のフラグなのでサブコマンドより前（Pleiad の spawnModels と同じ）。ログは読まずに消す */
+export async function agyModels(file: string, timeoutMs: number): Promise<RunResult> {
   const dir = mkdtempSync(join(tmpdir(), 'albireo-agy-'));
   try {
-    const r = await runCapture(file, ['--log-file', join(dir, 'agy.log'), 'models'], 8_000);
-    if (!r.ran) return { loggedIn: false, unconfirmed: true };
-    const text = `${r.out}\n${r.err}`;
-    if (/sign in|not logged in|login|authenticate/i.test(text)) return { loggedIn: false };
-    if (r.code === 0 && r.out.trim()) return { loggedIn: true, account: null };
-    return { loggedIn: false, unconfirmed: true };
+    return await runCapture(file, ['--log-file', join(dir, 'agy.log'), 'models'], timeoutMs);
   } finally { try { rmSync(dir, { recursive: true, force: true }); } catch { /* 消せなくても続ける */ } }
 }
 
+// Antigravity：`agy models` が通るか。未ログインは「Please sign in」で落ちる（Pleiad の auth.status と同じ）。
+async function antigravityLogin(file: string): Promise<AgentLoginStatus> {
+  const r = await agyModels(file, STATUS_TIMEOUT_MS);
+  if (!r.ran) return { loggedIn: false, unconfirmed: true };
+  const text = `${r.out}\n${r.err}`;
+  if (/sign in|not logged in|login|authenticate/i.test(text)) return { loggedIn: false };
+  if (r.code === 0 && r.out.trim()) return { loggedIn: true, account: null };
+  return { loggedIn: false, unconfirmed: true };
+}
+
 // Devin：`devin auth status`（JSON の authenticated か「Logged in」の文）。
-async function devinLogin(file: string): Promise<AgentLoginStatus> {
-  const r = await runCapture(file, ['auth', 'status'], 8_000);
+export async function devinLogin(file: string): Promise<AgentLoginStatus> {
+  const r = await runCapture(file, ['auth', 'status'], STATUS_TIMEOUT_MS);
   if (!r.ran) return { loggedIn: false, unconfirmed: true };
   try {
     const parsed = JSON.parse(r.out.trim()) as { authenticated?: boolean; name?: string; user?: string };
@@ -93,15 +119,67 @@ async function devinLogin(file: string): Promise<AgentLoginStatus> {
 }
 
 // Grok：XAI_API_KEY、~/.grok/auth.json の中身、または `grok models` が通るか（Pleiad の signedInState と同じ）。
-async function grokLogin(file: string): Promise<AgentLoginStatus> {
+export async function grokLogin(file: string): Promise<AgentLoginStatus> {
   if (process.env.XAI_API_KEY) return { loggedIn: true, account: null };
   const dir = process.env.GROK_HOME || join(home(), '.grok');
   const auth = readJson(join(dir, 'auth.json'));
   if (auth && typeof auth === 'object' && !Array.isArray(auth) && Object.keys(auth).length) return { loggedIn: true, account: null };
-  const r = await runCapture(file, ['models'], 8_000);
+  const r = await runCapture(file, ['models'], STATUS_TIMEOUT_MS);
   if (!r.ran) return { loggedIn: false, unconfirmed: true };
   const text = `${r.out}\n${r.err}`;
   return { loggedIn: r.code === 0 && !/not authenticated/i.test(text) };
+}
+
+/** OpenCode のデータの置き場（Pleiad の opencode-accounts.mjs の defaultOpencodeData と同じ。Windows も XDG の形） */
+const opencodeData = () => resolve(process.env.XDG_DATA_HOME || join(home(), '.local', 'share'), 'opencode');
+
+/**
+ * OpenCode につないだ接続先の名前（auth.json と、新しい版の opencode.db の credential の表）。中身（鍵・トークン）は読まない。
+ * Pleiad の opencode-accounts.mjs の readAccountAuth と同じ置き場を読む
+ */
+export function opencodeProviders(dir = opencodeData()): string[] {
+  const names = new Set<string>();
+  const auth = readJson(join(dir, 'auth.json'));
+  if (auth && typeof auth === 'object' && !Array.isArray(auth)) for (const name of Object.keys(auth)) names.add(name);
+  try {
+    const sqlite = process.getBuiltinModule?.('node:sqlite') as typeof import('node:sqlite') | undefined;
+    if (sqlite) {
+      const db = new sqlite.DatabaseSync(join(dir, 'opencode.db'), { readOnly: true });
+      try {
+        for (const row of db.prepare('SELECT integration_id FROM credential').all()) {
+          if (typeof row.integration_id === 'string') names.add(row.integration_id);
+        }
+      } finally { db.close(); }
+    }
+  } catch { /* DB が無い・古い版（auth.json だけ） */ }
+  return [...names].sort();
+}
+
+/** 接続先の名前の印（ログインを待つ間、増えた・替わったかを見る） */
+export function opencodeStamp(): string {
+  return createHash('sha256').update(opencodeProviders().join('\n')).digest('hex');
+}
+
+// OpenCode：無料のモデル（opencode）はログイン無しで使えるので、入っていればログイン済みとして、つないだ接続先を出す
+// （Pleiad の opencode.mjs の auth.status と同じ。サーバーは起こさず、資格情報の置き場の名前だけを読む）。
+function opencodeLogin(): AgentLoginStatus {
+  return { loggedIn: true, account: opencodeProviders().join(', ') || null };
+}
+
+/**
+ * 実行でログインを断られたエージェント（認証の誤り。Pleiad の claude-normalize.mjs の authFailure・grok の isAuthError と同じく、
+ * 実行の誤りで分かる期限切れ）。資格情報のファイルは残っていても、ログインし直すまで expired として出す
+ */
+const rejected = new Set<AgentKind>();
+
+export function noteLoginRejected(kind: AgentKind): void {
+  if (!(CLI_KINDS as readonly string[]).includes(kind) || rejected.has(kind)) return;
+  rejected.add(kind);
+  cache.delete(kind);
+}
+
+export function noteLoginWorked(kind: AgentKind): void {
+  if (rejected.delete(kind)) cache.delete(kind);
 }
 
 const cache = new Map<AgentKind, { at: number; value: AgentCliInfo }>();
@@ -114,14 +192,23 @@ async function inspect(kind: (typeof CLI_KINDS)[number]): Promise<AgentCliInfo> 
     installed: !!file,
     ...(install?.url ? { installUrl: install.url } : {}),
     ...(install?.command ? { installCommand: install.command } : {}),
-    ...(LOGIN_COMMAND[kind] ? { loginCommand: LOGIN_COMMAND[kind] } : {}),
+    loginCommand: LOGIN_COMMAND[kind],
   };
-  if (!file || !LOGIN_COMMAND[kind]) return base;
-  const login = kind === 'claude-code' ? claudeLogin()
-    : kind === 'antigravity' ? await antigravityLogin(file)
-    : kind === 'devin' ? await devinLogin(file)
-    : await grokLogin(file);
-  return { ...base, login };
+  if (!file) return base;
+  const login = await loginStatus(kind, file);
+  return { ...base, login: login.loggedIn && rejected.has(kind) ? { ...login, loggedIn: false, expired: true } : login };
+}
+
+/** その PC のログインの状態（ファイルか CLI に聞く） */
+export function loginStatus(kind: (typeof CLI_KINDS)[number], file: string): Promise<AgentLoginStatus> | AgentLoginStatus {
+  switch (kind) {
+    case 'claude-code': return claudeLogin();
+    case 'codex': return codexLogin(file, STATUS_TIMEOUT_MS);
+    case 'opencode': return opencodeLogin();
+    case 'antigravity': return antigravityLogin(file);
+    case 'devin': return devinLogin(file);
+    case 'grok': return grokLogin(file);
+  }
 }
 
 export async function cliInfos({ refresh = false }: { refresh?: boolean } = {}): Promise<Partial<Record<AgentKind, AgentCliInfo>>> {
@@ -136,5 +223,5 @@ export async function cliInfos({ refresh = false }: { refresh?: boolean } = {}):
   return Object.fromEntries(entries);
 }
 
-/** 試験用：控えを捨てる */
+/** 控えを捨てる（ログインの後・試験） */
 export function clearCliCache(): void { cache.clear(); }

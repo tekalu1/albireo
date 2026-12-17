@@ -76,60 +76,66 @@ export function imageCapable(agent: AgentProfile): boolean {
   return agent.enabled !== false;
 }
 
-// 初回設定で段ごとの並びを保存した後も、登録・削除した候補を反映する。
-export function updateTiers(settings: Settings, agents: AgentProfile[]): Routing {
-  const routing = settings.routing;
-  if (!routing.tiers) return routing;
-  const previous = new Map(settings.agents.map(a => [a.id, a.level]));
-  const unchanged = new Set(agents.filter(a => previous.get(a.id) === a.level).map(a => a.id));
-  const next = { ...routing.tiers };
-  for (const tier of tiers) {
-    next[tier] = next[tier].filter(id => unchanged.has(id));
-    for (const a of agents) {
-      if (!unchanged.has(a.id) && tiers[a.level - 1] === tier) next[tier].push(a.id);
-    }
-  }
-  if (!routing.pc) return { ...routing, tiers: next };
-  const pc = routing.pc.filter(id => unchanged.has(id));
-  for (const a of agents) if (!unchanged.has(a.id) && imageCapable(a)) pc.push(a.id);
-  return { ...routing, tiers: next, pc };
+/** 分けないときの 1 つの並び（routing.list。無ければ agents の順）。どの仕事にも PC 操作にも使う */
+export function sharedList(agents: AgentProfile[], routing: Routing): string[] {
+  return routing.list ?? agents.map(a => a.id);
 }
 
-// PC 操作の段の候補。保存した並び（routing.pc）の順に、使えるものだけ返す。
-export function pcCandidates(agents: AgentProfile[], status: ReadonlyMap<string, Availability>, routing: Routing): AgentProfile[] {
-  if (!routing.pc) return [];
-  const available = new Map(agents.filter(a => a.enabled && imageCapable(a)).map(a => [a.id, a]));
+// 並びを保存した後も、登録・削除した候補を反映する（agent:save）。
+// 分けないときの並び（list）は残った候補の順を保ち、増えた候補を末尾に足す。段ごとの並び（tiers・pc）は今までどおり。
+export function updateTiers(settings: Settings, agents: AgentProfile[]): Routing {
+  const routing = settings.routing;
+  const ids = new Set(agents.map(a => a.id));
+  let next: Routing = routing;
+  if (routing.list) {
+    const list = routing.list.filter(id => ids.has(id));
+    for (const a of agents) if (!list.includes(a.id)) list.push(a.id);
+    next = { ...next, list };
+  }
+  if (!routing.tiers) return next;
+  const previous = new Map(settings.agents.map(a => [a.id, a.level]));
+  const unchanged = new Set(agents.filter(a => previous.get(a.id) === a.level).map(a => a.id));
+  const tierLists = { ...routing.tiers };
+  for (const tier of tiers) {
+    tierLists[tier] = tierLists[tier].filter(id => unchanged.has(id));
+    for (const a of agents) {
+      if (!unchanged.has(a.id) && tiers[a.level - 1] === tier) tierLists[tier].push(a.id);
+    }
+  }
+  if (!routing.pc) return { ...next, tiers: tierLists };
+  const pc = routing.pc.filter(id => unchanged.has(id));
+  for (const a of agents) if (!unchanged.has(a.id) && imageCapable(a)) pc.push(a.id);
+  return { ...next, tiers: tierLists, pc };
+}
+
+/** 並びの id を順に、使える候補だけ返す（無効・しきい値以上・接続失敗・重複・削除済みを外す） */
+function pick(ids: string[], available: Map<string, AgentProfile>, status: ReadonlyMap<string, Availability>, skipAt: number) {
   const out: AgentProfile[] = [];
-  for (const id of routing.pc) {
+  for (const id of ids) {
     const agent = available.get(id);
     if (!agent) continue;
     const current = status.get(id);
-    if (current?.failed || (current?.usage ?? 0) >= (routing.skipAt ?? 85)) continue;
-    out.push(agent);
     available.delete(id);
+    if (current?.failed || (current?.usage ?? 0) >= skipAt) continue;
+    out.push(agent);
   }
   return out;
 }
 
-// 指定の段、その上の段、最後に下の段。同じ候補を別の段で試し直さない。
+// PC 操作の段の候補。分けないときは 1 つの並び、分けるときは保存した並び（routing.pc）の順に、使えるものだけ返す。
+export function pcCandidates(agents: AgentProfile[], status: ReadonlyMap<string, Availability>, routing: Routing): AgentProfile[] {
+  const ids = routing.split ? routing.pc : sharedList(agents, routing);
+  if (!ids) return [];
+  const available = new Map(agents.filter(a => a.enabled && imageCapable(a)).map(a => [a.id, a]));
+  return pick(ids, available, status, routing.skipAt ?? 85);
+}
+
+// 分けないときは、どの段でも 1 つの並び（routing.list）。分けるときは指定の段、その上の段、最後に下の段。同じ候補を別の段で試し直さない。
 export function candidates(agents: AgentProfile[], level: Level,
   status: ReadonlyMap<string, Availability>, routing: Routing): AgentProfile[] {
+  const available = new Map(agents.filter(a => a.enabled).map(a => [a.id, a]));
+  const skipAt = routing.skipAt ?? 85;
+  if (!routing.split) return pick(sharedList(agents, routing), available, status, skipAt);
   const order = level === 1 ? [1, 2, 3] : level === 2 ? [2, 3, 1] : [3, 2, 1];
-  const available = new Map<string, AgentProfile>();
-  for (const agent of agents) {
-    const current = status.get(agent.id);
-    if (agent.enabled && !current?.failed && (current?.usage ?? 0) < (routing.skipAt ?? 85)) {
-      available.set(agent.id, agent);
-    }
-  }
-  const sorted: AgentProfile[] = [];
-  for (const n of order) {
-    const ids = routing.tiers?.[tiers[n - 1]] ?? agents.filter(a => a.level === n).map(a => a.id);
-    for (const id of ids) {
-      const agent = available.get(id);
-      if (agent) sorted.push(agent);
-      available.delete(id);
-    }
-  }
-  return sorted;
+  return order.flatMap(n => pick(routing.tiers?.[tiers[n - 1]] ?? agents.filter(a => a.level === n).map(a => a.id), available, status, skipAt));
 }
