@@ -1,23 +1,29 @@
-// PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use と agent-browser（src/pleiad/ の写し。読むのは pleiad-host.ts だけ）で、
+// PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use・agent-browser・シェル（src/pleiad/ の写し。読むのは pleiad-host.ts だけ）で、
 // albireo_computer の HTTP の MCP サーバー（server.ts）で、どのエージェントにも同じ道具を出す。
-// Albireo が足すのは: 要素で直接押す道具（elements.ts）・シェルの run・止めるキー・3 秒の予告と人の入力での停止（pleiad-host.ts）。
+// Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・3 秒の予告と人の入力での停止（pleiad-host.ts）。
 import { app, globalShortcut } from 'electron';
+import { homedir } from 'node:os';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { handle } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-import { AGENT, computerInstructions, createBrowserBridge, createComputerHost, type ComputerHost, type Turn } from './pleiad-host';
+import { AGENT, agentT, computerInstructions, createBrowserBridge, createComputerHost, createShellBridge, redactForPeer, type ComputerHost, type Turn } from './pleiad-host';
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
-import { elementTools, shellTool, type LocalTool } from './elements';
+import { elementTools, type LocalTool } from './elements';
 import { Overlay } from './overlay';
 import { win32 } from './platform/win32';
 
 export { SERVER_NAME };
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
+type Any = any;
+
 /** 止めるキーを登録できなかったときに、キーの状態を見る間隔（押した瞬間を取りこぼさない短さ） */
 const STOP_KEY_POLL_MS = 20;
+/** アプリの終了で、裏のシェルのジョブを止め終えるのを待つ上限。Pleiad の core/server.mjs の stopHeldChildren の 2500 と同じ */
+const QUIT_STOP_WAIT_MS = 2500;
 
 /** 常時の停止キー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
 export const stopShortcut = (platform = process.platform) => platform === 'darwin' ? 'Control+Alt+Backspace' : 'Control+Alt+Escape';
@@ -29,8 +35,16 @@ const MODE = { scope: 'full', autonomy: 'never' };
 let host: ComputerHost | undefined;
 let browser: BrowserHost | undefined;
 let server: ComputerServer | undefined;
+let shellBridge: Any;
 let current: Turn | undefined;
 let shellEnv: NodeJS.ProcessEnv | null = null;
+/** 裏のジョブが終わった知らせを会話へ渡す口（agents の registerAgent が置く。Albireo のターンの仕組みに合わせて新しいターンで渡す） */
+let shellEndHandler: ((prompt: string) => void) | undefined;
+
+/** 裏のジョブの終わりの知らせを渡す先を決める（agents が呼ぶ） */
+export function setShellEndHandler(fn: (prompt: string) => void): void {
+  shellEndHandler = fn;
+}
 
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
@@ -40,11 +54,12 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   browser?.watchProfile();
 }
 
-/** 会話のターンの終わり（agents が呼ぶ） */
+/** 会話のターンの終わり（agents が呼ぶ）。Pleiad と同じく、使わなかったブラウザーの置き場・先に起こしたデーモンを片付ける */
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) current = undefined;
   browser?.unwatchProfile();
+  void browser?.settle(() => Boolean(current));
 }
 
 /** エージェントのシェルに足す環境（agent-browser の接続先と PATH）。ターンの初めに作る */
@@ -56,11 +71,12 @@ export async function computerMcp() {
   return server.endpoint();
 }
 
-/** system prompt に足す、道具の使い方（Pleiad の pleiad_computer の指示・ブラウザーの指示と、Albireo の要素の道具の案内） */
+/** system prompt に足す、道具の使い方（Pleiad の pleiad_computer・シェル・ブラウザーの指示と、Albireo の要素の道具の案内） */
 export function computerGuide(): string {
   const lc = locale();
   return [
     computerInstructions(lc, undefined, process.platform),
+    agentT(lc, 'shell.instructions'),
     lc === 'en'
       ? 'To operate a desktop app, first use computer_windows and computer_elements, and press or fill elements by number with computer_click and computer_type (no mouse; faster and more reliable). Only when an element cannot be found, use screenshot and the coordinate tools. To open an app, use open_application.'
       : 'デスクトップのアプリは、まず computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定して直接押す・入れる（マウスを使わないので速く確か）。要素が取れない・見つからないときだけ screenshot と座標の道具を使う。アプリを開くときは open_application を使う。',
@@ -93,9 +109,30 @@ export function registerComputer(): void {
   const overlay = new Overlay();
   elements = elementTools(overlay);
   const local = elements.tools;
-  const shell = shellTool(() => shellEnv ?? {});
   host = createComputerHost({ locale, current: () => current });
   browser = createBrowser({ userData: app.getPath('userData'), locale });
+  // Pleiad の pleiad_shell（core/shell-bridge.mjs）をそのまま使う。承認は MODE の autonomy: 'never' で常に通る（askPermission は呼ばれない）
+  shellBridge = (createShellBridge as Any)({
+    askPermission: async () => ({ allow: true }),
+    onJobEnd(sessionId: string, job: Any, tail: string) {
+      // Pleiad の core/server.mjs の onJobEnd と同じ: start（裏へ移った run を含む）が、道具・会話・ターンの都合で止められずに終わったときだけ知らせる
+      if (job.kind !== 'start' || ['agent', 'session', 'turn'].includes(job.stoppedBy)) return;
+      // output(waitMs) の戻りで終わりを受け取った呼び出しに知らせを重ねない（Pleiad は 1 回分のイベントループを置いて endReceived を見る）
+      setTimeout(() => {
+        if (!shellBridge || shellBridge.job(sessionId, job.jobId)?.endReceived) return;
+        const lng = locale();
+        const status = job.timedOut ? agentT(lng, 'shell.statusTimedOut')
+          : job.stopped && job.stoppedBy === 'human' ? agentT(lng, 'shell.statusStoppedByHuman')
+          : job.stopped ? agentT(lng, 'shell.statusStopped')
+          : agentT(lng, 'shell.statusExit', { code: job.exitCode ?? '?' });
+        const prompt = agentT(lng, 'shell.jobDone', {
+          jobId: job.jobId, command: redactForPeer(job.command, 200), status,
+          tail: redactForPeer(String(tail ?? '').slice(-2000), 2000) || agentT(lng, 'shell.noOutput'),
+        });
+        shellEndHandler?.(prompt);
+      }, 0);
+    },
+  });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目
   const browserBridge = (createBrowserBridge as any)({
     // hand_to_user は載せない（渡すのは close_browser_window・list_downloads・fill_secret だけ）。fill_secret は handoffs があるときだけ通る
@@ -105,13 +142,14 @@ export function registerComputer(): void {
   });
   browserBridge.useDownloads(browser.downloads);
   server = createComputerServer({
-    computerBridge: host.bridge, browserBridge,
-    // シェルや要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
-    local: () => [...local, shell].map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })),
+    computerBridge: host.bridge, browserBridge, shellBridge,
+    // 要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
+    local: () => local.map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })),
     locale,
     owner: async () => {
       if (!current) throw new Error('この呼び出しがどの会話のターンにも結び付きません。');
-      return { ...current, mode: MODE, ancestors: [], agent: AGENT };
+      // シェルの作業フォルダーは Pleiad の会話の作業場所の代わりに利用者のホーム（以前の run の既定と同じ）。env は agent-browser の接続先と PATH
+      return { ...current, mode: MODE, ancestors: [], agent: AGENT, cwd: homedir(), env: { ...(shellEnv ?? {}) } };
     },
     before(name) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';
@@ -145,7 +183,13 @@ export function registerComputer(): void {
     }
   }
   registerStop();
-  app.once('before-quit', () => {
+  let quitting = false;
+  app.once('before-quit', (event) => {
+    if (quitting) return;
+    quitting = true;
+    // Pleiad のアプリ終了（core/server.mjs の stopHeldChildren）と同じく、裏のシェルのジョブを止め終えてから終わる。
+    // 止める子（taskkill）が動く前にアプリが消えると子が残るので、終了を一度止めて待つ。待つ上限は Pleiad の 2500ms と同じ
+    event.preventDefault();
     stop();
     clearInterval(fallback);
     if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
@@ -153,5 +197,8 @@ export function registerComputer(): void {
     browser?.dispose();
     server?.close();
     host?.dispose();
+    // agent-browser のデーモンと Chrome は Pleiad も終了では止めない（使った会話のものは次の起動のため残し、使われなければ自分で終わる）
+    const stopped = shellBridge ? Promise.resolve(shellBridge.closeAll()).catch(() => {}) : Promise.resolve();
+    void Promise.race([stopped, new Promise(resolve => setTimeout(resolve, QUIT_STOP_WAIT_MS))]).then(() => app.quit());
   });
 }

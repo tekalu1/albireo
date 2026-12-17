@@ -59,18 +59,21 @@ Pleiad（[OzEngineJP/pleiad](https://github.com/OzEngineJP/pleiad)、Apache-2.0�
 
 Pleiad の main（`8310b60`）から、PC 操作（computer use）とブラウザー（agent-browser）の部品を、同じ相対パスのまま写したもの。各ファイルの 1 行目に元のパスを書いている。
 Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-computer-use.md`。
+シェルのジョブ（pleiad_shell。`core/shell-bridge.mjs`・`core/host-shell.mjs`・`core/mcp-bridge.mjs`・`core/system-messages.mjs`）は Pleiad の main（`29a77fd7c`）から写した。
 
 - 中身は変えない。変えたのは `core/agent-browser.mjs` の 2 か所だけ（中継の無い Albireo のため。コメントに「Albireo の変更」と書いた）。
-- 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/chrome/handoff.mjs`・`desktop/i18n.cjs`。
-- 文言は Pleiad の `web/locales/*/agent.json`・`desktop.json` から使う所だけを `locales/*.json` に抜き出し、Pleiad の名前を Albireo に替えた。ブラウザーの指示など、Albireo の形に合わない文だけ書き直した。
+- 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/execution-limits.mjs`・`core/chrome/handoff.mjs`・`desktop/i18n.cjs`。
+  - `core/process.mjs` は Pleiad の run() のうち、host-shell.mjs が使う口（onOutput・detached・stdio・killTree・exitCloseGraceMs・killedCloseGraceMs・timeoutMs・signal・maxOutputChars）を持つ。保持役・起動専用プロセス（spawn-pool）・子の追跡は使わない。
+  - `core/execution-limits.mjs` は `JOB_TIMEOUT_MS` を Albireo の台帳（`src/shared/execution-limits.ts`）から読む。
+- 文言は Pleiad の `web/locales/*/agent.json`・`desktop.json` から使う所だけを `locales/*.json` に抜き出し、Pleiad の名前を Albireo に替えた。ブラウザーの指示やシェルの説明（`shell.*`。`pleiad_shell` は `albireo_computer`、作業フォルダーの既定は利用者のホーム）など、Albireo の形に合わない文だけ書き直した。
 - 窓の中身（computer-overlay の html・css・view・preload）はビルドに入れず `resources/pleiad/` に置いた。
 - Mac の部品（mac*.cjs）は、Albireo が先に写して AX の操作を足した `src/main/computer/platform/darwin/` のものを使う。
 - Albireo のほかの所は、この組を直接 import しない。読むのは `src/main/computer/pleiad-host.ts` だけで、Pleiad の core と main の 2 プロセスを 1 つの main でつなぐ所（EventEmitter の組）もここにある。
-- 試験（`tests/unit/computer-*.mjs`・`tests/lib/`）は Pleiad の形のまま写し、`tests/unit/pleiad/pleiad.test.ts` が vitest で回す。
+- 試験（`tests/unit/computer-*.mjs`・`tests/lib/`）は Pleiad の形のまま写し、`tests/unit/pleiad/pleiad.test.ts` が vitest で回す。シェルのジョブの試験は Albireo の `tests/unit/computer/shell.test.ts` にある。
 
-写したファイル（48。LICENSE は上の組と共有）:
+写したファイル（53。LICENSE は上の組と共有）:
 
-- `core`: agent-browser.mjs・atomic-file.mjs・browser-bridge.mjs・computer-bridge.mjs・execution-budget.mjs・i18n.mjs・mcp-token.mjs・modes.mjs・process.mjs・redact.mjs・win-system.mjs
+- `core`: agent-browser.mjs・atomic-file.mjs・browser-bridge.mjs・computer-bridge.mjs・execution-budget.mjs・execution-limits.mjs・host-shell.mjs・i18n.mjs・mcp-bridge.mjs・mcp-token.mjs・modes.mjs・process.mjs・redact.mjs・shell-bridge.mjs・system-messages.mjs・win-system.mjs
 - `core/chrome`: downloads.mjs・handoff.mjs
 - `core/computer-use`: actions.mjs・apps.mjs・coords.mjs・decider.mjs・display.mjs・driver.mjs・lock.mjs・policy.mjs・settle.mjs・shots.mjs・tools.mjs
 - `desktop`: computer-overlay.cjs・i18n.cjs・process.cjs

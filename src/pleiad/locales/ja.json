@@ -302,6 +302,47 @@
     "noTurn": "この呼び出しがどの会話のターンにも結び付きません。",
     "invalidArgs": "hand_to_user の引数が正しくありません（{{problems}}）。reason は login・captcha・two_factor・payment・other のどれか、message は人への依頼の文（必須・空でない文字列。例: example.com にログインしてください）です。依頼の文は reason ではなく message に入れ、引数を直して呼び直してください。人の画面にはまだ何も出していません。"
    }
+  },
+  "shell": {
+   "tools": {
+    "run": "Albireo がホストでシェルのコマンドを走らせ、少し（既定 30 秒）待って、終わっていれば出力と終了コードを返す。終わらなければ止めずに裏のジョブに移し、ジョブの id・ここまでの出力・「まだ走っています」を返す（続きは output。waitMs を付ければ終わるまで待てる。止めるのは stop。終わったらこの会話に知らせが届く）。裏で起こしたプロセスが出力を握ったまま残っても、シェルが終われば戻る。",
+    "start": "Albireo がホストでシェルのコマンドをバックグラウンドで開始し、すぐにジョブの id を返す。run は一定時間待ち、終了しなければバックグラウンドで実行を続ける。出力は output、停止は stop。終わったらこの会話に知らせが届く。",
+    "output": "裏のジョブ（start で始めたもの、か run が裏に移ったもの）の出力の続きを読む。since に前回の次の位置を渡すと、その続きだけを返す。まだ走っていれば、今ある分と「まだ走っています」がすぐ返る。waitMs を付けると、終わるか waitMs が過ぎるまで待ってから返す（新しい出力が出ただけでは戻らない）ので、sleep を挟んで何度も呼ばなくてよい。",
+    "stop": "裏のジョブ（start で始めたもの、か run が裏に移ったもの）を、子のプロセスごと止める。",
+    "list": "この会話のジョブ（走っているもの・終わったもの）の一覧。",
+    "commandArg": "走らせるコマンド。",
+    "cwdArg": "作業フォルダー（既定は利用者のホーム。相対ならそこから）。",
+    "shellArg": "使うシェル。default は Albireo の既定（Windows は Git Bash、無ければ PowerShell。ほかの OS は $SHELL）。bash・powershell・cmd（Windows だけ）を選べる。",
+    "timeoutArg": "終わるまで待つ時間（ミリ秒。既定 30000・最大 240000）。過ぎてもコマンドは止まらず、裏のジョブに移って戻る。",
+    "jobIdArg": "start か run が返したジョブの id。",
+    "sinceArg": "読み始める位置（前の結果の「次は since=…」の値）。",
+    "waitArg": "走っていれば、終わるまで待つ時間（ミリ秒。最大 240000）。終わるか、この時間が過ぎたら返る（新しい出力が出ただけでは戻らない）。過ぎてもジョブは止まらない。省くとすぐ返る。"
+   },
+   "instructions": "シェルのコマンドは albireo_computer の run などで走らせられる（run は少し待って、終わらなければ止めずに裏のジョブに移して戻る。start は裏で始めてすぐ戻る）。run が「まだ走っています」と返したら、コマンドは止まっていない。output（jobId・since）で続きを読める。終わるまで待つときは output に waitMs（最大 240000 ミリ秒）を付けると、終わるか waitMs が過ぎるまで待って返る。終わるとこの会話に知らせが届く。stop は指定したジョブとその子プロセスを停止する。",
+   "readOnly": "この会話の承認モードでは albireo_computer のシェルの道具を使えません（読み取りだけ）。",
+   "approvalTitle": "シェルのコマンド: {{command}}",
+   "denied": "コマンドを走らせることは許されませんでした。",
+   "deniedWith": "コマンドを走らせることは許されませんでした: {{message}}",
+   "commandRequired": "command が要ります。",
+   "cwdMissing": "作業フォルダーがありません: {{cwd}}",
+   "shellMissing": "シェルが見つかりません: {{shell}}",
+   "started": "ジョブ {{jobId}} を裏で始めました（シェル: {{shell}}、作業フォルダー: {{cwd}}）。出力は albireo_computer の output（jobId: {{jobId}}）で読めます。止めるときは stop。",
+   "noJob": "ジョブがありません: {{jobId}}",
+   "noOutput": "（出力なし）",
+   "skipped": "（古い出力 {{count}} 文字は捨てました）",
+   "more": "（続きがあります。output で jobId: {{jobId}}、since={{since}}）",
+   "stillRunning": "（まだ走っています。続きは output で jobId: {{jobId}}、since={{since}}。waitMs を付ければ終わるまで待てます（最大 240000 ミリ秒）。sleep を挟んで何度も呼ばなくてかまいません）",
+   "promoted": "（{{seconds}} 秒たっても終わらないので、止めずに裏のジョブに移しました。まだ走っています。続きは output で jobId: {{jobId}}、since={{since}}。waitMs を付ければ終わるまで待てます（最大 240000 ミリ秒。sleep を挟んで何度も呼ばなくてかまいません）。止めるのは stop。終わるとこの会話に知らせが届きます）",
+   "timedOut": "（止め忘れの保険の上限（24 時間）を過ぎたので止めました）",
+   "stopped": "（止めました）",
+   "stoppedByHuman": "（人がこのコマンドだけを停止しました。会話のターンは続いています）",
+   "exit": "（終了コード {{code}}、{{seconds}} 秒）",
+   "leftover": "（シェルは終わりましたが、裏で起こしたプロセスが出力を握ったまま残っています）",
+   "jobDone": "[Albireo シェルのジョブの終わり / {{jobId}}]\nalbireo_computer で裏に回した `{{command}}` が終わりました（{{status}}）。\n出力の末尾:\n{{tail}}\n全部は albireo_computer の output（jobId: {{jobId}}）で読めます。",
+   "statusExit": "終了コード {{code}}",
+   "statusStopped": "止めました",
+   "statusStoppedByHuman": "人が止めました",
+   "statusTimedOut": "止め忘れの保険の上限（24 時間）を過ぎたので止めました"
   }
  },
  "desktop": {

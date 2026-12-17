@@ -41,3 +41,8 @@ export const STALL_LIMIT_MS = limit('STALL_LIMIT_MS', 60_000, {
   protects: 'モデルのダウンロードが、データが届かないまま止まらないこと',
   shown: false, lastResort: true,
 });
+/** シェルの裏のジョブの上限（止め忘れの保険。run から裏に移ったものも含め、これを過ぎたら止める）。Pleiad の core/execution-limits.mjs の JOB_TIMEOUT_MS（24 時間）に合わせた */
+export const JOB_TIMEOUT_MS = limit('JOB_TIMEOUT_MS', 24 * 60 * 60_000, {
+  protects: '裏のジョブが終わらないまま残り続けないこと',
+  shown: false, lastResort: true,
+});

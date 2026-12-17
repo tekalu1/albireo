@@ -10,7 +10,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn } from '../computer';
+import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
@@ -47,6 +47,24 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   active = new AbortController();
   void answer(req, turnId, active.signal);
   return { turnId };
+}
+
+// 裏のシェルのジョブが終わった知らせ（Pleiad の core/server.mjs の deliverJobEnd と同じ考え方）。
+// Pleiad は走っているターンへ途中送信で渡せるが、Albireo のターンは途中送信を受け取らないので、
+// 走っているターンがあればそれが終わるのを待ち、空いてから新しいターンで知らせを渡す。
+const shellNotices: string[] = [];
+
+function scheduleShellNotices(): void {
+  // sendTurn が前のターンを止めて新しいターンを立てる同じ tick のうちに始めないよう、次の tick で見る
+  setTimeout(flushShellNotices, 0);
+}
+
+function flushShellNotices(): void {
+  if (active || closed || !shellNotices.length) return;
+  const prompt = shellNotices.shift()!;
+  const turnId = randomUUID();
+  active = new AbortController();
+  void answer({ text: prompt, via: 'text' }, turnId, active.signal);
 }
 
 async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
@@ -135,6 +153,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function finish(event: AgentStreamEvent) {
     endComputerTurn(turnId);
     active = undefined;
+    scheduleShellNotices();
     start();
     setAppState({ state: 'on', where: null });
     emit(event);
@@ -261,6 +280,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 
 export function registerAgent(): void {
   registerStopHandler('agent', stop);
+  setShellEndHandler(prompt => {
+    shellNotices.push(prompt);
+    scheduleShellNotices();
+  });
   // 後続の単位が道具を登録してから準備する。
   scheduleClaude();
   app.once('before-quit', () => { closed = true; stop(); discard?.(); });

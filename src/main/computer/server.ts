@@ -2,10 +2,11 @@
 // 形は Pleiad の core/computer-bridge.mjs と同じ（JSON-RPC 2.0 の POST・Bearer の鍵・initialize / ping / tools/list / tools/call）。
 // - Pleiad の 23 の道具（pleiad_computer と同じ名前・引数・説明・印）は、Pleiad の computer-bridge の handle にそのまま渡す
 // - close_browser_window・list_downloads・fill_secret は、Pleiad の browser-bridge の handle にそのまま渡す
-// - Albireo の要素の道具（computer_windows など）とシェルの run は、ここで呼ぶ
+// - シェルの run・start・output・stop・list は、Pleiad の shell-bridge の handle にそのまま渡す（同じ鍵で開く）
+// - Albireo の要素の道具（computer_windows など）は、ここで呼ぶ
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { browserTools, claimToken, COMPUTER_TOOL_NAMES, computerTools, downloadTools, fillSecretTool } from './pleiad-host';
+import { browserTools, claimToken, COMPUTER_TOOL_NAMES, computerTools, downloadTools, fillSecretTool, shellTools, SHELL_TOOL_NAMES } from './pleiad-host';
 import type { LocalTool } from './elements';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
@@ -21,17 +22,18 @@ export interface McpContent { type: 'text'; text: string }
 export interface McpImage { type: 'image'; mimeType: string; data: string }
 export interface McpResult { isError?: boolean; content: (McpContent | McpImage)[] }
 
-export function createComputerServer({ computerBridge, browserBridge, local, owner, locale, before }: {
-  computerBridge: Any; browserBridge: Any; local: () => LocalTool[];
+export function createComputerServer({ computerBridge, browserBridge, shellBridge, local, owner, locale, before }: {
+  computerBridge: Any; browserBridge: Any; shellBridge: Any; local: () => LocalTool[];
   owner: () => Promise<Any>; locale: () => string;
   /** 道具を呼ぶ直前（Albireo の状態の札・オフのときは断る）。文字列を返したらその文で断る */
   before: (name: string) => string | undefined;
 }) {
   const token = claimToken(new Map());
   let port = 0;
-  // Pleiad の 2 つの橋に同じ鍵で口を開く（どちらも会話ごとの Bearer。Albireo は会話が 1 本なので 1 つ）
+  // Pleiad の 3 つの橋に同じ鍵で口を開く（どれも会話ごとの Bearer。Albireo は会話が 1 本なので 1 つ）
   computerBridge.open({ origin: '', owner, locale: locale(), token });
   browserBridge.open({ origin: '', owner, locale: locale(), token });
+  shellBridge.open({ origin: '', owner, locale: locale(), token });
   const auth = `Bearer ${token}`;
 
   function tools(lc = locale()): McpTool[] {
@@ -40,6 +42,7 @@ export function createComputerServer({ computerBridge, browserBridge, local, own
       ...local().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       ...computerTools(lc, process.platform),
       ...browser,
+      ...shellTools(lc),
     ];
   }
 
@@ -89,6 +92,7 @@ export function createComputerServer({ computerBridge, browserBridge, local, own
     if (refused) return ok({ isError: true, content: [{ type: 'text', text: refused }] });
     if (COMPUTER_TOOL_NAMES.includes(name)) return forward(computerBridge, req, body, res);
     if (BROWSER_TOOLS.includes(name)) return forward(browserBridge, req, body, res);
+    if (SHELL_TOOL_NAMES.includes(name)) return forward(shellBridge, req, body, res);
     const args = m.params?.arguments;
     return ok(await callLocal(name, args && typeof args === 'object' && !Array.isArray(args) ? args : {}));
   }

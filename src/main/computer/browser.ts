@@ -6,7 +6,7 @@ import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync, watch as w
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
-import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, stopBrowserDaemon } from './pleiad-host';
+import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, settleBrowserEnvironment, stopBrowserDaemon } from './pleiad-host';
 import { getSecret, listSecrets } from '../store/secrets';
 import { browserExecutable } from './helper';
 
@@ -217,11 +217,23 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
     return { closed: state === 'stopped' };
   }
 
+  /**
+   * ターンの終わり（Pleiad の core/server.mjs の settleBrowserEnvironment と同じ）。
+   * そのターンで agent-browser を呼ばなかった（デーモンが一度も起きていない）なら設定の置き場を消し、
+   * 先に起こしたまま一度もタブを使っていないデーモンは止めてから消す。使った会話のデーモンは次のターンのため残す。
+   * アプリの終了では止めない（Pleiad も止めない。デーモンは使われないまま BROWSER_IDLE_TIMEOUT_MS で自分から終わる）。
+   */
+  async function settle(busy: () => boolean) {
+    await (settleBrowserEnvironment as Any)({ bridge, dataDir: userData, sessionId: SESSION, busy })
+      .catch((error: unknown) => console.warn('[browser]', error));
+  }
+
   return {
     environment,
     connect,
     watchProfile,
     unwatchProfile,
+    settle,
     fillSecret,
     closeWindow,
     downloads: {

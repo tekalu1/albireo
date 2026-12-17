@@ -1,0 +1,83 @@
+// Pleiad の pleiad_shell（core/shell-bridge.mjs）を Albireo の薄い process.mjs で動かす確かめ。
+// 実物のシェルで、run が待ちを過ぎたら止めずに裏へ移ること・output・stop・list・終わりの知らせを確かめる。
+import { createServer } from 'node:http';
+import { expect, test } from 'vitest';
+import { createShellBridge, SHELL_TOOL_NAMES, shellTools } from '../../../src/pleiad/core/shell-bridge.mjs';
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+async function open() {
+  const ends: any[] = [];
+  const bridge = (createShellBridge as any)({
+    askPermission: async () => ({ allow: true }),
+    onJobEnd: (_sessionId: string, job: any) => ends.push(job),
+  });
+  const port = bridge.open({
+    origin: '', locale: 'ja',
+    owner: async () => ({ sessionId: 'albireo', cwd: process.cwd(), mode: { scope: 'full', autonomy: 'never' }, signal: new AbortController().signal, env: {} }),
+  });
+  const server = createServer((req, res) => { void bridge.handle(req, res); });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/mcp/shell`;
+  let id = 0;
+  async function call(name: string, args: object = {}) {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { ...port.headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    const data = await res.json() as any;
+    return { text: String(data.result?.content?.[0]?.text ?? ''), isError: Boolean(data.result?.isError) };
+  }
+  return { bridge, call, ends, close: () => { void bridge.closeAll(); server.close(); } };
+}
+
+test('シェルの道具は run・start・output・stop・list の 5 つで、スキーマが読める', () => {
+  expect(SHELL_TOOL_NAMES).toEqual(['run', 'start', 'output', 'stop', 'list']);
+  const tools = shellTools('ja');
+  expect(tools.map((t: any) => t.name)).toEqual(SHELL_TOOL_NAMES);
+  expect(tools.every((t: any) => t.description && t.inputSchema?.type === 'object')).toBe(true);
+});
+
+test('run は待ちを過ぎても止めずに裏のジョブへ移り、output で続きを読み、stop で止められる', async () => {
+  const { bridge, call, ends, close } = await open();
+  try {
+    const command = 'node -e "console.log(\'first\'); setTimeout(() => console.log(\'later\'), 4000)"';
+    const run = await call('run', { command, timeoutMs: 1000 });
+    expect(run.isError).toBe(false);
+    expect(run.text).toContain('first');
+    expect(run.text).toContain('裏のジョブ');
+    const [job] = bridge.jobs('albireo');
+    expect(job.kind).toBe('start');
+    expect(job.running).toBe(true);
+
+    const out = await call('output', { jobId: job.jobId, since: 0 });
+    expect(out.text).toContain('first');
+    const list = await call('list');
+    expect(JSON.parse(list.text).jobs.map((j: any) => j.jobId)).toContain(job.jobId);
+
+    const stopped = await call('stop', { jobId: job.jobId });
+    expect(stopped.text).toContain('止め');
+    const after = bridge.jobs('albireo').find((j: any) => j.jobId === job.jobId);
+    expect(after.running).toBe(false);
+    expect(after.stopped).toBe(true);
+    // エージェントが stop した終わりは、会話への知らせにしない
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(ends.some(j => j.jobId === job.jobId && j.kind === 'start' && j.stoppedBy === 'agent')).toBe(true);
+  } finally { close(); }
+}, 20_000);
+
+test('start で裏で始めたジョブは output（waitMs）で終わりまで待て、終わりは endReceived になる', async () => {
+  const { bridge, call, ends, close } = await open();
+  try {
+    const started = await call('start', { command: 'node -e "console.log(\'hello\')"' });
+    expect(started.text).toContain('ジョブ');
+    const [job] = bridge.jobs('albireo');
+    expect(job.kind).toBe('start');
+    const out = await call('output', { jobId: job.jobId, since: 0, waitMs: 10_000 });
+    expect(out.text).toContain('hello');
+    expect(out.text).toContain('終了コード');
+    expect(bridge.job('albireo', job.jobId)?.endReceived).toBe(true);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(ends.some(j => j.jobId === job.jobId)).toBe(true);
+  } finally { close(); }
+}, 20_000);

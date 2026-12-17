@@ -30,6 +30,7 @@ describe('実行の上限の台帳', () => {
     expect(ledger.CHECK_TIMEOUT_MS).toBe(20_000);
     expect(ledger.SYNTHESIS_TIMEOUT_MS).toBe(30_000);
     expect(ledger.STALL_LIMIT_MS).toBe(60_000);
+    expect(ledger.JOB_TIMEOUT_MS).toBe(24 * 60 * 60_000);
   });
 
   it('使う側が台帳の名前を自分で定義していない（import して使う）', () => {
