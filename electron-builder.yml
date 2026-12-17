@@ -18,6 +18,8 @@ directories:
   buildResources: build
 files:
   - out/**
+  # トレイのアイコン（electron-vite の ?asset は resources/ をコピーせず、out/main から ../../resources を指す）
+  - resources/**
   - package.json
   - LICENSE
   - NOTICE
