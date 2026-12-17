@@ -138,3 +138,18 @@ it('使用率が高い期限まで同じ鍵を避け、認証の失敗は応答�
   expect(req.delta).not.toHaveBeenCalled();
   expect(close).toHaveBeenCalledOnce();
 });
+
+it('Mac の Claude Code がキーチェーンのログインを読めるよう、USER と LOGNAME を渡す', async () => {
+  vi.stubEnv('USER', 'albireo-test');
+  vi.stubEnv('LOGNAME', 'albireo-test');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'not-passed');
+  try {
+    session([success]);
+    await runClaude(turn());
+    const { options } = query.mock.calls.at(-1)![0];
+    expect(options.env).toMatchObject({ USER: 'albireo-test', LOGNAME: 'albireo-test' });
+    expect(options.env.ANTHROPIC_API_KEY).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
