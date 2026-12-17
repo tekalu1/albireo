@@ -21,6 +21,7 @@ import { browserExecutable } from './helper';
 import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
+import { launchMac } from './platform/darwin/launch';
 import { calculate, launch } from './platform/win32/launch';
 import { win32, windowsDesktop } from './platform/win32';
 
@@ -176,6 +177,42 @@ export function registerComputer(): void {
       z.object({ expression:z.string().max(80) }), async ({expression},s) => {
         const { win, display } = await calculate(expression,s,overlay.appMark);
         return JSON.stringify({ display, window:apps.remember(win) });
+      });
+  }
+  if (process.platform === 'darwin') {
+    tool('computer_open', 'Mac のアプリ・ファイル・フォルダー・URL・コマンドを OS の手段で開き、窓を確認する。app にはアプリ名（例: TextEdit, Finder, Safari）、ファイルやフォルダーのパス、URL、コマンド（例: open -a TextEdit）のどれでも書ける。名前は open -a <名前>、パスや URL は open <パス>、コマンドはシェルで開く。固定のアプリ一覧には頼らない。既に開いていても新規に開く。',
+      z.object({ app:z.string().min(1).max(1000).describe('アプリ名・パス・URL・コマンドのどれでも') }), async ({app},s) => {
+        try {
+          const win = await launchMac(app,s);
+          return JSON.stringify({ opened:app, window:apps.remember(win) });
+        } catch (error) {
+          if (error instanceof Error && error.message === 'computer.openUnverified') {
+            return JSON.stringify({ opened:app, window:null, unverified:true,
+              hint:'起動は依頼しましたが、窓をまだ確認できていません。computer_windows で窓の一覧を見直すか、computer_wait_until で待って確認してください。手動で開くよう利用者に頼まないでください。' });
+          }
+          throw error;
+        }
+      });
+    tool('computer_shell', 'シェル（zsh）でコマンドを実行し、終了コード・標準出力・標準エラーを返す。アプリの起動（open -a など）、ファイルの読み書き・検索、情報の取得など何でもシェルで行える（承認は不要）。',
+      z.object({ command:z.string().min(1).max(10000).describe('シェルのコマンド'),
+        cwd:z.string().optional().describe('作業フォルダー。省略時は利用者のホーム') }), async (q,s) => {
+        return await new Promise<string>((resolve, reject) => {
+          const child = spawn('/bin/zsh', ['-lc', q.command], {
+            cwd: q.cwd || homedir(), stdio: ['ignore', 'pipe', 'pipe'],
+            env: { ...process.env, LANG: process.env.LANG || 'en_US.UTF-8' },
+          });
+          let out = '', err = '';
+          const cap = 20000;
+          child.stdout.setEncoding('utf8').on('data', (d: string) => { if (out.length < cap) out += d; });
+          child.stderr.setEncoding('utf8').on('data', (d: string) => { if (err.length < cap) err += d; });
+          const stop = () => { if (!child.killed) child.kill(); };
+          s.addEventListener('abort', stop, { once: true });
+          child.on('error', () => { s.removeEventListener('abort', stop); reject(new Error('computer.shell')); });
+          child.on('close', code => {
+            s.removeEventListener('abort', stop);
+            resolve(JSON.stringify({ exitCode: code, stdout: out.slice(0, cap), stderr: err.slice(0, cap) }));
+          });
+        });
       });
   }
   tool('computer_windows', 'デスクトップアプリの窓の一覧。Web 操作は browser_open を使う。',

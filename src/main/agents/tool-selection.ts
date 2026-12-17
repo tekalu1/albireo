@@ -1,7 +1,7 @@
 import type { ToolDef } from '@shared/tools';
 import type { Turn } from './turn';
 
-const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
+const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|Safari|サファリ|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
 const pageReference = /ページ|本文|段落|見出し|リンク|\b(?:page|paragraph|heading|link)s?\b/i;
 
 const contentGuide = 'Call a tool in this turn before speaking. Previous window IDs and results are stale. ' +
@@ -29,7 +29,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   // アプリ名の一覧は持たない。「開いて」「追記して」のような汎用の言い回しだけで PC 操作の系統と判定する。
   const openVerb = !web && ((/(?:開いて|開けて|起動して|出して)(?:みて)?/.test(text) && !/窓|ウィンドウ|タブ/.test(text)) ||
     (/\b(?:open|launch|start)\b/i.test(text) && !/\b(?:window|tab)\b/i.test(text)));
-  const desktop = /computer_|アプリ|パソコン|デスクトップ|画面|操作|中身|内容|一覧|項目|ファイル名|\b(?:desktop|app|pc)\b|追記|書き足|入力して|クリック|押して|メニュー|保存して|閉じて|描いて|書いて/i.test(text) || openVerb;
+  const desktop = /computer_|アプリ|パソコン|デスクトップ|画面|操作|中身|内容|一覧|項目|ファイル名|\b(?:desktop|app|pc)\b|追記|書き足|一文を?足|末尾に|入力して|クリック|押して|メニュー|保存して|閉じて|描いて|書いて/i.test(text) || openVerb;
   // 閲覧だけで再読み込みボタンを押したり、追記前に余分な窓を開いたりさせない。
   const appOnly = desktop && !web && !content && !pageReference.test(text) && !/検索|調べ|Edge|\bsearch\b/i.test(text);
   const inspect = appOnly && /(?:中身|内容|一覧|項目|ファイル名)/.test(text) &&
@@ -46,7 +46,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
       (inspect ? 'Read the target with computer_elements. Return only visible items, not navigation or toolbar buttons. ' :
        append ? 'Append once to the identified document. Do not insert a newline unless explicitly requested. ' :
       'Use whichever tool fits: computer_open accepts any app name, file path, URL or command and opens it through the OS ' +
-      '(Start-Process, Start menu shortcuts, Store apps, file associations, Windows search); the shell tool runs commands directly; ' +
+      '(Start-Process, open -a, Start menu shortcuts, Store apps, file associations, Windows search); the shell tool runs commands directly; ' +
       'computer_* tools inspect and act on windows. Listing windows never opens one. ' +
       'Never tell the user to open an app manually while computer_open or the shell is available; if a window is unverified, ' +
       're-check with computer_windows or computer_wait_until and continue. ' +

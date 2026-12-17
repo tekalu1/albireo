@@ -85,3 +85,46 @@ it('言い回しで起動の道具を決め打ちせず、アプリ名の一覧�
     expect(selectTools(pc,text).firstTool).not.toBe('computer_open');
   }
 });
+
+it('Mac のアプリ名も言い回しの決め打ちに使わない。どの道具で開くかはモデルに任せる', () => {
+  const pc = [...tools, ...['computer_open','computer_calculate','computer_shell','computer_elements','computer_type','computer_click','computer_wait_until']
+    .map(name => ({ name, description:'', inputSchema:{}, run:async () => '' }))];
+  for (const text of ['Finder でダウンロードを開いて','テキストエディットを開いて','TextEdit を開いて',
+    '計算機を開いて','システム設定でディスプレイを開いて','Open Finder','Open TextEdit']) {
+    const selection = selectTools(pc, text);
+    expect(selection.firstTool).toBeUndefined();
+    expect(selection.tools.map(t => t.name)).toContain('computer_open');
+    expect(selection.tools.map(t => t.name)).toContain('computer_shell');
+    expect(selection.tools.map(t => t.name)).not.toContain('browser_open');
+  }
+  expect(selectTools(pc, '計算機で 12×34').firstTool).toBeUndefined();
+  expect(selectTools(pc, 'お願い。', undefined, '', 'Finder を開きましょうか?').firstTool).toBeUndefined();
+  expect(selectTools(pc, 'Finder の中身を確認して').tools.map(t => t.name)).toEqual(['computer_windows','computer_elements']);
+  expect(selectTools(pc, '開いているテキストエディットに一文足して').tools.map(t => t.name))
+    .toEqual(['computer_windows','computer_elements','computer_type']);
+  expect(selectTools(pc, 'テキストエディットに追記して').tools.map(t => t.name))
+    .toEqual(['computer_windows','computer_elements','computer_type']);
+  expect(selectTools(pc, 'Safari で新しいタブを開いて検索して').firstTool).toBe('browser_open');
+  expect(selectTools(pc, 'Safari で example.com を開いて見出しだけ答えて').tools.map(t => t.name)).toEqual(browser);
+});
+
+it('computer_open が無い環境でも開けない旨を決めつけず、シェルなど標準の道具で開けると伝える', () => {
+  const macNames = [...browser, 'computer_windows', 'computer_elements', 'computer_click', 'computer_type',
+    'computer_wait_until', 'content_open', 'content_draw', 'content_list'];
+  const macTools = macNames.map(name => ({ name, description: '', inputSchema: {}, run: async () => '' }));
+  const computerTools = ['computer_windows', 'computer_elements', 'computer_click', 'computer_type', 'computer_wait_until'];
+  for (const text of ['Finder でダウンロードを開いて', 'テキストエディットで hello と書いて', 'TextEdit で hello と書いて']) {
+    const selection = selectTools(macTools, text);
+    expect(selection.operation).toBe(true);
+    expect(selection.tools.map(t => t.name)).toEqual(computerTools);
+    expect(selection.guide).toContain('never browser tools');
+    expect(selection.guide).not.toContain('If computer_open is unavailable');
+    expect(selection.guide).not.toContain('say so if the target app is not open');
+    expect(selection.guide).toContain('shell');
+  }
+  const append = selectTools(macTools, 'テキストエディットに追記して');
+  expect(append.firstTool).toBe('required');
+  expect(append.tools.map(t => t.name)).toEqual(['computer_windows', 'computer_elements', 'computer_type']);
+  expect(selectTools(macTools, 'Finder の中身を確認して').tools.map(t => t.name))
+    .toEqual(['computer_windows', 'computer_elements']);
+});
