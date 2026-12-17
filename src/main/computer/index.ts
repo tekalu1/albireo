@@ -12,7 +12,7 @@ import { loadSettings } from '../store/settings';
 import { AGENT, createComputerHost, type ComputerHost, type Turn } from './host';
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
-import { elementTools, shellTool } from './elements';
+import { elementTools, shellTool, type LocalTool } from './elements';
 import { Overlay } from './overlay';
 import { win32 } from './platform/win32';
 
@@ -108,7 +108,8 @@ export function registerComputer(): void {
   browserBridge.useDownloads(browser.downloads);
   server = createComputerServer({
     computerBridge: host.bridge, browserBridge,
-    local: () => [...local, shell],
+    // シェルや要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
+    local: () => [...local, shell].map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })),
     locale,
     owner: async () => {
       if (!current) throw new Error('この呼び出しがどの会話のターンにも結び付きません。');

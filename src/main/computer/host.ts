@@ -146,6 +146,11 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
 
   return {
     bridge, lock, driver, service, win32,
+    /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の入力と見なさない */
+    async ownWork<T>(work: () => Promise<T>): Promise<T> {
+      busy++;
+      try { return await work(); } finally { busy--; ownInputAt = Date.now(); }
+    },
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {
       if (lock.endTurn(turnId)) driver.turnEnded(turnId);
