@@ -30,7 +30,9 @@ async function getEnv(): Promise<EnvInfo> {
     const info = (await app.getGPUInfo('basic')) as { gpuDevice?: { vendorId?: number }[] };
     gpu = !!info.gpuDevice?.some((d) => d.vendorId === 0x10de); // NVIDIA
   } catch { /* 取れなければ GPU なしとして Nano を選ぶ */ }
-  env = { platform: process.platform, gpu };
+  // Mac は Apple Silicon なら Metal で Cohere Transcribe 2.0 を動かせる（Intel Mac には Metal 版が無い）
+  const sttGpu = gpu || (process.platform === 'darwin' && process.arch === 'arm64');
+  env = { platform: process.platform, gpu, sttGpu };
   return env;
 }
 

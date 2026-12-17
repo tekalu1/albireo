@@ -1,0 +1,132 @@
+{
+  "cohere-2.0-q4k-gpu": {
+    "type": "speechcpp",
+    "model": "cohere-transcribe-2.0:q4_k",
+    "device": "gpu"
+  },
+  "cohere-2.0-q4k-cpu": {
+    "type": "speechcpp",
+    "model": "cohere-transcribe-2.0:q4_k",
+    "device": "cpu",
+    "threads": 4
+  },
+  "cohere-nano-q8-gpu": {
+    "type": "speechcpp",
+    "model": "cohere-transcribe-2.0-nano:q8_0",
+    "device": "gpu"
+  },
+  "cohere-nano-q8-cpu": {
+    "type": "speechcpp",
+    "model": "cohere-transcribe-2.0-nano:q8_0",
+    "device": "cpu",
+    "threads": 4
+  },
+  "kanaria-gpu": {
+    "type": "speechcpp",
+    "model": "kanaria-v1.0:q8_0",
+    "device": "gpu",
+    "languages": [
+      "ja"
+    ]
+  },
+  "kanaria-cpu": {
+    "type": "speechcpp",
+    "model": "kanaria-v1.0:q8_0",
+    "device": "cpu",
+    "threads": 4,
+    "languages": [
+      "ja"
+    ]
+  },
+  "haas-gpu": {
+    "type": "speechcpp",
+    "model": "haas-ja-v1.0:q8_0",
+    "device": "gpu",
+    "languages": [
+      "ja"
+    ]
+  },
+  "haas-cpu": {
+    "type": "speechcpp",
+    "model": "haas-ja-v1.0:q8_0",
+    "device": "cpu",
+    "threads": 4,
+    "languages": [
+      "ja"
+    ]
+  },
+  "nano-int4-onnx": {
+    "type": "sherpa",
+    "kind": "cohere-transcribe",
+    "dir": "${ALBIREO_BENCH_MODELS}/nano-int4",
+    "numThreads": 4
+  },
+  "kanaria-onnx": {
+    "type": "sherpa",
+    "kind": "transducer",
+    "dir": "${ALBIREO_BENCH_MODELS}/kanaria-onnx",
+    "numThreads": 4,
+    "padMs": 320,
+    "languages": [
+      "ja"
+    ]
+  },
+  "correct-cohere-2.0-q4k-gpu": {
+    "type": "corrected",
+    "stt": "cohere-2.0-q4k-gpu",
+    "llm": {
+      "provider": "openai",
+      "baseUrl": "${ALBIREO_BENCH_LLM_URL:-https://api.fireworks.ai/inference/v1}",
+      "model": "${ALBIREO_BENCH_LLM_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast}",
+      "apiKeyEnv": "FIREWORKS_API_KEY",
+      "maxTokens": 128,
+      "timeoutMs": 800
+    },
+    "context": {
+      "workspace": "albireo（GitHub リポジトリ）",
+      "screen": "issue #13「音声認識の精度を上げる一案」"
+    },
+    "hints": [
+      "Albireo",
+      "Pleiad",
+      "イシュー",
+      "アルビレオ",
+      "GitHub",
+      "議事録",
+      "ワークツリー",
+      "mainブランチ"
+    ],
+    "speculate": {
+      "afterMs": 350
+    }
+  },
+  "correct-cohere-nano-q8-gpu": {
+    "type": "corrected",
+    "stt": "cohere-nano-q8-gpu",
+    "llm": {
+      "provider": "openai",
+      "baseUrl": "${ALBIREO_BENCH_LLM_URL:-https://api.fireworks.ai/inference/v1}",
+      "model": "${ALBIREO_BENCH_LLM_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast}",
+      "apiKeyEnv": "FIREWORKS_API_KEY",
+      "maxTokens": 128,
+      "timeoutMs": 800
+    },
+    "context": {
+      "workspace": "albireo（GitHub リポジトリ）",
+      "screen": "issue #13「音声認識の精度を上げる一案」"
+    },
+    "hints": [
+      "Albireo",
+      "Pleiad",
+      "イシュー",
+      "アルビレオ",
+      "GitHub",
+      "議事録",
+      "ワークツリー",
+      "mainブランチ"
+    ],
+    "speculate": {
+      "afterMs": 350
+    }
+  }
+}

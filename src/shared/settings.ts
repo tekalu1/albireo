@@ -129,8 +129,10 @@ export interface KeyTestResult {
 export interface EnvInfo {
   /** process.platform（win32・darwin・linux） */
   platform: string;
-  /** NVIDIA の GPU があるか（文字起こしの既定を決める） */
+  /** NVIDIA の GPU があるか（Windows の文字起こしの既定を決める） */
   gpu: boolean;
+  /** Cohere Transcribe 2.0 を GPU で動かせるか（Windows は NVIDIA、Mac は Apple Silicon の Metal） */
+  sttGpu: boolean;
 }
 
 export type MacPerm = 'acc' | 'scr' | 'mic';
