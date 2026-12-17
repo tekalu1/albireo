@@ -857,14 +857,15 @@ it('道具の上限に達したら、できたことと残ったことを一言�
   const mock = vi.fn(async (_url: string, opts?: RequestInit) => {
     calls++;
     const body = JSON.parse(String(opts?.body));
-    if (calls <= 60) return callTool('computer_wait_until', { window: 1 });
+    if (calls <= 80) return callTool('computer_wait_until', { window: 1 });
     expect(body.tools).toBeUndefined();
+    expect(body.messages.at(-1).content).toContain('computer_wait_until');
     return stream({ content: '線を1本描き、残りは途中です。' });
   });
   vi.stubGlobal('fetch', mock);
   sendTurn({ text: 'ペイントで絵を描いて', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '線を1本描き、残りは途中です。' }));
-  expect(calls).toBe(61);
+  expect(calls).toBe(81);
 });
 
 it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {

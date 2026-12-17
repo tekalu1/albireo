@@ -112,9 +112,10 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
       return { role, content: index === turn.history.length - 1 ? userContent(content, turn.images) : content };
     }),
   ];
-  const MAX_ROUNDS = 60;
+  const MAX_ROUNDS = 80;
   let anyTool = false;
   let retried = false;
+  const toolLog: string[] = [];
   for (let round = 0; round < MAX_ROUNDS; round++) {
     turn.signal.throwIfAborted();
     // 道具をまだ一度も呼んでいない間だけ、未実行の成功報告を外に出さないよう本文を溜める。
@@ -163,24 +164,31 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
       }).join('\n');
       const result = computerResult?.(call.function.name, content);
       if (result !== undefined) return result;
+      if (toolLog.length < 200) {
+        toolLog.push(`${call.function.name}(${JSON.stringify(input).slice(0, 140)}) -> ${content.replace(/\s+/g, ' ').slice(0, 180)}`);
+      }
       messages.push({ role: 'tool', tool_call_id: call.id, content });
     }
     // Chat Completions は tool の画像を受け取らない。全呼び出しに応答してから画像を渡す。
     if (images.length) messages.push({ role: 'user', content: userContent('道具から返った画像です。', images) });
   }
   // 上限に達したら、何ができて何が残ったかを一言だけ言って終える。
+  // 画像や長い履歴を送り直すと遅くなるので、道具の記録だけを短くまとめた依頼で要約する。
   turn.signal.throwIfAborted();
-  messages.push({ role: 'user', content: 'Tool-call limit reached. In one short line in the user\'s language, say what was done and what remains.' });
+  const latest = turn.history.at(-1)?.text ?? '';
+  const summaryMessages = [
+    { role: 'system', content: 'You summarize a PC-operation turn in one short line. Reply in the language of the user request. No tools.' },
+    { role: 'user', content: `User request:\n${latest}\n\nTool calls so far:\n${toolLog.join('\n')}\n\nTool-call limit reached. In one short line, say what was done and what remains.` },
+  ];
   let summary = '';
   try {
     const result = await complete({ ...turn, tools: [], firstTool: undefined, delta(text) { summary += text; } },
-      messages, AbortSignal.any([turn.signal, AbortSignal.timeout(20_000)]), true);
+      summaryMessages, AbortSignal.any([turn.signal, AbortSignal.timeout(20_000)]), true);
     summary = result.text || summary;
   } catch {
     turn.signal.throwIfAborted();
   }
   turn.signal.throwIfAborted();
-  const latest = turn.history.at(-1)?.text ?? '';
   turn.delta(summary.trim() || (/[ぁ-んァ-ヶ一-龠]/.test(latest)
     ? '途中で止めました。続きはもう一度頼んでください。' : 'I stopped partway. Ask me again to continue.'));
 }
