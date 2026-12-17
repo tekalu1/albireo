@@ -11,6 +11,7 @@ import { setAppState } from './app-ipc';
 import { loadSettings } from './store/settings';
 import { setMainMode } from './windows/main-window';
 import { buildMenu, trayIconLoaded, trayPreview } from './windows/tray';
+import { ensurePageWindow } from './settings/windows';
 
 /**
  * トレイのアイコンの見本：本物のタスクバーは人の画面なので撮らず、Windows 11 のタスクバーの色（ライト・ダーク）の
@@ -36,8 +37,7 @@ async function trayShot(to: string, name: string): Promise<string> {
   const w = new BrowserWindow({ width: 900, height: 280, frame: false, resizable: false, focusable: false, skipTaskbar: true, show: false, backgroundColor: '#ffffff' });
   try {
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-    w.showInactive();
-    await sleep(500);
+    await sleep(500); // 画面には出さず、隠したまま撮る
     writeFileSync(join(to, `${name}.png`), (await w.webContents.capturePage()).toPNG());
     return 'ok';
   } finally {
@@ -46,6 +46,32 @@ async function trayShot(to: string, name: string): Promise<string> {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** 隠した窓は撮るときにだけ描き直すので、最初の 1 枚は前の絵のことがある。1 枚捨ててから撮る */
+async function capture(w: BrowserWindow): Promise<Electron.NativeImage> {
+  await w.webContents.capturePage();
+  await sleep(150);
+  return w.webContents.capturePage();
+}
+
+/**
+ * 透明な窓の外周（いちばん外の 1 画素の輪）で、アルファが 0 でない画素の数。0 なら影は窓の中で消えきっていて、
+ * 窓の端で四角く切れていない。画面には出さず、隠した窓の capturePage で数える。
+ */
+async function edgeCount(w: BrowserWindow, save?: string): Promise<string> {
+  const img = await capture(w);
+  if (save) writeFileSync(save, img.toPNG());
+  const { width, height } = img.getSize();
+  if (!width || !height) return 'empty';
+  const bmp = img.toBitmap(); // BGRA
+  let n = 0;
+  const side = { t: 0, b: 0, l: 0, r: 0 };
+  const at = (x: number, y: number, s: keyof typeof side) => { if (bmp[(y * width + x) * 4 + 3] > 0) { n++; side[s]++; } };
+  for (let x = 0; x < width; x++) { at(x, 0, 't'); at(x, height - 1, 'b'); }
+  for (let y = 1; y < height - 1; y++) { at(0, y, 'l'); at(width - 1, y, 'r'); }
+  const where = n ? `(${Object.entries(side).filter(([, v]) => v).map(([k, v]) => k + v).join(',')})` : '';
+  return `${n}/${2 * (width + height) - 4}${where}`;
+}
 
 /**
  * トレイ・星のメニュー（OS のメニュー）を撮る。capturePage では写らないので、自前の不透明な下地の窓の上に
@@ -98,7 +124,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
   mkdirSync(shotsA, { recursive: true });
   const js = <T = unknown>(code: string) => win.webContents.executeJavaScript(code) as Promise<T>;
   const M = 'window.__albireoMain';
-  const shot = async (to: string, name: string) => writeFileSync(join(to, `${name}.png`), (await win.webContents.capturePage()).toPNG());
+  const shot = async (to: string, name: string) => writeFileSync(join(to, `${name}.png`), (await capture(win)).toPNG());
   const log: string[] = [];
   /** 状態を作る前に、待機・星の形に戻す */
   const reset = async () => {
@@ -284,6 +310,34 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await shot(shotsA, 'reply-orb-bubble');
     await reset();
 
+    // --- 影が窓の端で切れていない：机を敷かない透明のまま、窓の外周の画素がすべてアルファ 0 か ---
+    await js(`document.body.style.background = ''`);
+    const edges: string[] = [];
+    for (const theme of ['dark', 'light'] as const) {
+      await js(`${M}.theme('${theme}')`);
+      setMainMode('orb'); await reset();
+      edges.push(`${theme}-orb:${await edgeCount(win, join(shotsA, `edge-${theme}-orb.png`))}`);
+      await turn(LINES.req, LINES.done, `edge-${theme}`);
+      await sleep(1200);
+      edges.push(`${theme}-bubble:${await edgeCount(win, join(shotsA, `edge-${theme}-bubble.png`))}`);
+      await reset();
+      setMainMode('panel'); await sleep(1400);
+      edges.push(`${theme}-panel:${await edgeCount(win, join(shotsA, `edge-${theme}-panel.png`))}`);
+      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      setAppState({ state: 'operating', where: 'mouse' });
+      await sleep(1200);
+      edges.push(`${theme}-panel-borrow:${await edgeCount(win, join(shotsA, `edge-${theme}-panel-borrow.png`))}`);
+      broadcast('computer:borrow', { phase: 'returned' });
+      setMainMode('orb'); await reset();
+    }
+    // 設定の板（F の窓。煙試験では画面に出さない）
+    const sheet = ensurePageWindow('settings');
+    await sleep(2500);
+    edges.push(`settings:${await edgeCount(sheet, join(shotsA, `edge-settings.png`))}`);
+    sheet.destroy();
+    log.push(`edge=${edges.join(' ')}`);
+    log.push(`edge-ok=${edges.every((e) => e.split(':')[1].startsWith('0/'))}`);
+
     // --- 文字を送って、スタブの返事が字幕に出る ---
     await js(`${M}.theme('dark'); document.body.style.background = ''`);
     setMainMode('panel');
@@ -306,12 +360,14 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     const hasCanvas = await js<boolean>(`!!document.querySelector('.panel canvas')?.getContext`);
     log.push(`canvas=${hasCanvas}`);
     // トレイ・星の右クリックのメニュー（日本語・マイクが入っている／英語・マイクを切った後）
+    // OS のメニューは画面に出さないと撮れない。人の画面に窓を出してよいとき（ALBIREO_SMOKE_SCREEN=1）だけ撮る
     await js(`${M}.setPanel(false)`);
     await sleep(600);
-    log.push(`menu-ja=${await menuShot(shotsA, 'tray-menu', 'ja')}`);
+    const onScreen = process.env.ALBIREO_SMOKE_SCREEN === '1';
+    log.push(`menu-ja=${onScreen ? await menuShot(shotsA, 'tray-menu', 'ja') : 'skip'}`);
     await js(`${M}.setMuted(true, { silent: true })`);
     await sleep(200);
-    log.push(`menu-en=${await menuShot(shotsA, 'tray-menu-en-muted', 'en')}`);
+    log.push(`menu-en=${onScreen ? await menuShot(shotsA, 'tray-menu-en-muted', 'en') : 'skip'}`);
     log.push(`tray-icon=${trayIconLoaded()}`);
     log.push(`tray-taskbar=${await trayShot(shotsA, 'tray-icon-taskbar')}`);
     log.push('quit=menu');

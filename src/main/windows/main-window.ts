@@ -13,6 +13,8 @@ const RES_BOTTOM = 24;
 const ORB_SIZE = 64;
 const PANEL = { w: 380, h: 520 }; // tokens.css の --sz-panel-w・--sz-panel-h
 
+/** 煙試験（tests/smoke）：人の画面に見える形で出さない・焦点もクリックも取らない */
+const SMOKE = !!process.env.ALBIREO_SMOKE_DIR;
 let win: BrowserWindow | null = null;
 let mode: MainWindowMode = 'orb';
 let hit = false;
@@ -48,6 +50,9 @@ export function createMainWindow(): BrowserWindow {
   }
   // 最初は全部を下へ通す。画面がポインターの下に部品を見つけたら win:hit で受ける
   win.setIgnoreMouseEvents(true, { forward: true });
+  // 煙試験は画面に出さない：不透明度 0・入力は全部下へ通す・焦点を取らない形で出し、capturePage で撮る。
+  // （隠した窓は撮るときにしか描き直さず、動きの途中の古い絵が写るため、F の画面写しと同じ「見えない形で出す」にする）
+  if (SMOKE) win.setOpacity(0);
   win.once('ready-to-show', () => win?.showInactive());
   void loadPage(win, 'main');
   win.on('closed', () => { win = null; });
@@ -64,7 +69,7 @@ export function setMainMode(m: MainWindowMode): void {
   mode = m;
   if (!win || win.isDestroyed()) return;
   // 開いたら入力欄にすぐ打てるように窓へ焦点を移す。閉じたら焦点を手放す（人の作業へ戻す）
-  if (m === 'panel') {
+  if (m === 'panel' && !SMOKE) {
     // Dock を隠している Mac では、隠れているアプリを前面へ戻さないと窓に焦点が入らない
     if (process.platform === 'darwin') app.focus({ steal: true });
     win.focus();
@@ -75,7 +80,7 @@ export function setMainMode(m: MainWindowMode): void {
 
 /** 画面が「ポインターの下に部品がある」と言ったときだけクリックを受ける */
 export function setMainHit(on: boolean): void {
-  if (on === hit || !win || win.isDestroyed()) return;
+  if (on === hit || !win || win.isDestroyed() || SMOKE) return;
   hit = on;
   win.setIgnoreMouseEvents(!on, { forward: true });
 }

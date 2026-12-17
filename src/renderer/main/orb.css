@@ -8,6 +8,11 @@ html, body { background: transparent; overflow: hidden; }
 /* ---------- 星と吹き出し ---------- */
 .res-a { position: absolute; z-index: 60; right: var(--sp-6); bottom: var(--sp-5); }
 .res-a .b-orb { display: block; }
+/* 星のまわりの粒（キャラの絵は星の 2 倍の大きさ）が窓の下端（星から --sp-5）で切れないよう、外側をぼかして消す */
+.res-a .b-orb canvas {
+  -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 星の粒を窓の余白の中で消す */
+  mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 同上 */
+}
 .res-a .bubble {
   position: absolute; right: calc(var(--sz-orb) + var(--sp-3)); bottom: 0; width: max-content; max-width: var(--sz-rail-w);
   display: grid; gap: var(--sp-2); justify-items: start; padding: var(--sp-3) var(--sp-4);

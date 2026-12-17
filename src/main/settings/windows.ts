@@ -57,7 +57,9 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
   });
   if (page === 'settings') win.setAlwaysOnTop(true, 'floating');
   // 煙試験・画面写しのときは人の前面を奪わない
-  win.once('ready-to-show', () => (process.env.ALBIREO_SHOT_DIR ? win.showInactive() : win.show()));
+  // 煙試験（ALBIREO_SMOKE_DIR）は画面に出さない（A の smoke が隠したまま撮って窓の外周の画素を数える）
+  if (process.env.ALBIREO_SMOKE_DIR) win.webContents.setBackgroundThrottling(false);
+  else win.once('ready-to-show', () => (process.env.ALBIREO_SHOT_DIR ? win.showInactive() : win.show()));
   void loadPage(win, page, query);
   win.on('closed', () => open.delete(page));
   open.set(page, win);
