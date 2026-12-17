@@ -1,22 +1,28 @@
 import { probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
-import { connect, noteFailure, readUsage, retry } from './connections';
+import { connect, loginKind, noteFailure, readUsage, retry } from './connections';
 import { AgentError, checkProviderError, checkResponseError } from './turn';
-import { findClaude, usesClaude } from './claude-path';
+import { findCli, findClaude, usesClaude } from './claude-path';
 
 type TestResult = AgentInvoke['agent:test']['res'];
 
 // 試す候補だけを呼ぶ。履歴や道具を送らず、別の候補への切り替えもしない。
-export async function testConnection(agent: AgentProfile | undefined, saveModel: (model: string, key: string) => void): Promise<TestResult> {
+// value は保存前の鍵（カスタムの接続先・キーの入れ替えを保存前に確かめるとき）。
+export async function testConnection(agent: AgentProfile | undefined, saveModel: (model: string, key: string) => void, value?: string): Promise<TestResult> {
   if (!agent) return { ok: false, error: 'model', message: 'agent.error.model' };
   if (usesClaude(agent) && !findClaude()) {
-    return { ok: false, error: 'net', message: 'agent.error.notInstalled' };
+    return { ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' };
+  }
+  if (!usesClaude(agent) && agent.kind !== 'openai-compatible' && !findCli(agent.kind)) {
+    return { ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' };
   }
   const signal = AbortSignal.timeout(20_000);
   try {
-    const { profile, key } = await connect(agent, signal);
+    const { profile, key } = await connect(agent, signal, value);
     let ms: number;
-    if (!profile.baseUrl || profile.kind === 'codex' || profile.kind === 'opencode') {
-      const run = profile.kind === 'claude-code' ? (await import('./claude')).runClaude : (await import('./cli')).runCli;
+    const cliKind = profile.kind === 'codex' || profile.kind === 'opencode' ||
+      profile.kind === 'antigravity' || profile.kind === 'devin' || profile.kind === 'grok';
+    if (!profile.baseUrl || cliKind) {
+      const run = profile.kind === 'claude-code' || profile.kind === 'fireworks' ? (await import('./claude')).runClaude : (await import('./cli')).runCli;
       const start = performance.now();
       await run({
         profile, key, signal, images: [], tools: [], system: 'Reply with OK.',
@@ -70,7 +76,8 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
     const issue = error instanceof AgentError ? error : new AgentError('net');
     noteFailure(agent, issue);
     if (issue.reason === 'billing' || issue.reason === 'limit') return { ok: false, error: issue.reason, message: issue.message };
-    const reason = issue.reason === 'key' || issue.reason === 'noKey' ? 'key' :
+    if (issue.reason === 'notInstalled') return { ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' };
+    const reason = issue.reason === 'key' || issue.reason === 'noKey' ? (loginKind(agent.kind) ? 'login' : 'key') :
       issue.reason === 'model' ? 'model' : 'net';
     return { ok: false, error: reason, message: 'agent.error.' + reason };
   }

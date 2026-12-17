@@ -2,7 +2,29 @@
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
 /** fireworks は Claude Code ＋ Fireworks の組。直結は openai-compatible を選ぶ。 */
-export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible' | 'codex' | 'opencode';
+export type AgentKind = 'fireworks' | 'claude-code' | 'openai-compatible' | 'codex' | 'opencode' | 'antigravity' | 'devin' | 'grok';
+
+/** CLI を使うエージェントの種類（入っているか・ログインの有無を画面に出す） */
+export const CLI_KINDS = ['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok'] as const;
+
+export interface AgentLoginStatus {
+  loggedIn: boolean;
+  /** 確かめられなかった（CLI が答えない・時間切れ）。ログインしていないとは断定しない */
+  unconfirmed?: boolean;
+  account?: string | null;
+}
+
+/** エージェントごとの CLI の状態。実行ファイルの場所は画面に返さない */
+export interface AgentCliInfo {
+  installed: boolean;
+  /** 公式の 1 行の入れ方（OS で違う。無ければ省く） */
+  installCommand?: string;
+  installUrl?: string;
+  /** ログインで使う CLI（claude-code・antigravity・devin・grok）だけ */
+  login?: AgentLoginStatus;
+  /** ログインのコマンド（人が端末で打つもの） */
+  loginCommand?: string;
+}
 
 /** エージェント＝エージェント・モデル・接続先の組（Pleiad の委譲の段と同じ考え） */
 export interface AgentProfile {
@@ -14,6 +36,8 @@ export interface AgentProfile {
   baseUrl?: string;
   /** 秘密情報の名前（src/shared/settings.ts の SecretName）。値はここに持たない */
   secretRef?: string;
+  /** カスタムの接続先の名前（画面に出す。無ければ label から作る） */
+  name?: string;
   /** 振り分けの段。小さいほど速く軽い（Pleiad の RoutingLevels に倣う） */
   level: 1 | 2 | 3;
   enabled: boolean;
@@ -41,6 +65,14 @@ export function fireworksIssue(ref: string | undefined, status: number) {
   if (status === 403) return 'plan';
 }
 export type FireworksIssue = NonNullable<ReturnType<typeof fireworksIssue>>;
+
+/** 接続先のアカウントの停止（402・403・412）。接続先によらない同じ判定。文面は {接続先} を差し込む */
+export function connectionIssue(ref: string | undefined, status: number): FireworksIssue | undefined {
+  if (!ref) return;
+  if (status === 412) return 'billing';
+  if (status === 402) return 'payment';
+  if (status === 403) return 'plan';
+}
 
 export function defaultFireworks(agents: AgentProfile[]) {
   return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
@@ -106,8 +138,16 @@ export type AgentInvoke = {
   /** API キーの名前 → 週の使用率（0〜100）。週の上限または使用量が不明なら null */
   'agent:usage': { req: void; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
-  /** 接続を試す（オンボーディングと設定の「試す」） */
-  'agent:test': { req: { id: string }; res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' } };
+  /**
+   * 接続を試す（オンボーディングと設定の「試す」）。id は保存済みの候補。
+   * agent を渡すと保存前の候補を試す（カスタムの接続先・ログインの接続先）。value は保存前の鍵
+   */
+  'agent:test': {
+    req: { id?: string; agent?: AgentProfile; value?: string };
+    res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' | 'notInstalled' | 'login' };
+  };
+  /** CLI が入っているか・ログインしているか（エージェントの選択肢と接続先の画面） */
+  'agent:cli': { req: { refresh?: boolean } | void; res: Partial<Record<AgentKind, AgentCliInfo>> };
 };
 
 export type AgentEvents = {

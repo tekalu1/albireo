@@ -22,9 +22,11 @@ export interface OnboardingProgress {
   step: OnboardingStep;
   /** 開いたことのあるページ */
   seen: OnboardingStep[];
-  /** つながった組（fw・an・or・oa・oc） */
+  /** つながった組（"エージェント:接続先"。例 cc:an・cx:CUSTOM_API_KEY_AB12） */
   agents: string[];
-  /** Fireworks の組の状態（done = つながった、stopped = アカウント停止中） */
+  /** アカウントが止まっている組（キー → 理由） */
+  stopped?: Record<string, 'billing' | 'payment' | 'plan'>;
+  /** 旧い形の Fireworks の組の状態（done = つながった、stopped = アカウント停止中） */
   first?: 'done' | 'stopped';
   issue?: 'billing' | 'payment' | 'plan';
   name?: string;
@@ -64,8 +66,10 @@ export interface Settings {
   /** 振り分け：使った量（%）がこれを超えた候補は飛ばして次へ */
   routing: {
     skipAt: number;
-    /** 段ごとの候補の順（AgentProfile の id。左から試す）。無ければ B が agents の順と level から決める。PC 操作の段は固定なので持たない */
+    /** 段ごとの候補の順（AgentProfile の id。左から試す）。無ければ B が agents の順と level から決める */
     tiers?: Record<Tier, string[]>;
+    /** PC 操作の段の候補の順（AgentProfile の id。画像を読めるものだけ）。無ければ agents の順 */
+    pc?: string[];
   };
   permissions: {
     /** 操作は常に全許可。人が選べるのは「本物のマウスを借りてよいか」だけ（設定のモック） */

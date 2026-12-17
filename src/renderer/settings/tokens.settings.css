@@ -13,3 +13,4 @@
 }
 :root, [data-theme="dark"] { --c-set-group: var(--c-raised); }
 [data-theme="light"] { --c-set-group: var(--c-raised-2); }
+:root { --sz-mk-k: 56px; }   /* 足すフォームの広い欄（名前・URL・キー・モデル）の左のラベルの幅 */

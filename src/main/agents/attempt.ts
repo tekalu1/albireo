@@ -29,9 +29,11 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
     const append = turn.firstTool === 'required' && turn.tools.some(t => t.name === 'computer_type') &&
       turn.tools.every(t => ['computer_windows','computer_elements','computer_type'].includes(t.name));
     const direct = directDesktop(connection.profile,turn.tools);
-    if (direct) watch(12_000);
+    // CLI のエージェントは起動と握手に時間がかかるので、最初の応答を長めに待つ。
+    if (direct || kind === 'antigravity' || kind === 'devin' || kind === 'grok' || kind === 'claude-code') watch(12_000);
     const run = kind === 'openai-compatible' || direct ? runOpenAI :
-      kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
+      kind === 'codex' || kind === 'opencode' || kind === 'antigravity' || kind === 'devin' || kind === 'grok'
+        ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
     // SDK や tool_choice を無視する接続先でも、実行前の「出しました」を字幕や音声に流さない。
     let pending = turn.firstTool;

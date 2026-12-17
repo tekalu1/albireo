@@ -1,11 +1,17 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { delimiter, isAbsolute, join } from 'node:path';
-import type { AgentProfile } from '@shared/agent';
+import type { AgentKind } from '@shared/agent';
 
-export function usesClaude(agent: AgentProfile): boolean {
+export function usesClaude(agent: { kind: AgentKind }): boolean {
   return agent.kind === 'fireworks' || agent.kind === 'claude-code';
 }
+
+/** CLI を使うエージェントの実行ファイル名（Pleiad の core/backends/agents.mjs の cli.exe と同じ） */
+export const CLI_EXE: Partial<Record<AgentKind, string>> = {
+  'claude-code': 'claude', codex: 'codex', opencode: 'opencode',
+  antigravity: 'agy', devin: 'devin', grok: 'grok',
+};
 
 // GUI から起動した Mac のアプリは PATH が /usr/bin:/bin:/usr/sbin:/sbin 程度しか無い。
 // ログインシェルの PATH（nvm などもここで入る）を 1 度だけ読む。
@@ -30,7 +36,11 @@ export function searchDirs(env: NodeJS.ProcessEnv = process.env, platform = proc
   const windows = platform === 'win32';
   const dirs = new Set((env.PATH ?? '').split(delimiter).map(p => p.trim().replace(/^"|"$/g, '')).filter(isAbsolute));
   const home = windows ? env.USERPROFILE : env.HOME;
-  if (home && isAbsolute(home)) dirs.add(join(home, '.local', 'bin'));
+  if (home && isAbsolute(home)) {
+    dirs.add(join(home, '.local', 'bin'));
+    // 公式のインストーラーが置く場所（Pleiad の core/backends/agents.mjs の searchDirs と同じ）
+    for (const rel of ['.opencode/bin', '.grok/bin']) dirs.add(join(home, rel));
+  }
   if (platform === 'darwin') {
     for (const dir of ['/opt/homebrew/bin', '/usr/local/bin']) dirs.add(dir);
     if (home && isAbsolute(home)) {
@@ -38,7 +48,12 @@ export function searchDirs(env: NodeJS.ProcessEnv = process.env, platform = proc
     }
     for (const dir of (loginShellPath(env) ?? '').split(':').map(p => p.trim()).filter(isAbsolute)) dirs.add(dir);
   }
-  if (windows && env.APPDATA && isAbsolute(env.APPDATA)) dirs.add(join(env.APPDATA, 'npm'));
+  if (windows) {
+    if (env.APPDATA && isAbsolute(env.APPDATA)) dirs.add(join(env.APPDATA, 'npm'));
+    if (env.LOCALAPPDATA && isAbsolute(env.LOCALAPPDATA)) {
+      for (const rel of ['agy/bin', 'devin/cli/bin']) dirs.add(join(env.LOCALAPPDATA, rel));
+    }
+  }
   if (env.npm_config_prefix && isAbsolute(env.npm_config_prefix)) dirs.add(env.npm_config_prefix);
   return [...dirs];
 }
@@ -72,4 +87,10 @@ export function findExecutable(name: string, env = process.env, platform = proce
 
 export function findClaude(env = process.env, platform = process.platform): string | undefined {
   return findExecutable('claude', env, platform);
+}
+
+/** エージェントの CLI を探す（claude-code・codex・opencode・antigravity・devin・grok） */
+export function findCli(kind: AgentKind, env = process.env, platform = process.platform): string | undefined {
+  const exe = CLI_EXE[kind];
+  return exe ? findExecutable(exe, env, platform) : undefined;
 }

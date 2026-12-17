@@ -16,11 +16,12 @@ import { selectTools } from './tool-selection';
 import { withPageText } from './browser-read';
 import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, weeklyUsage } from './connections';
-import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
+import { candidates, judgeLevel, pcCandidates, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
 import { attempt } from './attempt';
 import { QUIET_EN } from './speech';
 import { testConnection } from './test-connection';
+import { cliInfos } from './cli-status';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
 export { askComputer } from './pc-model';
@@ -52,7 +53,7 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   return { turnId };
 }
 
-async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
+async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal, pc = false) {
   if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
     // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
     const routed = routing.tiers && new Set(Object.values(routing.tiers).flat());
@@ -68,6 +69,11 @@ async function select({ agents, routing, lang }: Settings, text: string, signal:
   await refreshRouterUsage(agents.filter(a => a.enabled));
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
+  // PC 操作の依頼は、PC 操作の段（routing.pc）の並びで試す。
+  if (pc && routing.pc) {
+    const list = pcCandidates(agents, status, routing);
+    if (list.length) return list;
+  }
   const light = candidates(agents, 1, status, routing);
   if (!light.length) {
     const enabled = agents.filter(a => a.enabled);
@@ -206,7 +212,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const context = firstTool ? history.map(m => m.role === 'assistant'
       ? { ...m, text: '[Past turn only. Window IDs and results are stale.] ' + m.text } : m) : history;
     const { character, routing } = settings;
-    const order = await select(settings, req.text, working);
+    const pcRequest = tools.some(t => t.name.startsWith('computer_'));
+    const order = await select(settings, req.text, working, pcRequest);
     signal.throwIfAborted();
     agentId = order[0].id;
     if (order.length === 1) start();
@@ -223,7 +230,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       try {
         await attempt(agent, working, (profile, current) => {
           const direct = directDesktop(profile, tools);
-          const offered = direct ? tools : toolsFor(profile, tools, toolRunner(desktop, current));
+          const pcDirect = pcRequest && !!routing.pc?.includes(profile.id);
+          const offered = direct ? tools : toolsFor(profile, tools, toolRunner(desktop, current), pcDirect);
           return {
             system: [instructions(character, profile.kind === 'fireworks' && !direct ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
             images, history: context, firstTool,
@@ -253,7 +261,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         }
         if (issue.accountIssue) {
           accountFailure = issue;
-          broadcast('agent:fireworksIssue', issue.accountIssue);
+          if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', issue.accountIssue);
         }
         if (!committed || issue.reason === 'limit' || issue.accountIssue) noteFailure(agent, issue);
         // 操作の二重実行や、別の返事を途中から継ぎ足すことを防ぐ。
@@ -314,7 +322,10 @@ export function registerAgent(): void {
     agents.forEach(retry);
     broadcast('settings:changed', settings);
   });
-  handle('agent:test', ({ id }) => {
+  handle('agent:cli', async req => cliInfos(req ?? {}));
+  handle('agent:test', ({ id, agent: transient, value }) => {
+    // 保存前の候補（カスタムの接続先・ログインの接続先）は、保存も切り替えもしないで確かめる。
+    if (transient) return testConnection(transient, () => {}, value);
     const agent = loadSettings().agents.find(a => a.id === id);
     return testConnection(agent, (model, key) => {
       // 試験中に削除・変更された候補や交換された鍵には結果を適用しない。

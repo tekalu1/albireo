@@ -1,14 +1,16 @@
-// 設定の画面（S-05）。持ち主：単位 F。モックの最終版（mockups/settings/ 12/17 3:39）の動きを写し、中身を本物の IPC に替えた。
+// 設定の画面（S-05）。持ち主：単位 F。モックの最終版（mockups/agents-v2/ 12/17 11:47 承認）の動きを写し、中身を本物の IPC に替えた。
 // 開き方は案 A：角の星 → パネル → 設定のボタン（A が win:open('settings') を呼ぶ）。この窓はパネルの左に置く（src/main/settings/windows.ts）。
 // 最初の画面は 5 つの節：通話・接続先・操作の権限・秘密情報・キャラ（名前。既定 Albireo）。
-// - 接続先は API キーだけ。キーは secrets:test で確かめ、通ったら secrets:set で保存（safeStorage）。値は画面・ログに残さない。
-// - 振り分けは 4 つのタブ（軽い仕事・ふつうの仕事・重い仕事・PC 操作）。PC 操作は固定。候補はドラッグか ↑↓ で並べ替える。
-// - 2 文字の印・状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通（foundation/setup/parts.js）。
+// - 接続先は、登録したエージェントが使っているものだけを並べる（Fireworks を特別扱いしない。PC 操作の節は持たない）。
+//   接続先は API キー（Anthropic・OpenRouter・Fireworks・OpenAI）・CLI のログイン（Claude・Antigravity・Devin・Grok）・カスタム（独自の URL）。
+// - 振り分けは 4 つのタブ（軽い仕事・ふつうの仕事・重い仕事・PC 操作）。どれも同じ候補の一覧（並べ替え・足す・外す）。PC 操作に足せるのは画像を読めるものだけ。
+// - エージェントは Claude Code・Codex・OpenCode・Antigravity・Devin・Grok。CLI が入っていない PC では選択肢に「入っていない」と出し、入れ方を案内する。
+// - 各社のアイコンは foundation/setup/brand.js。状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通。
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, modelOf as connModel, AGENT_NAME, AGENT_CONNS, profileOf, pairOf, mark, stat, mask, stl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, savedKey, prefs, wirePrefs, applyTheme, fmt as f, esc } from "../foundation/setup/parts.js";
-import { defaultFireworks, fireworksDisplay, fireworksIssue } from "@shared/agent";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, AGENT_CONNS, CUSTOM, profileOf, pairOf, isLoginConn, isCustomConn, connOf, connName as connNameOf, connModel, hostOf, mark, stat, mask, stl, loginStl, useBar, looks, wireLooks, spin, verifyKey, verifySaved, testAgent, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
+import { defaultFireworks, fireworksDisplay, connectionIssue } from "@shared/agent";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -25,43 +27,64 @@ addIcons();
 // ---------- 決まった値 ----------
 const FITS = { light: ["reply", "cal"], normal: ["browser", "search"], heavy: ["long", "code", "doc"] };
 const TIERS = ["light", "normal", "heavy"];   // 並べ替えられる段
-const TABS = [...TIERS, "pc"];                // PC 操作は固定
+const TABS = [...TIERS, "pc"];                // PC 操作も同じ一覧（画像を読めるものだけ）
 const VOICES = ["soft", "calm", "crisp"];
-const CONN_SECRETS = new Set(CONNS.map((c) => PROV[c].secret));
+const KEY_CONNS = CONNS.filter((c) => PROV[c].kind === "key");
+const LOGIN_CONNS = CONNS.filter((c) => PROV[c].kind === "login");
+const CONN_SECRETS = new Set(KEY_CONNS.map((c) => PROV[c].secret));
 const LOGIN = "login:";
+const CUSTOM_SECRET = /^CUSTOM_[A-Z0-9]+_API_KEY$/;
+const rand4 = () => { const b = new Uint8Array(2); crypto.getRandomValues(b); return [...b].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase(); };
+const newCustomRef = () => { let c; do { c = `CUSTOM_${rand4()}_API_KEY`; } while (S.custom[c]); return c; };
 
 let S, base = null;   // base：最後に読んだ・書いた設定（節ごとに重ねて書く）
+const blankConn = () => ({ st: "unset", tail: "", ms: null, accountIssue: null });
 function blank() {
   return {
     view: "root", nav: 0, speech: null,
     os: "win", gpu: true,
     call: { mic: "", spk: "", speed: "mid", barge: true, stt: "cohere" },
     devs: { mic: [], spk: [] },
-    keys: Object.fromEntries(CONNS.map((c) => [c, { st: "unset", tail: "", ms: null }])),
+    conns: {}, custom: {}, cli: {}, agentsPairs: [],
     keyForm: null, keyErr: null, failOn: null,
-    usage: null, skipAt: 85,   // usage：キーごとの週の使用率（%）。B から届くまでは出さない
-    tiers: { light: [{ a: "cc", c: "fw" }], normal: [{ a: "cc", c: "fw" }], heavy: [{ a: "cc", c: "fw" }] },
-    tier: "normal", addOpen: false, add: { a: "cx", c: "oa" },
+    usage: null, skipAt: 85,   // usage：キーの週の使用率（%）。B から届くまでは出さない
+    tiers: { light: [], normal: [], heavy: [], pc: [] },
+    tier: "normal", addOpen: false, add: { a: "cc", c: "an", err: null, busy: false },
     perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null,
     prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold" },
   };
 }
-// 画面写しの見本（オンボーディングの見本と同じ値）
+// 画面写しの見本（モック agents-v2 の ToBe と同じ値）
+const DEMO_CUSTOM = "CUSTOM_AB12_API_KEY";
 function fixture() {
   const s = blank();
-  Object.assign(s.keys.fw, { st: "ok", tail: "Q7k2", ms: 380 });
-  Object.assign(s.keys.an, { st: "ok", tail: "m4Xa", ms: 610 });
-  Object.assign(s.keys.or, { st: "ok", tail: "9dLe", ms: 540 });
+  s.cli = {
+    "claude-code": { installed: true, login: { loggedIn: true, account: null }, loginCommand: "claude", installUrl: "https://code.claude.com/docs/en/setup" },
+    codex: { installed: true, installUrl: "https://developers.openai.com/codex/cli/" },
+    opencode: { installed: true, installUrl: "https://opencode.ai/docs/" },
+    antigravity: { installed: true, login: { loggedIn: true, account: null }, loginCommand: "agy", installUrl: "https://antigravity.google/docs/cli/install/" },
+    devin: { installed: false, login: { loggedIn: false }, loginCommand: "devin auth login", installUrl: "https://docs.devin.ai/cli" },
+    grok: { installed: true, login: { loggedIn: true, account: null }, loginCommand: "grok login", installUrl: "https://x.ai/cli" },
+  };
+  s.custom = { [DEMO_CUSTOM]: { name: "社内の API", url: "https://llm.example.com/v1", model: "qwen3-coder-480b", family: "openai", secretRef: DEMO_CUSTOM, id: "custom-codex-demo" } };
+  Object.assign(s.conns, {
+    fw: { st: "ok", tail: "Q7k2", ms: 380, accountIssue: null },
+    an: { st: "ok", tail: "m4Xa", ms: 610, accountIssue: null },
+    or: { st: "ok", tail: "9dLe", ms: 540, accountIssue: null },
+    [DEMO_CUSTOM]: { st: "ok", tail: "x81P", ms: 720, accountIssue: null },
+  });
   s.call = { mic: "builtin", spk: "builtin", speed: "mid", barge: true, stt: "cohere" };
   s.devs = { mic: ["builtin", "headset", "usb"].map((v) => ({ v, key: "st.mic." + v })), spk: ["builtin", "headset"].map((v) => ({ v, key: "st.spk." + v })) };
-  s.usage = { fw: 18, an: 42, or: 12, oa: 0 };
+  s.usage = { FIREWORKS_API_KEY: 18, ANTHROPIC_API_KEY: 42, OPENROUTER_API_KEY: 12, OPENAI_API_KEY: 0, [DEMO_CUSTOM]: 0 };
   s.tiers = {
-    light: [{ a: "cc", c: "fw" }, { a: "cc", c: "an" }],
-    normal: [{ a: "cc", c: "fw" }, { a: "cc", c: "an" }, { a: "oc", c: "or" }],
-    heavy: [{ a: "cc", c: "an" }, { a: "oc", c: "or" }, { a: "cc", c: "fw" }],
+    light: [{ a: "cc", c: "an" }, { a: "cx", c: DEMO_CUSTOM }],
+    normal: [{ a: "cc", c: "an" }, { a: "cx", c: DEMO_CUSTOM }],
+    heavy: [{ a: "cc", c: "an" }, { a: "cx", c: DEMO_CUSTOM }],
+    pc: [{ a: "cc", c: "an" }, { a: "cc", c: "fw" }],
   };
+  s.agentsPairs = [{ a: "cc", c: "an" }, { a: "cc", c: "or" }, { a: "cc", c: "fw" }, { a: "cx", c: DEMO_CUSTOM }, { a: "cc", c: "login" }];
   s.perm = { ax: true, screen: false, mic: false, mouse: true };
   s.secrets = [{ n: "BOOKING_API_KEY", tail: "7fQa" }, { n: "MAIL_TOKEN", tail: "02Lm" }];
   s.logins = [{ site: "rooms.example.com", user: "user@example.com" }];
@@ -71,27 +94,45 @@ S = blank();
 const nm = () => S.prof.name.trim() || "Albireo";
 let claudeInstalled = true;
 const fw = () => fireworksDisplay(defaultFireworks(base?.agents ?? []), claudeInstalled, A.i18n.lang);
-const connName = (c) => c === "fw" ? fw().provider : PROV[c].prov;
-const modelOf = (c) => c === "fw" ? fw().modelName : connModel(c);
-const agName = (c) => c.c === "fw" ? fw().label : `${AGENT_NAME[c.a]} · ${connName(c.c)}`;
-const allCands = () => TIERS.flatMap((k) => S.tiers[k]);
-const devLabel = (kind, v) => {
-  const d = S.devs[kind].find((x) => x.v === v);
-  return d ? (d.key ? t(d.key) : d.label) : t("st.dev.def");
-};
+
+// ---------- 接続先の見え方 ----------
+const connOfC = (c) => connOf(c, S.custom);
+const connName = (c) => connNameOf(c, S.custom);
+const connModelText = (c) => isLoginConn(c) ? t("pt.model.def") : c === "fw" ? fw().modelName : connModel(c, S.custom);
+const agentKey = (c) => PROV[c]?.agentKey || S.custom[c]?.agent || "cc";
+const cliOf = (a) => S.cli[AGENT_KIND[a]] || null;
+const installed = (a) => { const cli = cliOf(a); return !cli || cli.installed !== false; };
+const connState = (c) => (S.conns[c] ??= blankConn());
+const customFamily = (a) => a === "cc" ? "anthropic" : "openai";
+const connSub = (a, c) => c === CUSTOM ? t(customFamily(a) === "anthropic" ? "pt.cu.anthropic" : "pt.cu.openai")
+  : isLoginConn(c) ? t("pt.conn.login.sub")
+  : connState(c).st === "ok" ? t("pt.conn.ok.sub") : t("pt.conn.unset.sub");
+const usageOf = (c) => S.usage?.[isCustomConn(c) ? c : PROV[c].secret] ?? null;
+const agName = (p) => p.c === "fw" ? fw().label : isLoginConn(p.c) ? AGENT_NAME[p.a] : `${AGENT_NAME[p.a]} · ${connName(p.c)}`;
+const modelOf = (p) => connModelText(p.c);
+const keyOf = (p) => p.a + "·" + p.c;
+const allCands = () => TABS.flatMap((k) => S.tiers[k]);
+const pairsUnique = (xs) => xs.filter((x, i) => xs.findIndex((y) => keyOf(y) === keyOf(x)) === i);
+const usedConns = () => { const out = []; for (const p of [...S.agentsPairs, ...allCands()]) if (!out.includes(p.c)) out.push(p.c); return out; };
 // 候補ごとの札：キーが使えない／未設定／使用率がしきい値以上→飛ばす／残りの一番上→使う
 function tagsOf(list) {
   let used = false;
-  return list.map((c) => {
-    const k = S.keys[c.c];
-    if (k.st === "failed") return "fail";
-    if (k.st === "unset") return "unset";
-    if (S.usage && S.usage[c.c] >= S.skipAt) return "skip";
+  return list.map((p) => {
+    const c = p.c;
+    if (isLoginConn(c)) { const st = connState(c).st; if (st === "failed" || st === "unknown" || st === "unset") return ""; }
+    else {
+      const k = connState(c);
+      if (k.st === "failed") return "fail";
+      if (k.st === "unset") return "unset";
+    }
+    const u = usageOf(c);
+    if (u != null && u >= S.skipAt) return "skip";
     if (!used) { used = true; return "use"; }
     return "";
   });
 }
-const badCount = () => new Set(allCands().filter((c) => S.keys[c.c].st === "failed" || S.keys[c.c].st === "unset").map((c) => c.a + c.c)).size;
+const badPair = (p) => isLoginConn(p.c) ? false : ["failed", "unset"].includes(connState(p.c).st);
+const badCount = () => new Set(allCands().filter(badPair).map(keyOf)).size;
 
 // ---------- 保存（節ごとに重ねる。画面写しでは書かない） ----------
 let saveT = 0, pending = {};
@@ -110,18 +151,29 @@ function callOut() {
   return { speed: c.speed, barge: c.barge, stt: c.stt === "cohere" ? "cohere-gpu" : "cohere-nano", micId: c.mic || undefined, speakerId: c.spk || undefined };
 }
 const saveChar = () => save({ character: { ...base?.character, ...S.prof, name: nm() } });
+// 段の候補から、設定に書く AgentProfile を用意する（無ければ足す）
+function profileFor(p, agents) {
+  if (isCustomConn(p.c)) {
+    const hit = agents.find((x) => pairOf(x)?.c === p.c);
+    if (hit) return hit;
+    const info = S.custom[p.c];
+    return profileOf(p.a, CUSTOM, info);
+  }
+  const want = profileOf(p.a, p.c);
+  return agents.find((x) => x.id === want?.id) || want;
+}
 function saveTiers() {
   if (!base) return;
   const agents = [...(base.agents || [])];
-  const tiers = {};
-  for (const k of TIERS) {
-    tiers[k] = S.tiers[k].map(({ a, c }) => {
-      const p = profileOf(a, c);
-      if (!agents.some((x) => x.id === p.id)) agents.push(p);
-      return p.id;
-    });
+  for (const p of allCands()) {
+    const prof = profileFor(p, agents);
+    if (prof && !agents.some((x) => x.id === prof.id)) agents.push(prof);
   }
-  save({ agents, routing: { ...base.routing, skipAt: S.skipAt, tiers } });
+  const tiers = {};
+  for (const k of TIERS) tiers[k] = S.tiers[k].map((p) => profileFor(p, agents).id);
+  const pc = S.tiers.pc.map((p) => profileFor(p, agents).id);
+  S.agentsPairs = pairsUnique(agents.map(pairOf).filter(Boolean));
+  save({ agents, routing: { ...base.routing, skipAt: S.skipAt, tiers, pc } });
 }
 
 // ---------- 小さな部品の HTML ----------
@@ -138,17 +190,36 @@ const sec = (cap, body, attrs = "") => `<section class="st-sec" ${attrs}>${cap ?
 const group = (body, attrs = "") => `<div class="st-group" ${attrs}>${body}</div>`;
 const sep = '<span class="sep" aria-hidden="true">·</span>';
 const addRow = (label, act) => `<button class="st-add" type="button" data-act="${act}" data-press data-press-scale="--press-row">${ic("plus", "sm")}<span>${esc(label)}</span></button>`;
+/** CLI が入っていないときの案内（入れ方のコマンドとリンク）。cmd は人に見せる固定の文字列 */
+function installBox(a, { compact = false } = {}) {
+  const cli = cliOf(a);
+  if (!cli || cli.installed !== false) return "";
+  const cmd = cli.installCommand || "";
+  return `<div class="st-install" data-install="${esc(AGENT_KIND[a])}">
+    <span>${esc(f("pt.install.title", { agent: AGENT_NAME[a] }))}</span>
+    ${cmd ? `<span class="cmd"><code>${esc(cmd)}</code>${tb(t("pt.install.copy"), `data-act="copy" data-cmd="${esc(cmd)}"`, "", "st-tbtn")}</span>` : ""}
+    ${cli.installUrl ? `<span class="acts"><a class="st-link" href="${esc(cli.installUrl)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.install.how"))}${ic("external", "sm")}</a></span>` : ""}
+  </div>`;
+}
+/** ログインの接続先の案内（ログインのしかた）。ログインしていなければコマンドを出す */
+function loginHint(a, c) {
+  const cli = cliOf(a), login = cli?.login;
+  if (cli && cli.installed === false) return "";
+  if (login?.loggedIn) return `<p class="st-sub">${esc(f("pt.conn.login.hint", { agent: AGENT_NAME[a] }))}</p>`;
+  const cmd = cli?.loginCommand || "";
+  return `<p class="st-sub">${esc(cmd ? f("pt.conn.login.missing", { agent: AGENT_NAME[a], cmd }) : f("pt.conn.login.hint", { agent: AGENT_NAME[a] }))}</p>`;
+}
 
 // ---------- 最初の画面（5 つの節） ----------
 function sums() {
-  const failed = CONNS.find((c) => S.keys[c].st === "failed");
-  const n = CONNS.filter((c) => S.keys[c].st !== "unset").length;
-  const conn = failed ? ["danger", f("st.sum.conn.failed", { name: connName(failed) })]
-    : S.keys.fw.st === "unset" ? ["warn", f("st.sum.conn.unset", { name: connName("fw") })]
-    : ["", f("st.sum.conn", { name: connName("fw"), n })];
+  const conns = usedConns();
+  const badConn = conns.find((c) => connState(c).st === "failed" && connState(c).accountIssue) || conns.find((c) => connState(c).st === "failed");
+  const okCount = conns.filter((c) => connState(c).st === "ok").length;
+  const conn = badConn ? (isLoginConn(badConn) ? ["warn", f("st.sum.conn.login", { name: connName(badConn) })] : ["danger", f("st.sum.conn.failed", { name: connName(badConn) })])
+    : conns.length ? ["", f("st.sum.conn", { name: connName(conns[0]), n: okCount })] : ["warn", t("st.sum.conn.none")];
   const permMiss = S.os === "mac" && (!S.perm.ax ? "ax" : !S.perm.screen ? "screen" : !S.perm.mic ? "mic" : null);
-  const bad = badCount(), anyFail = allCands().some((c) => S.keys[c.c].st === "failed");
-  const agents = new Set(allCands().map((c) => c.a + c.c)).size;
+  const bad = badCount(), anyFail = allCands().some((p) => !isLoginConn(p.c) && connState(p.c).st === "failed");
+  const agents = new Set(allCands().map(keyOf)).size;
   return {
     call: ["", `${devLabel("mic", S.call.mic)} · ${t(S.call.stt === "cohere" ? "st.stt.cohere" : "st.stt.nano")}`],
     conn,
@@ -157,6 +228,10 @@ function sums() {
     char: bad ? [anyFail ? "danger" : "warn", f("st.sum.char.bad", { n: bad })] : ["", f("st.sum.char", { n: agents, voice: t("st.voice." + S.prof.voice + ".s") })],
   };
 }
+const devLabel = (kind, v) => {
+  const d = S.devs[kind].find((x) => x.v === v);
+  return d ? (d.key ? t(d.key) : d.label) : t("st.dev.def");
+};
 const ROWS = [["call", "phone", "set.call"], ["conn", "plug", "set.conn"], ["perm", "shield", "set.perm"], ["secret", "key", "set.secret"], ["char", "star", null]];
 const titleOf = (v) => (v === "root" ? t("btn.settings") : v === "char" ? nm() : t(ROWS.find((r) => r[0] === v)[2]));
 function vRoot() {
@@ -183,38 +258,59 @@ function vCall() {
       + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'));
 }
 
-// ---------- 接続先（API キーだけ） ----------
-function keyUses(id) {
-  const n = new Set(allCands().filter((c) => c.c === id).map((c) => c.a)).size;
+// ---------- 接続先（登録したものだけ・Fireworks を特別扱いしない） ----------
+function keyUses(c) {
+  const n = new Set(allCands().filter((p) => p.c === c).map((p) => p.a)).size;
   const out = [];
   if (n) out.push(`<a class="st-link" href="#" data-press data-press-scale="--press-chip" data-link="char">${esc(f("st.use.agents", { n }))}</a>`);
-  if (id === "fw") out.push(`<span>${esc(t("st.use.pc"))}</span>`);
+  if (S.tiers.pc.some((p) => p.c === c)) out.push(`<span>${esc(t("st.use.pc"))}</span>`);
   return out.join('<span aria-hidden="true">·</span>');
 }
-const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net" };
-function connectionStatus(k, extra = "") {
-  if (k.st !== "failed" || !k.accountIssue) return stl(k, extra);
-  const tail = k.tail ? `<span class="tl">${sep}${mask(k.tail)}</span>` : "";
-  return `<span class="st-stl">${stat("danger", t("st.err." + k.accountIssue))}${tail}${extra}</span>`;
+const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled" };
+const errText = (code, a, c) => f(ERR[code] || "st.err.net", { model: connModelText(c), prov: connName(c), agent: AGENT_NAME[a] });
+function connectionStatus(c, extra = "") {
+  const k = connState(c);
+  if (isLoginConn(c)) {
+    const cli = S.cli[PROV[c].cliKind];
+    if (!cli || cli.installed === false) return `<span class="st-stl">${stat("warn", t("st.c.notInstalled"))}</span>`;
+    return loginStl(cli.login) + extra;
+  }
+  if (k.st === "failed" && k.accountIssue) return `<span class="st-stl">${stat("danger", f("pt.conn.stopped", { prov: connName(c) }))}</span>`;
+  return stl(k, extra);
 }
-function keyRow(id) {
-  const k = S.keys[id], open = S.keyForm === id, err = S.keyErr?.c === id ? S.keyErr.error : null;
-  const acts = open ? ""
+function keyRow(c) {
+  const k = connState(c), login = isLoginConn(c), custom = isCustomConn(c), open = S.keyForm === c, err = S.keyErr?.c === c ? S.keyErr.error : null;
+  const acts = login
+    ? (k.st === "testing" ? "" : tb(t(k.st === "failed" ? "pt.key.retry" : "pt.key.test"), 'data-act="test"', k.st === "failed" ? "solid" : ""))
+    : open ? ""
     : k.st === "unset" ? tb(t("pt.key.set"), 'data-act="set"', "solid")
     : `${k.st === "testing" ? "" : tb(t(k.st === "failed" ? "pt.key.retry" : "pt.key.test"), 'data-act="test"', k.st === "failed" ? "solid" : "")}${tb(t("pt.key.change"), 'data-act="edit"', "")}`;
-  const form = open ? `<form class="st-form" data-kform="${id}" autocomplete="off">
-      <input class="ui-field mono" type="password" data-kin aria-label="${esc(f("st.key.field", { name: connName(id) }))}" placeholder="${esc(t("pt.key.ph"))}" spellcheck="false">
-      ${err ? `<p class="st-err">${stat("danger", f(ERR[err], { model: PROV[id].test || PROV[id].model, prov: connName(id) }))}</p>` : ""}
-      <div class="acts"><a class="st-link" href="${esc(PROV[id].url)}" target="_blank" rel="noopener" data-make data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}</a>${tb(t("st.key.cancel"), 'data-act="cancel"', "")}${tb(t(k.st === "busy" ? "pt.testing" : "pt.key.test"), 'data-act="save" type="submit" aria-disabled="true"', "pri")}</div></form>` : "";
-  const uses = keyUses(id);
-  return `<div class="st-key" data-key="${id}">${mark(id)}
-    <div class="hd"><span class="lb"><span>${esc(connName(id))}</span>${id === "fw" ? `<span class="st-tag">${esc(t("st.tag.default"))}</span>` : ""}</span></div>
-    <div class="ln2">${connectionStatus(k)}</div>
+  const conn = connOfC(c);
+  let form = "";
+  if (open && custom) {
+    form = `<form class="st-form" data-kform="${esc(c)}" autocomplete="off">
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.name"))}</span><input class="ui-field" type="text" data-kf="name" value="${esc(S.custom[c]?.name || "")}" placeholder="${esc(t("st.c.namePh"))}" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.url"))}</span><input class="ui-field mono" type="url" data-kf="url" value="${esc(S.custom[c]?.url || "")}" placeholder="${esc(t("st.c.urlPh"))}" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-kf="key" data-kin placeholder="${esc(t("pt.key.ph"))}" autocomplete="off" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.model"))}</span><input class="ui-field mono" type="text" data-kf="model" value="${esc(S.custom[c]?.model || "")}" placeholder="${esc(t("st.c.modelPh"))}" spellcheck="false"></div>
+      ${err ? `<p class="st-err">${stat("danger", errText(err, agentKey(c), c))}</p>` : ""}
+      <div class="acts">${tb(t("st.key.cancel"), 'data-act="cancel"', "")}${tb(t(k.st === "busy" ? "pt.testing" : "pt.key.test"), 'data-act="save" type="submit" aria-disabled="true"', "pri")}</div></form>`;
+  } else if (open) {
+    form = `<form class="st-form" data-kform="${esc(c)}" autocomplete="off">
+      <input class="ui-field mono" type="password" data-kin aria-label="${esc(f("st.key.field", { name: connName(c) }))}" placeholder="${esc(t("pt.key.ph"))}" spellcheck="false">
+      ${err ? `<p class="st-err">${stat("danger", errText(err, agentKey(c), c))}</p>` : ""}
+      <div class="acts"><a class="st-link" href="${esc(PROV[c].url)}" target="_blank" rel="noopener" data-make data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}</a>${tb(t("st.key.cancel"), 'data-act="cancel"', "")}${tb(t(k.st === "busy" ? "pt.testing" : "pt.key.test"), 'data-act="save" type="submit" aria-disabled="true"', "pri")}</div></form>`;
+  }
+  const uses = keyUses(c);
+  return `<div class="st-key${custom ? " has-url" : ""}" data-key="${esc(c)}">${mark(c)}
+    <div class="hd"><span class="lb"><span>${esc(connName(c))}</span></span></div>
+    ${custom ? `<span class="url">${esc(conn.url)}</span>` : ""}
+    <div class="ln2">${connectionStatus(c)}</div>
     ${uses || acts ? `<div class="ft"><span class="uses">${uses}</span><span class="acts">${acts}</span></div>` : ""}${form}</div>`;
 }
 function vConn() {
-  return sec(t("st.keys"), group(CONNS.map(keyRow).join(""), "data-keys"))
-    + sec(t("st.pc"), group(`<div class="st-item st-wide"><span class="tx"><span class="lb mono">${esc(fw().modelName)}</span><span class="sub">${esc(connName("fw"))}</span></span></div>`));
+  const list = usedConns();
+  return sec(t("st.keys"), group(list.length ? list.map(keyRow).join("") : `<p class="st-sub">${esc(t("st.sum.conn.none"))}</p>`, "data-keys"));
 }
 
 // ---------- 操作の権限 ----------
@@ -254,57 +350,58 @@ function vSecret() {
 }
 
 // ---------- キャラ：エージェント（振り分けの段）→ 名前・声・性格・見た目 ----------
-// 候補の 1 行（オンボーディングと同じ形）：印 · 「エージェント · 接続先」 · 等幅のモデル名 · 状態の行。設定では使用率の棒と並べ替え・外すが付く
+// 候補の 1 行（オンボーディングと同じ形）：アイコン · 「エージェント · 接続先」 · 等幅のモデル名 · 状態の行。設定では使用率の棒と並べ替え・外すが付く
 function candRow(c, i, tag, n, kst) {
-  const k = { ...S.keys[c.c] }; if (kst) k.st = kst;
+  const k = { ...connState(c.c) }; if (kst) k.st = kst;
   const TAG = { use: ["use", "st.c.use"], skip: ["skip", "st.c.skip"] }[tag];
-  const open = k.st === "failed" || k.st === "unset" ? sep + `<a class="st-link" href="#" data-press data-press-scale="--press-chip" data-link="conn" data-key="${c.c}">${esc(t("st.c.open"))}</a>` : "";
-  const u = S.usage?.[c.c];
-  const l4 = k.st === "unset" || u == null ? "" : `<span class="l4">${useBar(u, S.skipAt)}<span class="pct${u >= S.skipAt ? " is-over" : ""}">${esc(f("st.c.week", { p: u }))}</span></span>`;
+  const login = isLoginConn(c.c);
+  const broken = login ? ["failed", "unknown", "unset"].includes(connState(c.c).st) : ["failed", "unset"].includes(connState(c.c).st);
+  const open = broken ? sep + `<a class="st-link" href="#" data-press data-press-scale="--press-chip" data-link="conn" data-key="${esc(c.c)}">${esc(t("st.c.open"))}</a>` : "";
+  const u = usageOf(c.c);
+  const l4 = login || k.st === "unset" || u == null ? "" : `<span class="l4">${useBar(u, S.skipAt)}<span class="pct${u >= S.skipAt ? " is-over" : ""}">${esc(f("st.c.week", { p: u }))}</span></span>`;
   const who = agName(c);
   const note = c.c === "fw" ? fw().note : "";
   return `<li class="st-cand" data-i="${i}">
     <button class="st-grip" type="button" data-press aria-label="${esc(f("st.c.grip", { n: i + 1, name: who }))}" data-kbd="st.kbd.reorder" data-tip data-tip-side="left">${ic("grip", "sm")}</button>
     ${mark(c.c, tag === "use" ? "is-use" : "")}
     <span class="bd"><span class="l1"><span class="nm">${esc(who)}</span>${TAG ? stat(TAG[0], t(TAG[1])) : ""}</span>
-      <span class="l2">${esc(modelOf(c.c))}</span>${note ? `<span class="st-sub">${esc(note)}</span>` : ""}<span class="l3">${connectionStatus(k, open)}</span>${l4}</span>
+      <span class="l2">${esc(modelOf(c))}</span>${note ? `<span class="st-sub">${esc(note)}</span>` : ""}<span class="l3">${connectionStatus(c.c, open)}</span>${l4}</span>
     ${ibtn("close", f("st.c.remove", { name: who }), `data-act="rm" data-i="${i}"${n <= 1 ? ' aria-disabled="true"' : ""}`, "left")}</li>`;
 }
-// PC 操作の段：固定の 1 行（鍵の印）。並べ替え・足す・外すは無い
-function pcBody() {
-  return `<div class="st-fits"><span class="k">${esc(t("st.fits"))}</span><span class="st-chip">${esc(t("st.fit.pc"))}</span></div>
-    <ol class="st-cands"><li class="st-cand is-fixed">${ic("lock", "sm")}${mark("fw", "is-use")}
-      <span class="bd"><span class="l1"><span class="nm">${esc(t("pt.tier.pc"))} · ${esc(connName("fw"))}</span></span>
-        <span class="l2">${esc(fw().modelName)}</span><span class="l3">${connectionStatus(S.keys.fw)}</span></span></li></ol>
-    <p class="st-sub st-lock">${ic("lock", "sm")}<span>${esc(t("pt.tier.pc.lock"))}</span></p>`;
-}
-const isDup = () => S.tiers[S.tier].some((c) => c.a === S.add.a && c.c === S.add.c);
-// 同じ接続先のキーが保存済みなら、それを使うのが既定（キーの欄は 1 行）。別のキーは「別のキーを入れる」から
-const savedTail = (c) => (S.keys[c].st !== "unset" && S.keys[c].tail) || "";
-const useSaved = () => !!savedTail(S.add.c) && !S.add.own;
-function addKeyFld() {
-  const c = S.add.c, tail = savedTail(c), err = S.add.err;
-  const right = useSaved() ? `${savedKey(tail)}${tb(t("pt.key.other"), 'data-act="aown"', "")}`
-    : tail ? tb(t("pt.key.saved"), 'data-act="asaved"', "")
-    : `<a class="st-link" href="${esc(PROV[c].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}</a>`;
-  return `<div class="st-fld st-akey"><span class="k">${esc(t("st.c.key"))}</span><span class="kv">${right}</span></div>
-    ${useSaved() ? "" : `<input class="ui-field mono" type="password" data-ain aria-label="${esc(f("st.key.field", { name: connName(c) }))}" placeholder="${esc(t("pt.key.ph"))}" spellcheck="false">`}
-    ${err ? `<p class="st-err">${stat("danger", f(ERR[err], { model: PROV[c].test || PROV[c].model, prov: connName(c) }))}</p>` : ""}`;
-}
+const isDup = () => S.tiers[S.tier].some((p) => p.a === S.add.a && p.c === S.add.c);
+const savedTail = (c) => { const k = connState(c); return (!isLoginConn(c) && k.st !== "unset" && k.tail) || ""; };
 function addForm() {
-  const dup = isDup(), off = dup || !useSaved();
-  return `<form class="st-form" data-aform autocomplete="off">
-    <div class="st-fld"><span class="k">${esc(t("st.c.agent"))}</span>${selBtn("aa", t("st.c.agent"), AGENT_NAME[S.add.a])}</div>
-    <div class="st-fld"><span class="k">${esc(t("st.c.conn"))}</span>${selBtn("ac", t("st.c.conn"), connName(S.add.c))}</div>
-    <div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span><span class="mono">${esc(modelOf(S.add.c))}</span></div>
-    ${addKeyFld()}
-    <div class="acts">${dup ? stat("warn", t("st.c.dup")) : ""}${tb(t("st.key.cancel"), 'data-act="acancel"', "")}${tb(t("st.c.addbtn"), `data-act="aadd" type="submit"${off ? ' aria-disabled="true"' : ""}`, "pri")}</div></form>`;
+  const a = S.add.a, c = S.add.c, login = isLoginConn(c), custom = c === CUSTOM;
+  const dup = isDup(), inst = installed(a), err = S.add.err;
+  const off = dup || !inst || S.add.busy;
+  let fields = `<div class="st-fld"><span class="k">${esc(t("st.c.agent"))}</span>${selBtn("aa", t("st.c.agent"), AGENT_NAME[a])}</div>
+    <div class="st-fld"><span class="k">${esc(t("st.c.conn"))}</span>${selBtn("ac", t("st.c.conn"), custom ? t("pt.conn.custom") : connName(c))}</div>`;
+  if (inst && !custom && login) fields += `<div class="st-fld"><span class="k">${esc(t("st.c.login"))}</span><span class="ro">${loginStl(cliOf(a)?.login)}</span></div>`;
+  if (custom) {
+    fields += `<div class="st-fld mk-wide"><span class="k">${esc(t("st.c.name"))}</span><input class="ui-field" type="text" data-af="name" placeholder="${esc(t("st.c.namePh"))}" autocomplete="off" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.url"))}</span><input class="ui-field mono" type="url" data-af="url" placeholder="${esc(t("st.c.urlPh"))}" autocomplete="off" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-af="key" data-ain placeholder="${esc(t("pt.key.ph"))}" autocomplete="off" spellcheck="false"></div>
+      <div class="st-fld mk-wide"><span class="k">${esc(t("st.c.model"))}</span><input class="ui-field mono" type="text" data-af="model" placeholder="${esc(t("st.c.modelPh"))}" autocomplete="off" spellcheck="false"></div>`;
+  } else {
+    fields += `<div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span><span class="ro">${esc(connModelText(c))}</span></div>`;
+    if (!login) {
+      const tail = savedTail(c);
+      fields += `<div class="st-fld"><span class="k">${esc(t("st.c.key"))}</span>${tail ? mask(tail) : `<input class="ui-field mono" type="password" data-ain aria-label="${esc(f("st.key.field", { name: connName(c) }))}" placeholder="${esc(t("pt.key.ph"))}" autocomplete="off" spellcheck="false">`}</div>`;
+    }
+  }
+  if (!inst) fields += installBox(a);
+  else if (login) fields += loginHint(a, c);
+  if (err) fields += `<p class="st-err">${stat("danger", err === "stopped" ? f("pt.conn.stopped", { prov: connName(c) }) : errText(err, a, c))}</p>`;
+  else if (dup) fields += `<p class="st-err">${stat("warn", t("st.c.dup"))}</p>`;
+  const label = custom || login || (!savedTail(c) && !isLoginConn(c)) ? t("st.c.addVerify") : t("st.c.addbtn");
+  return `<form class="st-form" data-aform autocomplete="off">${fields}
+    <div class="acts">${tb(t("st.key.cancel"), 'data-act="acancel"', "")}${tb(t(S.add.busy ? "pt.testing" : label), `data-act="aadd" type="submit"${off ? ' aria-disabled="true"' : ""}`, "pri")}</div></form>`;
 }
 function tierBody() {
-  if (S.tier === "pc") return pcBody();
   const list = S.tiers[S.tier], tags = tagsOf(list);
-  return `<div class="st-fits"><span class="k">${esc(t("st.fits"))}</span>${FITS[S.tier].map((x) => `<span class="st-chip">${esc(t("st.fit." + x))}</span>`).join("")}</div>
-    <p class="st-sub">${esc(f("st.c.list", { tier: t("pt.tier." + S.tier) }))}</p>
+  const fits = S.tier === "pc" ? `<span class="st-chip">${esc(t("st.fit.pc"))}</span>` : FITS[S.tier].map((x) => `<span class="st-chip">${esc(t("st.fit." + x))}</span>`).join("");
+  return `<div class="st-fits"><span class="k">${esc(t("st.fits"))}</span>${fits}</div>
+    <p class="st-sub">${esc(t("st.c.list"))}</p>
     <ol class="st-cands" data-cands>${list.map((c, i) => candRow(c, i, tags[i], list.length)).join("")}</ol>
     ${S.addOpen ? addForm() : addRow(t("st.c.add"), "aopen")}`;
 }
@@ -433,19 +530,17 @@ const menu = document.createElement("div");
 menu.className = "st-menu"; menu.id = "stMenu"; menu.setAttribute("role", "listbox"); menu.hidden = true;
 document.body.append(menu);
 let M = null;
+const connAllowed = (a, c) => AGENT_CONNS[a].includes(c) && (S.tier !== "pc" || c === CUSTOM || (PROV[c]?.img !== false));
 function selDef(id) {
-  const keyOpt = (c) => ({ v: c, label: connName(c), sub: S.keys[c].st === "unset" ? t("st.c.unset") : S.keys[c].st === "failed" ? t("pt.failed") : "", dis: S.keys[c].st === "unset" });
   const devOpts = (kind) => [{ v: "", label: t("st.dev.def") }, ...S.devs[kind].map((d) => ({ v: d.v, label: d.key ? t(d.key) : d.label }))];
+  const agentOpt = (a) => ({ v: a, label: AGENT_NAME[a], icon: AGENT_ICON[a], sub: installed(a) ? "" : t("st.c.notInstalled") });
+  const connOpt = (a, c) => ({ v: c, label: c === CUSTOM ? t("pt.conn.custom") : connName(c), icon: c === CUSTOM ? "custom" : PROV[c].icon, sub: connSub(a, c), dis: S.tier === "pc" && !connAllowed(a, c) });
   return {
     mic: { cur: S.call.mic, opts: devOpts("mic"), pick: (v) => { saveCall({ mic: v }); if (S.view === "call") startMeter(q(".mic-meter", viewEl("call"))); } },
     spk: { cur: S.call.spk, opts: devOpts("spk"), pick: (v) => saveCall({ spk: v }) },
     skip: { cur: S.skipAt, opts: [80, 85, 90, 95].map((v) => ({ v, label: f("st.skipat.v", { p: v }) })), pick: (v) => { S.skipAt = v; saveTiers(); rerenderTier(); } },
-    aa: { cur: S.add.a, opts: Object.keys(AGENT_NAME).map((v) => ({ v, label: AGENT_NAME[v] })), pick: (v) => { S.add.a = v; if (!AGENT_CONNS[v].includes(S.add.c)) S.add.c = AGENT_CONNS[v][0]; S.add.own = false; S.add.err = null; rerenderTier('[data-sel="aa"]'); } },
-    ac: {
-      cur: S.add.c,
-      opts: [...AGENT_CONNS[S.add.a].map(keyOpt), { v: "@conn", label: t("st.c.open"), link: true }],
-      pick: (v) => { if (v === "@conn") { go("conn", { hl: S.add.c }); return; } S.add.c = v; S.add.own = false; S.add.err = null; rerenderTier('[data-sel="ac"]'); },
-    },
+    aa: { cur: S.add.a, opts: AGENT_IDS.map(agentOpt), pick: (v) => { S.add.a = v; if (!AGENT_CONNS[v].includes(S.add.c) || !connAllowed(v, S.add.c)) S.add.c = AGENT_CONNS[v].find((c) => connAllowed(v, c)) || AGENT_CONNS[v][0]; S.add.err = null; rerenderTier('[data-sel="aa"]'); } },
+    ac: { cur: S.add.c, opts: AGENT_CONNS[S.add.a].map((c) => connOpt(S.add.a, c)), pick: (v) => { S.add.c = v; S.add.err = null; rerenderTier('[data-sel="ac"]'); } },
   }[id];
 }
 function toggleMenu(b) { if (M && M.b === b) closeMenu(); else openMenu(b); }
@@ -453,7 +548,9 @@ function openMenu(b) {
   closeMenu(true);
   const d = selDef(b.dataset.sel);
   M = { b, d, hl: Math.max(0, d.opts.findIndex((o) => o.v === d.cur)) };
-  menu.innerHTML = d.opts.map((o, i) => `<div class="st-opt${o.link ? " is-link" : ""}" role="option" id="stOpt${i}" data-i="${i}" aria-selected="${o.v === d.cur}"${o.dis ? ' aria-disabled="true"' : ""}>${ic(o.link ? "chev-r" : "check", "sm")}<span class="tx"><span>${esc(o.label)}</span>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ""}</span></div>`).join("");
+  menu.innerHTML = d.opts.map((o, i) => o.icon
+    ? `<div class="st-opt has-mk" role="option" id="stOpt${i}" data-i="${i}" aria-selected="${o.v === d.cur}"${o.dis ? ' aria-disabled="true"' : ""}><span class="opt-mk">${brandIcon(o.icon)}</span><span class="tx"><span>${esc(o.label)}</span>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ""}</span><span class="opt-ck">${ic("check", "sm")}</span></div>`
+    : `<div class="st-opt${o.link ? " is-link" : ""}" role="option" id="stOpt${i}" data-i="${i}" aria-selected="${o.v === d.cur}"${o.dis ? ' aria-disabled="true"' : ""}>${ic(o.link ? "chev-r" : "check", "sm")}<span class="tx"><span>${esc(o.label)}</span>${o.sub ? `<span class="sub">${esc(o.sub)}</span>` : ""}</span></div>`).join("");
   ui.mount(menu);
   menu.hidden = false;
   const r = b.getBoundingClientRect(), gap = ui.num("--sp-1"), pad = ui.num("--sp-2");
@@ -513,48 +610,64 @@ document.addEventListener("scroll", (e) => { if (M && !menu.contains(e.target)) 
 
 // ---------- 接続先：確かめる・入れる・替える ----------
 function wireKey(row) {
-  const id = row.dataset.key;
+  const c = row.dataset.key;
   qa("[data-act]", row).forEach((b) => b.addEventListener("click", (e) => {
     const a = b.dataset.act;
-    if (a === "test") testKey(id);
-    if (a === "edit" || a === "set") openKeyForm(id);
-    if (a === "cancel") { e.preventDefault(); closeKeyForm(id); }
+    if (a === "test") testKey(c);
+    if (a === "edit" || a === "set") openKeyForm(c);
+    if (a === "cancel") { e.preventDefault(); closeKeyForm(c); }
+    if (a === "copy") copyText(b.dataset.cmd, b);
   }));
   const form = q("form", row);
   if (!form) return;
   const inp = q("[data-kin]", form), ok = q('[data-act="save"]', form);
-  inp.addEventListener("input", () => ok.setAttribute("aria-disabled", String(!inp.value.trim())));
-  inp.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeKeyForm(id); } });
-  form.addEventListener("submit", (e) => { e.preventDefault(); saveKey(id, inp); });
+  const check = () => {
+    if (isCustomConn(c)) {
+      const g = (k) => form.querySelector(`[data-kf="${k}"]`)?.value.trim() || "";
+      const need = g("url") && g("model") && (g("key") || connState(c).st !== "unset");
+      ok.setAttribute("aria-disabled", String(!need));
+    } else ok.setAttribute("aria-disabled", String(!inp?.value.trim()));
+  };
+  form.addEventListener("input", check);
+  check();
+  inp?.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeKeyForm(c); } });
+  form.addEventListener("submit", (e) => { e.preventDefault(); saveKey(c, form); });
 }
-function rerenderKey(id, focusSel) {
-  const old = q(`.st-key[data-key="${id}"]`, viewEl("conn")); if (!old) return null;
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); } catch { /* 読めない環境では何もしない */ }
+  const old = btn.textContent; btn.textContent = t("pt.install.copied"); ui.bulge(btn); ui.sfx("done");
+  await wait("--dur-beat", 1.2);
+  if (btn.isConnected) btn.textContent = old;
+}
+function rerenderKey(c, focusSel) {
+  const old = q(`.st-key[data-key="${CSS.escape(c)}"]`, viewEl("conn")); if (!old) return null;
   const had = old.contains(document.activeElement);
-  const tmp = document.createElement("div"); tmp.innerHTML = keyRow(id);
+  const tmp = document.createElement("div"); tmp.innerHTML = keyRow(c);
   const row = tmp.firstElementChild; old.replaceWith(row);
   ui.mount(row); wireKey(row);
   if (had && focusSel) q(focusSel, row)?.focus({ preventScroll: true });
   qa('[data-s="busy"] .ico', row).forEach(spin);
   return row;
 }
-/** キーの状態が変わったら、見えている所（接続先の行・振り分けの段・最初の画面）を描き直す */
-function keyChanged(id, focusSel) {
-  const row = S.view === "conn" ? rerenderKey(id, focusSel) : null;
+/** 接続先の状態が変わったら、見えている所（接続先の行・振り分けの段・最初の画面）を描き直す */
+function keyChanged(c, focusSel) {
+  const row = S.view === "conn" ? rerenderKey(c, focusSel) : null;
   if (S.view === "char") rerenderTier();
   if (S.view === "root") render("root");
   return row;
 }
-async function openKeyForm(id) {
-  S.keyForm = id; S.keyErr = null;
-  const row = rerenderKey(id), form = q("form", row);
+async function openKeyForm(c) {
+  S.keyForm = c; S.keyErr = null;
+  const row = rerenderKey(c), form = q("form", row);
+  if (!form) return;
   if (!ui.reduce) { const h = form.offsetHeight; ui.animate(form, { height: 0, opacity: 0 }, { duration: 0 }); await ui.move(form, { height: h, opacity: 1 }, "morph", "--dur-base"); form.style.height = ""; }
-  q("[data-kin]", row)?.focus();
+  (q("[data-kf]", row) || q("[data-kin]", row))?.focus();
 }
-async function closeKeyForm(id) {
-  const row = q(`.st-key[data-key="${id}"]`, viewEl("conn")), form = row && q("form", row);
+async function closeKeyForm(c) {
+  const row = q(`.st-key[data-key="${CSS.escape(c)}"]`, viewEl("conn")), form = row && q("form", row);
   if (form && !ui.reduce) await ui.move(form, { height: 0, opacity: 0 }, "morph", "--dur-fast");
   S.keyForm = null; S.keyErr = null;
-  rerenderKey(id, S.keys[id].st === "unset" ? '[data-act="set"]' : '[data-act="edit"]');
+  rerenderKey(c, connState(c).st === "unset" ? '[data-act="set"]' : '[data-act="edit"]');
 }
 function cheer(row, ok) {
   const st = row && q(".ln2 .st-stat", row);
@@ -562,55 +675,125 @@ function cheer(row, ok) {
   if (ok) { ui.bulge(st, 1.12); ui.sfx("done"); }
   else if (!ui.reduce) { const d = ui.num("--sp-1"); ui.animate(st, { x: [0, -d, d, -d / 2, 0] }, { duration: ui.sec("--dur-base") }); ui.sfx("off"); }
 }
-// 新しいキー：キー → モデルの応答の 2 段で確かめ、通ったら保存する。値はすぐ欄から消す
-async function saveKey(id, inp) {
-  const value = inp.value.trim(); if (!value) return;
-  const k = S.keys[id], prev = { ...k };
+const issueOf = (r) => r.error === "billing" ? String(r.message || "").split(".").pop() : null;
+// 新しいキー（組み込みの接続先）：キー → モデルの応答の 2 段で確かめ、通ったら保存する。値はすぐ欄から消す
+async function saveKey(c, form) {
+  if (isCustomConn(c)) return saveCustom(c, form);
+  const inp = q("[data-kin]", form), value = inp.value.trim(); if (!value) return;
+  const k = connState(c), prev = { ...k };
   inp.readOnly = true;
   say(t("pt.testing"));
   let r;
   if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: 470, tail: value.slice(-4) }; }
-  else r = await verifyKey(id, value);
+  else r = await verifyKey(c, value);
   inp.value = "";
-  // キーは正しいが Fireworks のアカウントが止まっている：キーは保存済み。「利用停止中」で残し、戻れば自動で使う
+  // キーは正しいがアカウントが止まっている：キーは保存済み。「利用停止中」で残し、戻れば自動で使う
   if (!r.ok && r.issue) {
     Object.assign(k, { st: "failed", tail: r.tail, ms: null, accountIssue: r.issue });
     S.keyForm = null; S.keyErr = null;
-    cheer(keyChanged(id, '[data-act="test"]'), false);
-    say(t("st.err." + r.issue));
+    cheer(keyChanged(c, '[data-act="test"]'), false);
+    say(f("pt.conn.stopped", { prov: connName(c) }));
     return;
   }
   if (!r.ok) {
     Object.assign(k, prev);
-    S.keyErr = { c: id, error: r.error };
-    const row = rerenderKey(id); q("[data-kin]", row)?.focus();
+    S.keyErr = { c, error: r.error };
+    const row = rerenderKey(c); q("[data-kin]", row)?.focus();
     const st = row && q(".st-err .st-stat", row);
     if (st && !ui.reduce) { const d = ui.num("--sp-1"); ui.animate(st, { x: [0, -d, d, -d / 2, 0] }, { duration: ui.sec("--dur-base") }); }
-    ui.sfx("off"); say(f(ERR[r.error], { model: PROV[id].test || PROV[id].model, prov: connName(id) }));
+    ui.sfx("off"); say(errText(r.error, agentKey(c), c));
     return;
   }
   Object.assign(k, { st: "ok", tail: r.tail, ms: r.ms, accountIssue: null });
   S.keyForm = null; S.keyErr = null;
-  cheer(keyChanged(id, '[data-act="edit"]'), true);
+  cheer(keyChanged(c, '[data-act="edit"]'), true);
   say(t("pt.ok"));
 }
-// 保存してあるキーを確かめ直す（キーの値は画面に来ない）
-async function testKey(id, quiet = false) {
-  const k = S.keys[id]; if (k.st === "testing" || k.st === "unset") return;
-  if (!quiet) { k.st = "testing"; keyChanged(id, '[data-act="edit"]'); }
+// カスタムの接続先：名前・URL・キー・モデルを確かめて保存し、その接続先を使う登録にも当てる
+async function saveCustom(c, form) {
+  const g = (k) => form.querySelector(`[data-kf="${k}"]`)?.value.trim() || "";
+  const name = g("name"), url = g("url"), model = g("model"), value = g("key");
+  if (!url || !model || (!value && connState(c).st === "unset")) return;
+  const a = agentKey(c), prev = { ...connState(c) };
+  const old = S.custom[c] || {};
+  const prof = profileOf(a, CUSTOM, { id: old.id, name: name || hostOf(url) || t("pt.conn.custom"), url, model, secretRef: c });
+  const k = connState(c);
+  k.st = "busy";
+  say(t("pt.testing"));
   let r;
-  if (SHOT) { await wait("--dur-beat"); r = S.failOn === id ? { ok: false, error: "key" } : { ok: true, ms: k.ms || 470 }; }
-  else r = await api.invoke("secrets:test", { name: PROV[id].secret, model: PROV[id].test || undefined }).catch(() => ({ ok: false, error: "net" }));
+  if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: 470 }; }
+  else r = await testAgent(prof, value || undefined);
+  if (!r.ok && issueOf(r)) {
+    if (value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { /* 保存できなければ下で失敗にする */ } }
+    Object.assign(k, { st: "failed", tail: value ? value.slice(-4) : prev.tail, ms: null, accountIssue: issueOf(r) });
+    S.keyForm = null; S.keyErr = null;
+    cheer(keyChanged(c, '[data-act="test"]'), false);
+    say(f("pt.conn.stopped", { prov: prof.name }));
+    return;
+  }
+  if (!r.ok) {
+    Object.assign(k, prev, { st: prev.st === "busy" ? "ok" : prev.st });
+    S.keyErr = { c, error: r.error };
+    rerenderKey(c); q("[data-kf]", viewEl("conn"))?.focus();
+    ui.sfx("off"); say(errText(r.error, a, c));
+    return;
+  }
+  if (value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { ui.sfx("off"); say(errText("net", a, c)); return; } }
+  const tail = value ? (value.length >= 8 ? value.slice(-4) : "") : prev.tail;
+  Object.assign(k, { st: "ok", tail, ms: r.ms, accountIssue: null });
+  S.custom[c] = { ...old, name: prof.name, url, model, secretRef: c, family: customFamily(a), id: prof.id };
+  if (base) {
+    base.agents = (base.agents || []).map((p) => pairOf(p)?.c === c ? { ...p, name: prof.name, label: prof.label, baseUrl: url, model } : p);
+    save({ agents: base.agents });
+  }
+  S.keyForm = null; S.keyErr = null;
+  cheer(keyChanged(c, '[data-act="edit"]'), true);
+  say(t("pt.ok"));
+}
+// 保存してあるキー（またはログイン）を確かめ直す（キーの値は画面に来ない）
+async function testKey(c, quiet = false) {
+  const k = connState(c);
+  if (k.st === "testing" || k.st === "busy") return;
+  const login = isLoginConn(c), custom = isCustomConn(c);
+  if (login) {
+    const prof = profileOf(agentKey(c), c);
+    if (!quiet) { k.st = "testing"; keyChanged(c, '[data-act="test"]'); }
+    let r;
+    if (SHOT) { await wait("--dur-beat"); r = S.failOn === c ? { ok: false, error: "login" } : { ok: true, ms: 380 }; }
+    else r = await testAgent(prof);
+    if (quiet && r.error === "net") return;
+    k.st = r.ok ? "ok" : "failed";
+    const cliKind = PROV[c].cliKind;
+    if (S.cli[cliKind]) S.cli[cliKind] = { ...S.cli[cliKind], login: r.ok ? { loggedIn: true, account: null } : { loggedIn: false } };
+    const row = keyChanged(c, '[data-act="test"]');
+    if (!quiet) { cheer(row, r.ok); say(r.ok ? t("pt.login.ok") : errText(r.error === "net" ? "net" : "login", agentKey(c), c)); }
+    return;
+  }
+  if (k.st === "unset") return;
+  if (!quiet) { k.st = "testing"; keyChanged(c, '[data-act="edit"]'); }
+  let r;
+  if (SHOT) { await wait("--dur-beat"); r = S.failOn === c ? { ok: false, error: "key" } : { ok: true, ms: k.ms || 470 }; }
+  else if (custom) r = await testAgent(profileForConn(c));
+  else {
+    const raw = await api.invoke("secrets:test", { name: PROV[c].secret, model: PROV[c].test || undefined }).catch(() => ({ ok: false, error: "net" }));
+    r = { ok: raw.ok, ms: raw.ms, error: raw.error, message: raw.detail };
+  }
   // secrets:test は鍵とモデルを順に試し、Nexus も使えなかった場合だけ最後の HTTP 番号を返す。
-  const issue = fireworksIssue(PROV[id].secret, Number(r.detail?.match(/HTTP (\d+)$/)?.[1]));
+  const issue = custom ? issueOf(r) : connectionIssue(PROV[c].secret, Number(String(r.message || "").match(/HTTP (\d+)$/)?.[1]));
   if (quiet && r.error === "net" && !issue) return;
   const was = k.st, oldIssue = k.accountIssue;
   k.accountIssue = issue;
   k.st = r.ok ? "ok" : "failed";
   if (r.ok) k.ms = r.ms ?? k.ms;
-  if (quiet && was === k.st && oldIssue === issue) { if (r.ok && S.view === "conn" && !S.keyForm) rerenderKey(id); return; }
-  const row = keyChanged(id, r.ok ? '[data-act="edit"]' : '[data-act="test"]');
-  if (!quiet) cheer(row, r.ok);
+  if (quiet && was === k.st && oldIssue === issue) { if (r.ok && S.view === "conn" && !S.keyForm) rerenderKey(c); return; }
+  const row = keyChanged(c, r.ok ? '[data-act="edit"]' : '[data-act="test"]');
+  if (!quiet) { cheer(row, r.ok); say(r.ok ? t("pt.ok") : issue ? f("pt.conn.stopped", { prov: connName(c) }) : errText(r.error, agentKey(c), c)); }
+}
+function profileForConn(c) {
+  const stored = (base?.agents || []).find((p) => pairOf(p)?.c === c);
+  if (stored) return stored;
+  if (isCustomConn(c)) return profileOf(agentKey(c), CUSTOM, S.custom[c] || {});
+  return profileOf(agentKey(c), c);
 }
 
 // ---------- 操作の権限：macOS の許可 ----------
@@ -723,16 +906,22 @@ function wireTier() {
     if (a === "rm") removeCand(+b.dataset.i, b);
     if (a === "aopen") openAdd();
     if (a === "acancel") { e.preventDefault(); closeAdd(); }
-    if (a === "aown" || a === "asaved") {
-      S.add.own = a === "aown"; S.add.err = null; ui.sfx("tick");
-      const b2 = rerenderTier();
-      (S.add.own ? q("[data-ain]", b2) : q('[data-act="aown"]', b2))?.focus({ preventScroll: true });
-    }
+    if (a === "copy") copyText(b.dataset.cmd, b);
   }));
   const form = q("form[data-aform]", body);
   if (form) {
     const ain = q("[data-ain]", form), ok = q('[data-act="aadd"]', form);
-    ain?.addEventListener("input", () => ok.setAttribute("aria-disabled", String(isDup() || !ain.value.trim())));
+    const check = () => {
+      if (!ok) return;
+      let filled = true;
+      if (S.add.c === CUSTOM) {
+        const g = (k) => form.querySelector(`[data-af="${k}"]`)?.value.trim() || "";
+        filled = !!(g("url") && g("model") && g("key"));
+      } else if (!isLoginConn(S.add.c)) filled = !!savedTail(S.add.c) || !!ain?.value.trim();
+      ok.setAttribute("aria-disabled", String(isDup() || !installed(S.add.a) || !filled || S.add.busy));
+    };
+    form.addEventListener("input", check);
+    check();
     form.addEventListener("submit", (e) => { e.preventDefault(); addCand(); });
     form.addEventListener("keydown", (e) => { if (e.key === "Escape" && !M) { e.preventDefault(); e.stopPropagation(); closeAdd(); } });
   }
@@ -763,7 +952,6 @@ function rerenderTier(focusSel) {
   rerenderRootLater();
   return body;
 }
-const keyOf = (c) => c.a + "·" + c.c;
 function moveCand(i, j, kb) {
   const list = S.tiers[S.tier]; if (j < 0 || j >= list.length) return;
   const before = new Map(qa(".st-cand", viewEl("char")).map((li, k) => [keyOf(list[k]), li.getBoundingClientRect().top]));
@@ -789,9 +977,17 @@ async function removeCand(i, b) {
   q(`.st-cand[data-i="${Math.min(i, list.length - 1)}"] [data-act="rm"]`, body)?.focus({ preventScroll: true });
   say(f("st.c.removed", { name: agName(c) })); ui.sfx("close");
 }
+function defaultConn(a) {
+  const list = AGENT_CONNS[a];
+  return list.find((c) => c !== CUSTOM && connAllowed(a, c) && !S.tiers[S.tier].some((p) => p.a === a && p.c === c)) || list.find((c) => connAllowed(a, c)) || list[0];
+}
+function defaultAgent() {
+  return AGENT_IDS.find((a) => AGENT_CONNS[a].some((c) => connAllowed(a, c) && (c === CUSTOM || !S.tiers[S.tier].some((p) => p.a === a && p.c === c)))) || AGENT_IDS[0];
+}
 async function openAdd() {
-  S.addOpen = true; S.add = { a: "oc", c: "or" };
-  if (isDup()) S.add = { a: "cx", c: "oa" };
+  S.addOpen = true;
+  const a = defaultAgent();
+  S.add = { a, c: defaultConn(a), err: null, busy: false };
   const body = rerenderTier();
   const form = q("form[data-aform]", body);
   if (!ui.reduce) { const h = form.offsetHeight; ui.animate(form, { height: 0, opacity: 0 }, { duration: 0 }); await ui.move(form, { height: h, opacity: 1 }, "morph", "--dur-base"); form.style.height = ""; }
@@ -803,37 +999,68 @@ async function closeAdd() {
   S.addOpen = false;
   q('[data-act="aopen"]', rerenderTier())?.focus({ preventScroll: true });
 }
+function readAddForm(form) {
+  const g = (k) => form?.querySelector(`[data-af="${k}"]`)?.value.trim() || "";
+  return { name: g("name"), url: g("url"), model: g("model"), key: g("key") };
+}
 // 足す前に確かめる：保存済みのキーでもモデルの応答（2 段目）まで通す。新しいキーは確かめてから保存する
 async function addCand() {
-  if (isDup() || S.add.busy) return;
+  if (isDup() || S.add.busy || !installed(S.add.a)) return;
   const form = q("form[data-aform]", viewEl("char")), inp = form && q("[data-ain]", form), ok = form && q('[data-act="aadd"]', form);
-  const id = S.add.c, k = S.keys[id], saved = useSaved(), value = inp?.value.trim() || "";
-  if (!saved && !value) return;
+  const a = S.add.a, c0 = S.add.c;
+  const custom = c0 === CUSTOM, login = isLoginConn(c0);
+  const vals = custom ? readAddForm(form) : null;
+  if (custom && (!vals.url || !vals.model || !vals.key)) return;
+  const value = inp?.value.trim() || "";
+  if (!custom && !login && !savedTail(c0) && !value) return;
   S.add.busy = true; S.add.err = null;
   if (inp) inp.readOnly = true;
   if (ok) { ok.textContent = t("pt.testing"); ok.setAttribute("aria-disabled", "true"); }
   say(t("pt.testing"));
-  let r;
-  if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: k.ms || 470, tail: saved ? k.tail : value.slice(-4) }; }
-  else r = saved ? await verifySaved(id) : await verifyKey(id, value);
+  let r, c = c0, tail = "", issue = null;
+  if (SHOT) {
+    await wait("--dur-beat"); r = { ok: true, ms: 470, tail: value.slice(-4) };
+  } else if (custom) {
+    c = newCustomRef();
+    const prof = profileOf(a, CUSTOM, { id: `custom-${AGENT_KIND[a]}-${rand4().toLowerCase()}`, name: vals.name || hostOf(vals.url) || t("pt.conn.custom"), url: vals.url, model: vals.model, secretRef: c });
+    r = await testAgent(prof, vals.key);
+    issue = issueOf(r);
+    if (r.ok || issue) { try { await api.invoke("secrets:set", { name: c, value: vals.key }); } catch { r = { ok: false, error: "net" }; issue = null; } }
+    tail = vals.key.length >= 8 ? vals.key.slice(-4) : "";
+    if (r.ok || issue) S.custom[c] = { name: prof.name, url: vals.url, model: vals.model, secretRef: c, family: customFamily(a), id: prof.id, agent: a };
+  } else if (login) {
+    r = await testAgent(profileOf(a, c));
+  } else if (savedTail(c)) {
+    r = await verifySaved(c);
+  } else {
+    r = await verifyKey(c, value);
+    issue = r.issue || null;
+    tail = r.tail || "";
+  }
   if (inp) inp.value = "";   // 値を画面に残さない
   S.add.busy = false;
-  if (!r.ok) {
-    S.add.err = r.error;
+  if (!r.ok && !issue) {
+    S.add.err = r.error || "net";
     const body = rerenderTier(), st = q("form[data-aform] .st-err .st-stat", body);
     if (st && !ui.reduce) { const d = ui.num("--sp-1"); ui.animate(st, { x: [0, -d, d, -d / 2, 0] }, { duration: ui.sec("--dur-base") }); }
-    (q("[data-ain]", body) || q('[data-act="aown"]', body))?.focus({ preventScroll: true });
-    ui.sfx("off"); say(f(ERR[r.error], { model: PROV[id].test || PROV[id].model, prov: connName(id) }));
+    (q("[data-ain]", body) || q('[data-af="url"]', body))?.focus({ preventScroll: true });
+    ui.sfx("off"); say(errText(S.add.err, a, c));
     return;
   }
-  Object.assign(k, saved ? { st: "ok", ms: r.ms ?? k.ms } : { st: "ok", tail: r.tail, ms: r.ms });
-  const c = { a: S.add.a, c: S.add.c };
-  S.tiers[S.tier].push(c); S.addOpen = false;
+  if (issue) Object.assign(connState(c), { st: "failed", tail, ms: null, accountIssue: issue });
+  else if (login) {
+    Object.assign(connState(c), { st: "ok", accountIssue: null });
+    const cliKind = PROV[c].cliKind;
+    if (S.cli[cliKind]) S.cli[cliKind] = { ...S.cli[cliKind], login: { loggedIn: true, account: null } };
+  } else if (custom) Object.assign(connState(c), { st: "ok", tail, ms: r.ms, accountIssue: null });
+  else Object.assign(connState(c), savedTail(c) ? { st: "ok", ms: r.ms ?? connState(c).ms, accountIssue: null } : { st: "ok", tail: tail || (value.length >= 8 ? value.slice(-4) : ""), ms: r.ms, accountIssue: null });
+  const pair = { a, c };
+  S.tiers[S.tier].push(pair); S.addOpen = false;
   saveTiers();
   const body = rerenderTier();
   const lis = qa(".st-cand", body), li = lis[lis.length - 1];
   if (!ui.reduce) { ui.animate(li, { opacity: 0, y: -ui.num("--sz-rise") }, { duration: 0 }); ui.move(li, { opacity: 1, y: 0 }, "pop"); }
-  flash(li); say(f("st.c.added", { name: agName(c) })); ui.sfx("done");
+  flash(li); say(f("st.c.added", { name: agName(pair) })); ui.sfx("done");
   q('[data-act="aopen"]', body)?.focus({ preventScroll: true });
 }
 // 段を替える：向きに合わせて横に滑らせ、高さを寄せる
@@ -971,7 +1198,7 @@ async function go(v, { back = false, hl = null, instant = false } = {}) {
 function highlight(v, what) {
   const el = viewEl(v);
   let target = null;
-  if (v === "conn") target = q(`.st-key[data-key="${what}"]`, el);
+  if (v === "conn") target = q(`.st-key[data-key="${CSS.escape(what)}"]`, el);
   if (v === "char") target = q(".st-tierbar", el)?.parentElement;
   if (!target) return;
   target.scrollIntoView({ block: "nearest", behavior: ui.reduce ? "auto" : "smooth" });
@@ -1017,18 +1244,26 @@ addEventListener("resize", () => closeMenu(true));
 addEventListener("albireo:lang", () => { render(S.view); setTitle(S.view, true); if (S.view !== "root") render("root"); });
 
 // ---------- 本物のデータを読む ----------
+function readCustom(s) {
+  S.custom = {};
+  for (const a of s.agents || []) {
+    const p = pairOf(a);
+    if (p && isCustomConn(p.c)) S.custom[p.c] = { secretRef: p.c, name: a.name || String(a.label || "").split(" · ").slice(1).join(" · ") || "カスタム", url: a.baseUrl || "", model: a.model || "", family: a.kind === "claude-code" ? "anthropic" : "openai", id: a.id, agent: p.a };
+  }
+}
 function readTiers(s) {
   const byId = new Map((s.agents || []).map((a) => [a.id, a]));
   const all = (s.agents || []).filter((a) => a.enabled !== false).map(pairOf).filter(Boolean);
-  const uniq = (xs) => xs.filter((x, i) => xs.findIndex((y) => keyOf(y) === keyOf(x)) === i);
   const out = {};
-  for (const k of TIERS) {
-    const ids = s.routing?.tiers?.[k];
-    out[k] = uniq(ids ? ids.map((id) => pairOf(byId.get(id))).filter(Boolean) : all);
-    if (!out[k].length) out[k] = [{ a: "cc", c: "fw" }];
+  for (const k of TABS) {
+    const ids = k === "pc" ? s.routing?.pc : s.routing?.tiers?.[k];
+    const list = uniq(ids ? ids.map((id) => pairOf(byId.get(id))).filter(Boolean) : all);
+    out[k] = list;
   }
-  return out;
+  S.tiers = out;
+  S.agentsPairs = pairsUnique((s.agents || []).map(pairOf).filter(Boolean));
 }
+const uniq = (xs) => xs.filter((x, i) => xs.findIndex((y) => keyOf(y) === keyOf(x)) === i);
 function readSettings(s) {
   base = s;
   applyTheme(s);
@@ -1037,35 +1272,64 @@ function readSettings(s) {
     stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.gpu ? "cohere" : "nano" };
   if (!S.gpu || S.os === "mac") S.call.stt = "nano";
   S.skipAt = s.routing?.skipAt ?? 85;
-  S.tiers = readTiers(s);
+  readCustom(s);
+  readTiers(s);
   S.perm.mouse = s.permissions?.borrowMouse !== false;
   const ch = s.character || {};
   S.prof = { name: ch.name || "Albireo", voice: ch.voice || "soft", persona: ch.persona || "polite", note: ch.note || "", size: ch.size || "m", look: ch.look || "gold" };
 }
+function applyCli(info) {
+  if (!info) return;
+  S.cli = { ...S.cli, ...info };
+  for (const c of LOGIN_CONNS) {
+    const cli = S.cli[PROV[c].cliKind];
+    const k = connState(c);
+    k.installed = cli ? cli.installed !== false : false;
+    if (!k.installed) { k.st = "unset"; continue; }
+    const login = cli.login;
+    k.login = login;
+    k.st = login?.loggedIn ? "ok" : login?.unconfirmed ? "unknown" : "failed";
+  }
+}
 function readSecrets(list) {
-  for (const c of CONNS) {
-    const m = list.find((x) => x.name === PROV[c].secret), k = S.keys[c];
-    if (!m) Object.assign(k, { st: "unset", tail: "", ms: null });
+  for (const c of KEY_CONNS) {
+    const m = list.find((x) => x.name === PROV[c].secret), k = connState(c);
+    if (!m) { if (k.st !== "failed" || !k.accountIssue) Object.assign(k, { st: "unset", tail: "", ms: null }); }
     else { if (k.st === "unset") k.st = "ok"; k.tail = m.hint; }
   }
-  S.secrets = list.filter((x) => !CONN_SECRETS.has(x.name) && !x.name.startsWith(LOGIN)).map((x) => ({ n: x.name, tail: x.hint }));
+  for (const c of Object.keys(S.custom)) {
+    const m = list.find((x) => x.name === c), k = connState(c);
+    if (!m) { if (k.st !== "failed" || !k.accountIssue) Object.assign(k, { st: "unset", tail: "", ms: null }); }
+    else { if (k.st === "unset") k.st = "ok"; k.tail = m.hint; }
+  }
+  const owned = new Set([...KEY_CONNS.map((c) => PROV[c].secret), ...Object.keys(S.custom)]);
+  S.secrets = list.filter((x) => !owned.has(x.name) && !x.name.startsWith(LOGIN)).map((x) => ({ n: x.name, tail: x.hint }));
   S.logins = list.filter((x) => x.name.startsWith(LOGIN)).map((x) => ({ site: x.name.slice(LOGIN.length), user: x.user || "" }));
 }
 // キーごとの週の使用率（B の agent:usage。キーの名前 → 0〜100 か null）。null は出さない
 async function readUsage() {
   const u = await api.invoke("agent:usage").catch(() => null);
   if (!u) return;
-  S.usage = Object.fromEntries(CONNS.map((c) => [c, u[PROV[c].secret] ?? null]));
+  const keys = [...KEY_CONNS.map((c) => PROV[c].secret), ...Object.keys(S.custom)];
+  S.usage = Object.fromEntries(keys.map((k) => [k, u[k] ?? null]));
   if (S.view === "char" && !S.addOpen) rerenderTier();
   if (S.view === "root") render("root");
 }
+async function refreshCli() {
+  const info = await api.invoke("agent:cli", { refresh: true }).catch(() => null);
+  if (!info) return;
+  applyCli(info);
+  if (S.view === "conn" && !S.keyForm) render("conn");
+  if (S.view === "char" && !S.addOpen) rerenderTier();
+}
 async function boot() {
-  const [settings, env, perms, secrets, route] = await Promise.all([
+  const [settings, env, perms, secrets, route, cli] = await Promise.all([
     api.invoke("settings:get").catch(() => null),
     api.invoke("settings:env").catch(() => ({ platform: api.platform, gpu: true })),
     api.invoke("settings:macPerms").catch(() => ({ acc: true, scr: true, mic: true })),
     api.invoke("secrets:list").catch(() => []),
     api.invoke("agent:fireworks"),
+    api.invoke("agent:cli").catch(() => null),
     loadDevices(),
   ]);
   claudeInstalled = route.claudeInstalled;
@@ -1073,16 +1337,17 @@ async function boot() {
   S.gpu = !!env.gpu;
   S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr; S.perm.mic = !!perms.mic;
   if (settings) readSettings(settings);
+  applyCli(cli);
   readSecrets(secrets);
   setLook(S.prof.look, true);
   render("root", false); setTitle("root", true); backSlot(false, true);
   showSheet();
   q("[data-go]", viewEl("root"))?.focus({ preventScroll: true });
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
-  CONNS.filter((c) => S.keys[c].st === "ok").forEach((c) => testKey(c, true));
+  KEY_CONNS.filter((c) => connState(c).st === "ok").forEach((c) => testKey(c, true));
   readUsage();
   api.on("agent:fireworksIssue", (issue) => {
-    const k = S.keys.fw;
+    const k = connState("fw");
     if (k.st === "unset" || k.st === "testing" || (!issue && !k.accountIssue)) return;
     Object.assign(k, { st: issue ? "failed" : "ok", accountIssue: issue, ms: null });
     if (S.keyForm !== "fw" && !S.addOpen) keyChanged("fw");
@@ -1103,28 +1368,35 @@ async function boot() {
 }
 
 // ---------- 画面写しの状態（?state=） ----------
-const STATES = ["root", "call", "call-nogpu", "conn", "conn-unset", "conn-failed", "perm", "perm-mac", "secret", "secret-add", "char", "char-tier", "char-add", "char-addsaved", "char-drag", "char-skip", "char-failed", "char-pc", "char-look"];
+const STATES = ["root", "call", "call-nogpu", "conn", "conn-custom", "conn-login", "conn-unset", "conn-failed", "conn-stopped", "perm", "perm-mac", "secret", "secret-add", "char", "char-tier", "char-add", "char-add-custom", "char-add-login", "char-add-notinstalled", "char-add-pc", "char-addsaved", "char-drag", "char-skip", "char-failed", "char-pc", "char-pc-add", "char-look"];
 async function preset(v) {
   S = fixture();
-  const [b, mod] = v.split("-");
+  const [b, ...rest] = v.split("-");
+  const mod = rest.join("-");
   if (mod === "nogpu") { S.gpu = false; S.call.stt = "nano"; }
-  if (mod === "unset") { Object.assign(S.keys.fw, { st: "unset", tail: "", ms: null }); S.keyForm = "fw"; }
-  if (mod === "failed") { S.keys.fw.st = "failed"; S.failOn = "fw"; }
+  if (mod === "unset") { Object.assign(connState("oa"), { st: "unset", tail: "", ms: null }); S.keyForm = "an"; }
+  if (mod === "custom") { S.keyForm = DEMO_CUSTOM; }
+  if (mod === "failed") { Object.assign(connState("an"), { st: "failed", accountIssue: null }); S.failOn = "an"; }
+  if (mod === "stopped") { Object.assign(connState("fw"), { st: "failed", accountIssue: "billing" }); }
   if (mod === "mac") { S.os = "mac"; S.call.stt = "nano"; }
   if (mod === "add" && b === "secret") S.secForm = "key";
   if (mod === "tier") S.tier = "heavy";
-  if (mod === "add" && b === "char") { S.addOpen = true; S.add = { a: "cx", c: "oa" }; }
-  if (mod === "addsaved") { S.tier = "light"; S.addOpen = true; S.add = { a: "oc", c: "or" }; }
-  if (mod === "skip") { S.usage.an = 92; S.tier = "heavy"; }
-  if (mod === "pc") S.tier = "pc";
+  if (b === "char" && mod === "add") { S.addOpen = true; S.add = { a: "cc", c: "fw", err: null, busy: false }; }
+  if (b === "char" && mod === "add-custom") { S.addOpen = true; S.add = { a: "cc", c: "cu", err: null, busy: false }; }
+  if (b === "char" && mod === "add-login") { S.addOpen = true; S.add = { a: "cc", c: "login", err: null, busy: false }; }
+  if (b === "char" && mod === "add-notinstalled") { S.addOpen = true; S.add = { a: "dv", c: "dv", err: null, busy: false }; }
+  if (b === "char" && mod === "add-pc") { S.tier = "pc"; S.addOpen = true; S.add = { a: "oc", c: "or", err: null, busy: false }; }
+  if (b === "char" && mod === "addsaved") { S.tier = "light"; S.addOpen = true; S.add = { a: "cc", c: "an", err: null, busy: false }; }
+  if (b === "char" && mod === "skip") { S.usage.ANTHROPIC_API_KEY = 92; S.tier = "heavy"; }
+  if (b === "char" && mod === "pc") S.tier = "pc";
+  if (b === "char" && mod === "pc-add") { S.tier = "pc"; S.addOpen = true; S.add = { a: "oc", c: "or", err: null, busy: false }; }
   setLook(mod === "look" ? "amber" : S.prof.look, true);
   if (mod === "look") S.prof.look = "amber";
   render("root", false); setTitle("root", true); backSlot(false, true);
   if (b !== "root") await go(b, { instant: true });
   if (mod === "drag") {
     const lis = qa(".st-cand", viewEl("char"));
-    lis[1].classList.add("is-lift"); ui.animate(lis[1], { scale: ui.num("--press-lift"), y: -ui.num("--sp-6") }, { duration: 0 });
-    ui.animate(lis[0], { y: ui.num("--sp-6") + ui.num("--sp-2") }, { duration: 0 });
+    if (lis[1]) { lis[1].classList.add("is-lift"); ui.animate(lis[1], { scale: ui.num("--press-lift"), y: -ui.num("--sp-6") }, { duration: 0 }); ui.animate(lis[0], { y: ui.num("--sp-6") + ui.num("--sp-2") }, { duration: 0 }); }
   }
   if (mod === "unset") requestAnimationFrame(() => q("[data-kin]", viewEl("conn"))?.focus({ preventScroll: true }));
 }
