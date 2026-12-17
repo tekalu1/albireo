@@ -10,7 +10,7 @@ import { broadcast, sendTo } from './ipc/handle';
 import { setAppState } from './app-ipc';
 import { loadSettings } from './store/settings';
 import { setMainMode } from './windows/main-window';
-import { buildMenu } from './windows/tray';
+import { buildMenu, trayIconLoaded } from './windows/tray';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -279,6 +279,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await js(`${M}.setMuted(true, { silent: true })`);
     await sleep(200);
     log.push(`menu-en=${await menuShot(shotsA, 'tray-menu-en-muted', 'en')}`);
+    log.push(`tray-icon=${trayIconLoaded()}`);
     log.push('quit=menu');
     writeFileSync(join(dir, 'smoke.txt'), log.join('\n') + '\n');
   } catch (e) {

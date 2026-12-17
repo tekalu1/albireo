@@ -1,9 +1,13 @@
 /// <reference types="electron-vite/node" />
 // 通知領域（タスクトレイ。Mac はメニューバー）のアイコンと、終了の入口のメニュー。持ち主：単位 A。
 // 左クリックでパネルを開く・閉じる。右クリック（と星の右クリック）で同じメニューを出す。
-// 仮のアイコン：build/icon.png（今の星の印）を縮めて使う。アイコンの担当（I）のトレイ用の画像が入ったら差し替える。
+// アイコンはアイコンの担当（I）が作る resources/tray/（作り方は build/icon-src/make.py）。
 import { app, Menu, nativeImage, Tray, type BrowserWindow } from 'electron';
-import iconPath from '../../../build/icon.png?asset';
+import trayIco from '../../../resources/tray/tray.ico?asset';
+import trayPng from '../../../resources/tray/tray.png?asset';
+import trayPng2x from '../../../resources/tray/tray@2x.png?asset';
+import macPng from '../../../resources/tray/trayTemplate.png?asset';
+import macPng2x from '../../../resources/tray/trayTemplate@2x.png?asset';
 import { loadSettings } from '../store/settings';
 import { stopAll } from '../stop-all';
 import { sendTo } from '../ipc/handle';
@@ -23,14 +27,19 @@ export function setMenuState(next: { muted: boolean; off: boolean }): void {
   ui = next;
 }
 
+/** Windows は倍率ごとの大きさを持つ ICO。Mac は黒＋透明のテンプレート（メニューバーの色に OS が合わせる） */
 function trayImage(): Electron.NativeImage {
-  const src = nativeImage.createFromPath(iconPath);
+  if (process.platform === 'win32') return nativeImage.createFromPath(trayIco);
+  const mac = process.platform === 'darwin';
   const img = nativeImage.createEmpty();
-  for (const [scaleFactor, px] of [[1, 16], [1.25, 20], [1.5, 24], [2, 32]] as const) {
-    img.addRepresentation({ scaleFactor, buffer: src.resize({ width: px, height: px, quality: 'best' }).toPNG() });
-  }
+  img.addRepresentation({ scaleFactor: 1, buffer: nativeImage.createFromPath(mac ? macPng : trayPng).toPNG() });
+  img.addRepresentation({ scaleFactor: 2, buffer: nativeImage.createFromPath(mac ? macPng2x : trayPng2x).toPNG() });
+  if (mac) img.setTemplateImage(true);
   return img;
 }
+
+/** smoke が確かめる：トレイの画像が読めたか */
+export const trayIconLoaded = (): boolean => !trayImage().isEmpty();
 
 const togglePanel = () => setMainMode(getMainMode() === 'panel' ? 'orb' : 'panel');
 
