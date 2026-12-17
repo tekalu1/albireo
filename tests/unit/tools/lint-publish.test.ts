@@ -115,6 +115,35 @@ describe('lint-publish', () => {
     expect(r.out).not.toContain(sample);
   });
 
+  it('--commits はコミットの作者・メール・本文を見る（語は出さない）', () => {
+    const sample = 'ExampleName';
+    const root = tree({ 'a.txt': 'x\n' });
+    const git = (args: string[], env: Record<string, string> = {}) =>
+      execFileSync('git', ['-C', root, ...args], { encoding: 'utf8', env: { ...process.env, ...env } });
+    const who = (name: string) => ({
+      GIT_AUTHOR_NAME: name,
+      GIT_AUTHOR_EMAIL: 'someone@example.com',
+      GIT_COMMITTER_NAME: name,
+      GIT_COMMITTER_EMAIL: 'someone@example.com',
+    });
+    git(['init', '-q']);
+    git(['add', '-A']);
+    git(['-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'first'], who('ok'));
+    const base = git(['rev-parse', 'HEAD']).trim();
+    git(['-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'second'], who(`h-${sample}`));
+    const file = termsFile(`${sample.toLowerCase()}\n`);
+
+    const r = run(root, { args: ['--terms', file, '--commits', `${base}..HEAD`] });
+    expect(r.ok).toBe(false);
+    expect(r.out).toMatch(/commit [0-9a-f]{7}: author: term/);
+    expect(r.out).toMatch(/commit [0-9a-f]{7}: committer: term/);
+    expect(r.out).not.toContain(sample);
+
+    const clean = run(root, { args: ['--terms', file, '--commits', `${base}~0..${base}`] });
+    expect(clean.ok).toBe(true);
+    expect(clean.out).toContain('0 コミット');
+  });
+
   it('CI では語の一覧が無ければ落ちる', () => {
     const root = tree({ 'src/a.ts': 'export const x = 1;\n' });
     const r = run(root, { env: { GITHUB_ACTIONS: 'true' } });

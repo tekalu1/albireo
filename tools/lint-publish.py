@@ -2,6 +2,7 @@
 """公開前の検査（公開してはいけないものが入ったら止める）。
 
 リポジトリの根で：npm run lint:publish  または  PYTHONUTF8=1 python -X utf8 tools/lint-publish.py [--root フォルダー]
+コミットを見る：python -X utf8 tools/lint-publish.py --commits base..head（作者・コミッターの名前とメール、本文。CI の PR で流す）
 
 止めるもの
   path    画面写しの置き場（docs/shots/・docs/verify/）と、docs/ の下の docs/images/ 以外の画像
@@ -277,10 +278,40 @@ def check(root: Path, terms: Terms | None, terms_source: str) -> int:
     return 0
 
 
+def check_commits(root: Path, rng: str, terms: Terms | None) -> int:
+    """コミットの作者・コミッターの名前とメール、本文を見る（ファイルの中身は check が見る）。
+    GitHub の画面で入れた印のコミットには GitHub のプロフィール名が入るので、PR の CI で PR のコミットを見る。"""
+    fmt = "%H%x00%an%x00%ae%x00%cn%x00%ce%x00%B%x1e"
+    r = subprocess.run(["git", "-C", str(root), "log", "--format=" + fmt, rng], capture_output=True)
+    if r.returncode != 0:
+        print("NG: git log で %s を読めない（checkout の fetch-depth を見る）" % rng)
+        return 1
+    bad = 0
+    commits = 0
+    for rec in r.stdout.decode("utf-8", "replace").split("\x1e"):
+        rec = rec.strip("\r\n")
+        if not rec:
+            continue
+        sha, an, ae, cn, ce, body = rec.split("\0", 5)
+        commits += 1
+        fields = [("author", an), ("author_email", ae), ("committer", cn), ("committer_email", ce)]
+        fields += [("message:%d" % no, line) for no, line in enumerate(body.splitlines(), 1)]
+        for name, text in fields:
+            for h in scan_text(text, terms):
+                bad += 1
+                print("commit %s: %s: %s" % (sha[:7], name, h))
+    if bad:
+        print("NG: コミットに %d 件（上のコミットと場所を見て、作者か本文を直す）" % bad)
+        return 1
+    print("OK: %d コミットを見て、当たりなし" % commits)
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description="公開前の検査（語の一覧はリポジトリの外から読む）")
     ap.add_argument("--root", default=str(REPO), help="見るフォルダー（既定はこのリポジトリの根）")
     ap.add_argument("--terms", default=None, help="語の一覧のファイル（リポジトリの外に置く。既定は ALBIREO_PUBLISH_TERMS_FILE / ALBIREO_PUBLISH_TERMS）")
+    ap.add_argument("--commits", default=None, metavar="RANGE", help="ファイルの代わりに、git の範囲（base..head）のコミットの作者・メール・本文を見る")
     args = ap.parse_args(argv)
     terms, source = load_terms(args.terms)
     if terms is None:
@@ -288,6 +319,8 @@ def main(argv: list[str]) -> int:
             print("NG: CI では語の一覧が要る（secret PUBLISH_DENY_TERMS を環境変数 ALBIREO_PUBLISH_TERMS に渡す）")
             return 1
         source = ""
+    if args.commits:
+        return check_commits(Path(args.root), args.commits, terms)
     return check(Path(args.root), terms, source)
 
 
