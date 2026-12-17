@@ -4,7 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "version": "0.1.0",
-  "description": "Talk or type to Albireo, and it does your PC work while you keep working. Derived from Pleiad.",
+  "description": "Albireo",
   "main": "out/main/index.js",
   "engines": {
     "node": ">=22.16.0"

@@ -54,6 +54,10 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   include: build/installer.nsh
+  # 最初と完了のページの左の絵（164×314）と、ほかのページの右上の絵（150×57）。build/icon-src/make.py が作る
+  installerSidebar: build/installerSidebar.bmp
+  uninstallerSidebar: build/installerSidebar.bmp
+  installerHeader: build/installerHeader.bmp
 # Mac。署名（Developer ID Application）は CSC_LINK と CSC_KEY_PASSWORD があるときだけ行い、無ければ署名も公証もせずに組み立てだけ通す。
 # 公証は APPLE_API_KEY（.p8 のパス）・APPLE_API_KEY_ID・APPLE_API_ISSUER があるときだけ electron-builder が行う。
 # どちらで出たかは .github/workflows/release.yml が Release の本文に書く
