@@ -1,9 +1,37 @@
 // 案 A：角の星（orb）・横の吹き出し・押すと開くメインの画面（panel）・借りる知らせ。持ち主：単位 A。
 // 見た目と動きの正は mockups/main/desk.html（?layout=a）と main.html。React は形を 1 回描くだけで、
 // 動き・状態は controller.ts が DOM を直に動かす（モックと同じ書き方で、ばねと字幕をそのまま写すため）。
+// 止める仕組み（■・［続ける］・経過時間・次の区切りで渡す行）は承認済みのモック docs/mockups/stop.html（2026-12-17）の ToBe。
 import { useEffect, useRef } from 'react';
 import { MainNotes } from '../pleiad-adapter/MainNotes';
 import { startMain } from './controller';
+
+/** 場所の札（アイコン・名前・経過時間）。中身は controller.ts が替える */
+function Where(props: { attr: 'data-where' | 'data-where-p' }) {
+  return (
+    <span className="b-where" {...{ [props.attr]: '' }} hidden>
+      <span data-icon="globe" /><span data-i18n="where.browser" /><span className="tm" hidden />
+    </span>
+  );
+}
+
+/** ［続ける］（Pleiad の再開）。吹き出しは小さく、入力欄は送るボタンと同じ高さ（pri） */
+function Go(props: { attr: 'data-go' | 'data-bgo'; pri?: boolean }) {
+  return (
+    <button className={props.pri ? 'go pri' : 'go'} type="button" {...{ [props.attr]: '' }} data-press data-press-scale="--press-chip" hidden>
+      <span data-icon="play" /><span data-i18n="btn.go" />
+    </button>
+  );
+}
+
+/** 足した頼みの「次の区切りで渡します」（Pleiad の chat.delivery.pending） */
+function Steer(props: { attr: 'data-steer' | 'data-bsteer' }) {
+  return (
+    <p className="steer" {...{ [props.attr]: '' }} hidden>
+      <span data-icon="u-spin" /><span data-i18n="steer.pending" />
+    </p>
+  );
+}
 
 export function MainApp() {
   const root = useRef<HTMLDivElement>(null);
@@ -12,8 +40,16 @@ export function MainApp() {
     <div className="shell" ref={root} data-mode="orb">
       <div className="res res-a">
         <div className="bubble" data-bubble hidden>
-          <span className="b-where" data-where hidden><span data-icon="globe" /><span data-i18n="where.browser" /></span>
+          {/* 札と経過時間・■（作業中）か［続ける］（止めた後） */}
+          <div className="bub-row" data-brow hidden>
+            <span className="bw"><Where attr="data-where" /></span>
+            <span className="bslot" data-bslot>
+              <button className="ui-btn" type="button" data-bstop data-variant="ai" data-size="sm" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.stop" data-tip hidden />
+              <Go attr="data-bgo" />
+            </span>
+          </div>
           <p className="b-caption" data-cap aria-hidden="true" />
+          <Steer attr="data-bsteer" />
         </div>
         <button className="b-orb" type="button" data-orb data-press data-press-scale="--press-orb" data-tip data-tip-side="left"
           data-i18n-label="orb.open"><canvas data-cv /></button>
@@ -29,10 +65,11 @@ export function MainApp() {
             <canvas className="b-wave" data-wave aria-hidden="true" />
             <button className="char" type="button" data-char role="switch" aria-checked="true" data-press data-press-scale="--press-stage"
               data-tip data-i18n-label="char.sleep"><canvas data-cv-p /></button>
-            <div className="where-slot"><span className="b-where" data-where-p hidden><span data-icon="globe" /><span data-i18n="where.browser" /></span></div>
+            <div className="where-slot"><Where attr="data-where-p" /></div>
             {/* 直前の 1 往復（人の頼みと AI の返事の全文）。次の頼みまで残し、長ければこの欄の中でスクロールする */}
             <div className="p-log" data-log>
               <p className="p-req" data-req-p hidden />
+              <Steer attr="data-steer" />
               <p className="b-caption" data-cap-p aria-hidden="true" />
             </div>
           </div>
@@ -43,21 +80,24 @@ export function MainApp() {
               <button className="ui-btn mic" type="button" data-mic data-icon="mic" data-i18n-label="btn.mic" data-kbd="kbd.mic" data-tip
                 aria-pressed="false" data-toggle="danger" />
               <input type="text" data-inp data-i18n-ph="composer.ph" data-i18n-label="composer.ph" enterKeyHint="send" />
+              {/* 作業中は ■、打てば ■ と ↑。止めた後は［続ける］、打てば ↑（Pleiad の入力欄の中断・再開と同じ並び） */}
               <span className="send-slot" data-slot>
-                <button className="ui-btn" type="submit" data-send data-variant="pri" data-icon="send" data-i18n-label="btn.send" data-kbd="kbd.send" data-tip hidden />
                 <button className="ui-btn" type="button" data-stop data-variant="ai" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.stop" data-tip hidden />
+                <button className="ui-btn" type="submit" data-send data-variant="pri" data-icon="send" data-i18n-label="btn.send" data-kbd="kbd.send" data-tip hidden />
+                <Go attr="data-go" pri />
               </span>
             </form>
           </footer>
         </section>
       </div>
       <div className="b-toast" data-toast role="status" hidden>
-        <span className="count">
+        <span className="count" data-count>
           <svg viewBox="0 0 28 28"><circle className="trk" cx="14" cy="14" r="11" /><circle className="arc" data-arc cx="14" cy="14" r="11" pathLength={1} strokeDasharray="1" strokeDashoffset="0" /></svg>
           <span data-icon="cursor" />
         </span>
         <span className="txt"><span className="t1" data-t1 data-i18n="toast.borrow" /><span className="t2" data-t2 data-i18n="toast.borrow.sub" /></span>
-        <button className="ui-btn" type="button" data-toast-stop data-size="sm" data-icon="close" data-i18n-label="btn.stop" data-kbd="kbd.stop" data-tip data-tip-side="top" />
+        {/* 知らせの ■ は Esc でも止まる（借りる知らせが出ている間だけ、本体が Esc を受ける） */}
+        <button className="ui-btn" type="button" data-toast-stop data-variant="ai" data-size="sm" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.esc" data-tip data-tip-side="top" />
       </div>
       <p className="sr" data-live aria-live="polite" />
     </div>

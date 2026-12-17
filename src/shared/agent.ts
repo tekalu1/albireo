@@ -109,14 +109,27 @@ export interface ChatMessage {
   /** 声で来たか、文字で来たか */
   via?: 'voice' | 'text';
   at: number;
+  /**
+   * 人が止めた返事（途中まで）。止めたときに走っていた道具を添える。
+   * 次の回の始めに、中断の記録として AI に伝える（Pleiad の core/interrupt-stops.mjs）
+   */
+  stopped?: { at: number; reason: 'user' | 'quit'; tools: { tool: string; target: string }[] };
 }
+
+/**
+ * 作業中に足した頼み（Pleiad の途中送信）の届き方。pending は次の区切りを待っている、delivered は AI に渡った、
+ * late はこの作業に間に合わず、作業の後に続けて渡す（Pleiad の chat.delivery.late）、held は止めたので保留にした
+ * （次に送るか［続ける］で、先に渡す。Pleiad の中断で保留になった未送信と同じ）
+ */
+export interface AgentSteerEvent { id: string; state: 'pending' | 'delivered' | 'late' | 'held' }
 
 /** 返事の流れ（ストリーム）。1 回の頼みごと（turnId）ごとに start → delta… → (tool…) → end */
 export type AgentStreamEvent =
   | { type: 'start'; turnId: string; agentId: string }
   | { type: 'delta'; turnId: string; text: string }
   | { type: 'tool'; turnId: string; name: string; phase: 'start' | 'end'; summary?: string }
-  | { type: 'end'; turnId: string; text: string }
+  /** stopped は人が止めた（途中までの返事。画面は「止めました」と［続ける］を出す） */
+  | { type: 'end'; turnId: string; text: string; stopped?: true }
   | { type: 'error'; turnId: string; message: string; supplement?: string };
 
 export type AgentInvoke = {
@@ -128,9 +141,12 @@ export type AgentInvoke = {
       /** 言い足しを含む全文で、直前の発言とその返事（応答中も含む）を置き換える。 */
       replaceLast?: boolean;
     };
-    res: { turnId: string };
+    /** 作業中に送ったら止めずに足す（steer はその頼みの id。届き方は agent:steer で来る） */
+    res: { turnId: string; steer?: string };
   };
   'agent:stop': { req: void; res: void };
+  /** 止めた作業を続ける（Pleiad の再開。保留があれば先に渡し、無ければ「続けてください」を送る）。続けるものが無ければ null */
+  'agent:resume': { req: void; res: { turnId: string } | null };
   'agent:history': { req: void; res: ChatMessage[] };
   'agent:list': { req: void; res: AgentProfile[] };
   /** 初回設定では登録前でも既定の経路を表示できる。実行ファイルの場所は返さない。 */
@@ -152,6 +168,8 @@ export type AgentInvoke = {
 
 export type AgentEvents = {
   'agent:stream': AgentStreamEvent;
+  /** 作業中に足した頼みの届き方（画面は pending の間だけ「次の区切りで渡します」を出す） */
+  'agent:steer': AgentSteerEvent;
   /** 別の候補で応答できたときも、開いている設定の状態を更新する。 */
   'agent:fireworksIssue': FireworksIssue | null;
 };

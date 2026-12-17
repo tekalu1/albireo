@@ -194,8 +194,6 @@ function createWin32(koffi) {
       return { x, y, w, h };
     },
     now: () => f.GetTickCount(),
-    // 複数起動などでホットキーが既に登録済みの間だけ、同じ組み合わせを確認する。
-    stopPressed: () => [17, 18, 27].every(key => f.GetAsyncKeyState(key) & 0x8000),
     // 長押し中のドラッグや修飾キーと AI のクリックを混ぜない。
     holding() {
       return [1, 2, 4, 5, 6, 16, 17, 18, 91, 92].some(key => f.GetAsyncKeyState(key) & 0x8000);

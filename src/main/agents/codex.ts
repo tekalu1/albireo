@@ -46,7 +46,7 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
     else await unsupported(packet);
   };
   await rpc.request('turn/start', {
-    threadId, input: [{ type: 'text', text: conversation(turn) }, ...turn.images.map(url => ({ type: 'image', url }))],
+    threadId, input: [...(turn.note ? [{ type: 'text', text: turn.note }] : []), { type: 'text', text: conversation(turn) }, ...turn.images.map(url => ({ type: 'image', url }))],
   });
   while (!completed) await rpc.onEvent(await rpc.receive());
 }

@@ -3,6 +3,7 @@ import { DEFAULT_AGENT } from '@shared/agent';
 import { discardVoice, prepareVoice, runClaude } from '../../../src/main/agents/claude';
 import { availability } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
+import { createSteers } from '../../../src/main/agents/steer';
 
 const { query, startup } = vi.hoisted(() => ({ query: vi.fn(), startup: vi.fn() }));
 vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe' }));
@@ -159,6 +160,29 @@ it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許�
   expect(value.message.content[1].source).toMatchObject({ media_type: 'image/png', data: 'YQ==' });
   expect(vi.mocked(req.delta).mock.calls).toEqual([['こん'], ['にちは']]);
   expect(close).toHaveBeenCalledOnce();
+});
+
+it('作業中に足した頼みを priority next で流し込み、echo で渡ったと知らせ、中断の記録は別の text で前に置く', async () => {
+  const delivered = vi.fn();
+  const steers = createSteers(delivered);
+  steers.push({ id: 's1', text: '青にして', via: 'text' });
+  const req = { ...turn(), steers, note: '<albireo-interruption>\n止めました\n</albireo-interruption>\n\n' };
+  const sent: { priority?: string; uuid?: string; message: { content: unknown } }[] = [];
+  query.mockImplementationOnce(({ prompt }: { prompt: AsyncGenerator<typeof sent[number]> }) => {
+    const messages = (async function* () {
+      for (let i = 0; i < 2; i++) sent.push((await prompt.next()).value);
+      yield { type: 'system', subtype: 'init' };
+      yield { type: 'user', isReplay: true, uuid: sent[1].uuid, message: { content: '青にして' } };
+      yield success;
+    })();
+    return Object.assign(messages, { close: vi.fn() });
+  });
+  await runClaude(req);
+  expect((sent[0].message.content as { text: string }[])[0].text).toContain('<albireo-interruption>');
+  expect(sent[1]).toMatchObject({ priority: 'next', message: { content: '青にして' } });
+  expect(delivered).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
+  expect(steers.sealed).toBe(true);
+  expect(query.mock.calls.at(-1)![0].options.extraArgs).toEqual({ 'replay-user-messages': null });
 });
 
 it('使用率が高い期限まで同じ鍵を避け、認証の失敗は応答に混ぜない', async () => {

@@ -16,6 +16,8 @@ import { findClaude, usesClaude } from './claude-path';
 import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
+import { createSteers, type SteerItem, type Steers } from './steer';
+import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
 import { QUIET_EN } from './speech';
 import { testConnection } from './test-connection';
@@ -23,7 +25,20 @@ import { cliInfos } from './cli-status';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
-let active: AbortController | undefined;
+type StopReason = 'user' | 'quit' | 'replace';
+/** 走っている回。steers は作業中に足した頼み（次の区切りで渡す） */
+let current: {
+  turnId: string; controller: AbortController; steers: Steers;
+  /** 添付のある頼み（区切りでは渡せないので、作業の後で送る） */
+  after: SteerItem[];
+  /** 声で足した最後の頼み（言い足しはこの本文を置き換える） */
+  voiceSteer?: SteerItem;
+} | undefined;
+/**
+ * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
+ * （Pleiad の中断で保留になった未送信。core/server.mjs の resumeWritableSession の retryPaused）
+ */
+let held: SteerItem[] = [];
 
 function emit(e: AgentStreamEvent): void {
   broadcast('agent:stream', e);
@@ -37,21 +52,74 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-function stop(): void {
-  active?.abort();
+function stop(reason: StopReason = 'user'): void {
+  current?.controller.abort(reason);
 }
 
+/**
+ * 作業中に送ったら、止めずに足す（Pleiad の途中送信）。次の区切りで AI に渡し、届き方は agent:steer で知らせる。
+ * 言い足し（replaceLast）は同じ頼みの送り直し。足した頼みがまだ渡っていなければ本文を替え、走り出した頼みなら今までどおり置き換える。
+ */
 export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
-  stop();
+  const turn = current;
+  // 相づち・笑い声だけには返事をしない。作業も止めない
+  if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
+  if (turn) {
+    const last = turn.voiceSteer;
+    if (req.replaceLast && last && turn.steers.replace(last.id, req.text)) return { turnId: turn.turnId, steer: last.id };
+    if (!req.replaceLast || last) {
+      const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
+      if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
+      if (req.via === 'voice') turn.voiceSteer = item;
+      broadcast('agent:steer', { id: item.id, state: 'pending' });
+      return { turnId: turn.turnId, steer: item.id };
+    }
+  }
+  stop('replace');
+  return begin(req);
+}
+
+function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turnId = randomUUID();
-  active = new AbortController();
-  void answer(req, turnId, active.signal);
+  const controller = new AbortController();
+  const steers = createSteers(item => {
+    // AI に渡った。会話の記録に足し、画面の「次の区切りで渡します」を消す
+    try { appendMessage('user', item.text, item.via); } catch { /* 記録できなくても渡した頼みは止めない */ }
+    // 裏のジョブの知らせは人の頼みではないので、画面の「次の区切りで渡します」には出していない
+    if (!item.notice) broadcast('agent:steer', { id: item.id, state: 'delivered' });
+  });
+  current = { turnId, controller, steers, after: [] };
+  void answer(req, turnId, controller.signal, steers);
   return { turnId };
 }
 
-// 裏のシェルのジョブが終わった知らせ（Pleiad の core/server.mjs の deliverJobEnd と同じ考え方）。
-// Pleiad は走っているターンへ途中送信で渡せるが、Albireo のターンは途中送信を受け取らないので、
-// 走っているターンがあればそれが終わるのを待ち、空いてから新しいターンで知らせを渡す。
+/** 作業の終わりまでに渡らなかった頼みを、続けて送る（Pleiad の late。最初の 1 つで回を始め、残りはそこへ足す） */
+function sendLate(items: SteerItem[]) {
+  for (const item of items) broadcast('agent:steer', { id: item.id, state: 'late' });
+  for (const item of items) sendTurn({ text: item.text, via: item.via, ...(item.attachments ? { attachments: item.attachments } : {}) });
+}
+
+/**
+ * ［続ける］。止めた作業を続ける（Pleiad の resumeWritableSession）。保留があれば先に渡し、無ければ「続けてください」を送る。
+ * 走っている間は何もしない。止めた回が無ければ null
+ */
+export function resumeTurn(): AgentInvoke['agent:resume']['res'] {
+  if (current) return { turnId: current.turnId };
+  const lastHeld = held.at(-1);
+  if (lastHeld) {
+    // 残りの保留は answer() が先に会話へ足す（保留の後にこの頼みで続く）
+    held = held.slice(0, -1);
+    broadcast('agent:steer', { id: lastHeld.id, state: 'delivered' });
+    return begin({ text: lastHeld.text, via: lastHeld.via, ...(lastHeld.attachments ? { attachments: lastHeld.attachments } : {}) });
+  }
+  const last = readHistory().at(-1);
+  if (last?.role !== 'assistant' || !last.stopped) return null;
+  return begin({ text: resumePrompt(loadSettings().lang), via: 'text' });
+}
+
+// 裏のシェルのジョブが終わった知らせ（Pleiad の core/server.mjs の deliverJobEnd と同じ）。
+// 走っているターンがあれば途中送信で次の区切りに渡し（Pleiad の steerNotice）、空いていれば新しいターンで渡す。
+// 渡しきれずにターンが終わった知らせは、人の頼みと違って保留にせず、空いたところで新しいターンで渡す
 const shellNotices: string[] = [];
 
 function scheduleShellNotices(): void {
@@ -60,11 +128,15 @@ function scheduleShellNotices(): void {
 }
 
 function flushShellNotices(): void {
-  if (active || closed || !shellNotices.length) return;
-  const prompt = shellNotices.shift()!;
-  const turnId = randomUUID();
-  active = new AbortController();
-  void answer({ text: prompt, via: 'text' }, turnId, active.signal);
+  if (current || closed || !shellNotices.length) return;
+  begin({ text: shellNotices.shift()!, via: 'text' });
+}
+
+function shellNotice(prompt: string): void {
+  const item: SteerItem = { id: randomUUID(), text: prompt, via: 'text', notice: true };
+  if (current?.steers.push(item)) return;
+  shellNotices.push(prompt);
+  scheduleShellNotices();
 }
 
 async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
@@ -136,7 +208,7 @@ function scheduleClaude() {
   setImmediate(() => { void prepareClaude().catch(() => { /* 未設定なら依頼時に通常の手順で接続する */ }); });
 }
 
-async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal) {
+async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers) {
   const settings = loadSettings();
   let reply = '';
   let started = false;
@@ -150,15 +222,35 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     emit({ type: 'start', turnId, agentId });
   }
   const working = signal;
+  /** 結果がまだ返っていない道具（止めたら中断の記録に載せる。Pleiad の turn.openTools） */
+  const openTools = new Map<number, { name: string; input: unknown }>();
+  let toolSeq = 0;
   function finish(event: AgentStreamEvent) {
     endComputerTurn(turnId);
-    active = undefined;
+    // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
+    steers.seal();
+    const left = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
+    const rest = left.filter(item => !item.notice);
+    shellNotices.push(...left.filter(item => item.notice).map(item => item.text));
+    if (current?.turnId === turnId) current = undefined;
     scheduleShellNotices();
     start();
     setAppState({ state: 'on', where: null });
     emit(event);
+    if (!rest.length) return;
+    if (event.type === 'end' && !signal.aborted) { sendLate(rest); return; }
+    held.push(...rest);
+    for (const item of rest) broadcast('agent:steer', { id: item.id, state: 'held' });
   }
-  signal.addEventListener('abort', () => finish({ type: 'end', turnId, text: reply }), { once: true });
+  signal.addEventListener('abort', () => {
+    const reason = signal.reason as StopReason;
+    if (reason === 'replace') { finish({ type: 'end', turnId, text: reply }); return; }
+    // 人が止めた。途中までの返事と、走っていた道具を会話に残す（次の回の始めに中断の記録として AI に伝える）
+    const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const,
+      tools: [...openTools.values()].map(x => toolStop(x.name, x.input)) };
+    try { appendMessage('assistant', reply, undefined, false, stopped); } catch { /* 記録できなくても止める */ }
+    finish({ type: 'end', turnId, text: reply, stopped: true });
+  }, { once: true });
   setAppState({ state: 'thinking', where: null });
   // 相づち・笑い声だけの発話には返事をしない（AI に送らない）。
   if (isBackchannelOnly(req.text)) {
@@ -184,6 +276,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       speaking = false;
       setAppState({ state: 'operating', where: 'app' });
       emit({ type: 'tool', turnId, name, phase: 'start' });
+      const seq = ++toolSeq;
+      openTools.set(seq, { name, input });
       try {
         signal.throwIfAborted();
         const result = await tool.run(input, {
@@ -198,6 +292,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         signal.throwIfAborted();
         return toolParts('Tool failed');
       } finally {
+        openTools.delete(seq);
         if (!signal.aborted) {
           setAppState({ state: 'thinking', where: null });
           emit({ type: 'tool', turnId, name, phase: 'end' });
@@ -207,7 +302,18 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
 
   try {
-    appendMessage('user', req.text, req.via, req.replaceLast);
+    // 前の回を人が止めていたら、その記録を AI に伝える（人の発言の前に、別のブロックで置く）
+    const previous = readHistory().at(-1);
+    const note = previous?.role === 'assistant' && previous.stopped
+      ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
+    // 止めたときの保留を先に渡す（保留の後に、この頼みで続く。言い足しは直前の発言を置き換えてから足す）
+    const pending = held.splice(0);
+    if (req.replaceLast) appendMessage('user', req.text, req.via, true);
+    for (const item of pending) {
+      appendMessage('user', item.text, item.via);
+      broadcast('agent:steer', { id: item.id, state: 'delivered' });
+    }
+    if (!req.replaceLast) appendMessage('user', req.text, req.via);
     const history = readHistory().slice(-40);
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     await beginComputerTurn(turnId, signal);
@@ -230,7 +336,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         await attempt(agent, working, (profile, current) => {
           return {
             system: instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via),
-            images, history,
+            images, history, note, steers,
             tools, runTool: toolRunner(tools, current),
             delta(text) {
               committed = true;
@@ -279,16 +385,14 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 }
 
 export function registerAgent(): void {
-  registerStopHandler('agent', stop);
-  setShellEndHandler(prompt => {
-    shellNotices.push(prompt);
-    scheduleShellNotices();
-  });
+  registerStopHandler('agent', () => stop('user'));
+  setShellEndHandler(shellNotice);
   // 後続の単位が道具を登録してから準備する。
   scheduleClaude();
-  app.once('before-quit', () => { closed = true; stop(); discard?.(); });
+  app.once('before-quit', () => { closed = true; stop('quit'); discard?.(); });
   handle('agent:send', req => sendTurn(req));
-  handle('agent:stop', stop);
+  handle('agent:stop', () => stop('user'));
+  handle('agent:resume', () => resumeTurn());
   handle('agent:history', readHistory);
   handle('agent:fireworks', () => {
     const { agents, lang } = loadSettings();

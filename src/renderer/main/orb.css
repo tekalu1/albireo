@@ -26,6 +26,43 @@ html, body { background: transparent; overflow: hidden; }
 .res-a .bubble { cursor: pointer; }
 .res-a .bubble .b-caption { max-height: var(--sz-bub-h); } /* 送る・棒・下端のフェードは土台の .ui-scroll（controller で ui.scrollArea） */
 
+/* ---------- 止める仕組み（承認済み 2026-12-17。docs/mockups/stop.html の ToBe） ---------- */
+/* 吹き出しの上の行：札と経過時間（左）、■ か［続ける］（右） */
+.res-a .bubble.has-row { padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-3); }
+.res-a .bubble.has-row.no-text { padding-bottom: var(--sp-2); }
+.bub-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
+.bw { flex: 1; min-width: 0; display: grid; justify-items: start; }
+.bslot, .panel .b-composer .send-slot { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: auto; }
+.shell .b-where { white-space: nowrap; }
+.bw > .b-where { max-width: 100%; }
+.shell .b-where > span:not(.tm) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.shell .b-where .tm { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.shell .b-where[data-k="stopped"] .ico { color: var(--c-ink-3); }
+/* 止めた後の字幕は薄く残す（語の明るさの行き先を一段暗い字に） */
+.shell .b-caption[data-dim] { --cap-on: var(--c-ink-3); }
+/* 聞き取りの途中の字幕（controller の liveCap）：新しい語を --sz-rise だけ下から浮かせる分を、字幕の中の下に取っておく（外へは負の余白で返し、見た目の位置は変えない）。
+   取っていないと、浮いている語が「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
+.shell .b-caption[data-live] { padding-bottom: var(--sz-rise); margin-bottom: calc(var(--sz-rise) * -1); }
+/* 足した頼みの「次の区切りで渡します」（回る輪は更新の確認中と同じ u-spin） */
+.steer { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-2); color: var(--c-ink-3); }
+.steer .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+/* ［続ける］（吹き出しは小さく、入力欄は送るボタンと同じ高さ。形はパネルの見出しの .up-chip と同じ） */
+.go {
+  --h: 0; --p: 0; --f: 0;
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-btn-sm); padding: 0 var(--sp-3) 0 var(--sp-2);
+  border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap; cursor: pointer; outline: none;
+  color: var(--c-ink);
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.go .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.go.pri {
+  height: var(--sz-btn); padding: 0 var(--sp-4) 0 var(--sp-3); font-size: var(--fs-3); color: var(--c-on-pri);
+  background: color-mix(in srgb, var(--c-ink-3) calc(var(--p) * 100%), color-mix(in srgb, var(--c-ink-2) calc(var(--h) * 100%), var(--c-pri)));
+}
+/* 人が動かしたので返した間は、数える弧を隠す */
+.b-toast .count[data-back] .arc { opacity: 0; }
+
 /* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
 .panel {
   position: absolute; right: 0; bottom: 0; width: var(--sz-panel-w); height: var(--sz-panel-h);

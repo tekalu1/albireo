@@ -1,8 +1,12 @@
 // 案 A のメインの画面の動きと状態。持ち主：単位 A。
 // 写し元：mockups/main/main.html（状態 7 つ・ON/OFF・マイク・送る/止める・字幕・音）と desk.html（星・吹き出し・開閉・借りる知らせ）。
-// 親の決まり（モックより優先）：AI の作業を止めるのは「星・キャラを押す」と、どこでも効く Ctrl+Alt+Esc（登録は C）。
-//   Esc 単独で止まるのは、この窓に焦点があるときと、本物のマウスを借りている間だけ。
-//   キャラを押したときは、作業中なら止める・そうでなければ ON/OFF。星を押したときは、作業中なら止める・そうでなければ開く。
+// 止める仕組み（承認済み 2026-12-17。docs/ui-rules.md の「AI の作業を止める」）：止めるのはトパーズの ■ 1 種類で、
+//   吹き出し・パネルの入力欄・マウスを借りる知らせに同じ形で出す。どこでも効く Ctrl+Alt+Esc（登録は C）。
+//   Esc 単独で止まるのは、この窓に焦点があるときと、本物のマウスを借りる知らせが出ている間だけ。
+//   星を押したら、作業中でも開く（止めない）。キャラを押したときは、作業中なら止める・そうでなければ ON/OFF。
+//   止めた後は途中までの字幕を薄く残し、札を「止めました」と止まった時間に替え、［続ける］を出す。
+//   作業中に足した頼み（打っても話しても）は止めずに次の区切りで AI に渡す（Pleiad の途中送信）。
+//   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import type { Settings } from '@shared/settings';
 import type { UpdateState } from '@shared/update';
@@ -12,8 +16,7 @@ import { hasPreviewNotes } from '../pleiad-adapter/MainNotes';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
-type Slot = 'send' | 'stop' | null;
-type Borrow = 'countdown' | 'borrowing' | 'returned' | 'cancelled';
+type Borrow = 'countdown' | 'borrowing' | 'yielded' | 'returned' | 'cancelled';
 
 // 入力の縁の光：待機は無彩色、聞く＝サファイア（人）、考える・操作・話す＝トパーズ（AI）
 const SHINE: Partial<Record<CharacterState, Shine>> = {
@@ -24,10 +27,22 @@ const SHINE: Partial<Record<CharacterState, Shine>> = {
   operating: { color: '--c-ai', hi: '--c-ai-hi', gl: 1, gp: 8, sp: 1.6 },
   speaking: { color: '--c-ai', hi: '--c-ai-hi', gl: 0.9, gp: 7, sp: 1.2 },
 };
-const WHERE: Record<Exclude<OperatingWhere, null>, [string, string]> = {
+// 札（モック stop.html の CHIP）。考える・話すは状態の言葉、止めた後は「止めました」
+type Chip = Exclude<OperatingWhere, null> | 'thinking' | 'speaking' | 'stopped';
+const CHIPS: Record<Chip, [string, string]> = {
+  thinking: ['sparkle', 'status.thinking'],
   browser: ['globe', 'where.browser'],
-  app: ['window', 'where.app'],
+  app: ['app', 'where.app'],
   mouse: ['cursor', 'where.mouse'],
+  speaking: ['sound', 'status.speaking'],
+  stopped: ['stop', 'where.stopped'],
+};
+/** 経過時間の 1 秒（表示の刻み。待ちではない） */
+const SECOND = 1000;
+/** 経過時間の書き方（1 時間を超えたら h:mm:ss、それまでは m:ss） */
+const fmt = (sec: number) => {
+  const s = Math.floor(sec), h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}`;
 };
 const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
@@ -55,7 +70,12 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': '操作の途中でうまくいきませんでした。',
       'agent.error.history': '会話の記録を読めませんでした。',
       'agent.error.image': '画像を処理できませんでした。別の画像でお試しください。',
-      'btn.send.over': '今の作業を止めて送る',
+      'kbd.esc': 'Esc',
+      'where.stopped': '止めました',
+      'btn.go': '続ける',
+      'steer.pending': '次の区切りで渡します',
+      'toast.back.sub': '手が止まったら、また借ります',
+      'composer.ph.stopped': '指示を変えて続ける',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
       'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
     },
@@ -72,7 +92,12 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': 'Something went wrong during the action.',
       'agent.error.history': "Couldn't read the conversation history.",
       'agent.error.image': "Couldn't process the image. Try a different image.",
-      'btn.send.over': 'Stop the current task and send',
+      'kbd.esc': 'Esc',
+      'where.stopped': 'Stopped',
+      'btn.go': 'Continue',
+      'steer.pending': 'Will pass to the AI at the next break',
+      'toast.back.sub': "I'll borrow it again once your hand rests",
+      'composer.ph.stopped': 'Change the instruction and continue',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
     },
@@ -82,8 +107,12 @@ export function startMain(root: HTMLElement): () => void {
   const shell = root, orb = $('[data-orb]'), bubble = $('[data-bubble]'), panel = $('[data-panel]');
   const log = $('[data-log]'), reqEl = $('[data-req-p]');
   const charEl = $('[data-char]'), comp = $<HTMLFormElement>('[data-comp]'), mic = $('[data-mic]');
-  const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]'), sendB = $('[data-send]'), stopB = $('[data-stop]');
-  const toast = $('[data-toast]'), arc = $('[data-arc]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
+  const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]');
+  const brow = $('[data-brow]'), bslot = $('[data-bslot]'), bsteer = $('[data-bsteer]'), psteer = $('[data-steer]');
+  // 入れ物ごとのボタン（モックの BTN。残るボタンは滑り、消えるボタンは縮んで消え、新しいボタンははねて出る）
+  const slotBtns: Record<string, HTMLElement> = { stop: $('[data-stop]'), send: $('[data-send]'), go: $('[data-go]') };
+  const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
+  const toast = $('[data-toast]'), arc = $('[data-arc]'), count = $('[data-count]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
     A.createCharacter($<HTMLCanvasElement>('[data-cv-p]'), { state: 'on', pointerTarget: panel }),
@@ -97,7 +126,7 @@ export function startMain(root: HTMLElement): () => void {
     base: 'on' as CharacterState, // 本体が流した状態
     where: null as OperatingWhere,
     view: 'on' as CharacterState, // いま見せている状態
-    off: false, muted: false, panel: false, slot: null as Slot,
+    off: false, muted: false, panel: false,
     borrow: null as Borrow | null, arcAnim: null as { stop(): void } | null,
     cap: null as null | { who: 'ai' | 'human'; text: string; h: Caption; n: number },
     clearT: 0 as ReturnType<typeof setTimeout> | 0, toastT: 0 as ReturnType<typeof setTimeout> | 0,
@@ -105,30 +134,154 @@ export function startMain(root: HTMLElement): () => void {
     sending: 0, // 送った頼みを本体が受け取るまで（その間に来る前の頼みの終わり・読み上げの止まりは字幕に出さない）
     holdT: 0 as ReturnType<typeof setTimeout> | 0, // 考える・操作する → 待機 の間を 1 拍待つ（すぐ話し始めるなら待機を挟まない）
     restarting: false, // 更新で再起動に入った（キャラを休ませる）
+    running: false, // 本体の頼みが走っている（agent:stream の start から end まで）
+    stopped: false, // 人が止めた後（「止めました」と［続ける］を出す。次の頼みか［続ける］まで）
+    hidBub: false, // 止めた後の吹き出しを、字幕が消える時間の後に閉じた
+    t0: 0, // 作業を始めた時刻（経過時間の起点。0 は作業していない）
+    frozen: 0, // 止めた時の経過時間（秒）。［続ける］・言い直しはここから数える
+    steers: new Set<string>(), // 足した頼みのうち、まだ AI に渡っていないもの（agent:steer の pending）
   };
   const capEl = () => $(S.panel ? '[data-cap-p]' : '[data-cap]');
   const whereEl = () => $(S.panel ? '[data-where-p]' : '[data-where]');
   const busy = () => BUSY.has(S.view);
   const say = (k: string) => { live.textContent = t(k); };
 
-  // ---------- 吹き出し（星の形のとき、字幕か場所の札があるときだけ） ----------
-  function sync() {
-    const has = !!capEl().textContent?.trim() || !whereEl().hidden;
+  // ---------- 出し入れ（モックの presence。消える途中でまた出ても、消し終わりで隠さない） ----------
+  const shown = new WeakMap<HTMLElement, boolean>();
+  function presence(el: HTMLElement, on: boolean, instant = false) {
+    if ((shown.get(el) ?? !el.hidden) === on) return;
+    shown.set(el, on);
+    if (instant) { el.hidden = !on; el.style.opacity = ''; el.style.transform = ''; return; }
+    const y = ui.num('--sz-rise');
+    if (on) {
+      el.hidden = false;
+      ui.animate(el, ui.reduce ? { opacity: 0 } : { opacity: 0, y, scale: 0.96 }, { duration: 0 });
+      ui.move(el, { opacity: 1, y: 0, scale: 1 }, 'pop', '--dur-base');
+    } else {
+      ui.move(el, { opacity: 0, y, scale: 0.96 }, 'pop', '--dur-fade').then(() => { if (shown.get(el) === false) el.hidden = true; });
+    }
+  }
+
+  // ---------- 吹き出し（星の形のとき、字幕・札・■・［続ける］・渡すのを待つ行があるときだけ） ----------
+  function sync(instant = false) {
     if (S.panel) return;
-    if (has && bubble.hidden) ui.show(bubble, { y: ui.num('--sz-rise') });
-    else if (!has && !bubble.hidden) ui.hide(bubble, { y: ui.num('--sz-rise') });
+    const text = !!capEl().textContent?.trim(), chip = shown.get(whereEl()) ?? !whereEl().hidden;
+    const row = bslotKinds().length > 0, steer = S.steers.size > 0;
+    bubble.classList.toggle('has-row', row);
+    bubble.classList.toggle('no-text', !text && !steer);
+    brow.hidden = !(chip || row);
+    presence(bubble, !S.hidBub && (text || chip || row || steer), instant);
+  }
+
+  // ---------- 場所の札と経過時間（モックの chipHTML・setTm） ----------
+  function chipKind(): Chip | null {
+    if (S.view === 'off') return null;
+    if (S.stopped) return 'stopped';
+    if (S.view === 'thinking') return 'thinking';
+    if (S.view === 'operating') return S.where ?? 'app';
+    if (S.view === 'speaking') return 'speaking';
+    return null;
+  }
+  /** 札の横の時間。話している間は出さない。止めた後は止まった時間 */
+  function tmOf(kind: Chip | null): number | null {
+    if (!kind || kind === 'speaking') return null;
+    if (kind === 'stopped') return S.frozen > 0 ? S.frozen : null;
+    return S.t0 ? Math.max(0, Math.floor((Date.now() - S.t0) / SECOND)) : null;
+  }
+  function setTm(el: HTMLElement, tm: number | null, instant: boolean) {
+    if (tm === null) { el.hidden = true; return; }
+    const text = fmt(tm);
+    if (el.textContent !== text) el.textContent = text;
+    if (el.hidden) { el.hidden = false; if (!instant) ui.fade(el, { opacity: [0, 1] }, '--dur-base'); }
+  }
+  function paintWhere(instant = false) {
+    const kind = chipKind(), w = whereEl();
+    const other = $(S.panel ? '[data-where]' : '[data-where-p]');
+    if (!other.hidden) { shown.set(other, false); other.hidden = true; delete other.dataset.k; }
+    const tm = w.querySelector<HTMLElement>('.tm')!;
+    if (!kind) {
+      delete w.dataset.k;
+      if (shown.get(w) ?? !w.hidden) { shown.set(w, false); if (instant) w.hidden = true; else void ui.hide(w).then(() => { if (shown.get(w) === false) w.hidden = true; sync(); }); }
+      sync(instant);
+      return;
+    }
+    if (w.dataset.k !== kind) {
+      const [ic, lb] = CHIPS[kind];
+      const was = !!w.dataset.k && !w.hidden;
+      w.dataset.k = kind;
+      (w.children[0] as HTMLElement).dataset.icon = ic;
+      (w.children[1] as HTMLElement).dataset.i18n = lb;
+      ui.mount(w);
+      if (was && !instant) ui.bulge(w, 1.06);
+    }
+    setTm(tm, tmOf(kind), instant);
+    if (!(shown.get(w) ?? !w.hidden)) {
+      shown.set(w, true);
+      if (instant) w.hidden = false; else void ui.show(w);
+    }
+    sync(instant);
   }
   function setWhere(kind: OperatingWhere) {
-    if (S.where === kind && (kind === null) === whereEl().hidden) return;
     S.where = kind;
-    const w = whereEl();
-    if (!kind) { if (!w.hidden) ui.hide(w).then(sync); return; }
-    const [ic, lb] = WHERE[kind];
-    (w.firstElementChild as HTMLElement).dataset.icon = ic;
-    (w.lastElementChild as HTMLElement).dataset.i18n = lb;
-    ui.mount(w);
-    if (w.hidden) ui.show(w); else ui.bulge(w, 1.06);
-    sync();
+    paintWhere();
+  }
+
+  // ---------- 吹き出しの ■・［続ける］（作業中は ■、止めた後は［続ける］） ----------
+  function bslotKinds(): string[] {
+    if (busy() || S.borrow) return ['stop'];
+    return S.stopped ? ['go'] : [];
+  }
+  /** ボタンの入れ物（モックの setSlot。ボタンは作り直さず、出し入れと並べ替えだけをする） */
+  function setBtns(box: HTMLElement, kinds: string[], els: Record<string, HTMLElement>, instant = false) {
+    const key = kinds.join(',');
+    if (box.dataset.kinds === key) return;
+    box.dataset.kinds = key;
+    if (!box.offsetParent) instant = true; // 見えていない入れ物は測れないので、すぐ替える
+    const sr = box.getBoundingClientRect(), w0 = box.offsetWidth;
+    const cur = Object.keys(els).filter((k) => !els[k].hidden && !els[k].dataset.out);
+    const first = new Map(cur.map((k) => [k, els[k].getBoundingClientRect()]));
+    const reset = (e: HTMLElement) => { delete e.dataset.out; e.style.position = ''; e.style.right = ''; e.style.top = ''; };
+    for (const k of cur) {
+      if (kinds.includes(k)) continue;
+      const e = els[k];
+      if (instant) { e.hidden = true; continue; }
+      const r = first.get(k)!, token = String(performance.now());
+      e.dataset.out = token;
+      Object.assign(e.style, { position: 'absolute', right: `${sr.right - r.right}px`, top: `${r.top - sr.top}px` });
+      ui.move(e, { opacity: 0, scale: 0.6 }, 'press', '--dur-fast').then(() => { if (e.dataset.out !== token) return; reset(e); e.hidden = true; });
+    }
+    for (const k of kinds) { const e = els[k]; if (e.dataset.out) reset(e); e.hidden = false; box.append(e); }
+    ui.hideTip();
+    if (instant) { kinds.forEach((k) => ui.animate(els[k], { opacity: 1, scale: 1, x: 0 }, { duration: 0 })); return; }
+    const w1 = box.offsetWidth;
+    for (const k of kinds) {
+      const e = els[k], a = first.get(k);
+      if (a) {
+        const dx = a.right - e.getBoundingClientRect().right;
+        if (dx) { ui.animate(e, { x: dx }, { duration: 0 }); ui.move(e, { x: 0 }, 'slide'); }
+      } else {
+        ui.animate(e, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }, { duration: 0 });
+        ui.move(e, { opacity: 1, scale: 1 }, 'pop', '--dur-base');
+      }
+    }
+    if (w0 !== w1 && !ui.reduce) { ui.animate(box, { width: w0 }, { duration: 0 }); ui.move(box, { width: w1 }, 'morph').then(() => { box.style.width = ''; }); }
+  }
+
+  // ---------- 足した頼みの「次の区切りで渡します」 ----------
+  function paintSteer(instant = false) {
+    const on = S.steers.size > 0;
+    presence(bsteer, on, instant);
+    presence(psteer, on, instant);
+    sync(instant);
+  }
+
+  /** 状態が変わったときに、札・ボタン・吹き出しをまとめて合わせる */
+  function paint(instant = false) {
+    paintWhere(instant);
+    setBtns(bslot, bslotKinds(), bslotBtns, instant || S.panel);
+    slotForInput(instant);
+    capEl().toggleAttribute('data-dim', S.stopped && S.cap?.who !== 'human');
+    sync(instant);
   }
 
   // ---------- 字幕 ----------
@@ -144,25 +297,33 @@ export function startMain(root: HTMLElement): () => void {
     cancelClear(); S.cap = null;
     setReq('');
     const c = capEl();
-    return c.textContent ? ui.clearCaption(c).then(sync) : Promise.resolve();
+    c.removeAttribute('data-live');
+    return c.textContent ? ui.clearCaption(c).then(() => sync()) : Promise.resolve();
   }
   /** 待機に戻ってから字幕を消す。パネルの返事は次の頼みまで残す。星だけのときの返事は読む時間だけ残す */
   function clearLater() {
     cancelClear();
     const reply = S.cap?.who === 'ai';
-    if (S.panel && reply) return;
+    // パネルでは、返事と、止めた後の字幕（返事の前に止めたときは頼み）を次の頼みまで残す
+    if (S.panel && (reply || S.stopped)) return;
     const ms = reply
       ? Math.min(ui.sec('--dur-read-max'), ui.sec('--dur-read') + S.cap!.text.length * ui.sec('--dur-read-ch')) * 1000
       : ui.sec('--dur-beat') * 2 * 1000; // モックの idle の前の間
     S.clearT = setTimeout(() => {
       S.clearT = 0;
-      if (busy() || S.view === 'listening' || (S.panel && S.cap?.who === 'ai') || bubble.matches(':hover')) return;
+      if (busy() || S.view === 'listening' || (S.panel && (S.cap?.who === 'ai' || S.stopped)) || bubble.matches(':hover')) return;
+      // 止めた後は、字幕が消える時間で吹き出しごと閉じる（札・［続ける］も）。パネルを開けば、また出る
+      if (S.stopped && !S.panel) S.hidBub = true;
       void clearCap();
+      sync();
     }, ms);
   }
   function showCap(text: string, who: 'ai' | 'human', all = true) {
     cancelClear();
     const el = capEl(); el.style.opacity = '';
+    S.hidBub = false; el.removeAttribute('data-live');
+    // 止めた後の字幕は薄く残す（語の明るさの行き先を --c-ink-3 にする。orb.css の [data-dim]）
+    el.toggleAttribute('data-dim', S.stopped && who !== 'human');
     const h = ui.caption(el, text, { who }) as Caption;
     if (all) h.all();
     S.cap = { who, text, h, n: h.spans.length };
@@ -173,6 +334,7 @@ export function startMain(root: HTMLElement): () => void {
   }
   /** 返事が終わったら、区切りごとの字幕を返事の全文に替えて残す（読み返せるように） */
   function settle() {
+    if (S.stopped) { capEl().toggleAttribute('data-dim', S.cap?.who !== 'human'); clearLater(); return; }
     if (last.reply && (!S.cap || S.cap.who === 'ai') && S.cap?.text !== last.reply) showCap(last.reply, 'ai');
     clearLater();
   }
@@ -187,40 +349,37 @@ export function startMain(root: HTMLElement): () => void {
     if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
     else if (r.top < b.top) box.scrollTop -= b.top - r.top;
   }
-  /** 聞き取りの途中：前に出した語はそのまま、新しい語だけ 1 つずつ出す */
+  /** 聞き取りの途中：聞こえた語はすぐ見せる。前に出した語はそのまま、新しい語だけ下から短く浮かせる。
+   *  浮かせる分（--sz-rise）は字幕の中に取ってある（orb.css の [data-live]）。取っていないと、浮いている語が
+   *  「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
   function liveCap(text: string) {
     cancelClear();
     last.req = text; last.reply = ''; setReq('');
     const el = capEl(); el.style.opacity = '';
+    S.hidBub = false; el.removeAttribute('data-dim'); el.setAttribute('data-live', '');
     const prev = S.cap?.who === 'human' && text.startsWith(S.cap.text.slice(0, 1)) ? S.cap.n : 0;
     const h = ui.caption(el, text, { who: 'human', live: true }) as Caption;
     h.spans.forEach((s, i) => {
-      if (i < prev) { el.append(s); s.style.setProperty('--on', '1'); } else h.push(i);
+      el.append(s); s.style.setProperty('--on', '1');
+      // 新しい語は透明から始めない（出始めから読める）。動かすのは位置だけ（ばねは parts.js の caption().push と同じ pop）
+      if (i >= prev) ui.move(s, { y: [ui.num('--sz-rise'), 0] }, 'pop');
     });
     S.cap = { who: 'human', text, h, n: h.spans.length };
     sync();
   }
 
-  // ---------- 送る・止める（send-slot の形が変わる） ----------
-  function setSlot(kind: Slot) {
-    if (S.slot === kind) return;
-    const prev = S.slot; S.slot = kind;
-    ui.move(slot, { width: kind ? ui.num('--sz-btn') : 0 }, 'morph');
-    const out = prev === 'send' ? sendB : prev === 'stop' ? stopB : null;
-    const inn = kind === 'send' ? sendB : kind === 'stop' ? stopB : null;
-    if (out) ui.move(out, { opacity: 0, scale: 0.4, rotate: -30 }, 'press', '--dur-fast').then(() => { if (S.slot !== prev) out.hidden = true; });
-    if (inn) {
-      inn.hidden = false;
-      ui.animate(inn, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.4, rotate: 30 }, { duration: 0 });
-      ui.move(inn, { opacity: 1, scale: 1, rotate: 0 }, 'pop', '--dur-base');
-    }
+  // ---------- 入力欄の送る・止める・続ける（モックの slotKinds） ----------
+  // 作業中は ■。打てば ■ と ↑ を並べる（送っても止めず、次の区切りで渡す）。止めた後は［続ける］、打てば ↑。
+  function slotKinds(): string[] {
+    const typed = !!inp.value.trim();
+    if (busy() || S.borrow) return typed ? ['stop', 'send'] : ['stop'];
+    if (S.stopped) return typed ? ['send'] : ['go'];
+    return typed ? ['send'] : [];
   }
-  // 作業中：入力が空なら「止める」、文字があれば「止めて送る」（今の作業を止めて新しい頼みとして送る。声の割り込みと同じ）
-  function slotForInput() {
-    const text = !!inp.value.trim(), b = busy() || !!S.borrow;
-    const label = b ? 'btn.send.over' : 'btn.send';
-    if (sendB.dataset.i18nLabel !== label) { sendB.dataset.i18nLabel = label; A.i18n.apply(slot); }
-    setSlot(text ? 'send' : b ? 'stop' : null);
+  function slotForInput(instant = false) {
+    setBtns(slot, slotKinds(), slotBtns, instant);
+    const ph = S.view === 'listening' ? 'composer.ph.listening' : S.stopped ? 'composer.ph.stopped' : 'composer.ph';
+    if (inp.dataset.i18nPh !== ph) { inp.dataset.i18nPh = ph; A.i18n.apply(comp); }
   }
 
   // ---------- 状態の見た目 ----------
@@ -229,32 +388,36 @@ export function startMain(root: HTMLElement): () => void {
     if (S.base === 'on' || S.base === 'muted') return S.muted ? 'muted' : 'on';
     return S.base;
   }
-  /** 作業中は星・キャラの札を「止める（Ctrl Alt Esc）」に替える */
+  /** 作業中はキャラの札を「止める（Ctrl Alt Esc）」に替える。星は作業中も「Albireo を開く」（押すと開く。止めない） */
   function setBusyLabels(b: boolean) {
     if (S.busyLabel === b) return;
     S.busyLabel = b;
-    if (b) {
-      orb.dataset.i18nLabel = 'btn.stop'; orb.dataset.kbd = 'kbd.stop';
-      charEl.dataset.i18nLabel = 'btn.stop'; charEl.dataset.kbd = 'kbd.stop';
-    } else {
-      orb.dataset.i18nLabel = S.panel ? 'orb.close' : 'orb.open'; delete orb.dataset.kbd;
-      charEl.dataset.i18nLabel = S.off ? 'char.wake' : 'char.sleep'; delete charEl.dataset.kbd;
-    }
+    if (b) { charEl.dataset.i18nLabel = 'btn.stop'; charEl.dataset.kbd = 'kbd.stop'; }
+    else { charEl.dataset.i18nLabel = S.off ? 'char.wake' : 'char.sleep'; delete charEl.dataset.kbd; }
     A.i18n.apply(root);
-    if (orb.matches(':hover')) ui.showTip(orb, true);
     if (charEl.matches(':hover')) ui.showTip(charEl, true);
+  }
+  /** 止めた状態を抜ける（作業がまた始まった・休ませた）。字幕の薄さも戻す */
+  function leaveStopped() {
+    if (!S.stopped) return;
+    S.stopped = false; S.frozen = 0;
+    capEl().removeAttribute('data-dim');
   }
   function render() {
     const m = viewOf(), prev = S.view;
     S.view = m;
-    if (m === prev) { slotForInput(); return; }
+    // 経過時間：作業の始めから数える。止めた後に続けた（［続ける］・言い直し）ときは、止まった時間から続ける
+    if (BUSY.has(m) && !BUSY.has(prev)) {
+      if (S.stopped) { S.t0 = Date.now() - S.frozen * SECOND; leaveStopped(); }
+      else if (!S.t0) S.t0 = Date.now();
+    }
+    if (!BUSY.has(m) && !S.stopped) S.t0 = 0;
+    if (m === prev) { paint(); return; }
     chs.forEach((c) => c.setState(m));
     if (m === 'off') sh.set({ gl: 0 });
     else { const s = SHINE[m]; if (s) { sh.set(s); sh.speed(s.sp); } }
-    slotForInput();
+    paint();
     say('status.' + m);
-    inp.dataset.i18nPh = m === 'listening' ? 'composer.ph.listening' : 'composer.ph';
-    A.i18n.apply(comp);
     setBusyLabels(BUSY.has(m));
     if (m !== 'listening') { chs.forEach((c) => c.setMic(0)); mic.style.setProperty('--lv', '0'); if (prev === 'listening') wv.set(0); }
     if (m !== 'speaking') { chs.forEach((c) => c.setLevel(0)); if (prev === 'speaking') wv.set(0); }
@@ -265,18 +428,42 @@ export function startMain(root: HTMLElement): () => void {
   }
   function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
 
-  // ---------- 止める（星・キャラ・止めるボタン・Esc・知らせの ×） ----------
+  // ---------- 止める（吹き出し・入力欄・知らせの ■、キャラ、Esc） ----------
+  /** 止めた後に入る（「止めました」と止まった時間・薄い字幕・［続ける］）。頼みが走っていたか、マウスを借りていたときだけ */
+  function enterStopped() {
+    if (S.stopped) return;
+    S.frozen = S.t0 ? Math.max(0, Math.floor((Date.now() - S.t0) / SECOND)) : 0;
+    S.stopped = true; S.hidBub = false;
+    S.steers.clear(); paintSteer();
+    capEl().toggleAttribute('data-dim', S.cap?.who !== 'human');
+  }
   function stopAll() {
+    const working = S.running || !!S.borrow;
     clearHold();
     call(bridge.invoke('agent:stop', undefined));
     call(bridge.invoke('voice:stopSpeaking', undefined));
     call(bridge.invoke('computer:stop', undefined));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); wv.set(0); mic.style.setProperty('--lv', '0');
     endBorrow(true);
-    setWhere(null);
+    S.where = null;
+    // 途中までの作業と最後の字幕は薄く残す。読み上げだけだった（頼みは終わっていた）ときは、今までどおり字幕を消す
+    if (working) enterStopped(); else void clearCap();
     S.base = 'on'; render();
-    void clearCap();
     ui.sfx('off');
+  }
+  /** ［続ける］（Pleiad の再開）。保留の頼みがあれば先に渡し、無ければ「続けてください」で続ける */
+  function resume() {
+    if (!S.stopped) return;
+    ui.sfx('on');
+    S.hidBub = false;
+    // 止めた時の字幕（薄く残したもの）は消し、頼みの行は残す（同じ頼みを続けるので。モックの go）
+    const req = reqEl.textContent ?? '';
+    void clearCap();
+    setReq(req);
+    bridge.invoke('agent:resume', undefined).then((res) => {
+      // 続けるものが無かった（記録が無い）ときは、止めた状態を抜けて待機に戻す
+      if (!res && S.stopped && !busy()) { leaveStopped(); S.t0 = 0; paint(); }
+    }).catch(() => undefined);
   }
 
   // ---------- ON / OFF・マイク ----------
@@ -296,6 +483,7 @@ export function startMain(root: HTMLElement): () => void {
     if (off) {
       S.base = 'on';
       endBorrow(true);
+      leaveStopped(); S.steers.clear(); paintSteer();
       void clearCap(); setWhere(null);
       ui.hide(comp, { y: ui.num('--sz-drop') });
       if (!silent) ui.sfx('off');
@@ -330,8 +518,9 @@ export function startMain(root: HTMLElement): () => void {
   async function setPanel(open: boolean, { fromMain = false } = {}) {
     if (S.panel === open) return;
     if (!fromMain) call(bridge.invoke('win:setMainMode', { mode: open ? 'panel' : 'orb' }));
-    const fromCap = capEl(), fromWhere = whereEl();
+    const fromCap = capEl();
     S.panel = open;
+    if (open) S.hidBub = false;
     shell.dataset.mode = open ? 'panel' : 'orb';
     // 字幕と場所の札は、開いた先へ引き継ぐ
     const to = capEl();
@@ -342,8 +531,10 @@ export function startMain(root: HTMLElement): () => void {
       h.spans.forEach((s, i) => s.style.setProperty('--on', lit[i] || '0'));
       S.cap = { ...S.cap, h, n: h.spans.length };
     } else { to.innerHTML = fromCap.innerHTML; to.dataset.who = fromCap.dataset.who || ''; }
-    const tw = whereEl(); tw.hidden = fromWhere.hidden; tw.innerHTML = fromWhere.innerHTML; fromWhere.hidden = true;
-    fromCap.textContent = '';
+    to.toggleAttribute('data-dim', fromCap.hasAttribute('data-dim'));
+    fromCap.textContent = ''; fromCap.removeAttribute('data-dim'); fromCap.removeAttribute('data-live');
+    // 札と経過時間・ボタンは、開いた先で描き直す
+    paint(true);
     // 開いたら直前の 1 往復を出す（星だけのときに消えた返事も、パネルでは読み返せる）。閉じたら吹き出しは読む時間の後に消す
     if (open && S.cap?.who === 'ai') setReq(last.req);
     else if (open && !S.cap && last.reply && !busy()) showCap(last.reply, 'ai');
@@ -366,15 +557,22 @@ export function startMain(root: HTMLElement): () => void {
       await ui.move(orb, { opacity: 1, scale: 1 }, 'pop');
       sync();
     }
-    if (!S.busyLabel) orb.dataset.i18nLabel = open ? 'orb.close' : 'orb.open';
+    orb.dataset.i18nLabel = open ? 'orb.close' : 'orb.open';
     A.i18n.apply(root);
     reportHome();
   }
 
   // ---------- 本物のマウスを借りる知らせ（computer:borrow） ----------
-  function toastText(back: boolean) {
-    t1.dataset.i18n = back ? 'toast.back' : 'toast.borrow';
-    t2.hidden = back;
+  /**
+   * count：借りる前に数える（「マウスを少し借ります」「動かすと、すぐ返します」）。
+   * back：人が動かしたので返した（「マウスを返しました」「手が止まったら、また借ります」。弧は隠す）。
+   * done：押し終えて返した（「マウスを返しました」だけ）
+   */
+  function toastText(kind: 'count' | 'back' | 'done') {
+    t1.dataset.i18n = kind === 'count' ? 'toast.borrow' : 'toast.back';
+    t2.dataset.i18n = kind === 'count' ? 'toast.borrow.sub' : 'toast.back.sub';
+    t2.hidden = kind === 'done';
+    count.toggleAttribute('data-back', kind !== 'count');
     A.i18n.apply(toast);
   }
   function endBorrow(now: boolean) {
@@ -383,13 +581,15 @@ export function startMain(root: HTMLElement): () => void {
     if (S.toastT) { clearTimeout(S.toastT); S.toastT = 0; }
     if (now && !toast.hidden) ui.hide(toast, { y: ui.num('--sz-rise') });
   }
-  function onBorrow(phase: Borrow, seconds?: number) {
+  function onBorrow(phase: Borrow, seconds?: number, again = false) {
     if (phase === 'countdown') {
       endBorrow(false);
       S.borrow = 'countdown';
-      toastText(false);
+      // 人の手が止まって数え直すときは、字は「返しました・手が止まったら、また借ります」のまま弧だけ数える（字を行き来させない）
+      toastText(again ? 'back' : 'count');
+      if (again) count.removeAttribute('data-back');
       ui.animate(arc, { strokeDashoffset: 0 }, { duration: 0 });
-      ui.sfx('borrow');
+      if (!again) ui.sfx('borrow');
       if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') });
       const d = seconds && seconds > 0 ? seconds : ui.sec('--dur-borrow');
       S.arcAnim = ui.animate(arc, { strokeDashoffset: [0, 1] }, { duration: d, ease: 'linear' });
@@ -397,19 +597,28 @@ export function startMain(root: HTMLElement): () => void {
       S.borrow = 'borrowing';
       S.arcAnim?.stop(); S.arcAnim = null;
       ui.animate(arc, { strokeDashoffset: 1 }, { duration: 0 });
-      if (toast.hidden) { toastText(false); ui.show(toast, { y: ui.num('--sz-rise') }); }
+      toastText('count');
+      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') });
+    } else if (phase === 'yielded') {
+      // 人がマウスを動かした。マウスだけ返して、作業は続く（■ は残す）
+      endBorrow(false);
+      S.borrow = 'yielded';
+      toastText('back');
+      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
     } else if (phase === 'returned') {
       endBorrow(false);
-      toastText(true);
+      toastText('done');
       if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
       S.toastT = setTimeout(() => { S.toastT = 0; ui.hide(toast, { y: ui.num('--sz-rise') }); }, ui.sec('--dur-beat') * 1.2 * 1000);
     } else {
       endBorrow(true);
     }
+    paint();
   }
 
   // ---------- 触ったとき ----------
-  orb.addEventListener('click', () => { if (busy()) stopAll(); else void setPanel(true); });
+  // 星は作業中でも開く（止めるのは吹き出しの ■。モック 04 の ToBe-A）
+  orb.addEventListener('click', () => void setPanel(true));
   charEl.addEventListener('click', () => { if (busy()) stopAll(); else setOff(!S.off); });
   // 右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）。左クリックの動きは変えない
   const menu = (e: MouseEvent) => { e.preventDefault(); call(bridge.invoke('win:menu', undefined)); };
@@ -417,29 +626,28 @@ export function startMain(root: HTMLElement): () => void {
   charEl.addEventListener('contextmenu', menu);
   $('[data-min]').addEventListener('click', () => void setPanel(false));
   // 返事の吹き出し：押すとパネルが開いて返事が残る。載せている間は消さない
-  bubble.addEventListener('click', () => { if (!S.panel) void setPanel(true); });
+  bubble.addEventListener('click', (e) => { if (!S.panel && !(e.target as Element).closest('button')) void setPanel(true); });
   bubble.addEventListener('mouseenter', cancelClear);
-  bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && S.cap) clearLater(); });
+  bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && (S.cap || S.stopped)) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
   mic.addEventListener('click', () => setMuted(!S.muted));
-  stopB.addEventListener('click', stopAll);
+  slotBtns.stop.addEventListener('click', stopAll);
+  bslotBtns.stop.addEventListener('click', stopAll);
+  slotBtns.go.addEventListener('click', resume);
+  bslotBtns.go.addEventListener('click', resume);
   $('[data-toast-stop]').addEventListener('click', stopAll);
-  inp.addEventListener('input', slotForInput);
+  inp.addEventListener('input', () => slotForInput());
   comp.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = inp.value.trim();
     // 空の Enter は何もしない。プレビューのコメントがあればコメントだけでも送る（Pleiad の送り方と同じ）
     if ((!text && !hasPreviewNotes()) || S.off) return;
-    // 作業中なら、今の作業を止めて新しい頼みとして送る（読み上げ・操作・借りているマウスを止める。
-    // エージェントは agent:send が前の頼みを止めてから始める）。前の頼みの終わりの知らせは字幕に出さない
-    if (busy() || S.borrow) {
-      call(bridge.invoke('voice:stopSpeaking', undefined));
-      call(bridge.invoke('computer:stop', undefined));
-      endBorrow(true); setWhere(null); clearHold();
-    }
     inp.value = '';
     ui.sfx('send');
-    showCap(text, 'human');
+    // 作業中なら止めずに足す（本体が次の区切りで AI に渡す。Pleiad の途中送信）。
+    // パネルでは足した頼みを上に出し、AI の字幕はそのまま残す（モックの steer）
+    if (busy() || S.borrow) { last.req = text; setReq(text); }
+    else showCap(text, 'human');
     slotForInput();
     S.sending++;
     // content:send は agent:send と同じ。プレビューのコメントと書き込みを足して送る（src/main/content/pleiad-host.ts）
@@ -502,7 +710,18 @@ export function startMain(root: HTMLElement): () => void {
       if (done) h.all();
     }),
     bridge.on('agent:stream', (ev) => {
+      // 新しい頼みの始め：経過時間はここから数える（前の返事を読み上げている間に始まると、作業中の見た目のまま続くため）。止めた後の続きは止まった時間から（render）
+      if (ev.type === 'start') { S.running = true; if (!S.stopped) S.t0 = Date.now(); }
+      if (ev.type === 'end' || ev.type === 'error') S.running = false;
       if (S.off) return;
+      // 人が止めた（■・キャラ・Esc・どこでも効く停止キー）。途中までの返事と最後の字幕を薄く残し、［続ける］を出す
+      if (ev.type === 'end' && ev.stopped) {
+        if (ev.text) last.reply = ev.text;
+        enterStopped();
+        if (!S.cap && ev.text) showCap(ev.text, 'ai');
+        paint();
+        return;
+      }
       // 作業中に送り直したとき、前の頼みの終わり（途中までの返事）は出さない
       if (S.sending && (ev.type === 'end' || ev.type === 'error')) return;
       if (ev.type === 'end' && ev.text) last.reply = ev.text;
@@ -518,7 +737,12 @@ export function startMain(root: HTMLElement): () => void {
         if (!busy()) clearLater();
       }
     }),
-    bridge.on('computer:borrow', ({ phase, seconds }) => onBorrow(phase, seconds)),
+    bridge.on('computer:borrow', ({ phase, seconds, again }) => onBorrow(phase, seconds, again)),
+    // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
+    bridge.on('agent:steer', ({ id, state }) => {
+      if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);
+      paintSteer();
+    }),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
     bridge.on('win:menuAction', ({ action }) => { if (action === 'mic' && !S.off) setMuted(!S.muted); }),
     // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
@@ -665,13 +889,18 @@ export function startMain(root: HTMLElement): () => void {
     onLook: () => chs.forEach((c) => c.refreshTheme()),
   });
 
+  // 経過時間を 1 秒ごとに進める（作業中だけ描き直す）
+  const tick = setInterval(() => { if (S.t0 && BUSY.has(S.view)) paintWhere(); }, SECOND);
+  // 足した頼みの行の回る輪（更新の確認中と同じ u-spin）
+  spinUp(root);
+
   S.view = '' as CharacterState; // 最初の 1 回は必ず見た目を当てる
   render();
   requestAnimationFrame(reportHome);
 
   // 試験の入口（smoke.ts が executeJavaScript で呼ぶ）。人の操作の代わりに状態を作って撮る
   (window as unknown as { __albireoMain: unknown }).__albireoMain = {
-    S, setOff, setMuted, setPanel, stopAll, onBorrow,
+    S, setOff, setMuted, setPanel, stopAll, onBorrow, resume, paint,
     theme: (t: 'dark' | 'light') => { document.documentElement.dataset.theme = t; },
   };
 
@@ -689,6 +918,6 @@ export function startMain(root: HTMLElement): () => void {
     document.documentElement.removeEventListener('mouseleave', onLeave);
     offSettings();
     chs.forEach((c) => c.destroy());
-    cancelClear(); endBorrow(false);
+    cancelClear(); endBorrow(false); clearInterval(tick);
   };
 }

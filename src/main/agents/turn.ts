@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
 import { DEFAULT_AGENT, connectionIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
+import type { Steers } from './steer';
 
 export type Part = Exclude<ToolResult, string>['parts'][number];
 
@@ -13,6 +14,10 @@ export interface Turn {
   images: string[];
   tools: ToolDef[];
   signal: AbortSignal;
+  /** 作業中に足した頼み（次の区切りで渡す。steer.ts）。受けられない実行（CLI）は使わず、作業の後で送られる */
+  steers?: Steers;
+  /** 前の回を人が止めたときの中断の記録（interrupt-stops.ts）。人の発言とは別に、その前へ置く */
+  note?: string;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;
 }

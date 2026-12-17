@@ -1,6 +1,6 @@
 // PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use・agent-browser・シェル（src/pleiad/ の写し。読むのは pleiad-host.ts だけ）で、
 // albireo_computer の HTTP の MCP サーバー（server.ts）で、どのエージェントにも同じ道具を出す。
-// Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・3 秒の予告と人の入力での停止（pleiad-host.ts）。
+// Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・3 秒の予告と、人がマウスを動かしたらマウスだけ返す見張り（pleiad-host.ts）。
 import { app, globalShortcut } from 'electron';
 import { homedir } from 'node:os';
 import type { ToolDef, ToolResult } from '@shared/tools';
@@ -13,20 +13,36 @@ import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
 import { elementTools, type LocalTool } from './elements';
 import { Overlay } from './overlay';
-import { win32 } from './platform/win32';
 
 export { SERVER_NAME };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
 type Any = any;
 
-/** 止めるキーを登録できなかったときに、キーの状態を見る間隔（押した瞬間を取りこぼさない短さ） */
-const STOP_KEY_POLL_MS = 20;
 /** アプリの終了で、裏のシェルのジョブを止め終えるのを待つ上限。Pleiad の core/server.mjs の stopHeldChildren の 2500 と同じ */
 const QUIT_STOP_WAIT_MS = 2500;
 
-/** 常時の停止キー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
+/** 止めるキー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
 export const stopShortcut = (platform = process.platform) => platform === 'darwin' ? 'Control+Alt+Backspace' : 'Control+Alt+Escape';
+
+let stopKeyHeld = false;
+/**
+ * 止めるキーを握る。Pleiad の computer-overlay の Esc（ensureEscape・releaseEscape）と同じく、作業の間だけ握って終わったら離す
+ * （ずっと握って人のキーを奪わない）。ほかのアプリが持っていて握れなければ、記録だけして見張らない（止めるのは ■ と星）。
+ * 次の作業の始めにもう一度握りに行く
+ */
+function holdStopKey() {
+  if (stopKeyHeld) return;
+  let ok = false;
+  try { ok = globalShortcut.register(stopShortcut(), stopAll); } catch (error) { console.warn('[computer] could not register the stop key:', error); }
+  if (ok) stopKeyHeld = true;
+  else console.warn('[computer] computer.shortcutUnavailable: another app holds the stop key; only the Stop button works');
+}
+function releaseStopKey() {
+  if (!stopKeyHeld) return;
+  stopKeyHeld = false;
+  try { globalShortcut.unregister(stopShortcut()); } catch { /* 解除済み */ }
+}
 
 const locale = () => (loadSettings().lang === 'en' ? 'en' : 'ja');
 /** 確認なしのモード（Pleiad の範囲 full・自律 never）。Albireo は常に全許可 */
@@ -38,7 +54,7 @@ let server: ComputerServer | undefined;
 let shellBridge: Any;
 let current: Turn | undefined;
 let shellEnv: NodeJS.ProcessEnv | null = null;
-/** 裏のジョブが終わった知らせを会話へ渡す口（agents の registerAgent が置く。Albireo のターンの仕組みに合わせて新しいターンで渡す） */
+/** 裏のジョブが終わった知らせを会話へ渡す口（agents の registerAgent が置く。走っているターンには途中送信で、空いていれば新しいターンで渡す） */
 let shellEndHandler: ((prompt: string) => void) | undefined;
 
 /** 裏のジョブの終わりの知らせを渡す先を決める（agents が呼ぶ） */
@@ -49,6 +65,7 @@ export function setShellEndHandler(fn: (prompt: string) => void): void {
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };
+  holdStopKey();
   elements?.reset();
   shellEnv = await browser?.environment().catch(error => { console.warn('[browser]', error); return null; }) ?? null;
   browser?.watchProfile();
@@ -57,7 +74,10 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
 /** 会話のターンの終わり（agents が呼ぶ）。Pleiad と同じく、使わなかったブラウザーの置き場・先に起こしたデーモンを片付ける */
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
-  if (current?.turnId === turnId) current = undefined;
+  if (current?.turnId === turnId) {
+    current = undefined;
+    releaseStopKey();
+  }
   browser?.unwatchProfile();
   void browser?.settle(() => Boolean(current));
 }
@@ -109,7 +129,7 @@ export function registerComputer(): void {
   const overlay = new Overlay();
   elements = elementTools(overlay);
   const local = elements.tools;
-  host = createComputerHost({ locale, current: () => current });
+  host = createComputerHost({ locale, current: () => current, onEscape: stopAll });
   browser = createBrowser({ userData: app.getPath('userData'), locale });
   // Pleiad の pleiad_shell（core/shell-bridge.mjs）をそのまま使う。承認は MODE の autonomy: 'never' で常に通る（askPermission は呼ばれない）
   shellBridge = (createShellBridge as Any)({
@@ -142,8 +162,9 @@ export function registerComputer(): void {
   });
   browserBridge.useDownloads(browser.downloads);
   server = createComputerServer({
-    computerBridge: host.bridge, browserBridge, shellBridge,
-    // 要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
+    computerBridge: host.bridge, browserBridge,
+    // シェル（pleiad_shell）と要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
+    shellBridge: { open: (...args: Any[]) => shellBridge.open(...args), handle: (req: Any, res: Any) => host!.ownWork(() => shellBridge.handle(req, res)) },
     local: () => local.map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })),
     locale,
     owner: async () => {
@@ -166,23 +187,6 @@ export function registerComputer(): void {
   registerStopHandler('computer', stop);
   // 星・キャラと停止キーはここで同じ停止処理に合流する。
   handle('computer:stop', stopAll);
-  const shortcut = stopShortcut();
-  let fallback: NodeJS.Timeout | undefined;
-  // Pleiad の computer-overlay の Esc と同じく、登録は 1 回だけ（登録し直しを繰り返さない）。
-  // 止めるキーは依頼で必ず効かせるものなので、ほかのアプリに取られて登録できないときだけ、キーの状態を見て止める。
-  function registerStop() {
-    if (globalShortcut.register(shortcut, stopAll)) return;
-    console.warn('computer.shortcutUnavailable');
-    if (process.platform === 'win32' && !fallback) {
-      let pressed = false;
-      fallback = setInterval(() => {
-        const down = win32().stopPressed();
-        if (down && !pressed) stopAll();
-        pressed = down;
-      }, STOP_KEY_POLL_MS);
-    }
-  }
-  registerStop();
   let quitting = false;
   app.once('before-quit', (event) => {
     if (quitting) return;
@@ -191,8 +195,7 @@ export function registerComputer(): void {
     // 止める子（taskkill）が動く前にアプリが消えると子が残るので、終了を一度止めて待つ。待つ上限は Pleiad の 2500ms と同じ
     event.preventDefault();
     stop();
-    clearInterval(fallback);
-    if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
+    releaseStopKey();
     elements?.close();
     browser?.dispose();
     server?.close();

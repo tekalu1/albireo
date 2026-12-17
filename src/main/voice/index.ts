@@ -23,7 +23,8 @@ export function registerVoice(): void {
   });
   const engine = new Engines();
   let micOn = loadSettings().call.micOnAtStart;
-  let off = false, operating = false;
+  // working：本体の頼みが走っている（agent:stream の start から end・error まで）。operating：その中で道具が走っている
+  let off = false, operating = false, working = false;
   let connected = false, capturing = false, listening = false;
   let epoch = 0;
   let input: ReturnType<typeof listen> | undefined;
@@ -47,6 +48,8 @@ export function registerVoice(): void {
       if (playing) requests.playback();
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
+      // 前の返事の読み上げが、次の頼みの途中で鳴り終わったときは待機に戻さない（戻すと作業中なのに ■ が消える）
+      else if (working) setAppState({ state: 'thinking', where: null });
       else idleState();
     },
   });
@@ -155,6 +158,8 @@ export function registerVoice(): void {
   });
   const unsubscribe = subscribeStream(event => {
     if (!active()) return;
+    if (event.type === 'start') working = true;
+    if (event.type === 'end' || event.type === 'error') working = false;
     if (event.type === 'tool') operating = event.phase === 'start';
     else if (event.type !== 'delta') operating = false;
     requests.stream(event);
