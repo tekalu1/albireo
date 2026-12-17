@@ -5,10 +5,8 @@ import type { Engines } from './engines';
 import { createReplyReader } from './reply-reader.mjs';
 import { createSpeaker } from './speaker.mjs';
 
-const phrases = {
-  ja: { code: 'コードは画面に出しました。', table: '表は画面に出しました。', log: 'ログは画面に出しました。' },
-  en: { code: 'The code is on screen.', table: 'The table is on screen.', log: 'The log is on screen.' },
-};
+// 画面に出したコード・表・ログは画面を見れば分かるので、決まった言い添えは読み上げない。
+export const phrases = { code: '', table: '', log: '' };
 
 interface Output {
   play(event: Playback): void;
@@ -86,7 +84,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         stop();
         turn = event.turnId;
         received = false;
-        reader = createReplyReader({ phrases: phrases[settings().lang], say: text => speaker.speak(text) });
+        reader = createReplyReader({ phrases, say: text => speaker.speak(text) });
         return;
       }
       if (!reader || event.turnId !== turn) return;

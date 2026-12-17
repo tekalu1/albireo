@@ -135,6 +135,17 @@ function desktop(model = DEFAULT_AGENT.model) {
   return { run, controller, invoke };
 }
 
+test('PC 操作の日本語の指示にも、成功時は黙り必要なときだけ一言で話す方針を入れる', async () => {
+  const { invoke } = desktop();
+  const fetch = vi.fn().mockResolvedValueOnce(stream({content:'完了'}));
+  vi.stubGlobal('fetch', fetch);
+  await invoke();
+  const system = JSON.parse(fetch.mock.calls[0][1].body).messages[0].content as string;
+  expect(system).toContain('作業が成功したら既定では何も言わない');
+  expect(system).toContain('「〜しますね」の宣言');
+  expect(system).toContain('作業の途中の実況');
+});
+
 test('途中の 503・応答の途切れでは同じ推論だけをやり直し、実行済みの操作と途中の返答は重ねない', async () => {
   const {run, invoke} = desktop();
   const fetch = vi.fn()

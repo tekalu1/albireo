@@ -42,18 +42,9 @@ export function operationWatch(request: string, progress: (text: string) => void
     }
   }
   function startWatch() {
-    notice = setTimeout(() => {
-      const browser = phase.startsWith('browser_');
-      const opening = phase === 'computer_open' || phase === 'computer_calculate';
-      if (english) progress(browser ? 'I’m checking the page. ' : opening ? 'I’m checking the app window. ' : 'I’m checking the requested action. ');
-      else if (browser) progress('ページの表示を確認しています。');
-      else if (opening) progress('アプリの表示を確認しています。');
-      else if (phase === 'computer_windows') progress('操作する窓を探しています。');
-      else if (phase === 'computer_elements') progress('窓の中の項目を確認しています。');
-      else if (phase === 'computer_wait_until') progress('画面の変化を待っています。');
-      else if (phase === 'computer_type') progress('入力結果を確認しています。');
-      else progress('操作の状況を確認しています。');
-    }, Math.max(0, 5000 - (Date.now() - start)));
+    // 途中の実況は既定で出さない。長引いたときだけ、短く 1 回。
+    notice = setTimeout(() => progress(english ? 'Still checking.' : '確認しています。'),
+      Math.max(0, 10_000 - (Date.now() - start)));
     deadline = setTimeout(fail, 18_000);
   }
   function observe(name: string, result: unknown) {
@@ -76,23 +67,18 @@ export function operationWatch(request: string, progress: (text: string) => void
   return {
     begin, clear, observe, signal:controller.signal,
     get active() { return !!deadline; },
-    failure: english ? 'I couldn’t verify that the action completed, so I stopped.' : '操作の完了を確認できなかったので、ここで止めました。',
+    failure: english ? 'I couldn’t verify the action, so I stopped.' : '操作を確認できなかったので止めました。',
   };
 }
 
 // 単独の起動・計算は実測した結果で完結する。確認のための再実行を避ける。
+// 起動は画面を見れば分かるので黙る（空文字）。電卓の答えは一言だけ返す。確認できなければ undefined。
 export function operationReply(content: string, request: string): string | undefined {
-  const labels: Record<string,[string,string]> = {
-    explorer:['新しいエクスプローラーの窓','a new File Explorer window'],
-    downloads:['ダウンロードフォルダー','Downloads'], documents:['ドキュメントフォルダー','Documents'],
-    desktop:['デスクトップフォルダー','the Desktop folder'], notepad:['新しいメモ帳','a new Notepad window'],
-    calculator:['電卓','Calculator'], settings:['設定','Settings'], display:['ディスプレイ設定','Display settings'],
-  };
   try {
     const { opened, display, window } = JSON.parse(content);
     if (!Number.isInteger(window)) return;
     const ja = /[ぁ-んァ-ヶ一-龠]/.test(request);
-    if (display) return ja ? '電卓の' + display + '。' : 'Calculator: ' + display + '.';
-    if (Object.hasOwn(labels,opened)) return ja ? labels[opened][0] + 'を開きました。' : 'I opened ' + labels[opened][1] + '.';
+    if (display) return ja ? display + '。' : display + '.';
+    if (['explorer','downloads','documents','desktop','notepad','calculator','settings','display'].includes(opened)) return '';
   } catch { /* 確認できた結果がない */ }
 }

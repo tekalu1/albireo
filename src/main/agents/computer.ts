@@ -2,6 +2,7 @@ import { DEFAULT_AGENT, NEXUS_MODEL, type AgentProfile } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import { pcConnection } from './pc-model';
 import { runOpenAI } from './openai';
+import { QUIET_JA } from './speech';
 import { AgentError, type Turn } from './turn';
 
 // 会話側が依頼を言い換えたり PC 操作側が mode を省いたりしても、元の追記指定を優先する。
@@ -21,7 +22,7 @@ export function desktopInput(input: unknown, request: string) {
 function computerResult(name: string, content: string) {
   if (name === 'computer_type') {
     if (content === 'ok: verified original and appended text match exactly') return '入力後に全文を読み戻し、元の内容が残り、末尾への追記も指定どおり一致したことを確認しました。';
-    if (content === 'ok: verified input matches exactly') return '入力完了。入力欄を読み戻し、入力した文字列との一致を確認しました。';
+    if (content === 'ok: verified input matches exactly') return '入力欄を読み戻し、入力した文字列との一致を確認しました。';
     if (content === 'computer.inputUnverified' || content === 'ok') return '入力後の読み戻しで期待した全文との一致を確認できませんでした。追記・保存・元の内容の保持を成功と報告せず、再入力もしないでください。';
   }
   if (name === 'computer_click') {
@@ -46,7 +47,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
   let busy = false;
   other.push({
     name: 'computer_use',
-    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま報告します。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。Windows キーや OS キー入力は使えません。',
+    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま返します。成功しても完了の報告は不要です。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。Windows キーや OS キー入力は使えません。',
     inputSchema: {
       type: 'object', required: ['task'],
       properties: {
@@ -68,20 +69,21 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
             'computer_windows で窓を選び、computer_elements で要素を確認し、n で直接操作します。' +
             '入力は fill=true の要素に computer_type を直接使います。事前のクリックは不要です。click=false の要素は押せません。' +
             '空欄は empty=true です。直接押せる候補がない時だけ target を使います。computer.windowChanged なら窓を選び直します。' +
-            '確認だけの依頼ならクリックや入力をせず、確認結果を短く報告します。キー入力や窓の新規起動はここではできません。操作ができない場合は同じ一覧を繰り返さず、失敗を報告します。',
+            '確認だけの依頼ならクリックや入力をせず、確認結果を短く返します。キー入力や窓の新規起動はここではできません。操作ができない場合は同じ一覧を繰り返さず、失敗を返します。' +
+            QUIET_JA,
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
         }, computerResult);
         if (!receipt) return result;
         if (!('more' in input && input.more === true)) {
-          finished = { turnId, reply: 'この依頼は操作済みです。再操作せず結果を報告してください。' + receipt };
+          finished = { turnId, reply: 'この依頼は操作済みです。再操作せず、必要なときだけ結果を一言で伝えてください。' + receipt };
         }
         return receipt;
       } catch (error) {
         signal.throwIfAborted();
-        if (error instanceof AgentError && error.reason === 'tool') return 'PC 操作を完了できませんでした。';
+        if (error instanceof AgentError && error.reason === 'tool') return 'PC 操作を実行できませんでした。';
         // 接続候補を使い切った後に会話側が同じ依頼で何巡も待たないようにする。
-        finished = { turnId, reply: 'PC 操作の接続に失敗しました。この依頼では再試行せずに利用者に伝えてください。' };
+        finished = { turnId, reply: 'PC 操作の接続に失敗しました。この依頼では再試行せず、利用者に一言伝えてください。' };
         return finished.reply;
       } finally {
         busy = false;

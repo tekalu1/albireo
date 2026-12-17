@@ -55,11 +55,9 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
           const result = await turn.runTool(name, input);
           current.throwIfAborted();
           if (append && name === 'computer_type' && result[0]?.type === 'text') {
-            // モデルが言い換えで改行などを補っても、実際に照合したことだけを伝える。
+            // 照合できたら完了の決まり文句を足さず黙って終える（画面を見れば分かる）。
             const verified = result[0].text;
             if (verified === 'ok: verified original and appended text match exactly' || verified === 'ok: verified input matches exactly') {
-              turn.delta(/[ぁ-んァ-ヶ一-龠]/.test(turn.history.at(-1)!.text)
-                ? 'メモ帳に追記し、入力後の本文を照合しました。' : 'I appended the text in Notepad and verified the document.');
               controller.abort(answered);
             }
           }
@@ -68,8 +66,8 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
           pending = undefined;
           if (single) {
             const reply = result[0]?.type === 'text' && operationReply(result[0].text,turn.history.at(-1)!.text);
-            if (!reply) throw new AgentError('tool');
-            turn.delta(reply);
+            if (reply === undefined) throw new AgentError('tool');
+            if (reply) turn.delta(reply);
             controller.abort(answered);
           }
           if ((name === 'browser_open' || name === 'browser_snapshot') && turn.tools.every(t => t.name.startsWith('browser_')) &&

@@ -6,7 +6,7 @@ import type { AgentStreamEvent } from '@shared/agent';
 import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
 import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
-import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
+import { instructions, registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
 import { headingReply, withPageText } from '../../../src/main/agents/browser-read';
 import { broadcast } from '../../../src/main/ipc/handle';
@@ -661,7 +661,14 @@ function callTool(name: string, input = {}) {
   return stream({tool_calls:[{index:0,id:'action',function:{name,arguments:JSON.stringify(input)}}]});
 }
 
-it('既定の Fireworks で起動を直接指定する。503 の切り替え後に一度だけ実行し、窓の確認で応答を終える', async () => {
+it('指示は成功時に黙り、必要なときだけ一言で話す方針を含む', () => {
+  const text = instructions({ name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0], 'text');
+  expect(text).toContain('say nothing by default');
+  expect(text).toContain('no preamble');
+  expect(text).toContain('Do not narrate steps in progress');
+});
+
+it('既定の Fireworks で起動を直接指定する。503 の切り替え後に一度だけ実行し、完了の決まり文句を足さずに終える', async () => {
   handlers.get('agent:save')!([DEFAULT_AGENT]);
   const run = vi.fn(async () => JSON.stringify({opened:'explorer',window:1}));
   registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
@@ -669,14 +676,27 @@ it('既定の Fireworks で起動を直接指定する。503 の切り替え後�
     .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
   vi.stubGlobal('fetch',mock);
   sendTurn({text:'エクスプローラー開いてみて。',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:'新しいエクスプローラーの窓を開きました。'}));
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
+  expect(events.some(e=>e.type==='delta')).toBe(false);
   expect(run).toHaveBeenCalledOnce();
   const bodies = mock.mock.calls.map(([,opts])=>JSON.parse(opts.body));
   expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214']);
   expect(bodies[1].tool_choice.function.name).toBe('computer_open');
 });
 
-it('操作が長引くと5秒で状況を声に流し、応答しない道具を中断する。次の依頼にはすぐ答える', async () => {
+it('追記の照合が取れたら完了の決まり文句を足さず黙って終える', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  for (const name of ['computer_windows', 'computer_elements', 'computer_type']) {
+    registerTool({ name, description: name, inputSchema: {}, run: async () => 'ok: verified input matches exactly' });
+  }
+  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_type', { window: 1, n: 2, text: '一文' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: 'メモ帳の内容を消さず、一文足して', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
+  expect(events.some(e => e.type === 'delta')).toBe(false);
+});
+
+it('操作が長引くと10秒で短く一度だけ実況し、応答しない道具を中断する。次の依頼にはすぐ答える', async () => {
   vi.useFakeTimers();
   let signal: AbortSignal | undefined;
   registerTool({name:'computer_open',description:'起動',inputSchema:{},run:(_,ctx)=>{
@@ -687,11 +707,11 @@ it('操作が長引くと5秒で状況を声に流し、応答しない道具を
     .mockResolvedValueOnce(stream({content:'次の依頼です。'}));
   vi.stubGlobal('fetch',mock);
   const {turnId}=sendTurn({text:'メモ帳を開いて',via:'voice'});
-  await vi.advanceTimersByTimeAsync(4999);
+  await vi.advanceTimersByTimeAsync(9999);
   expect(events.at(-1)).toMatchObject({type:'tool',phase:'start'});
   await vi.advanceTimersByTimeAsync(1);
-  expect(events.at(-1)).toEqual({type:'delta',turnId,text:'アプリの表示を確認しています。'});
-  await vi.advanceTimersByTimeAsync(13000);
+  expect(events.at(-1)).toEqual({type:'delta',turnId,text:'確認しています。'});
+  await vi.advanceTimersByTimeAsync(8000);
   expect(signal?.aborted).toBe(true);
   expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')});
   sendTurn({text:'次',via:'voice'});
