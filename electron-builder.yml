@@ -69,6 +69,8 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   extendInfo:
     NSMicrophoneUsageDescription: Albireo listens to your voice to take spoken requests.
+    # CLI のログインでターミナルを開く（osascript）。hardened runtime の権利 automation.apple-events と対で要る
+    NSAppleEventsUsageDescription: Albireo opens Terminal to run the sign-in command of an AI agent CLI.
   # PC 操作の Swift ヘルパー（scripts/build-computer-mac.cjs が desktop/computer/mac/dist/ に作る）を Contents/Helpers に同梱する。
   # 署名の対象にも入れる（electron-builder は Contents の中の実行ファイルを署名する。binaries でも明示する）
   extraFiles:

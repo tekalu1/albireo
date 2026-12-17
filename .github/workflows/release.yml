@@ -161,6 +161,12 @@ jobs:
             echo "CSC_LINK はあるが Developer ID で署名されていない"
             exit 1
           fi
+          # 署名するつもりだったときは、本体・PC 操作のヘルパー・Frameworks・Resources の Mach-O が同じ Team ID・hardened runtime・
+          # Developer ID・時刻印で揃っているかを確かめる（揃っていないと、TCC の許可が本体とヘルパーで別の主体に付く）。
+          # Team ID や証明書の名前はログに出さない。
+          if [ -n "$CSC_LINK" ]; then
+            node scripts/verify-mac-signing.cjs --developer-id release/mac/Albireo.app release/mac-arm64/Albireo.app
+          fi
           notarized=false
           if [ "$signed" = "true" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ]; then
             notarized=true

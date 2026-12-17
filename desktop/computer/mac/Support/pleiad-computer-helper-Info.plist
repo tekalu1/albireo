@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  PC 操作のヘルパー（1 つの実行ファイル）に埋め込む Info.plist（Package.swift がリンカーの -sectcreate __TEXT __info_plist で入れる）。
+  codesign はこの CFBundleIdentifier を署名の Identifier に使い、Info.plist を署名に結び付ける。
+  埋め込まないと、Identifier はファイル名と中身のハッシュから作られ、組み立てるたびに変わる（許可の主体が版ごとに変わりうる）。
+  Albireo の appId（electron-builder.yml の dev.albireo.desktop）の下に置く。
+-->
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key>
+  <string>dev.albireo.desktop.computer-helper</string>
+  <key>CFBundleName</key>
+  <string>pleiad-computer-helper</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+</dict>
+</plist>

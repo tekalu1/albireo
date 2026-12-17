@@ -1,7 +1,10 @@
 import { expect, test, vi } from 'vitest';
-import { createMacDesktop, macError, type MacBackend, type MacHelper } from '../../../src/main/computer/platform/darwin';
+import {
+  createMacDesktop, macBackend, macError, macHelperPermissions, requestMacHelperPermission, resetMacBackend, resetMacPermissionState,
+  type MacBackend, type MacHelper,
+} from '../../../src/main/computer/platform/darwin';
 import { helperCandidates, PERMISSION_PANES } from '../../../src/main/computer/platform/darwin/mac.cjs';
-import { callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
+import { callOnce, callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
 
 function fakeBackend(overrides: Partial<MacBackend> & { call?: MacHelper['call'] } = {}) {
   const helper: MacHelper = {
@@ -118,4 +121,79 @@ test('同期の呼び出しは、ヘルパーの hello と答えを読む', () =
   ].join(' ');
   const data = callSync({ command: process.execPath, args: ['-e', script], op: 'windows', data: { x: 7 } });
   expect(data).toEqual({ windows: [{ id: 7 }] });
+});
+
+const ANSWER_SCRIPT = [
+  'process.stdout.write(JSON.stringify({ event: "hello", protocol: 1, os: "test", arch: "arm64" }) + "\\n");',
+  'let buf = ""; process.stdin.on("data", c => buf += c);',
+  'process.stdin.on("end", () => { const req = JSON.parse(buf.trim()); process.stdout.write(JSON.stringify({ id: req.id, ok: true, data: { op: req.op, args: req.args, screen: false, accessibility: true } }) + "\\n"); });',
+].join(' ');
+
+test('1 回だけの非同期の呼び出しは、新しいプロセスで hello と答えを読む', async () => {
+  const data = await callOnce({ command: process.execPath, args: ['-e', ANSWER_SCRIPT], op: 'permissions' });
+  expect(data).toMatchObject({ op: 'permissions', screen: false, accessibility: true });
+});
+
+test('1 回だけの呼び出しは、答えないヘルパーを timeout で止め、起きないヘルパーは failed にする', async () => {
+  await expect(callOnce({ command: process.execPath, args: ['-e', 'setInterval(() => {}, 1000)'], op: 'permissions', timeout: 200 }))
+    .rejects.toMatchObject({ code: 'timeout' });
+  await expect(callOnce({ command: '/nonexistent/pleiad-computer-helper', op: 'permissions' }))
+    .rejects.toMatchObject({ code: 'failed' });
+  await expect(callOnce({ command: process.execPath, args: ['-e', 'process.exit(3)'], op: 'permissions' }))
+    .rejects.toMatchObject({ code: 'failed' });
+});
+
+test('許可の状態はヘルパーに聞き、同時の問い合わせは 1 回にまとめる', async () => {
+  resetMacPermissionState();
+  const once = vi.fn(async () => ({ screen: true, accessibility: false }));
+  const deps = { command: () => '/x/pleiad-computer-helper', callOnce: once };
+  const [a, b] = await Promise.all([macHelperPermissions(deps), macHelperPermissions(deps)]);
+  expect(a).toEqual({ screen: true, accessibility: false });
+  expect(b).toBe(a);
+  expect(once).toHaveBeenCalledTimes(1);
+  expect(once).toHaveBeenCalledWith(expect.objectContaining({ command: '/x/pleiad-computer-helper', op: 'permissions', timeout: expect.any(Number) }));
+  // 終われば次はまた新しく聞く（許可の直後の古い結果を使わない）
+  await macHelperPermissions(deps);
+  expect(once).toHaveBeenCalledTimes(2);
+});
+
+test('ヘルパーが無い・答えないときは null（呼ぶ側は本体の結果に戻す）', async () => {
+  resetMacPermissionState();
+  const once = vi.fn(async () => { throw Object.assign(new Error('timed out'), { code: 'timeout' }); });
+  await expect(macHelperPermissions({ command: () => undefined, callOnce: once })).resolves.toBeNull();
+  expect(once).not.toHaveBeenCalled();
+  await expect(macHelperPermissions({ command: () => '/x/helper', callOnce: once })).resolves.toBeNull();
+  // 答えの形が崩れていても「許可済み」にはしない
+  await expect(macHelperPermissions({ command: () => '/x/helper', callOnce: async () => ({ screen: 'yes' }) }))
+    .resolves.toEqual({ screen: false, accessibility: false });
+});
+
+test('許可が無い → ある に変わったら、起きている撮影・入力のヘルパーを起こし直させる', async () => {
+  resetMacPermissionState();
+  resetMacBackend();
+  const { backend } = fakeBackend();
+  macBackend(() => backend);
+  let answer = { screen: false, accessibility: false };
+  const deps = { command: () => '/x/helper', callOnce: async () => answer };
+  await macHelperPermissions(deps);
+  await macHelperPermissions(deps);
+  expect(backend.helper.stop).not.toHaveBeenCalled();
+  answer = { screen: true, accessibility: false };
+  await macHelperPermissions(deps);
+  expect(backend.helper.stop).toHaveBeenCalledTimes(1);
+  // 変わらなければ止めない
+  await macHelperPermissions(deps);
+  expect(backend.helper.stop).toHaveBeenCalledTimes(1);
+  resetMacBackend();
+  resetMacPermissionState();
+});
+
+test('許可を求めるのは 1 回だけのヘルパーで、答えなければ false', async () => {
+  const once = vi.fn(async () => ({ granted: false }));
+  await expect(requestMacHelperPermission('screen', { command: () => '/x/helper', callOnce: once })).resolves.toBe(true);
+  expect(once).toHaveBeenCalledWith(expect.objectContaining({ op: 'request', data: { permission: 'screen' } }));
+  await expect(requestMacHelperPermission('accessibility', { command: () => undefined, callOnce: once })).resolves.toBe(false);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  await expect(requestMacHelperPermission('screen', { command: () => '/x/helper', callOnce: async () => { throw new Error('boom'); } })).resolves.toBe(false);
+  warn.mockRestore();
 });

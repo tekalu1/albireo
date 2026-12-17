@@ -79,9 +79,21 @@ gh secret set APPLE_API_ISSUER
 ```
 
 ワークフローは `MAC_CSC_LINK` を electron-builder が読む `CSC_LINK` に渡し、`APPLE_API_KEY` の中身を runner の一時ファイルに書いて（`umask 077`）`APPLE_API_KEY` のパスとして渡す。一時ファイルは job の最後に消す。
-権利（`build/entitlements.mac.plist`）は hardened runtime と JIT・署名なしの実行可能メモリ・環境変数の読み込み・マイク（`device.audio-input`）。
+権利（`build/entitlements.mac.plist`）は hardened runtime と JIT・署名なしの実行可能メモリ・環境変数の読み込み・マイク（`device.audio-input`）・Apple Events（`automation.apple-events`。AI エージェントの CLI のサインインでターミナルを開く osascript が、hardened runtime の下で要る）。
 画面の収録とアクセシビリティは TCC の権利で、plist のキーは要らない。
-マイクの使用目的は `electron-builder.yml` の `extendInfo`（`NSMicrophoneUsageDescription`）で Info.plist に入る。
+マイクと Apple Events の使用目的は `electron-builder.yml` の `extendInfo`（`NSMicrophoneUsageDescription`・`NSAppleEventsUsageDescription`）で Info.plist に入る。
+
+#### PC 操作のヘルパーと TCC の許可
+
+画面の収録・アクセシビリティの許可（TCC）は本体（`dev.albireo.desktop`）に付き、本体が起こす PC 操作のヘルパー（`Contents/Helpers/pleiad-computer-helper`）は本体の許可で動く。
+本体とヘルパーの署名（Team ID・hardened runtime）がずれると、設定で許可したのにヘルパーから操作できない・別の主体として扱われる。そのため:
+
+- electron-builder は `mac.binaries` でヘルパーを本体と同じ証明書・`entitlementsInherit` の権利・hardened runtime で署名する。
+- ヘルパーには Info.plist（`desktop/computer/mac/Support/pleiad-computer-helper-Info.plist`。`CFBundleIdentifier` は `dev.albireo.desktop.computer-helper`）をリンカーで埋め込み、署名の Identifier を版ごとに変わらない名前にする。
+- 設定・オンボーディングの許可の表示は、ヘルパーを 1 回だけ起こして聞いた値（`AXIsProcessTrusted`・`CGPreflightScreenCaptureAccess`）を使う。ヘルパーが無い・答えないときだけ Electron の値に戻す。画面の収録の［許可］はヘルパーから `CGRequestScreenCaptureAccess` を呼んで、システム設定の一覧に Albireo を載せる。
+
+署名のあとは `node scripts/verify-mac-signing.cjs --developer-id <Albireo.app>...` が、`codesign --verify --deep --strict` に加えて、本体・ヘルパー・`Contents/Frameworks` の Helper と Framework・`Contents/Resources` の下のばらの Mach-O（`.node`・dylib・同梱の実行ファイル）が同じ Team ID・hardened runtime・Developer ID・時刻印で揃っていることを確かめる（Team ID や証明書の名前は出さない）。
+Release の Mac のジョブは、`CSC_LINK` があるときにこれを走らせ、揃っていなければ止める。
 
 ## 自動更新
 
@@ -114,5 +126,7 @@ GitHub Releases が公開（public）であることが要る。非公開のう�
 
 - Windows: `npm run dist:win`（`release/` に `.exe` と `latest.yml` が出る）。
 - Mac: `npm run dist:mac`（Mac の上で。Swift ヘルパーを `desktop/computer/mac/dist/pleiad-computer-helper` に作ってから組み立て、`Albireo.app/Contents/Helpers/pleiad-computer-helper` に同梱する。署名の secrets は環境変数 `CSC_LINK`・`CSC_KEY_PASSWORD`・`APPLE_API_KEY`（パス）・`APPLE_API_KEY_ID`・`APPLE_API_ISSUER` で渡す）。
+  手元の Mac のキーチェーンにほかの組織の Developer ID の証明書があると、`CSC_LINK` を渡さない組み立てで electron-builder がそれを自動で選んで署名する。署名するときは `CSC_LINK`（または `CSC_NAME`）で証明書を明示し、署名しないときは `CSC_IDENTITY_AUTO_DISCOVERY=false` を付ける。
+  組み立てたあとは `node scripts/verify-mac-signing.cjs --developer-id release/mac/Albireo.app release/mac-arm64/Albireo.app` で署名を確かめる（署名なし・ad-hoc の組み立てでは `--developer-id` を外す）。
   Swift ヘルパーだけを試験・組み立てするときは `swift test --package-path desktop/computer/mac` と `node scripts/build-computer-mac.cjs`。
 - ワークフロー: `actionlint .github/workflows/release.yml`。

@@ -7,6 +7,7 @@ import type { AgentProfile } from '@shared/agent';
 import type { EnvInfo, MacPerm } from '@shared/settings';
 import { findExecutable } from '../agents/claude-path';
 import { noteModel } from '../agents/connections';
+import { macHelperPermissions, requestMacHelperPermission } from '../computer/platform/darwin';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { getMainWindow } from '../windows/main-window';
 import { loadSettings, saveSettings } from '../store/settings';
@@ -33,12 +34,20 @@ async function getEnv(): Promise<EnvInfo> {
   return env;
 }
 
-function macPerms(): Record<MacPerm, boolean> {
+/**
+ * Mac の許可（アクセシビリティ・画面収録・マイク）。
+ * アクセシビリティと画面収録は、実際に入力・撮影をする Swift のヘルパーの答えを正とする（本体と TCC の主体がずれても誤って「許可済み」にしない）。
+ * ヘルパーが無い・答えないときだけ、Electron 本体（systemPreferences）の結果に戻す。マイクは本体が録るので本体の結果。
+ */
+async function macPerms(): Promise<Record<MacPerm, boolean>> {
   if (process.platform !== 'darwin') return { acc: true, scr: true, mic: true };
+  const mic = systemPreferences.getMediaAccessStatus('microphone') === 'granted';
+  const helper = await macHelperPermissions();
+  if (helper) return { acc: helper.accessibility, scr: helper.screen, mic };
   return {
     acc: systemPreferences.isTrustedAccessibilityClient(false),
     scr: systemPreferences.getMediaAccessStatus('screen') === 'granted',
-    mic: systemPreferences.getMediaAccessStatus('microphone') === 'granted',
+    mic,
   };
 }
 
@@ -62,7 +71,15 @@ export function registerSettings(): void {
   handle('settings:macPerms', () => macPerms());
   handle('settings:openMacPerm', ({ k }) => {
     if (process.platform !== 'darwin') return;
-    if (k === 'acc') systemPreferences.isTrustedAccessibilityClient(true);
+    // 許可を求めるのは、実際に操作するヘルパー（初回は OS の窓が出て、システム設定の一覧に載る）。
+    // ヘルパーが無い・答えないときは、アクセシビリティだけ本体で求める（画面収録は本体から求める API が無いのでペインを開くだけ）。
+    // 窓の返事を待つことがあるので待たずにペインを開く
+    if (k === 'acc') {
+      void requestMacHelperPermission('accessibility').then((ok) => {
+        if (!ok) systemPreferences.isTrustedAccessibilityClient(true);
+      });
+    }
+    if (k === 'scr') void requestMacHelperPermission('screen');
     if (k === 'mic') void systemPreferences.askForMediaAccess('microphone').catch(() => {});
     const pane = k === 'acc' ? 'Privacy_Accessibility' : k === 'mic' ? 'Privacy_Microphone' : 'Privacy_ScreenCapture';
     void shell.openExternal(`x-apple.systempreferences:com.apple.preference.security?${pane}`);

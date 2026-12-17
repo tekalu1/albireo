@@ -5,7 +5,7 @@
 // 起きたら最初に {"event":"hello","protocol":1,...} を 1 行出す。落ちたら待っていた頼みは failed で返し、次の頼みで起こし直す。
 // spawn は注入する（試験は偽のヘルパーを渡す）。
 const { spawnSync } = require('node:child_process');
-const { spawnRaw } = require('./process.cjs');
+const { spawnRaw, run: runProcess } = require('./process.cjs');
 const { StringDecoder } = require('node:string_decoder');
 const { ComputerError } = require('./errors.cjs');
 
@@ -148,18 +148,9 @@ function createHelperClient({ command, args = [], spawn = spawnRaw, log = () => 
   return { call, stop, get hello() { return hello; }, get running() { return !!child; } };
 }
 
-/**
- * 同期で 1 回だけヘルパーを起こして 1 つの頼みを聞く（Desktop.windows は同期 API のため）。
- * 標準入力を閉じるとヘルパーは答えて終わる。
- * @param {{ command: string, args?: string[], op: string, data?: object, timeout?: number }} options
- */
-function callSync({ command, args = [], op, data = {}, timeout = REQUEST_TIMEOUT_MS }) {
-  const result = spawnSync(command, args, {
-    input: `${JSON.stringify({ id: 1, op, args: data })}\n`,
-    encoding: 'utf8', timeout, windowsHide: true, maxBuffer: MAX_LINE,
-  });
-  if (result.error) throw new ComputerError('failed', `could not run the helper: ${result.error.message}`);
-  for (const raw of String(result.stdout ?? '').split('\n')) {
+/** 1 回だけ起こしたヘルパーの標準出力から、id 1 の答えを読む（callSync と callOnce が使う） */
+function readAnswer(stdout, op, status) {
+  for (const raw of String(stdout ?? '').split('\n')) {
     const line = raw.replace(/\r$/, '');
     if (!line.trim()) continue;
     const parsed = parseLine(line);
@@ -173,7 +164,35 @@ function callSync({ command, args = [], op, data = {}, timeout = REQUEST_TIMEOUT
     if (parsed.error) throw parsed.error;
     return parsed.data;
   }
-  throw new ComputerError('failed', `the helper did not answer ${op}${result.status != null ? ` (code ${result.status})` : ''}`);
+  throw new ComputerError('failed', `the helper did not answer ${op}${status != null ? ` (code ${status})` : ''}`);
 }
 
-module.exports = { createHelperClient, callSync, parseLine, createLineReader, PROTOCOL };
+/**
+ * 同期で 1 回だけヘルパーを起こして 1 つの頼みを聞く（Desktop.windows は同期 API のため）。
+ * 標準入力を閉じるとヘルパーは答えて終わる。
+ * @param {{ command: string, args?: string[], op: string, data?: object, timeout?: number }} options
+ */
+function callSync({ command, args = [], op, data = {}, timeout = REQUEST_TIMEOUT_MS }) {
+  const result = spawnSync(command, args, {
+    input: `${JSON.stringify({ id: 1, op, args: data })}\n`,
+    encoding: 'utf8', timeout, windowsHide: true, maxBuffer: MAX_LINE,
+  });
+  if (result.error) throw new ComputerError('failed', `could not run the helper: ${result.error.message}`);
+  return readAnswer(result.stdout, op, result.status);
+}
+
+/**
+ * 非同期で 1 回だけヘルパーを起こして 1 つの頼みを聞く（main を止めない）。
+ * 許可（TCC）の状態は起きているヘルパーの中では古いままのことがあるので、確かめるたびに新しいプロセスで聞くのに使う。
+ * @param {{ command: string, args?: string[], op: string, data?: object, timeout?: number, run?: Function }} options
+ */
+async function callOnce({ command, args = [], op, data = {}, timeout = REQUEST_TIMEOUT_MS, run = runProcess }) {
+  const result = await run(command, args, {
+    input: `${JSON.stringify({ id: 1, op, args: data })}\n`, timeoutMs: timeout, maxOutputChars: MAX_LINE,
+  });
+  if (result.startError) throw new ComputerError('failed', `could not run the helper: ${result.startError}`);
+  if (result.timedOut) throw new ComputerError('timeout', `helper ${op} timed out`);
+  return readAnswer(result.stdout, op, result.exitCode);
+}
+
+module.exports = { createHelperClient, callSync, callOnce, parseLine, createLineReader, PROTOCOL };

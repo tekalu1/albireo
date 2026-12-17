@@ -4,7 +4,11 @@
   Mac の署名（hardened runtime）で付ける権利。手本は Pleiad の build/entitlements.mac.plist。
   - allow-jit / allow-unsigned-executable-memory / allow-dyld-environment-variables：Electron と V8 が動くのに要る
   - device.audio-input：声（マイク）を録るのに要る
-  - 画面の収録とアクセシビリティ（PC 操作）は権利のキーではなく、利用者が OS の許可（TCC）で与える。App Sandbox は有効にしない
+  - automation.apple-events：CLI のログインでターミナルを開く（osascript で Terminal に頼む。src/main/agents/cli-login.ts）のに要る。
+    hardened runtime ではこの権利が無いと、Apple Events は確かめの窓も出ずに拒まれる。使用目的は electron-builder.yml の NSAppleEventsUsageDescription
+  - 画面の収録とアクセシビリティ（PC 操作）は権利のキーではなく、利用者が OS の許可（TCC）で与える。App Sandbox は有効にしない。
+    許可は本体（dev.albireo.desktop）に付き、本体が起こす Contents/Helpers/pleiad-computer-helper も本体の許可で動く（TCC の責任者が本体のため）。
+    そのため本体とヘルパーを同じ Developer ID（同じ Team ID）・hardened runtime で署名する（entitlementsInherit でこのファイルを継ぐ）
   - カメラは使わないので device.camera は付けない
 -->
 <plist version="1.0">
@@ -16,6 +20,8 @@
   <key>com.apple.security.cs.allow-dyld-environment-variables</key>
   <true/>
   <key>com.apple.security.device.audio-input</key>
+  <true/>
+  <key>com.apple.security.automation.apple-events</key>
   <true/>
 </dict>
 </plist>
