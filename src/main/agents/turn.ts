@@ -14,6 +14,8 @@ export interface Turn {
   tools: ToolDef[];
   /** 最初の推論だけ道具を指定し、結果を得てから通常の応答に戻す。 */
   firstTool?: 'required' | 'content_open' | 'content_draw' | 'browser_open';
+  /** PC 操作の依頼で、道具の実行結果を確かめてから返事をするための条件。 */
+  verify?: { actionOnly: boolean; openOnly: boolean };
   signal: AbortSignal;
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<Part[]>;

@@ -199,7 +199,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const history = readHistory().slice(-40);
     const previous = history.slice(0, -1).findLast(m => m.role === 'user');
     const last = history.at(-2);
-    const { tools, guide, firstTool, operation: expected } = selectTools(listTools(), req.text, req.attachments,
+    const { tools, guide, firstTool, verify, operation: expected } = selectTools(listTools(), req.text, req.attachments,
       previous?.text, last?.role === 'assistant' ? last.text : '');
     if (expected) operation.begin();
     // 保存された履歴はそのままに、モデルが前回の操作結果を今回の成功と取り違えないようにする。
@@ -226,7 +226,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
           const offered = direct ? tools : toolsFor(profile, tools, toolRunner(desktop, current));
           return {
             system: [instructions(character, profile.kind === 'fireworks' && !direct ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
-            images, history: context, firstTool,
+            images, history: context, firstTool, verify,
             tools: offered, runTool: toolRunner(offered, current),
             delta(text) {
               committed = true;
