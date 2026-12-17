@@ -1,0 +1,185 @@
+# v* のタグを push すると、確かめ（lint・単体試験・build）→ Windows と Mac の組み立て → GitHub Release の公開、の順に流れる。
+# - runner は無料枠の hosted runner だけ（windows-latest・macos-latest・ubuntu-latest）。
+# - 公開先は ALBIREO_RELEASE_REPOSITORY（リポジトリ変数、既定 tekalu/albireo）。app-update.yml に焼き込む owner/repo も同じ。
+# - Mac は secrets（MAC_CSC_LINK・MAC_CSC_KEY_PASSWORD・APPLE_API_KEY・APPLE_API_KEY_ID・APPLE_API_ISSUER）が揃っていれば署名して公証する。
+#   空なら electron-builder は署名も公証も飛ばし、署名なしで通る。どちらで出たかは Release の本文に書く。
+# - Windows は署名なし。
+# - 先行版は、タグに '-' を含むと（v0.2.0-beta.1 など）prerelease として公開する。
+name: Release
+on:
+  push:
+    tags:
+      - 'v[0-9]*'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check the tag matches package.json
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          pkg="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$pkg" ]; then
+            echo "タグ $GITHUB_REF_NAME と package.json の版 $pkg が違います"
+            exit 1
+          fi
+      - run: npm run lint
+      - run: npx vitest run tests/unit
+      - run: npm run build
+  package:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      ALBIREO_RELEASE_REPOSITORY: ${{ vars.ALBIREO_RELEASE_REPOSITORY || 'tekalu/albireo' }}
+      # Mac の署名と公証。secrets が空なら空のまま渡す（Windows のジョブには渡さない）
+      CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}
+      CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
+      APPLE_API_KEY_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_API_KEY_ID || '' }}
+      APPLE_API_ISSUER: ${{ matrix.os == 'macos-latest' && secrets.APPLE_API_ISSUER || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # macos-latest（Apple Silicon）1 台で x64 と arm64 を作るので、npm ci が入れない Intel Mac 用のネイティブ本体を足す。
+      # --force は os / cpu の検査を外す（package.json と package-lock.json は変わらない）。
+      - name: Add native binaries for Intel Mac
+        if: runner.os == 'macOS'
+        run: |
+          koffi="$(node -p "require('./node_modules/koffi/package.json').version")"
+          sherpa="$(node -p "require('./node_modules/sherpa-onnx-node/package.json').version")"
+          npm install --no-save --force "@koromix/koffi-darwin-x64@$koffi" "sherpa-onnx-darwin-x64@$sherpa"
+          for arch in x64 arm64; do
+            test -f "node_modules/@koromix/koffi-darwin-$arch/darwin_$arch/koffi.node" || { echo "Missing koffi binary for darwin-$arch"; exit 1; }
+            test -f "node_modules/sherpa-onnx-darwin-$arch/sherpa-onnx.node" || { echo "Missing sherpa-onnx binary for darwin-$arch"; exit 1; }
+          done
+      # .p8 はファイルのパスでしか渡せないので、秘密の中身を runner の一時ファイルに書いて APPLE_API_KEY にパスを渡す
+      - name: Prepare the App Store Connect API key
+        if: runner.os == 'macOS'
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY }}
+        run: |
+          if [ -n "$APPLE_API_KEY_P8" ]; then
+            key="$RUNNER_TEMP/apple-api-key.p8"
+            (umask 077; printf '%s\n' "$APPLE_API_KEY_P8" > "$key")
+            echo "APPLE_API_KEY=$key" >> "$GITHUB_ENV"
+          fi
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        run: npm run dist:win
+      - name: Build (macOS)
+        if: runner.os == 'macOS'
+        run: npm run dist:mac
+      - name: Record signing status
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            signed=false
+            for app in release/mac/Albireo.app release/mac-arm64/Albireo.app; do
+              test -d "$app" || { echo "Missing $app"; exit 1; }
+              if codesign --verify --deep --strict "$app" 2>/dev/null && codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+                signed=true
+              fi
+            done
+            # CSC_LINK を渡した（署名するつもりだった）のに署名が無ければ止める
+            if [ -n "$CSC_LINK" ] && [ "$signed" != "true" ]; then
+              echo "CSC_LINK はあるが Developer ID で署名されていない"
+              exit 1
+            fi
+            notarized=false
+            if [ "$signed" = "true" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ]; then
+              notarized=true
+            fi
+            printf 'mac_signed=%s\nmac_notarized=%s\n' "$signed" "$notarized" > release/signing-mac.txt
+          else
+            printf 'win_signed=false\n' > release/signing-win.txt
+          fi
+      - name: Remove the App Store Connect API key
+        if: always() && runner.os == 'macOS'
+        run: rm -f "$RUNNER_TEMP/apple-api-key.p8"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-${{ runner.os }}
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.blockmap
+            release/latest.yml
+            release/latest-mac.yml
+            release/signing-*.txt
+  release:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: assets
+      - name: Write the release notes
+        run: |
+          set -euo pipefail
+          signed="$(sed -n 's/^mac_signed=//p' assets/signing-mac.txt)"
+          notarized="$(sed -n 's/^mac_notarized=//p' assets/signing-mac.txt)"
+          if [ "$signed" = "true" ] && [ "$notarized" = "true" ]; then
+            mac="署名あり・公証あり"
+          elif [ "$signed" = "true" ]; then
+            mac="署名あり・公証なし"
+          else
+            mac="署名なし（Apple の証明書が未設定。初回の起動で確認が出ることがあります）"
+          fi
+          {
+            echo "## 署名"
+            echo ""
+            echo "- Windows: 署名なし"
+            echo "- macOS: $mac"
+            echo ""
+            echo "## 更新"
+            echo ""
+            echo "- 新しい版は、アプリの「更新を確かめる」から入れてください。ダウンロードと再起動は利用者の操作で行います。"
+          } > notes.md
+      - name: Create the GitHub Release
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          files=()
+          for f in assets/*.exe assets/*.dmg assets/*.zip assets/*.blockmap assets/latest.yml assets/latest-mac.yml; do
+            [ -f "$f" ] && files+=("$f")
+          done
+          # exe・dmg 2・zip 2・latest.yml・latest-mac.yml で 7 つは要る
+          if [ "${#files[@]}" -lt 7 ]; then
+            echo "成果物が足りません"
+            ls -la assets
+            exit 1
+          fi
+          args=(release create "$tag" --verify-tag --title "Albireo ${tag#v}" --notes-file notes.md)
+          case "$tag" in *-*) args+=(--prerelease) ;; esac
+          gh "${args[@]}" "${files[@]}"
