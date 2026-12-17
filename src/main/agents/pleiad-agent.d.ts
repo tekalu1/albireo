@@ -1,0 +1,28 @@
+// Pleiad Agent（JavaScript で型の宣言を持たない）のうち、pleiad.ts が使う分の型
+declare module 'pleiad-agent' {
+  type Handler = (event: Record<string, unknown>) => void;
+  export interface AgentSession {
+    events: { on(type: string, handler: Handler): void; off(type: string, handler: Handler): void };
+    mcpRegistry?: { close?(): Promise<void> } | null;
+    runProviderImpl?: unknown;
+    runTurn(prompt: string, options?: { runProviderImpl?: unknown }): Promise<{ error?: { code?: string; message?: string } } | undefined>;
+    steer(prompt: string, options?: { clientMessageId?: string | null }): boolean;
+    abort(): boolean;
+  }
+  export function createAgentSession(input: {
+    settings: object; cwd?: string; sessionId?: string; messages?: unknown[]; wake?: boolean; mcpRegistry?: object;
+  }): Promise<AgentSession>;
+  export function createMessage(input: { role: string; sessionId: string; content: object[] }): unknown;
+  export function primeDisplayToolAvailability(options: { settings?: object; logger?: ((line: string) => void) | null }): unknown;
+}
+
+declare module 'pleiad-agent/default-settings' {
+  export const DEFAULT_SETTINGS: Record<string, any>;
+}
+
+declare module 'pleiad-agent/adapters/stdio/model.mjs' {
+  export function hostProvider(options: {
+    protocol: 'openai-compatible' | 'anthropic' | 'openai-chatgpt'; model: string; vision?: boolean; reasoningEffort?: string;
+    request: (body: unknown, signal?: AbortSignal) => Promise<Response>;
+  }): (args: Record<string, unknown>) => Promise<unknown>;
+}

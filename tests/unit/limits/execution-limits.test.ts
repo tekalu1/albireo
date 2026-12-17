@@ -31,6 +31,8 @@ describe('実行の上限の台帳', () => {
     expect(ledger.SYNTHESIS_TIMEOUT_MS).toBe(30_000);
     expect(ledger.STALL_LIMIT_MS).toBe(60_000);
     expect(ledger.JOB_TIMEOUT_MS).toBe(24 * 60 * 60_000);
+    // Pleiad Agent の src/execution-limits.mjs
+    expect(ledger.IMAGE_TOTAL_BYTES).toBe(4 * 1024 * 1024);
   });
 
   it('使う側が台帳の名前を自分で定義していない（import して使う）', () => {
@@ -38,6 +40,7 @@ describe('実行の上限の台帳', () => {
       CHECK_TIMEOUT_MS: 'src/main/settings/keytest.ts',
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
+      IMAGE_TOTAL_BYTES: 'src/main/agents/pleiad.ts',
     };
     for (const [key, file] of Object.entries(users)) {
       const source = readFileSync(resolve(process.cwd(), file), 'utf8');

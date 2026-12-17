@@ -12,6 +12,11 @@ This product includes or uses software developed by third parties:
 - The Claude backend uses Anthropic's Claude Agent SDK
   (@anthropic-ai/claude-agent-sdk). Use of the SDK and Claude is subject to
   Anthropic's terms.
+- The backend for API keys (Fireworks and other OpenAI-compatible
+  endpoints) runs on Pleiad Agent
+  (https://github.com/OzEngineJP/pleiad-agent), Copyright 2026 tekalu,
+  licensed under the Apache License, Version 2.0. Its own NOTICE is
+  included at node_modules/pleiad-agent/NOTICE.
 - The animation library is motion (MIT).
 - sshh12/windows-computer-use-mcp (MIT), Copyright (c) 2026 sshh12.
 - Jason26214/omni-computer-use (MIT), Copyright (c) 2026 Jason26214.

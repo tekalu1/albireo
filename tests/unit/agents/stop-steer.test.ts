@@ -52,7 +52,8 @@ function stream(...deltas: unknown[]) {
   lines.push('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\n');
   return new Response(lines.join('') + 'data: [DONE]\n\n');
 }
-const call = (name: string, args = '{}') => ({ tool_calls: [{ index: 0, id: 'c-' + name, function: { name, arguments: args } }] });
+// Pleiad Agent（pleiad.ts）は Albireo の道具を MCP の道具として渡す（mcp__albireo_computer__<名前>）
+const call = (name: string, args = '{}') => ({ tool_calls: [{ index: 0, id: 'c-' + name, function: { name: 'mcp__albireo_computer__' + name, arguments: args } }] });
 const steerEvents = () => vi.mocked(broadcast).mock.calls.filter(([channel]) => channel === 'agent:steer').map(([, e]) => e as AgentSteerEvent);
 const history = () => handlers.get('agent:history')!() as { role: string; text: string; stopped?: unknown }[];
 const body = (mock: ReturnType<typeof vi.fn>, i: number) => JSON.parse(mock.mock.calls[i][1].body);
@@ -91,7 +92,8 @@ it('作業中に送った頼みは止めずに足し、道具の結果の後の�
   expect(events.filter(e => e.type === 'start')).toHaveLength(1);
   // 道具の結果の後に、足した頼みが人の発言として入る
   const second = body(mock, 1);
-  expect(second.messages.at(-2)).toMatchObject({ role: 'tool', content: '済みました' });
+  expect(second.messages.at(-2)).toMatchObject({ role: 'tool', tool_call_id: 'c-test_slow' });
+  expect(second.messages.at(-2).content).toContain('済みました');
   expect(second.messages.at(-1)).toEqual({ role: 'user', content: 'やっぱり水曜にして' });
   expect(steerEvents()).toEqual([{ id: res.steer, state: 'pending' }, { id: res.steer, state: 'delivered' }]);
   expect(history().slice(-3).map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);

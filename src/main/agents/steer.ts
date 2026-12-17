@@ -5,7 +5,7 @@
 //   - core/backends/claude.mjs の openSteer・pendingSteers・takeDelivered（priority "next" で流し込み、
 //     replay-user-messages の echo（isReplay の user）を uuid で突き合わせて「渡った」とする。uuid の無い echo は本文で当てる）
 //   - core/server.mjs の pending → userMessage.delivered と、ターンの終わりまでに渡らなかった分の late（次のターンで送る）
-// Albireo の道具の回し方（openai.ts）は、道具の結果を返した後が区切り。そこで take() して user の発言として足す。
+// API の鍵で動く AI（pleiad.ts。Pleiad Agent）は stream() で session.steer に流し込み、区切りで折り込まれた知らせを echo で突き合わせる。
 // 途中送信を受けられない CLI（codex など）は、Pleiad の steer = false と同じく、作業の後で送る（late）。
 import { randomUUID } from 'node:crypto';
 
@@ -52,7 +52,7 @@ export function createSteers(delivered: (item: SteerItem) => void) {
       item.text = text;
       return true;
     },
-    /** 区切りで渡す（openai.ts）。取った分は渡ったものとする */
+    /** 区切りで渡す。取った分は渡ったものとする */
     take(): SteerItem[] {
       return deliver(items.splice(0));
     },
@@ -61,7 +61,7 @@ export function createSteers(delivered: (item: SteerItem) => void) {
     /** 流し込み済みで、まだ折り込まれていない数 */
     get inFlight(): number { return pushed.length; },
     get sealed(): boolean { return sealed; },
-    /** CLI へ流す（claude.ts）。流した分は折り込みの echo を待つ。seal で終わる */
+    /** CLI・Pleiad Agent へ流す（claude.ts・pleiad.ts）。流した分は折り込みの echo を待つ。seal で終わる */
     async *stream(): AsyncGenerator<SteerItem> {
       for (;;) {
         if (sealed) return;

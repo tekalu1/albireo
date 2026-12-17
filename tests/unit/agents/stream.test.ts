@@ -71,7 +71,7 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   registerTool({ name: 'test_time', description: '時刻', inputSchema: { type: 'object' }, run });
   const fetchMock = vi.fn()
     .mockResolvedValueOnce(stream(
-      { tool_calls: [{ index: 0, id: 'one', function: { name: 'test_time', arguments: '{"city":' } }] },
+      { tool_calls: [{ index: 0, id: 'one', function: { name: 'mcp__albireo_computer__test_time', arguments: '{"city":' } }] },
       { tool_calls: [{ index: 0, function: { arguments: '"東京"}' } }] },
     ))
     .mockResolvedValueOnce(stream({ content: '正' }, { content: '午です' }));
@@ -83,7 +83,9 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   const body = JSON.parse(fetchMock.mock.calls[1][1].body);
   expect(body.messages[0].content).toContain('language of the latest user message');
   expect(body.messages[0].content).toContain('live voice conversation');
-  expect(body.messages.at(-1)).toEqual({ role: 'tool', content: '12:00', tool_call_id: 'one' });
+  // 道具の結果は Pleiad Agent の MCP の結果の形（JSON）で渡る
+  expect(body.messages.at(-1)).toMatchObject({ role: 'tool', tool_call_id: 'one' });
+  expect(JSON.parse(body.messages.at(-1).content).data.response.content).toEqual([{ type: 'text', text: '12:00' }]);
   expect(body.model).toEqual(DEFAULT_AGENT.model);
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
   expect(readFileSync(file, 'utf8')).toContain('\n{"id":');
@@ -126,7 +128,8 @@ it('言い足しは応答中も終了直後も直前の往復だけを置き換�
   sendTurn({ text, via: 'voice', replaceLast: true });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
   const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  expect(messages.slice(1)).toEqual([...before.map(({ role, text }) => ({ role, content: text })), { role: 'user', content: text }]);
+  // 本文の無い発言（止めて何も言わなかった回）は送らない
+  expect(messages.slice(1)).toEqual([...before.filter(m => m.text).map(({ role, text }) => ({ role, content: text })), { role: 'user', content: text }]);
   const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
     expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);
@@ -287,7 +290,7 @@ it('長い道具の後に応答が途絶えても打ち切らず、道具を二�
   const run = vi.fn(() => new Promise<string>(resolve => setTimeout(() => resolve('完了'), 15_000)));
   registerTool({ name: 'test_save', description: '保存', inputSchema: { type: 'object' }, run });
   const mock = vi.fn()
-    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'test_save', arguments: '{}' } }] }))
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'mcp__albireo_computer__test_save', arguments: '{}' } }] }))
     .mockReturnValueOnce(new Promise(() => {}));
   vi.stubGlobal('fetch', mock);
   sendTurn({ text: '保存', via: 'text' });
@@ -305,7 +308,7 @@ it('道具が動いた後の通信切断では別の候補へやり直さない'
   const run = vi.fn(async () => '完了');
   registerTool({ name: 'test_save', description: '保存', inputSchema: { type: 'object' }, run });
   const fetchMock = vi.fn()
-    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'test_save', arguments: '{}' } }] }))
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'save', function: { name: 'mcp__albireo_computer__test_save', arguments: '{}' } }] }))
     .mockRejectedValueOnce(new Error());
   vi.stubGlobal('fetch', fetchMock);
   sendTurn({ text: '保存', via: 'text' });

@@ -1,0 +1,233 @@
+// API の鍵で動く AI（Fireworks などの OpenAI 互換の接続先）を Pleiad Agent（github.com/OzEngineJP/pleiad-agent）で動かす。
+//
+// - Pleiad Agent のセッションを main プロセスの中で作る（createAgentSession）。Pleiad の bot と同じく、Pleiad Agent の道具
+//   （シェル・ファイルの読み書き・検索・取得など）は切らずに渡し、Albireo の道具（PC 操作・ブラウザーなど）を足す。
+// - 鍵は環境変数に置かない（Pleiad Agent のシェルは process.env をそのまま子に渡す）。モデルへの要求は hostProvider の
+//   request で受け、ここで鍵を付けて送る。接続先の誤り（鍵・上限・請求・モデル）も、ここで Albireo の分類にする。
+// - 作業中に足した頼み（steer.ts）は session.steer で渡し、次の区切りで折り込まれた知らせ（user.prompt.submitted の steer）で
+//   「渡った」とする（claude.ts の echo の突き合わせと同じ）。止めたときは session.abort()。
+// - 道具の回数・無応答の見張りは置かない（以前の openai.ts と同じ。止めるのは人だけ）。
+import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { app } from 'electron';
+import { DEFAULT_AGENT } from '@shared/agent';
+import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
+import { SERVER_NAME } from '../computer';
+import { checkChat } from './connections';
+import { AgentError, checkProviderError, modelId, type Part, type Turn } from './turn';
+
+/** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
+const PREFIX = `mcp__${SERVER_NAME}__`;
+
+let primed = false;
+
+/** Pleiad Agent の内部の形（src/core/types/message.mjs）のうち、ここで読む分 */
+interface Block { kind: string; text?: string; mime?: string; dataBase64?: string; result?: { kind?: string; data?: { response?: { content?: unknown[] } } } }
+interface Message { role: string; content: Block[] }
+type ProviderArgs = { messages: Message[] } & Record<string, unknown>;
+
+/**
+ * 1 回の要求に載せる画像の合計を IMAGE_TOTAL_BYTES に収める（新しい順に残し、古いものは文に替える。最新の 1 枚は必ず残す）。
+ * Pleiad Agent の runProvider は添付の画像（file_ref）を同じ上限で絞るが、hostProvider の経路と MCP の道具の画像
+ * （Albireo の画面の写し）は絞らないので、ここで同じことをする。元の messages は書き換えない。
+ */
+export function boundImages(messages: Message[]): Message[] {
+  let total = 0;
+  const keep = (base64: string) => {
+    const bytes = Math.floor(base64.length * 3 / 4);
+    if (total > 0 && total + bytes > IMAGE_TOTAL_BYTES) return false;
+    total += bytes;
+    return true;
+  };
+  const note = '[earlier image omitted to bound multimodal request size]';
+  const out = messages.slice();
+  for (let mi = out.length - 1; mi >= 0; mi--) {
+    const message = out[mi];
+    if (!Array.isArray(message?.content)) continue;
+    let changed = false;
+    const content = message.content.slice();
+    for (let bi = content.length - 1; bi >= 0; bi--) {
+      const block = content[bi];
+      if (block?.kind === 'image' && typeof block.dataBase64 === 'string') {
+        if (!keep(block.dataBase64)) { content[bi] = { kind: 'text', text: note }; changed = true; }
+        continue;
+      }
+      const items = block?.kind === 'tool_result' && block.result?.kind === 'mcp' ? block.result.data?.response?.content : undefined;
+      if (!Array.isArray(items)) continue;
+      const next = items.slice();
+      let dropped = false;
+      for (let ii = next.length - 1; ii >= 0; ii--) {
+        const item = next[ii] as { type?: string; data?: unknown };
+        if (item?.type !== 'image' || typeof item.data !== 'string' || keep(item.data)) continue;
+        next[ii] = { type: 'text', text: note };
+        dropped = true;
+      }
+      if (!dropped) continue;
+      const result = block.result!;
+      content[bi] = { ...block, result: { ...result, data: { ...result.data, response: { ...result.data!.response, content: next } } } };
+      changed = true;
+    }
+    if (changed) out[mi] = { ...message, content };
+  }
+  return out;
+}
+
+/** Albireo の道具を、Pleiad Agent の MCP の道具の口（McpToolRegistry と同じ形）で渡す。プロセスの中で呼ぶ */
+function toolRegistry(turn: Turn) {
+  const content = (parts: Part[]) => parts.map(part => part.type === 'text'
+    ? { type: 'text', text: part.text }
+    : { type: 'image', mimeType: part.mime, data: part.base64 });
+  return {
+    async start() {},
+    getToolDefinitions: () => turn.tools.map(({ name, description, inputSchema }) => ({
+      type: 'function', function: { name: PREFIX + name, description, parameters: inputSchema },
+    })),
+    isMcpTool: (name: string) => typeof name === 'string' && name.startsWith(PREFIX),
+    async callTool(name: string, args: unknown) {
+      return { content: content(await turn.runTool(name.slice(PREFIX.length), args ?? {})) };
+    },
+    async close() {},
+  };
+}
+
+function text(content: unknown): string {
+  return Array.isArray(content) ? content.map(b => (b as Block)?.kind === 'text' ? (b as Block).text ?? '' : '').join('') : '';
+}
+
+export async function runPleiad(turn: Turn) {
+  const { createAgentSession, createMessage, primeDisplayToolAvailability } = await import('pleiad-agent');
+  const { DEFAULT_SETTINGS } = await import('pleiad-agent/default-settings');
+  const { hostProvider } = await import('pleiad-agent/adapters/stdio/model.mjs');
+  const { profile, key, signal } = turn;
+  signal.throwIfAborted();
+  const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
+  const model = modelId(profile.model);
+  // 思考を切るのは Fireworks の既定の接続先だけ（ほかの接続先・モデルは reasoning_effort を受けないことがある）
+  const reasoningEffort = base === DEFAULT_AGENT.baseUrl ? 'none' : undefined;
+  const defaults = structuredClone(DEFAULT_SETTINGS);
+  const settings = {
+    ...defaults,
+    defaultProvider: 'albireo',
+    // 鍵は request で付ける。apiKeyEnv は設定の形のために置くだけで、読まない（環境変数には置かない）
+    providers: { albireo: { type: 'openai', apiKeyEnv: 'ALBIREO_PROVIDED_BY_HOST', baseUrl: base, defaultModel: model,
+      supportsVision: true, maxRetries: 0, ...(reasoningEffort && { reasoningEffort }) } },
+    // 道具はすべて許可済み（Claude Code の bypassPermissions と同じ）
+    approvalMode: 'full-auto',
+    // 以前の openai.ts と同じく、道具の回数にも、応答や道具を待つ時間にも上限を置かない（0 は無し）。
+    // 回を終えるのは、モデルが道具を呼ばずに返したときと、人が止めたとき（turn.signal）だけ
+    tools: { ...defaults.tools, maxToolRounds: 0, turnIdleTimeoutMs: 0 },
+    // 会話は Albireo が記録する。Pleiad Agent の保存・記憶・手元の指示ファイル（AGENTS.md など）・skills は使わない
+    session: { ...defaults.session, enabled: false },
+    memory: { ...defaults.memory, enabled: false },
+    context: { ...defaults.context, instructionScanners: [], skillScanners: [] },
+  };
+  if (!primed) {
+    primed = true;
+    // 使えない画面の道具の知らせを、Albireo のログに出す（最初のセッションの前に一度）
+    primeDisplayToolAvailability({ settings, logger: (line: string) => console.warn('[agent]', line) });
+  }
+
+  // 接続先の誤りは request の中で Albireo の分類にし、回の後で投げ直す（Pleiad Agent の中で包まれても失わない）
+  let failure: AgentError | undefined;
+  const request = async (body: unknown, requestSignal?: AbortSignal) => {
+    const response = await fetch(base + '/chat/completions', {
+      method: 'POST', redirect: 'error',
+      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body), signal: requestSignal ?? signal,
+    });
+    try {
+      await checkChat(profile, response);
+    } catch (error) {
+      if (error instanceof AgentError) failure = error;
+      throw error;
+    }
+    return response;
+  };
+  const provider = hostProvider({ protocol: 'openai-compatible', model, vision: true, reasoningEffort, request });
+  const runProviderImpl = (args: ProviderArgs) => provider({ ...args, messages: boundImages(args.messages) });
+
+  // Albireo の作業の置き場（Pleiad Agent のシェルやファイルの道具の作業フォルダー）
+  const cwd = join(app.getPath('userData'), 'agent-work');
+  mkdirSync(cwd, { recursive: true });
+  const sessionId = randomUUID();
+  const message = (role: string, value: string, images: string[] = []) => createMessage({
+    role, sessionId, content: [
+      ...(value ? [{ kind: 'text', text: value }] : []),
+      ...images.map(url => {
+        const [, mime, dataBase64] = /^data:([^;]+);base64,(.*)$/s.exec(url) ?? [];
+        return { kind: 'image', mime, dataBase64 };
+      }),
+    ],
+  });
+  const previous = turn.history.slice(0, -1);
+  const messages = [
+    // 最初に system を置くと、Pleiad Agent の既定の system は作られない
+    message('system', turn.system),
+    // 本文の無い発言（止めて何も言わなかった回など）は送らない（Pleiad Agent も中身の無い発言は送らない）
+    ...previous.filter(({ text }) => text).map(({ role, text }) => message(role, text)),
+    // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の入力にして前に置く（Pleiad の codex.mjs と同じ）
+    ...(turn.note ? [message('user', turn.note)] : []),
+  ];
+  const last = turn.history.at(-1)!.text;
+  // 添付の画像は、頼みの直前に同じ人の発言として置く（runTurn は本文だけを受ける）
+  if (turn.images.length) messages.push(message('user', '', turn.images));
+
+  const session = await createAgentSession({
+    settings, cwd, sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn),
+  });
+  // 会話の詰め直し（長くなったときの要約）も、同じ鍵の経路で呼ぶ
+  session.runProviderImpl = runProviderImpl;
+
+  let produced = false;
+  let pump: Promise<void> | undefined;
+  const steers = turn.steers;
+  const handlers: [string, (event: Record<string, unknown>) => void][] = [
+    ['assistant.message.delta', event => {
+      const delta = event.deltaText;
+      if (typeof delta !== 'string' || !delta) return;
+      produced = true;
+      turn.delta(delta);
+    }],
+    ['tool.call.scheduled', () => { produced = true; }],
+    ['user.prompt.submitted', event => {
+      // 区切りで折り込まれた途中送信（渡った）。最初の頼みの知らせで、流し込みを始める
+      if (event.steer) { steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
+      if (!steers || pump) return;
+      pump = (async () => {
+        // 渡せなかった分（回が終わった後・中断で捨てられた分）は流し込み済みのまま残り、rest() で後から送る・保留にする
+        for await (const item of steers.stream()) if (item.text) session.steer(item.text, { clientMessageId: item.uuid });
+      })();
+    }],
+  ];
+  for (const [type, fn] of handlers) session.events.on(type, fn);
+  const abort = () => session.abort();
+  signal.addEventListener('abort', abort, { once: true });
+  try {
+    signal.throwIfAborted();
+    let result: { error?: { code?: string; message?: string } } | undefined;
+    try {
+      result = await session.runTurn(last, { runProviderImpl });
+    } catch (error) {
+      signal.throwIfAborted();
+      if (failure) throw failure;
+      if (error instanceof AgentError) throw error;
+      // 流れの途中の誤り（SSE の error）は、本文から上限・請求・画像の誤りを拾う（以前の openai.ts と同じ）
+      const { status, code, message: detail } = (error ?? {}) as { status?: unknown; code?: unknown; message?: unknown };
+      checkProviderError(profile, Number(status ?? code), String(detail ?? ''));
+      throw new AgentError('net');
+    }
+    signal.throwIfAborted();
+    if (failure) throw failure;
+    // 道具の回数の上限・書くと言って書かない繰り返しの打ち切りなど、Pleiad Agent が回を止めた
+    if (result?.error) throw new AgentError('tool');
+    // 1 回目から何も返らない（本文も道具も無い）のは、接続先の失敗として扱う（以前の openai.ts と同じ）
+    if (!produced) throw new AgentError('net');
+    steers?.seal();
+  } finally {
+    signal.removeEventListener('abort', abort);
+    for (const [type, fn] of handlers) session.events.off(type, fn);
+    await session.mcpRegistry?.close?.().catch(() => {});
+  }
+  await pump;
+}
