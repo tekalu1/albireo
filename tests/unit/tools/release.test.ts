@@ -1,24 +1,47 @@
 // scripts/release.mjs（版を出す 2 段: prepare と publish）。一時のリポジトリと裸の origin で、本物の git を通して確かめる。
 // gh（PR を作る・CI の結果を読む）だけ偽物にする。
+//
+// 本物の git を何十回も起こすので、Windows の runner では遅い（0.1.4 の Release の check で、prepare から publish までの 1 本が
+// 7054ms・6963ms かかり、既定の 5000ms で時間切れになった。PR の CI でも 4623ms）。速くするために:
+//   - 土台のリポジトリ（裸の origin と、版に入れる変更を載せた work）は beforeAll で 1 回だけ作り、試験ごとにフォルダーを写す
+//   - git の設定は環境変数で渡し（git config を起こさない）、commit・fetch・push の後に git が裏で起こす自動の片付け
+//     （maintenance・gc）を止める
+//   - prepare から publish までの 1 本を、prepare と CI の待ち・publish の 2 本に分ける
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { bumpPatch, ciState, main, parseArgs } from '../../../scripts/release.mjs';
 
+// 本物の git を通す試験の上限。速くした後も、Windows の runner では 1 本が数秒かかり、同じ試験でも回によって
+// 1.5 倍ほど揺れる（4623ms〜7054ms）。既定の 5000ms では揺れの分の余裕が無いので、git を通す試験だけ広げる。
+const REAL_GIT_TEST_TIMEOUT_MS = 20_000;
+
+let template = '';
 let dir = '';
 let work = '';
 let gh: string[][] = [];
 let checks: unknown[] = [];
 
-const git = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-const identity = (cwd: string) => {
-  git(cwd, 'config', 'user.name', 'tester');
-  git(cwd, 'config', 'user.email', 'tester@example.com');
-  git(cwd, 'config', 'commit.gpgsign', 'false');
-  git(cwd, 'config', 'tag.gpgsign', 'false');
+// 作者・コミッター・署名・自動の片付けの設定。リポジトリの .git/config に書かず、git を起こすたびに環境変数で渡す
+const GIT_CONFIG: [string, string][] = [
+  ['user.name', 'tester'],
+  ['user.email', 'tester@example.com'],
+  ['commit.gpgsign', 'false'],
+  ['tag.gpgsign', 'false'],
+  ['maintenance.auto', 'false'],
+  ['gc.auto', '0'],
+  ['receive.autogc', 'false'],
+];
+const GIT_ENV = {
+  ...process.env,
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_COUNT: String(GIT_CONFIG.length),
+  ...Object.fromEntries(GIT_CONFIG.flatMap(([key, value], i) => [[`GIT_CONFIG_KEY_${i}`, key], [`GIT_CONFIG_VALUE_${i}`, value]])),
 };
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync('git', args, { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const run = (cmd: string, args: string[], cwd: string) => {
   if (cmd !== 'gh') return git(cwd, ...args);
   gh.push(args);
@@ -28,26 +51,36 @@ const run = (cmd: string, args: string[], cwd: string) => {
 const release = (...argv: string[]) => main(argv, { root: work, run, log: () => {} });
 const version = () => JSON.parse(fs.readFileSync(path.join(work, 'package.json'), 'utf8')).version;
 
+beforeAll(() => {
+  template = fs.mkdtempSync(path.join(os.tmpdir(), 'albireo-release-template-'));
+  const origin = path.join(template, 'origin.git');
+  const base = path.join(template, 'work');
+  fs.mkdirSync(base);
+  git(template, 'init', '-q', '--bare', '-b', 'main', origin);
+  git(base, 'init', '-q', '-b', 'main');
+  fs.writeFileSync(path.join(base, 'package.json'), '{\n  "name": "albireo",\n  "version": "0.1.0"\n}\n');
+  fs.writeFileSync(path.join(base, 'package-lock.json'),
+    '{\n  "name": "albireo",\n  "version": "0.1.0",\n  "packages": {\n    "": {\n      "name": "albireo",\n      "version": "0.1.0"\n    }\n  }\n}\n');
+  git(base, 'add', '.');
+  git(base, 'commit', '-q', '-m', 'first');
+  // 写した先でも同じ origin.git を指すように、work からの相対で置く（git は work で起こす）
+  git(base, 'remote', 'add', 'origin', '../origin.git');
+  git(base, 'push', '-q', '-u', 'origin', 'main');
+  // 版に入れる変更（0.1.2 のときと同じく、枝の上の変更ごと release に載せる）
+  git(base, 'switch', '-q', '-c', 'feat/x');
+  fs.writeFileSync(path.join(base, 'x.txt'), 'x\n');
+  git(base, 'add', 'x.txt');
+  git(base, 'commit', '-q', '-m', 'x を足す');
+});
+
+afterAll(() => {
+  fs.rmSync(template, { recursive: true, force: true });
+});
+
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'albireo-release-'));
-  const origin = path.join(dir, 'origin.git');
+  fs.cpSync(template, dir, { recursive: true });
   work = path.join(dir, 'work');
-  fs.mkdirSync(work);
-  git(dir, 'init', '-q', '--bare', '-b', 'main', origin);
-  git(work, 'init', '-q', '-b', 'main');
-  identity(work);
-  fs.writeFileSync(path.join(work, 'package.json'), '{\n  "name": "albireo",\n  "version": "0.1.0"\n}\n');
-  fs.writeFileSync(path.join(work, 'package-lock.json'),
-    '{\n  "name": "albireo",\n  "version": "0.1.0",\n  "packages": {\n    "": {\n      "name": "albireo",\n      "version": "0.1.0"\n    }\n  }\n}\n');
-  git(work, 'add', '.');
-  git(work, 'commit', '-q', '-m', 'first');
-  git(work, 'remote', 'add', 'origin', origin);
-  git(work, 'push', '-q', '-u', 'origin', 'main');
-  // 版に入れる変更（0.1.2 のときと同じく、枝の上の変更ごと release に載せる）
-  git(work, 'switch', '-q', '-c', 'feat/x');
-  fs.writeFileSync(path.join(work, 'x.txt'), 'x\n');
-  git(work, 'add', 'x.txt');
-  git(work, 'commit', '-q', '-m', 'x を足す');
   gh = [];
   checks = [];
 });
@@ -76,14 +109,14 @@ describe('scripts/release.mjs', () => {
     expect(ciState([run('completed', 'success', '1'), run('completed', 'failure', '2')])).toBe('failure');
   });
 
-  it('prepare --dry-run は何も変えない', () => {
+  it('prepare --dry-run は何も変えない', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
     expect(release('prepare', '--dry-run')).toMatchObject({ newVersion: '0.1.1', branch: 'release/0.1.1', dryRun: true });
     expect(git(work, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('feat/x');
     expect(version()).toBe('0.1.0');
     expect(gh).toEqual([]);
   });
 
-  it('prepare で版のコミットと PR、CI が通ってから publish で main へ fast-forward とタグ', () => {
+  it('prepare で版のコミットと PR。CI が通るまで publish は止まり、main もタグも変えない', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
     expect(release('prepare')).toMatchObject({ newVersion: '0.1.1', branch: 'release/0.1.1', pr: 'https://example.invalid/pull/1' });
     expect(git(work, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('release/0.1.1');
     expect(version()).toBe('0.1.1');
@@ -99,8 +132,13 @@ describe('scripts/release.mjs', () => {
     checks = [{ name: 'check', status: 'completed', conclusion: 'failure', started_at: '1' }];
     expect(() => release('publish', '0.1.1')).toThrow('通っていません（failure）');
     expect(git(work, 'ls-remote', 'origin', 'refs/tags/v0.1.1')).toBe('');
+    expect(git(work, 'ls-remote', 'origin', 'refs/heads/main')).not.toContain(head);
     expect(gh.at(-1)?.[1]).toBe(`repos/{owner}/{repo}/commits/${head}/check-runs?per_page=100`);
+  });
 
+  it('CI が通ってから publish で main へ fast-forward とタグ', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
+    release('prepare');
+    const head = git(work, 'rev-parse', 'HEAD');
     checks = [{ name: 'check', status: 'completed', conclusion: 'success', started_at: '2' }];
     expect(release('publish', '--dry-run')).toMatchObject({ version: '0.1.1', head, dryRun: true });
     expect(git(work, 'ls-remote', 'origin', 'refs/heads/main')).not.toContain(head);
@@ -112,12 +150,11 @@ describe('scripts/release.mjs', () => {
     expect(() => release('publish', '0.1.1')).toThrow('タグ v0.1.1 は手元に既にあります');
   });
 
-  it('main が先に進んでいたら publish は止まり、何も送らない', () => {
+  it('main が先に進んでいたら publish は止まり、何も送らない', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
     release('prepare');
     const head = git(work, 'rev-parse', 'HEAD');
     const other = path.join(dir, 'other');
     git(dir, 'clone', '-q', path.join(dir, 'origin.git'), other);
-    identity(other);
     fs.writeFileSync(path.join(other, 'y.txt'), 'y\n');
     git(other, 'add', 'y.txt');
     git(other, 'commit', '-q', '-m', 'y');
@@ -128,7 +165,7 @@ describe('scripts/release.mjs', () => {
     expect(git(work, 'tag', '-l')).toBe('');
   });
 
-  it('prepare は origin/main を含まない HEAD・上がった版・残った変更では止まる', () => {
+  it('prepare は origin/main を含まない HEAD・上がった版・残った変更では止まる', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
     fs.writeFileSync(path.join(work, 'x.txt'), 'changed\n');
     expect(() => release('prepare')).toThrow('変更が残っています');
     git(work, 'checkout', '-q', '--', 'x.txt');
