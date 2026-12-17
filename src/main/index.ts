@@ -31,6 +31,10 @@ app.whenReady().then(async () => {
   if (process.env.ALBIREO_SMOKE_DIR && process.env.ALBIREO_ORB_SHOTS) {
     const dir = process.env.ALBIREO_ORB_SHOTS;
     void import('./orb-shots').then((m) => m.runOrbShots(main, dir, process.env.ALBIREO_ORB_PLAN ?? ''));
+  } else if (process.env.ALBIREO_SMOKE_DIR && process.env.ALBIREO_STOP_SHOTS) {
+    // 止める仕組みの画面写し（tests/shots/stop-shots.mjs）
+    const dir = process.env.ALBIREO_STOP_SHOTS;
+    void import('./stop-shots').then((m) => m.runStopShots(main, dir));
   } else if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
 });

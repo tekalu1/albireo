@@ -53,7 +53,11 @@ function pair() {
 
 export interface Turn { turnId: string; sessionId: string; title: string; signal: AbortSignal }
 
-export function createComputerHost({ locale, current }: { locale: () => string; current: () => Turn | undefined }) {
+/**
+ * onEscape: Pleiad の Esc（操作中の札）を押したとき。Pleiad は PC 操作だけを止めるが、Albireo の止めるは 1 つ（■・止めるキーと同じく作業ごと止める。
+ * ui-rules 13「マウスを借りている間は Esc だけでも止まる」）
+ */
+export function createComputerHost({ locale, current, onEscape }: { locale: () => string; current: () => Turn | undefined; onEscape?: () => void }) {
   const log = (...args: unknown[]) => console.warn('[computer]', ...args);
   const { core, host } = pair();
 
@@ -70,7 +74,12 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
   overlay = attachComputerOverlay(host, {
     electron: { BrowserWindow, globalShortcut, screen },
     t: (key: string, vars?: object) => translate('desktop', locale(), key, vars),
-    onEscape: (owner: string | null) => { log('Escape pressed; stopping the operation'); return service.escape({ owner, notify: false }); },
+    onEscape: (owner: string | null) => {
+      log('Escape pressed; stopping the operation');
+      const result = service.escape({ owner, notify: false });
+      setImmediate(() => onEscape?.());
+      return result;
+    },
     page: join(app.getAppPath(), 'resources/pleiad/computer-overlay.html'),
     preload: join(app.getAppPath(), 'resources/pleiad/computer-overlay-preload.cjs'),
   });
@@ -84,16 +93,29 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
   driver.onEscape((owner: string) => lock.escape(owner));
   driver.onReady(() => lock.reset());
 
-  // Albireo の足し: マウスとキーボードを借りる前の 3 秒の予告と、借りている間に人が触ったら止める見張り
+  // Albireo の足し: マウスとキーボードを借りる前の 3 秒の予告と、借りている間の人の手の見張り。
+  // 人がマウスを動かしたら（数えている間も、借りている間も）マウスだけ返し、作業は止めない（yielded）。
+  // 次に入力するときに、人の手が止まるのを待ってから、最初と同じ数え方（again）でまた借りる。止めるのは ■・Esc・止めるキーだけ
   let notified: string | undefined;
   let watching: string | undefined;
+  /** 人に返している持ち主（次の入力の前に、手が止まるのを待って数え直す） */
+  let yielded: string | undefined;
   // 人の手の見分けはカーソルの位置で行う。最後の入力の時刻（GetLastInputInfo）は、モデルがシェルから送ったキー
   // （貼り付けなど）も人の入力に数えてしまい、実機で絵を描く途中に止まった
   let busy = 0;
   let ownCursor: { x: number; y: number } | null = null;
   let watchTimer: NodeJS.Timeout | undefined;
   const cursor = () => { try { return win32?.cursor?.() ?? null; } catch { return null; } };
+  const moved = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > HUMAN_MOVE_PX;
   function settled() { ownCursor = cursor(); }
+  /** 人に返す: 押したままを離し（Pleiad の Esc の releaseAll。止めた印は付けない）、知らせを「返しました」にする */
+  function yieldTo(owner: string) {
+    clearInterval(watchTimer);
+    log('the person moved the mouse; returning it and keeping the work going');
+    service.releaseAll();
+    yielded = owner;
+    broadcast('computer:borrow', { phase: 'yielded' });
+  }
   function watchHuman(owner: string) {
     watching = owner;
     clearInterval(watchTimer);
@@ -102,30 +124,59 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
     watchTimer = setInterval(() => {
       if (busy > 0) return;
       const now = cursor();
-      if (!now || !ownCursor) return;
-      if (Math.abs(now.x - ownCursor.x) + Math.abs(now.y - ownCursor.y) > HUMAN_MOVE_PX) {
-        clearInterval(watchTimer);
-        log('the person moved the mouse; stopping the operation');
-        // Pleiad の Esc と同じ扱い: 押したままを離し、このターンの操作を止める
-        service.escape({ owner });
-        lock.escape(owner);
-        broadcast('computer:borrow', { phase: 'cancelled' });
-      }
+      if (now && ownCursor && moved(now, ownCursor)) yieldTo(owner);
     }, HUMAN_WATCH_MS);
   }
   function returned() {
     clearInterval(watchTimer);
-    if (watching) broadcast('computer:borrow', { phase: 'returned' });
+    // 数えている間に人へ返したまま終わったときも、知らせを閉じる
+    if (watching || yielded) broadcast('computer:borrow', { phase: 'returned' });
     watching = undefined;
+    yielded = undefined;
+  }
+  /** 見張りの間隔ごとにカーソルを見る。each が true を返したら終える。止めたら reject */
+  function poll(each: () => boolean, signal?: AbortSignal) {
+    return new Promise<void>((resolve, reject) => {
+      const timer = setInterval(() => { if (each()) { done(); resolve(); } }, HUMAN_WATCH_MS);
+      const abort = () => { done(); reject(new Error('stopped')); };
+      const done = () => { clearInterval(timer); signal?.removeEventListener('abort', abort); };
+      if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
+    });
+  }
+  /** 人の手が止まる（見張りの 1 回の間にカーソルが動かない）まで待つ */
+  function still(signal?: AbortSignal) {
+    let last = cursor();
+    return poll(() => {
+      const now = cursor();
+      const rest = !now || !last || !moved(now, last);
+      last = now;
+      return rest;
+    }, signal);
+  }
+  /** 予告の秒を数える。数えている間に人が動かしたら false（借りない） */
+  async function countdown(signal: AbortSignal | undefined, again: boolean) {
+    broadcast('computer:borrow', { phase: 'countdown', seconds: NOTICE_SECONDS, ...(again ? { again: true } : {}) });
+    const from = cursor();
+    const end = Date.now() + NOTICE_SECONDS * 1000;
+    let human = false;
+    await poll(() => {
+      const now = cursor();
+      human = !!now && !!from && moved(now, from);
+      return human || Date.now() >= end;
+    }, signal);
+    return !human;
   }
   async function notice(owner: string, signal?: AbortSignal) {
-    if (notified === owner) return;
+    if (notified === owner && yielded !== owner) return;
+    let again = yielded === owner;
+    for (;;) {
+      if (again) await still(signal);
+      if (await countdown(signal, again)) break;
+      yieldTo(owner);
+      again = true;
+    }
     notified = owner;
-    broadcast('computer:borrow', { phase: 'countdown', seconds: NOTICE_SECONDS });
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(resolve, NOTICE_SECONDS * 1000);
-      signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')); }, { once: true });
-    });
+    yielded = undefined;
     broadcast('computer:borrow', { phase: 'borrowing' });
     watchHuman(owner);
   }

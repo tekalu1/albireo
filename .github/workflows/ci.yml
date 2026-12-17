@@ -1,0 +1,30 @@
+# PR と main への push で、リリースの確かめ（release.yml の check）と同じ lint・単体試験・build を流す。
+# - main はこの check が通らないと入れられない（リポジトリの ruleset で必須にしている）。
+# - lint-publish の語の一覧は secret から渡す。fork からの PR には secret が渡らないので、その PR では落ちる。
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: windows-latest
+    env:
+      ALBIREO_PUBLISH_TERMS: ${{ secrets.PUBLISH_DENY_TERMS }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npx vitest run tests/unit
+      - run: npm run build

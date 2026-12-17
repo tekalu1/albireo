@@ -67,7 +67,7 @@ export async function acpSession(turn: Turn, rpc: Rpc, cwd: string, opts: AcpOpt
     });
     const tools = server ? '\nFind the Albireo tools with search and call them via tools.albireo.' : '';
     const result = await rpc.request('session/prompt', {
-      sessionId, prompt: [{ type: 'text', text: turn.system + tools + '\n\n' + conversation(turn) }, ...images],
+      sessionId, prompt: [{ type: 'text', text: turn.system + tools + '\n\n' + (turn.note ?? '') + conversation(turn) }, ...images],
     });
     const stopReason = result.stopReason;
     if (stopReason === 'max_tokens' || stopReason === 'max_turn_requests') throw new AgentError('limit');

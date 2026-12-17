@@ -50,10 +50,21 @@ async function* prompt(turn: Turn): AsyncGenerator<SDKUserMessage> {
     const media_type = header.slice(5, -7) as 'image/png' | 'image/jpeg' | 'image/webp' | 'image/gif';
     return { type: 'image' as const, source: { type: 'base64' as const, media_type, data } };
   });
+  // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の text ブロックにして前に置く（Pleiad の claude.mjs と同じ）
+  const note = turn.note ? [{ type: 'text' as const, text: turn.note }] : [];
   yield {
     type: 'user', parent_tool_use_id: null, client_composed: true,
-    message: { role: 'user', content: [{ type: 'text', text }, ...images] },
+    message: { role: 'user', content: [...note, { type: 'text', text }, ...images] },
   };
+  // 作業中に足した頼み（steer.ts）。priority "next" で流すと、次のツール結果の区切りで今のターンに折り込まれる
+  // （Pleiad の openSteer。uuid は毎回新しく振り、replay の echo と突き合わせる）
+  if (!turn.steers) return;
+  for await (const item of turn.steers.stream()) {
+    yield {
+      type: 'user', parent_tool_use_id: null, uuid: item.uuid as `${string}-${string}-${string}-${string}-${string}`, priority: 'next',
+      message: { role: 'user', content: (item.via === 'voice' && live ? '[Voice]\n' : '') + item.text },
+    };
+  }
 }
 
 function toolServer(definitions: Turn['tools'], runTool: Turn['runTool']) {
@@ -109,6 +120,8 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     tools: { type: 'preset', preset: 'claude_code' }, strictMcpConfig: true,
     permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true,
     mcpServers: setup.tools.length ? { [SERVER_NAME]: toolServer(setup.tools, runTool) } : {},
+    // 途中送信が折り込まれた瞬間を、isReplay の user の echo で知る（Pleiad の claude.mjs と同じ）
+    extraArgs: { 'replay-user-messages': null },
   };
 }
 
@@ -212,10 +225,22 @@ export async function runClaude(turn: Turn): Promise<void> {
           if (message.error === 'model_not_found' || message.error === 'invalid_request') throw new AgentError('model');
           throw new AgentError('net');
         }
+        // 途中送信の折り込みの echo（Pleiad の takeDelivered）。最初の頼みの echo は覚えていないので素通りする
+        if (message.type === 'user' && 'isReplay' in message && message.isReplay && turn.steers) {
+          const content = message.message.content;
+          turn.steers.echo(message.uuid, typeof content === 'string' ? content : null);
+        }
+        if (message.type === 'system' && message.subtype === 'init') turn.steers?.started();
         if (message.type === 'result') {
           if (message.subtype !== 'success' || message.is_error) throw new AgentError('net');
+          turn.steers?.resulted();
+          // 区切りが来ないまま内部のターンが終わったときは、CLI が溜まった頼みを次の内部のターンとして取り出す。
+          // その答えも同じ回の中で流れるので、渡るまで読み続ける（Pleiad の heldResult と同じ考え）
+          if (turn.steers?.inFlight) continue;
           if (!streamed && message.result) turn.delta(message.result);
           if (!streamed && !message.result) throw new AgentError('net');
+          // 流し込みを閉じる。これ以降に足された頼みは、作業の後で送る（late）
+          turn.steers?.seal();
           return;
         }
       }

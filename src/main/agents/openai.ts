@@ -102,10 +102,22 @@ export async function runOpenAI(turn: Turn) {
       role, content: index === turn.history.length - 1 ? userContent(text, turn.images) : text,
     })),
   ];
+  // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の入力にして前に置く（Pleiad の codex.mjs と同じ）
+  if (turn.note) messages.splice(messages.length - 1, 0, { role: 'user', content: turn.note });
   for (let round = 0; ; round++) {
     turn.signal.throwIfAborted();
+    // 区切り（道具の結果を返した後・返事を書き終えた後）。作業中に足した頼みを、人の発言として渡す（steer.ts）
+    for (const item of round > 0 ? turn.steers?.take() ?? [] : []) messages.push({ role: 'user', content: item.text });
     const { text, calls } = await complete(turn, messages, round > 0);
-    if (!calls.length) return;
+    if (!calls.length) {
+      // 書き終えるまでに足された頼みは、同じ回の中で続けて答える（Pleiad の Claude と同じ）
+      if (turn.steers?.waiting) {
+        messages.push({ role: 'assistant', content: text || null });
+        continue;
+      }
+      turn.steers?.seal();
+      return;
+    }
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
     const images: string[] = [];
     for (const call of calls) {
