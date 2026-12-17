@@ -85,6 +85,8 @@ function createWin32(koffi) {
     GetLastError: kernel32.func('uint32_t __stdcall GetLastError()'),
     PrintWindow: user32.func('bool __stdcall PrintWindow(intptr_t hwnd,intptr_t hdc,uint32_t flags)'),
     ShellExecuteExW: shell32.func('bool __stdcall ShellExecuteExW(_Inout_ ALB_CU_SHELLEXECUTEINFOW *info)'),
+    // Pleiad desktop/computer/win32.cjs の宣言（窓の Z 順。setTopmost が使う）
+    SetWindowPos: user32.func('bool __stdcall SetWindowPos(intptr_t hwnd, intptr_t after, int x, int y, int cx, int cy, uint32_t flags)'),
   };
 
   const callAsync = (fn, ...args) => new Promise((resolve, reject) => fn.async(...args, (err, res) => (err ? reject(err) : resolve(res))));
@@ -174,6 +176,9 @@ function createWin32(koffi) {
       if (!ok) throw new Error('computer.launch');
     },
     windowInfo,
+    // Pleiad desktop/computer/win32.cjs の setTopmost。最前面（HWND_TOPMOST -1）に置く・外す（HWND_NOTOPMOST -2）。
+    // 位置・大きさ・前面は変えない（SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE）。置いてすぐ外すと、焦点を取らずに窓の一番上に来る
+    setTopmost: (hwnd, on) => !!f.SetWindowPos(hwnd, on ? -1 : -2, 0, 0, 0, 0, 0x2 | 0x1 | 0x10),
     topLevelWindows: () => walk(f.GetTopWindow(0), h => f.GetWindow(h, GW_HWNDNEXT)),
     processPath(pid) {
       const r = withProcess(pid, 0x1000, h => {

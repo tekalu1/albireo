@@ -9,6 +9,7 @@ import { execFile } from 'node:child_process';
 import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, createSecretFill, normalizeSite, settleBrowserEnvironment, siteMatches, stopBrowserDaemon } from './pleiad-host';
 import { getSecret, listSecrets, LOGIN_PREFIX, markSecretUsed } from '../store/secrets';
 import { browserExecutable } from './helper';
+import { win32 } from './platform/win32';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- CDP と Pleiad の JS の部品の境目 */
 type Any = any;
@@ -34,6 +35,22 @@ export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform
 
 export const browserPath = (env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) =>
   browserCandidates(env, platform, home).find(existsSync);
+
+/**
+ * 専用 Chrome の窓（browser のプロセス pid の、見えていて題のある最上位の Chrome_WidgetWin_1）を、焦点を取らずに一番上へ置く
+ * （承認済み 2026-12-17 の 04-captcha の 04-1）。最前面に置いてすぐ外す（Pleiad の win32.cjs の setTopmost。SWP_NOACTIVATE）
+ */
+function raiseWithoutFocus(pid: number) {
+  try {
+    const api = win32();
+    for (const hwnd of api.topLevelWindows()) {
+      const w = api.windowInfo(hwnd);
+      if (w.pid !== pid || w.className !== 'Chrome_WidgetWin_1' || !w.visible || w.iconic || !w.title) continue;
+      api.setTopmost(hwnd, true);
+      api.setTopmost(hwnd, false);
+    }
+  } catch (error) { console.warn('[browser] raise failed:', error); }
+}
 
 /** 最小の CDP の口（ブラウザー全体の WebSocket。flatten のセッションで各タブへ送る） */
 class Cdp {
@@ -121,7 +138,11 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
   /** agent-browser が起こした Chrome の CDP（プロファイルの DevToolsActivePort）。起きていなければ undefined */
   async function connect(): Promise<Cdp | undefined> {
     if (cdp && !cdp.closed) return cdp;
-    connecting ??= (async () => {
+    if (connecting) return connecting;
+    // つなぐ試みは 1 つだけ。終わったら（つながらなかったときも）空けて、次の呼び出しでやり直す。
+    // 中の関数の finally で空けると、Chrome がまだ無い（readFileSync が同期で投げる）ときに代入より先に空けてしまい、
+    // 「つながらなかった」Promise が残り続けて二度とつながらない（代行入力・窓を前に出す・ダウンロードの知らせが効かない）
+    const attempt: Promise<Cdp | undefined> = (async () => {
       try {
         const [port, path] = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/);
         const next = await Cdp.open(`ws://127.0.0.1:${Number(port)}${path}`);
@@ -135,9 +156,10 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
         cdp = next;
         return next;
       } catch { return undefined; }
-      finally { connecting = undefined; }
     })();
-    return connecting;
+    connecting = attempt;
+    void attempt.finally(() => { if (connecting === attempt) connecting = undefined; });
+    return attempt;
   }
 
   /** agent-browser が今見ているタブ（get url と同じ URL のページ）。無ければ最初のページ */
@@ -212,6 +234,13 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
       await c.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
       const { sessionId } = await c.send('Target.attachToTarget', { targetId, flatten: true });
       try { await c.send('Page.bringToFront', {}, sessionId); } finally { await c.send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
+      // Windows は、前面でないアプリの Page.bringToFront では窓が前に来ない（実機で確かめた。前の窓の後ろのまま）。
+      // 専用 Chrome（CDP の browser のプロセス）の窓だけを、焦点を取らずに一番上へ置く（人の Chrome・ほかのアプリの窓には触らない）
+      if (process.platform === 'win32') {
+        const { processInfo } = await c.send('SystemInfo.getProcessInfo').catch(() => ({ processInfo: [] }));
+        const pid = (processInfo as Any[]).find(p => p.type === 'browser')?.id;
+        if (pid) raiseWithoutFocus(pid);
+      }
       return true;
     } catch (error) { console.warn('[browser] front failed:', error); return false; }
   }

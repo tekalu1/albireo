@@ -68,6 +68,7 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
   - `core/chrome/handoff.mjs` は、Pleiad（`97308092b`）の人への依頼の台帳の核（開いている依頼・まだ返していない答え・待っている呼び出し・待つ 1 回の長さ・中断）を写した。承認のカード・Chrome の接続の案内・PC で操作する・タブの持ち手は無く、依頼は星の吹き出しに出す（`src/main/computer/asks.ts`）。reason は captcha だけ（承認済み 2026-12-17 の 04-captcha）。
   - `core/secrets.mjs` は、Pleiad（`97308092b`）の `normalizeSite`・`siteMatches` だけを中身を変えずに写した（保存は `src/main/store/secrets.ts`）。
 - `core/secret-fill.mjs`（fill_secret の中身）は、Pleiad（`97308092b`）から中身を変えずに写した。Albireo は中継の代わり（agent-browser の Chrome に CDP でつなぐ）と秘密の保存の口を `src/main/computer/browser.ts` で渡す（承認済み 2026-12-17 の 03-login）。
+- `src/main/computer/platform/win32/win32.cjs`（この一覧の外。Albireo の Windows の層）に、Pleiad（`97308092b`）の `desktop/computer/win32.cjs` の `SetWindowPos` の宣言と `setTopmost` を写した。ロボットの確認を人に渡すとき、専用 Chrome の窓を焦点を取らずに前に出すのに使う（`browser.ts` の `raiseWithoutFocus`。承認済み 2026-12-17 の 04-captcha の 04-1）。
   - `core/process.mjs` は Pleiad の run() のうち、host-shell.mjs が使う口（onOutput・detached・stdio・killTree・exitCloseGraceMs・killedCloseGraceMs・timeoutMs・signal・maxOutputChars）を持つ。保持役・起動専用プロセス（spawn-pool）・子の追跡は使わない。
   - `core/execution-limits.mjs` は `JOB_TIMEOUT_MS` を Albireo の台帳（`src/shared/execution-limits.ts`）から読む。
 - 文言は Pleiad の `web/locales/*/agent.json`・`desktop.json` から使う所だけを `locales/*.json` に抜き出し、Pleiad の名前を Albireo に替えた。ブラウザーの指示やシェルの説明（`shell.*`。`pleiad_shell` は `albireo_computer`、作業フォルダーの既定は利用者のホーム）など、Albireo の形に合わない文だけ書き直した。
