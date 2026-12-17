@@ -3,8 +3,8 @@ import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { helperEnvironment } from '../../env';
 
-// Windows のアプリを名前から探す。特定のアプリ名の一覧に頼らず、日本語名・英語名・実行ファイル名の別名、
-// スタートメニューのショートカット、UWP / ストアのアプリ（Get-StartApps）の順に当てる。
+// Windows のアプリを OS の一覧から探す。特定のアプリ名の一覧は持たず、
+// スタートメニューのショートカットと、スタートメニューに出るアプリ（Get-StartApps）を名前で引く。
 
 export type AppEntry =
   | { kind: 'shortcut'; name: string; path: string }
@@ -16,54 +16,6 @@ export function normalizeAppName(name: string) {
     .replace(/\.exe$/i, '')
     .replace(/[\s\u3000]+/g, '')
     .replace(/[「」『』"'“”‘’]/g, '');
-}
-
-export interface KnownApp {
-  id: string;
-  /** 日本語名・英語名・実行ファイル名。どれで頼まれても同じアプリに当てる。 */
-  names: string[];
-  /** SystemRoot からの相対パス。 */
-  exe?: string;
-  args?: string;
-  uri?: string;
-  aumid?: string;
-}
-
-/** 既知のフォルダー・アプリ（固定の起動先）。 */
-export const builtinAliases: Record<string, string[]> = {
-  explorer: ['エクスプローラー', 'エクスプローラ', 'explorer', 'file explorer', 'ファイルエクスプローラー'],
-  downloads: ['ダウンロード', 'ダウンロードフォルダー', 'ダウンロードフォルダ', 'downloads'],
-  documents: ['ドキュメント', 'ドキュメントフォルダー', 'ドキュメントフォルダ', 'documents'],
-  desktop: ['デスクトップ', 'desktop'],
-  notepad: ['メモ帳', 'notepad', 'ノートパッド'],
-  calculator: ['電卓', 'calculator', 'calc'],
-  settings: ['設定', '設定アプリ', 'windowsの設定', 'windows settings', 'settings'],
-  display: ['ディスプレイ設定', 'ディスプレイ', 'display settings', 'display'],
-};
-
-/** 固定の起動先ではないが、実行ファイルやストアアプリの ID が分かっているアプリ。 */
-export const extraApps: KnownApp[] = [
-  { id: 'paint', names: ['ペイント', 'paint', 'mspaint', 'msペイント', 'ペイントアプリ', 'ペイント3d', 'paint 3d'], exe: 'System32/mspaint.exe', aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' },
-  { id: 'photos', names: ['フォト', 'photos', 'フォトアプリ', '写真'], aumid: 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App' },
-  { id: 'wordpad', names: ['ワードパッド', 'wordpad'], exe: 'System32/write.exe' },
-  { id: 'cmd', names: ['コマンドプロンプト', 'cmd', 'command prompt'], exe: 'System32/cmd.exe' },
-  { id: 'terminal', names: ['ターミナル', 'terminal', 'windows terminal', 'wt'], exe: 'System32/wt.exe' },
-  { id: 'taskmgr', names: ['タスクマネージャー', 'task manager', 'taskmgr'], exe: 'System32/Taskmgr.exe' },
-  { id: 'control', names: ['コントロールパネル', 'control panel', 'control'], exe: 'System32/control.exe' },
-  { id: 'snippingtool', names: ['スニッピングツール', 'snipping tool', '切り取り'], exe: 'System32/SnippingTool.exe', aumid: 'Microsoft.ScreenSketch_8wekyb3d8bbwe!App' },
-];
-
-const aliasLookup = new Map<string, string>();
-for (const [id, names] of Object.entries(builtinAliases)) {
-  for (const name of names) aliasLookup.set(normalizeAppName(name), id);
-}
-for (const app of extraApps) {
-  for (const name of app.names) aliasLookup.set(normalizeAppName(name), app.id);
-}
-
-/** 別名から既知のアプリ ID（destinations の id か extraApps の id）を引く。 */
-export function aliasTarget(name: string): string | undefined {
-  return aliasLookup.get(normalizeAppName(name));
 }
 
 /** スタートメニューのショートカットがある場所（利用者と全利用者）。 */

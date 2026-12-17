@@ -56,7 +56,7 @@ async function* choices(response: Response, profile: Turn['profile']): AsyncGene
 }
 
 async function complete(turn: Turn, messages: unknown[],
-  deadline = AbortSignal.any([turn.signal, AbortSignal.timeout(60_000)])) {
+  deadline = AbortSignal.any([turn.signal, AbortSignal.timeout(60_000)]), allowEmpty = false) {
   const { profile, key, tools, signal } = turn;
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
   const response = await fetch(base + '/chat/completions', {
@@ -91,7 +91,8 @@ async function complete(turn: Turn, messages: unknown[],
     }
     if (finish_reason === 'length' || finish_reason === 'content_filter') throw new AgentError('model');
   }
-  if (!text && !calls.length) throw new AgentError('net');
+  // 道具を使った後は「成功したら黙る」方針で本文が空のことがある。1 回目の空応答だけ失敗にする。
+  if (!text && !calls.length && !allowEmpty) throw new AgentError('net');
   return { text, calls };
 }
 
@@ -110,8 +111,8 @@ export async function runOpenAI(turn: Turn, computerResult?: (name: string, cont
     // 切り替え前の途切れた返事や道具の引数を引き継がない。
     const current = round === 0 ? turn : { ...turn, firstTool: undefined };
     const { text, calls } = infer
-      ? await infer((connection, deadline) => complete({ ...current, ...connection, delta() {} }, messages, deadline))
-      : await complete(current, messages);
+      ? await infer((connection, deadline) => complete({ ...current, ...connection, delta() {} }, messages, deadline, round > 0))
+      : await complete(current, messages, undefined, round > 0);
     if (infer && text) turn.delta(text);
     if (!calls.length) return;
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });

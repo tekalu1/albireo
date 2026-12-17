@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AgentError, cliError, type Turn } from './turn';
@@ -40,14 +40,17 @@ export async function runCli(turn: Turn) {
   if (!turn.key) throw new AgentError('noKey');
   const file = executable(acp ? 'opencode' : 'codex');
   const dir = await mkdtemp(join(tmpdir(), 'albireo-agent-'));
-  // ログイン済みの設定・拡張や、ほかの接続先の鍵を継承しない。
+  // ログイン済みの設定・拡張や、ほかの接続先の鍵は継承しない（設定は一時フォルダーに閉じ込める）。
+  // 一方で標準のシェル・ファイル操作が利用者の環境でそのまま動くよう、ホームや一時フォルダーは本物を使う。
   const env: NodeJS.ProcessEnv = {
-    HOME: dir, USERPROFILE: dir, APPDATA: dir, LOCALAPPDATA: dir, TEMP: dir, TMP: dir,
     XDG_CONFIG_HOME: dir, XDG_CACHE_HOME: dir, XDG_DATA_HOME: dir, XDG_STATE_HOME: dir,
   };
-  for (const name of ['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'LANG']) env[name] = process.env[name];
+  for (const name of ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP', 'SystemRoot', 'ComSpec', 'PATHEXT', 'LANG']) {
+    if (process.env[name] !== undefined) env[name] = process.env[name];
+  }
   // Mac の GUI 起動でも codex・opencode の中身（/usr/bin/env node など）が見つかるように、探した場所を PATH にも足す
   if (process.platform === 'darwin') env.PATH = searchDirs().join(delimiter);
+  const cwd = homedir();
   const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(90_000)]);
   try {
     if (acp) {
@@ -55,13 +58,8 @@ export async function runCli(turn: Turn) {
       env.OPENCODE_DB = join(dir, 'session.db');
       await writeFile(join(dir, 'opencode.json'), JSON.stringify({
         model: 'openrouter/' + turn.profile.model,
-        // 内蔵のシェルとファイル操作は無効化し、追加の承認要求は ACP 側で断る。
-        permissions: [
-          { action: '*', resource: '*', effect: 'ask' },
-          ...['read', 'edit', 'glob', 'grep', 'shell', 'subagent', 'skill', 'question', 'webfetch',
-            'websearch', 'generate_image', 'external_directory'].map(action => ({ action, resource: '*', effect: 'deny' })),
-          { action: 'albireo_*', resource: '*', effect: 'allow' },
-        ],
+        // 標準の道具をすべて許可し、承認は求めない（常に全許可）。
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }],
       }));
     } else {
       env.CODEX_HOME = dir;
@@ -69,7 +67,7 @@ export async function runCli(turn: Turn) {
     }
     signal.throwIfAborted();
     const child = spawn(file, [acp ? 'acp' : 'app-server'], {
-      windowsHide: true, cwd: dir, env, stdio: ['pipe', 'pipe', 'ignore'],
+      windowsHide: true, cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
     });
     const closed = new Promise<void>(resolve => child.once('close', () => resolve()));
     const stop = () => { if (!child.killed) child.kill(); };
@@ -110,7 +108,7 @@ export async function runCli(turn: Turn) {
         ...turn, signal, delta(text) {
           if (text) { answered = true; turn.delta(text); }
         },
-      }, rpc, dir);
+      }, rpc, cwd);
       if (!answered) throw new AgentError('net');
     } finally {
       signal.removeEventListener('abort', stop);

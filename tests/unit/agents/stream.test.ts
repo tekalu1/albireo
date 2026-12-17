@@ -668,20 +668,22 @@ it('指示は成功時に黙り、必要なときだけ一言で話す方針を�
   expect(text).toContain('Do not narrate steps in progress');
 });
 
-it('既定の Fireworks で起動を直接指定する。503 の切り替え後に一度だけ実行し、完了の決まり文句を足さずに終える', async () => {
+it('既定の Fireworks では起動の道具を決め打ちせず、モデルが computer_open を選んだら 503 の切り替え後に一度だけ実行し、成功後に黙る', async () => {
   handlers.get('agent:save')!([DEFAULT_AGENT]);
   const run = vi.fn(async () => JSON.stringify({opened:'explorer',window:1}));
   registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
   const mock = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
-    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
+    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}))
+    .mockResolvedValueOnce(stream({}));
   vi.stubGlobal('fetch',mock);
   sendTurn({text:'エクスプローラー開いてみて。',via:'voice'});
   await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
   expect(events.some(e=>e.type==='delta')).toBe(false);
   expect(run).toHaveBeenCalledOnce();
   const bodies = mock.mock.calls.map(([,opts])=>JSON.parse(opts.body));
-  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214']);
-  expect(bodies[1].tool_choice.function.name).toBe('computer_open');
+  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214','accounts/fireworks/models/deepseek-v4p1-flash-1214']);
+  expect(bodies[1].tool_choice).toBeUndefined();
+  expect(bodies[1].tools.map((t: { function: { name: string } }) => t.function.name)).toContain('computer_open');
 });
 
 it('追記の照合が取れたら完了の決まり文句を足さず黙って終える', async () => {

@@ -47,7 +47,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
   let busy = false;
   other.push({
     name: 'computer_use',
-    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま返します。成功しても完了の報告は不要です。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。Windows キーや OS キー入力は使えません。',
+    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま返します。成功しても完了の報告は不要です。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。OS のキー入力やコマンド実行が要るときは、使える標準の道具（シェルなど）や computer_shell を使ってください。',
     inputSchema: {
       type: 'object', required: ['task'],
       properties: {
@@ -69,7 +69,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
             'computer_windows で窓を選び、computer_elements で要素を確認し、n で直接操作します。' +
             '入力は fill=true の要素に computer_type を直接使います。事前のクリックは不要です。click=false の要素は押せません。' +
             '空欄は empty=true です。直接押せる候補がない時だけ target を使います。computer.windowChanged なら窓を選び直します。' +
-            '確認だけの依頼ならクリックや入力をせず、確認結果を短く返します。キー入力や窓の新規起動はここではできませんが、computer_open が使えるので、アプリが開いていない場合も手動で開くよう利用者に頼まず、computer_open でアプリ名（日本語・英語）を渡して開きます。操作ができない場合は同じ一覧を繰り返さず、失敗を返します。' +
+            '確認だけの依頼ならクリックや入力をせず、確認結果を短く返します。この道具では窓の新規起動はしませんが、computer_open（名前・パス・URL・コマンドを受け付けます）や computer_shell が使えるので、アプリが開いていない場合も手動で開くよう利用者に頼まず、そちらで開きます。操作ができない場合は同じ一覧を繰り返さず、失敗を返します。' +
             QUIET_JA,
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },

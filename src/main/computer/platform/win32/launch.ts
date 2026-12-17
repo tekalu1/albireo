@@ -3,36 +3,12 @@ import { basename, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { helperEnvironment } from '../../env';
 import type { Element, WindowTarget } from '../types';
-import { aliasTarget, extraApps, listStartApps, matchApp, normalizeAppName, scanShortcuts, type AppEntry, type KnownApp } from './apps';
+import { listStartApps, matchApp, normalizeAppName, scanShortcuts, type AppEntry } from './apps';
 import { win32, windowsDesktop } from './index';
 
-// コマンド、パス、URI はモデルから受け取らない。キー入力も既存の窓の前面化も不要。
-export const destinations = ['explorer','downloads','documents','desktop','notepad','calculator','settings','display'] as const;
-type Destination = typeof destinations[number];
-
-const commands: Record<Destination, [string, string]> = {
-  explorer: ['explorer.exe', '/separate,/n'],
-  downloads: ['explorer.exe', '/separate,/n,shell:Downloads'],
-  documents: ['explorer.exe', '/separate,/n,shell:Personal'],
-  desktop: ['explorer.exe', '/separate,/n,shell:Desktop'],
-  notepad: ['System32/notepad.exe', ''],
-  calculator: ['System32/calc.exe', ''],
-  settings: ['explorer.exe', 'ms-settings:'],
-  display: ['explorer.exe', 'ms-settings:display'],
-};
-
-export function matches(app: Destination, exe: string, cls: string, title: string) {
-  if (app === 'notepad') return /^notepad\.exe$/i.test(exe) && cls === 'Notepad' && !/^(メモ帳|Notepad)$/i.test(title);
-  if (app === 'calculator' || app === 'settings' || app === 'display') {
-    if (!/^(ApplicationFrameWindow|WinUIDesktopWin32WindowClass)$/.test(cls)) return false;
-    return app === 'calculator'
-      ? /^(CalculatorApp|ApplicationFrameHost)\.exe$/i.test(exe) && /^(電卓|Calculator)$/i.test(title)
-      : /^(SystemSettings|ApplicationFrameHost)\.exe$/i.test(exe) && /^(設定|Settings)$/i.test(title);
-  }
-  if (!/^explorer\.exe$/i.test(exe) || cls !== 'CabinetWClass') return false;
-  const folders = { downloads: /^(ダウンロード|Downloads)$/i, documents: /^(ドキュメント|Documents)$/i, desktop: /^(デスクトップ|Desktop)$/i };
-  return app === 'explorer' || folders[app].test(title.split(' - ')[0]);
-}
+// computer_open の汎用の起動。特定のアプリ名の一覧には頼らず、受け取った文字列を
+// パス（ファイルの関連付け）・URL/URI・コマンド（Start-Process）・名前（スタートメニューの
+// ショートカット、ストアアプリ、Start-Process、Windows の検索）として OS の手段で開く。
 
 export interface LaunchApi {
   launch(exe: string, args: string, env: NodeJS.ProcessEnv, cwd: string): Promise<void>;
@@ -84,111 +60,119 @@ async function waitForNewWindow(api: LaunchApi, before: Set<number>, signal: Abo
   }
 }
 
-async function launchDestination(app: Destination, signal: AbortSignal, api: LaunchApi, options: LaunchOptions): Promise<WindowTarget> {
-  signal.throwIfAborted();
-  // 最小化中・非表示の窓が復帰しても「新しい窓」に数えない。
-  const before = new Set(api.topLevelWindows());
-  const root = process.env.SystemRoot!;
-  const [file, args] = commands[app];
-  await api.launch(join(root,file), args, helperEnvironment(), root);
-  const until = Date.now() + (options.waitMs ?? 5000);
-  do {
-    await pause(100, undefined, { signal });
-    for (const hwnd of api.topLevelWindows()) {
-      // 設定だけは単一の窓でページが切り替わる。
-      if (before.has(hwnd) && app !== 'display' && app !== 'settings') continue;
-      const w = api.windowInfo(hwnd);
-      if (!w.visible || w.cloaked || w.iconic || w.hung || !w.rect || !w.title || !w.pid) continue;
-      const exe = basename(api.processPath(w.pid) ?? '');
-      if (!matches(app,exe,w.className,w.title)) continue;
-      const win = { hwnd, pid: w.pid, title: w.title, app: exe };
-      if (app === 'display') {
-        const items = await windowsDesktop.elements(win,signal);
-        if (!items.some(e => e.automationId?.startsWith('SystemSettings_Display_'))) continue;
-      }
-      return win;
-    }
-  } while (Date.now() < until);
-  throw new Error('computer.openUnverified');
+const psQuote = (value: string) => "'" + value.replace(/'/g, "''") + "'";
+
+/** PowerShell の Start-Process でファイル・コマンド・パスを開く。コマンドは EncodedCommand で安全に渡す。 */
+function startProcess(api: LaunchApi, root: string, file: string, args: string) {
+  const script = `Start-Process -FilePath ${psQuote(file)}` + (args ? ` -ArgumentList ${psQuote(args)}` : '');
+  const encoded = Buffer.from(script, 'utf16le').toString('base64');
+  const exe = join(root, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+  return api.launch(exe, `-NoLogo -NoProfile -NonInteractive -EncodedCommand ${encoded}`, helperEnvironment(), root);
 }
 
-type Candidate =
-  | { kind: 'exe'; file: string; args: string }
-  | { kind: 'uri'; target: string }
-  | { kind: 'aumid'; target: string }
-  | { kind: 'shortcut'; target: string };
-
-function aliasMatches(query: string, known: KnownApp | undefined, entries: AppEntry[]) {
-  const direct = matchApp(query, entries);
-  if (direct) return direct;
-  for (const name of known?.names ?? []) {
-    const found = matchApp(name, entries);
-    if (found) return found;
-  }
-  return undefined;
+/** コマンド行を実行ファイルと引数に分ける。引用符で囲んだパスにも対応する。 */
+export function splitCommand(target: string) {
+  const quoted = /^"([^"]+)"\s*(.*)$/.exec(target);
+  if (quoted) return { file: quoted[1], args: quoted[2].trim() };
+  const first = /^(\S+)\s*(.*)$/.exec(target);
+  return { file: first?.[1] ?? target, args: first?.[2]?.trim() ?? '' };
 }
 
-/** 名前からアプリを探して開く。既知の別名 → 実行ファイル → ショートカット → ストアアプリ → Windows の検索、の順。 */
-async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, options: LaunchOptions): Promise<WindowTarget> {
-  signal.throwIfAborted();
-  const root = process.env.SystemRoot!;
-  const env = helperEnvironment();
-  const exists = options.exists ?? existsSync;
-  const id = aliasTarget(query);
-  const known = id ? extraApps.find(a => a.id === id) : undefined;
-  const candidates: Candidate[] = [];
-  const keyOf = (c: Candidate) => c.kind === 'exe' ? `exe:${c.file}` : `${c.kind}:${c.target}`;
-  const add = (candidate: Candidate) => {
-    if (!candidates.some(c => keyOf(c) === keyOf(candidate))) candidates.push(candidate);
-  };
-  if (known?.exe) {
-    const file = join(root, known.exe);
-    if (exists(file)) add({ kind: 'exe', file, args: known.args ?? '' });
-  }
-  if (known?.uri) add({ kind: 'uri', target: known.uri });
-  const shortcuts = options.shortcuts ?? scanShortcuts();
-  const shortcut = aliasMatches(query, known, shortcuts);
-  if (shortcut?.kind === 'shortcut') add({ kind: 'shortcut', target: shortcut.path });
-  let startApps: AppEntry[] = [];
-  try { startApps = await (options.startApps ?? listStartApps)(); } catch { startApps = []; }
-  const uwp = aliasMatches(query, known, startApps);
-  if (uwp?.kind === 'uwp') add({ kind: 'aumid', target: uwp.appId });
-  if (known?.aumid) add({ kind: 'aumid', target: known.aumid });
-
-  const before = new Set(api.topLevelWindows());
-  for (const candidate of candidates) {
-    signal.throwIfAborted();
-    try {
-      if (candidate.kind === 'exe') await api.launch(candidate.file, candidate.args, env, root);
-      else if (candidate.kind === 'uri') await api.launch(join(root, 'explorer.exe'), candidate.target, env, root);
-      else if (candidate.kind === 'aumid') await api.launch(join(root, 'explorer.exe'), `shell:AppsFolder\\${candidate.target}`, env, root);
-      else if (api.shellOpen) await api.shellOpen(candidate.target);
-      else await api.launch(join(root, 'explorer.exe'), `"${candidate.target}"`, env, root);
-    } catch { continue; }
-    const win = await waitForNewWindow(api, before, signal, options.waitMs ?? 4000);
-    if (win) return win;
-  }
-  // 名前から実行ファイルや ID が決まらないアプリも、Windows の検索（スタートメニューの検索）から開く。
-  const search = options.search ?? ((q: string, s: AbortSignal, a: LaunchApi) => startMenuSearch(q, s, a, options.searchWaitMs ?? 8000));
-  const found = await search(query, signal, api);
-  if (found) return found;
-  // 新しい窓が出なかっただけなら、既に開いている同じアプリの窓を返す。
-  const existing = findExisting(api, query, known);
-  if (existing) return existing;
-  throw new Error('computer.openUnverified');
+/** パス・URL/URI・コマンド（引数つき、実行ファイル名、拡張子つき）か。空白を含むだけのアプリ名と区別する。 */
+export function looksLikeCommand(target: string, exists: (path: string) => boolean) {
+  if (exists(target)) return true;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(target)) return true;
+  if (/^[a-z]:/i.test(target) || /[\\/]/.test(target) || /^[.~]/.test(target)) return true;
+  if (/\.(?:exe|bat|cmd|com|msi|ps1|lnk|url|appref-ms)$/i.test(target)) return true;
+  return /\s/.test(target) && /^(?:"|.*\.(?:exe|bat|cmd|com|msi|ps1)\b)/i.test(target);
 }
 
-function findExisting(api: LaunchApi, query: string, known?: KnownApp): WindowTarget | undefined {
-  const names = [query, ...(known?.names ?? [])].map(normalizeAppName).filter(n => n.length >= 2);
-  const exeNames = known?.exe ? [basename(known.exe).replace(/\.exe$/i, '').toLowerCase()] : [];
+function findExisting(api: LaunchApi, query: string): WindowTarget | undefined {
+  const name = normalizeAppName(query);
+  if (name.length < 2) return undefined;
   for (const hwnd of api.topLevelWindows()) {
     const win = usable(api, hwnd);
     if (!win) continue;
     const title = normalizeAppName(win.title);
     const base = win.app.replace(/\.exe$/i, '').toLowerCase();
-    if (names.some(n => title.includes(n)) || (base && exeNames.includes(base))) return win;
+    if (title.includes(name) || (base.length >= 2 && (name === base || name.includes(base)))) return win;
   }
   return undefined;
+}
+
+async function launchApp(query: string, signal: AbortSignal, api: LaunchApi, options: LaunchOptions): Promise<WindowTarget> {
+  signal.throwIfAborted();
+  const target = query.trim().replace(/^"(.*)"$/, '$1').trim();
+  if (!target) throw new Error('computer.openUnverified');
+  const root = process.env.SystemRoot!;
+  const env = helperEnvironment();
+  const exists = options.exists ?? existsSync;
+  const waitMs = options.waitMs ?? 4000;
+  const before = new Set(api.topLevelWindows());
+  const tryLaunch = async (run: () => Promise<void>, wait = waitMs) => {
+    try { await run(); } catch { return undefined; }
+    return waitForNewWindow(api, before, signal, wait);
+  };
+  const openShell = async (file: string) => {
+    if (api.shellOpen) await api.shellOpen(file);
+    else await api.launch(join(root, 'explorer.exe'), `"${file}"`, env, root);
+  };
+
+  // 1. 既存のファイル・フォルダーのパスは、ファイルの関連付けで開く。
+  const isPath = exists(target);
+  if (isPath) {
+    const win = await tryLaunch(() => openShell(target));
+    if (win) return win;
+  }
+  // 2. URL/URI はシェルに任せ、コマンドは Start-Process で開く。
+  const uri = /^[a-z][a-z0-9+.-]*:/i.test(target);
+  const command = looksLikeCommand(target, exists);
+  let triedStartProcess = false;
+  if (command) {
+    const win = await tryLaunch(async () => {
+      if (uri) await openShell(target);
+      else {
+        const { file, args } = splitCommand(target);
+        if (!args && exists(file)) await openShell(file);
+        else await startProcess(api, root, file, args);
+      }
+    });
+    if (win) return win;
+    // 明示的なパスや URI はここで終える。コマンド風の文字列は、名前に見立てて次の手段も試す。
+    if (isPath || uri) {
+      const existing = findExisting(api, target);
+      if (existing) return existing;
+      throw new Error('computer.openUnverified');
+    }
+    triedStartProcess = true;
+  }
+
+  // 3. 単なる名前は、スタートメニューのショートカット → ストアアプリ → Start-Process → Windows の検索。
+  const shortcuts = options.shortcuts ?? scanShortcuts();
+  const shortcut = matchApp(target, shortcuts);
+  if (shortcut?.kind === 'shortcut') {
+    const win = await tryLaunch(() => openShell(shortcut.path));
+    if (win) return win;
+  }
+  let startApps: AppEntry[] = [];
+  try { startApps = await (options.startApps ?? listStartApps)(); } catch { startApps = []; }
+  const uwp = matchApp(target, startApps);
+  if (uwp?.kind === 'uwp') {
+    const win = await tryLaunch(() => api.launch(join(root, 'explorer.exe'), `shell:AppsFolder\\${uwp.appId}`, env, root));
+    if (win) return win;
+  }
+  if (!triedStartProcess) {
+    const quick = Math.min(waitMs, 1500);
+    const direct = await tryLaunch(() => startProcess(api, root, target, ''), quick);
+    if (direct) return direct;
+  }
+  const search = options.search ?? ((q: string, s: AbortSignal, a: LaunchApi) => startMenuSearch(q, s, a, options.searchWaitMs ?? 8000));
+  const found = await search(target, signal, api);
+  if (found) return found;
+  // 新しい窓が出なかっただけなら、既に開いている同じアプリの窓を返す。
+  const existing = findExisting(api, target);
+  if (existing) return existing;
+  throw new Error('computer.openUnverified');
 }
 
 const key = (vk: number, up = false) => ({ type: 1, ki: { wVk: vk, wScan: 0, dwFlags: up ? 2 : 0, time: 0, dwExtraInfo: 0 } });
@@ -234,10 +218,6 @@ export async function startMenuSearch(query: string, signal: AbortSignal, api: L
 
 export async function launch(app: string, signal: AbortSignal, options: LaunchOptions = {}): Promise<WindowTarget> {
   const api = options.api ?? win32();
-  const id = aliasTarget(app);
-  if (id && (destinations as readonly string[]).includes(id)) {
-    return launchDestination(id as Destination, signal, api, options);
-  }
   return launchApp(app, signal, api, options);
 }
 
@@ -254,7 +234,7 @@ export function buttons(expression: string) {
 // 電卓のボタンは一度だけ列挙し、言語に依存しない UIA の識別子で選ぶ。答えは表示欄から読む。
 export async function calculate(expression: string, signal: AbortSignal, mark: (item: Element) => void) {
   const ids = buttons(expression);
-  const win = await launch('calculator',signal);
+  const win = await launch('calc.exe', signal);
   for (let i = 0; i < 10; i++) {
     const items = await windowsDesktop.elements(win,signal);
     const keys = ids.map(id => items.find(e => e.actionable && e.automationId === id));

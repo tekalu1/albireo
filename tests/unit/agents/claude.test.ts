@@ -133,7 +133,7 @@ it('先行起動に失敗しても通常の手順で送信できる', async () =
   expect(query).toHaveBeenCalledOnce();
 });
 
-it('Agent SDK には選んだ接続先と登録した道具だけを渡し、画像と本文を送り、最終文を二重に流さない', async () => {
+it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許可で、Albireo の道具も足す。画像と本文を送り、最終文を二重に流さない', async () => {
   const req = turn();
   const close = session([
     ...['こん', 'にちは'].map(text => ({ type: 'stream_event', event: {
@@ -146,8 +146,11 @@ it('Agent SDK には選んだ接続先と登録した道具だけを渡し、画
   expect(options.pathToClaudeCodeExecutable).toBe('local/claude.exe');
   expect(options.env.ANTHROPIC_BASE_URL).toBe('https://api.fireworks.ai/inference');
   expect(options.env.OPENROUTER_API_KEY).toBeUndefined();
-  expect(options.tools).toEqual([]);
-  expect(options.allowedTools).toEqual(['mcp__albireo__content_open']);
+  expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
+  expect(options.allowedTools).toBeUndefined();
+  expect(options.permissionMode).toBe('bypassPermissions');
+  expect(options.allowDangerouslySkipPermissions).toBe(true);
+  expect(options.mcpServers).toHaveProperty('albireo');
   expect(options.persistSession).toBe(false);
   const { value } = await prompt.next();
   expect(value.message.content[1].source).toMatchObject({ media_type: 'image/png', data: 'YQ==' });

@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest';
-import { buttons, launch, matches } from '../../../src/main/computer/platform/win32/launch';
+import { buttons, launch, looksLikeCommand, splitCommand } from '../../../src/main/computer/platform/win32/launch';
 import { Apps } from '../../../src/main/computer/operations';
 
 const api = vi.hoisted(() => ({
@@ -10,75 +10,88 @@ vi.mock('../../../src/main/computer/platform/win32/index', () => ({win32:()=>api
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
 const noScan = { shortcuts: [], startApps: async () => [] };
+function scriptOf(args: string) {
+  const match = /-EncodedCommand (\S+)/.exec(args);
+  return match ? Buffer.from(match[1], 'base64').toString('utf16le') : '';
+}
+const win2 = (title = '無題 - ペイント', exe = 'C:\\Windows\\System32\\mspaint.exe', pid = 20) => {
+  api.windowInfo.mockImplementation(hwnd => ({
+    pid: hwnd === 2 ? pid : 1, title: hwnd === 2 ? title : '別の窓', className: hwnd === 2 ? 'MSPaintApp' : 'CabinetWClass',
+    visible: true, iconic: false, cloaked: false, hung: false, rect: {},
+  }));
+  api.processPath.mockImplementation(p => p === pid ? exe : 'explorer.exe');
+};
 
-test('起動前の窓と違うアプリを除き、フォルダーの出現を待つ。鍵や任意のコマンドは渡さない', async () => {
+test('既存のファイルのパスはファイルの関連付け（ShellExecuteEx）で開き、新しい窓を確認して返す。鍵は渡さない', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
   vi.stubEnv('FIREWORKS_API_KEY','test-only');
-  api.topLevelWindows.mockReturnValueOnce([1,2]).mockReturnValueOnce([1,2,3]).mockReturnValue([1,2,3,4]);
-  api.windowInfo.mockImplementation(hwnd => ({
-    pid:hwnd, title:'ダウンロード - エクスプローラー', className:'CabinetWClass', visible:true, rect:{},
-  }));
-  api.processPath.mockImplementation(pid => pid === 3 ? 'other.exe' : 'explorer.exe');
-  const win = await launch('downloads',AbortSignal.timeout(2000));
-  expect(win.hwnd).toBe(4);
-  expect(api.launch).toHaveBeenCalledOnce();
-  const [, args, env] = api.launch.mock.calls[0];
-  expect(args).toBe('/separate,/n,shell:Downloads');
-  expect(env).not.toHaveProperty('FIREWORKS_API_KEY');
+  api.shellOpen.mockResolvedValue(undefined);
+  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
+  win2('メモ - メモ帳', 'notepad.exe');
+  const win = await launch('C:\\Temp\\メモ.txt', AbortSignal.timeout(2000), { ...noScan, exists: p => p === 'C:\\Temp\\メモ.txt' });
+  expect(win).toMatchObject({ hwnd:2, title:'メモ - メモ帳' });
+  expect(api.shellOpen).toHaveBeenCalledExactlyOnceWith('C:\\Temp\\メモ.txt');
+  expect(api.launch).not.toHaveBeenCalled();
   const apps = new Apps(api);
   const id = apps.remember(win);
   expect(apps.target(id)).toBe(win);
-  expect(matches('downloads','explorer.exe','CabinetWClass','ホーム')).toBe(false);
-  expect(matches('explorer','explorer.exe','Shell_TrayWnd','PC')).toBe(false);
-  expect(matches('notepad','notepad.exe','Notepad','タイトルなし - メモ帳')).toBe(true);
 });
 
-test('設定の窓だけでは成功にせず、ディスプレイの要素が出るまで待つ。停止後は起動しない', async () => {
+test('URL や ms-settings: などの URI もシェルで開く', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
-  api.topLevelWindows.mockReturnValue([4]);
-  api.windowInfo.mockReturnValue({pid:12,title:'設定',className:'ApplicationFrameWindow',visible:true,rect:{}});
-  api.processPath.mockReturnValue('ApplicationFrameHost.exe');
-  api.elements.mockResolvedValueOnce([]).mockResolvedValueOnce([{automationId:'SystemSettings_Display_MainMonitor_CheckBox'}]);
-  expect((await launch('display',AbortSignal.timeout(2000))).hwnd).toBe(4);
-  expect(api.elements).toHaveBeenCalledTimes(2);
-  await expect(launch('display',AbortSignal.abort())).rejects.toThrow();
+  api.shellOpen.mockResolvedValue(undefined);
+  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
+  win2('設定', 'SystemSettings.exe', 22);
+  const win = await launch('ms-settings:display', AbortSignal.timeout(2000), noScan);
+  expect(win).toMatchObject({ hwnd:2 });
+  expect(api.shellOpen).toHaveBeenCalledExactlyOnceWith('ms-settings:display');
+});
+
+test('コマンドは PowerShell の Start-Process で実行ファイルと引数に分けて開く', async () => {
+  vi.stubEnv('SystemRoot','C:/Windows');
+  vi.stubEnv('FIREWORKS_API_KEY','test-only');
+  api.launch.mockResolvedValue(undefined);
+  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
+  win2('メモ - メモ帳', 'notepad.exe');
+  const win = await launch('notepad.exe C:\\Temp\\メモ.txt', AbortSignal.timeout(2000), noScan);
+  expect(win).toMatchObject({ hwnd:2 });
   expect(api.launch).toHaveBeenCalledOnce();
+  const [exe, args, env] = api.launch.mock.calls[0];
+  expect(exe.replace(/\\/g, '/')).toBe('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe');
+  expect(scriptOf(args)).toBe("Start-Process -FilePath 'notepad.exe' -ArgumentList 'C:\\Temp\\メモ.txt'");
+  expect(env).not.toHaveProperty('FIREWORKS_API_KEY');
 });
 
-test('電卓では許可した整数と演算子だけを UIA のボタン番号に変換する', () => {
-  expect(buttons('１２ × 34')).toEqual(['num1Button','num2Button','multiplyButton','num3Button','num4Button','equalButton']);
-  expect(buttons('12/34')[2]).toBe('divideButton');
-  for (const invalid of ['','score','12+3+4','12*3;close','12/Infinity']) {
-    expect(() => buttons(invalid)).toThrow('computer.expression');
-  }
+test('引用符で囲んだパスと引数、コマンドか名前かの判定を分ける', () => {
+  expect(splitCommand('"C:\\Program Files\\App\\app.exe" --open "a b"')).toEqual({ file: 'C:\\Program Files\\App\\app.exe', args: '--open "a b"' });
+  expect(splitCommand('mspaint')).toEqual({ file: 'mspaint', args: '' });
+  expect(looksLikeCommand('C:\\Windows\\notepad.exe', () => false)).toBe(true);
+  expect(looksLikeCommand('notepad.exe C:\\a.txt', () => false)).toBe(true);
+  expect(looksLikeCommand('https://example.com', () => false)).toBe(true);
+  expect(looksLikeCommand('ms-settings:', () => false)).toBe(true);
+  expect(looksLikeCommand('mspaint', () => false)).toBe(false);
+  expect(looksLikeCommand('ペイント', () => false)).toBe(false);
+  expect(looksLikeCommand('Visual Studio Code', () => false)).toBe(false);
 });
 
-test('日本語名「ペイント」で mspaint.exe を開き、新しい窓を確認して返す（記録の「ペイント開いてみて」）', async () => {
+test('単なる名前は固定の一覧を使わず、スタートメニューのショートカットから開く', async () => {
+  vi.stubEnv('SystemRoot','C:/Windows');
+  api.shellOpen.mockResolvedValue(undefined);
+  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
+  win2('謎ツール', 'C:\\Tools\\nazo.exe', 30);
+  const shortcut = { kind:'shortcut' as const, name:'謎ツール', path:'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\謎ツール.lnk' };
+  const win = await launch('謎ツール', AbortSignal.timeout(2000), { ...noScan, shortcuts:[shortcut] });
+  expect(win).toMatchObject({ hwnd:2, title:'謎ツール' });
+  expect(api.shellOpen).toHaveBeenCalledWith(shortcut.path);
+  expect(api.launch).not.toHaveBeenCalled();
+});
+
+test('ショートカットが無ければストアアプリ（Get-StartApps の一覧）から AppsFolder で開く', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
   api.launch.mockResolvedValue(undefined);
   api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
-  api.windowInfo.mockImplementation(hwnd => ({
-    pid:hwnd === 2 ? 20 : 1, title:hwnd === 2 ? '無題 - ペイント' : '別の窓', className:hwnd === 2 ? 'MSPaintApp' : 'CabinetWClass',
-    visible:true, iconic:false, cloaked:false, hung:false, rect:{},
-  }));
-  api.processPath.mockImplementation(pid => pid === 20 ? 'C:\\Windows\\System32\\mspaint.exe' : 'explorer.exe');
-  const win = await launch('ペイント', AbortSignal.timeout(2000), { ...noScan, exists: () => true });
-  expect(win).toMatchObject({ hwnd:2, title:'無題 - ペイント' });
-  expect(api.launch).toHaveBeenCalledOnce();
-  expect(api.launch.mock.calls[0][0].replace(/\\/g, '/')).toBe('C:/Windows/System32/mspaint.exe');
-  expect(api.launch.mock.calls[0][1]).toBe('');
-});
-
-test('英語名「Paint」で mspaint.exe が無ければストアのペイントを AppsFolder から開く', async () => {
-  vi.stubEnv('SystemRoot','C:/Windows');
-  api.launch.mockResolvedValue(undefined);
-  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
-  api.windowInfo.mockImplementation(hwnd => ({
-    pid:hwnd === 2 ? 21 : 1, title:hwnd === 2 ? 'ペイント' : '別の窓', className:hwnd === 2 ? 'ApplicationFrameWindow' : 'CabinetWClass',
-    visible:true, iconic:false, cloaked:false, hung:false, rect:{},
-  }));
-  api.processPath.mockImplementation(pid => pid === 21 ? 'ApplicationFrameHost.exe' : 'explorer.exe');
-  const win = await launch('Paint', AbortSignal.timeout(2000), {
+  win2('ペイント', 'ApplicationFrameHost.exe', 21);
+  const win = await launch('ペイント', AbortSignal.timeout(2000), {
     shortcuts: [], exists: () => false,
     startApps: async () => [{ kind:'uwp', name:'ペイント', appId:'Microsoft.Paint_8wekyb3d8bbwe!App' }],
   });
@@ -88,34 +101,31 @@ test('英語名「Paint」で mspaint.exe が無ければストアのペイン�
   expect(api.launch.mock.calls[0][1]).toBe('shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App');
 });
 
-test('一覧に無いアプリもスタートメニューのショートカットから開く', async () => {
+test('名前が一覧に無ければ Start-Process に名前を渡す（PATH・App Paths に任せる）', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
-  api.shellOpen.mockResolvedValue(undefined);
+  api.launch.mockResolvedValue(undefined);
   api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValue([1,2]);
-  api.windowInfo.mockImplementation(hwnd => ({
-    pid:hwnd === 2 ? 30 : 1, title:hwnd === 2 ? '謎ツール' : '別の窓', className:hwnd === 2 ? 'NazoWindow' : 'CabinetWClass',
-    visible:true, iconic:false, cloaked:false, hung:false, rect:{},
-  }));
-  api.processPath.mockImplementation(pid => pid === 30 ? 'C:\\Tools\\nazo.exe' : 'explorer.exe');
-  const shortcut = { kind:'shortcut' as const, name:'謎ツール', path:'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\謎ツール.lnk' };
-  const win = await launch('謎ツール', AbortSignal.timeout(2000), { ...noScan, shortcuts:[shortcut] });
-  expect(win).toMatchObject({ hwnd:2, title:'謎ツール' });
-  expect(api.shellOpen).toHaveBeenCalledWith(shortcut.path);
-  expect(api.launch).not.toHaveBeenCalled();
+  win2();
+  const win = await launch('mspaint', AbortSignal.timeout(2000), noScan);
+  expect(win).toMatchObject({ hwnd:2 });
+  expect(api.launch).toHaveBeenCalledOnce();
+  expect(scriptOf(api.launch.mock.calls[0][1])).toBe("Start-Process -FilePath 'mspaint'");
 });
 
 test('名前から決まらないアプリは Windows の検索（Win+S）で探して開く。検索の窓を確かめてから打つ', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
+  api.launch.mockResolvedValue(undefined);
   api.sendInput.mockReturnValue({ sent:1, error:0 });
   api.foreground.mockReturnValue(50);
-  api.topLevelWindows.mockReturnValueOnce([1]).mockReturnValueOnce([1]).mockReturnValue([1,50,70]);
+  let calls = 0;
+  api.topLevelWindows.mockImplementation(() => (++calls < 6 ? [1] : [1,50,70]));
   api.windowInfo.mockImplementation(hwnd => {
     if (hwnd === 50) return { pid:60, title:'検索', className:'Windows.UI.Core.CoreWindow', visible:true, iconic:false, cloaked:false, hung:false, rect:{} };
     if (hwnd === 70) return { pid:70, title:'どこにもないアプリ', className:'AppWindow', visible:true, iconic:false, cloaked:false, hung:false, rect:{} };
     return { pid:1, title:'別の窓', className:'CabinetWClass', visible:true, iconic:false, cloaked:false, hung:false, rect:{} };
   });
   api.processPath.mockImplementation(pid => pid === 60 ? 'SearchHost.exe' : pid === 70 ? 'mystery.exe' : 'explorer.exe');
-  const win = await launch('どこにもないアプリ', AbortSignal.timeout(3000), noScan);
+  const win = await launch('どこにもないアプリ', AbortSignal.timeout(3000), { ...noScan, waitMs: 1 });
   expect(win).toMatchObject({ hwnd:70, title:'どこにもないアプリ' });
   expect(api.sendInput).toHaveBeenCalledTimes(3);
   const first = api.sendInput.mock.calls[0][0];
@@ -128,23 +138,33 @@ test('名前から決まらないアプリは Windows の検索（Win+S）で探
 
 test('検索の窓が前面に出なければキーを打たない。手掛かりが無ければ未確認で終える', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
+  api.launch.mockResolvedValue(undefined);
   api.sendInput.mockReturnValue({ sent:1, error:0 });
   api.foreground.mockReturnValue(1);
   api.topLevelWindows.mockReturnValue([1]);
   api.windowInfo.mockReturnValue({ pid:1, title:'別の窓', className:'CabinetWClass', visible:true, iconic:false, cloaked:false, hung:false, rect:{} });
   api.processPath.mockReturnValue('explorer.exe');
-  await expect(launch('どこにもないアプリ', AbortSignal.timeout(3000), noScan)).rejects.toThrow('computer.openUnverified');
+  await expect(launch('どこにもないアプリ', AbortSignal.timeout(3000), { ...noScan, waitMs: 1 })).rejects.toThrow('computer.openUnverified');
   expect(api.sendInput).toHaveBeenCalledOnce();
 });
 
-test('新しい窓が出なくても、同じアプリの窓が既にあればそれを返す。シェルの窓は数えない', async () => {
+test('新しい窓が出なくても、同じアプリの窓が既にあればそれを返す。停止後は起動しない', async () => {
   vi.stubEnv('SystemRoot','C:/Windows');
   api.launch.mockResolvedValue(undefined);
   api.topLevelWindows.mockReturnValue([1]);
   api.windowInfo.mockReturnValue({ pid:40, title:'無題 - ペイント', className:'MSPaintApp', visible:true, iconic:false, cloaked:false, hung:false, rect:{} });
   api.processPath.mockReturnValue('mspaint.exe');
   const win = await launch('ペイント', AbortSignal.timeout(2000), {
-    ...noScan, exists: () => true, waitMs: 1, search: async () => undefined,
+    ...noScan, waitMs: 1, search: async () => undefined,
   });
   expect(win).toMatchObject({ hwnd:1, title:'無題 - ペイント' });
+  await expect(launch('ペイント', AbortSignal.abort())).rejects.toThrow();
+});
+
+test('電卓では許可した整数と演算子だけを UIA のボタン番号に変換する', () => {
+  expect(buttons('１２ × 34')).toEqual(['num1Button','num2Button','multiplyButton','num3Button','num4Button','equalButton']);
+  expect(buttons('12/34')[2]).toBe('divideButton');
+  for (const invalid of ['','score','12+3+4','12*3;close','12/Infinity']) {
+    expect(() => buttons(invalid)).toThrow('computer.expression');
+  }
 });

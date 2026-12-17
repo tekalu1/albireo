@@ -1,24 +1,21 @@
 import type { Rpc } from './cli';
 import { AgentError, cliError, conversation, type Turn } from './turn';
 
-// app-server の dynamicTools で Albireo の道具だけを公開する。
+// app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具（シェル・ファイル・検索・Web）も全部使う。
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   await rpc.request('initialize', {
     clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true },
   });
   rpc.send({ method: 'initialized' });
   const { thread } = await rpc.request('thread/start', {
-    ephemeral: true, cwd, approvalPolicy: 'never', sandbox: 'read-only',
+    ephemeral: true, cwd, approvalPolicy: 'never', sandbox: 'danger-full-access',
     model: turn.profile.model, modelProvider: 'albireo', baseInstructions: turn.system,
     config: {
       'model_providers.albireo': {
         name: 'OpenAI', env_key: 'OPENAI_API_KEY', base_url: turn.profile.baseUrl, wire_api: 'responses',
         request_max_retries: 0, stream_max_retries: 0,
       },
-      'features.shell_tool': false, 'features.unified_exec': false, 'features.multi_agent': false,
-      'features.multi_agent_v2': false, 'features.code_mode': false, 'features.hooks': false,
-      'features.view_image': false, 'features.goals': false, 'features.apps': false,
-      'features.memories': false, web_search: 'disabled',
+      web_search: 'live',
     },
     dynamicTools: turn.tools.map(({ name, description, inputSchema }) =>
       ({ type: 'function', name, description, inputSchema, deferLoading: false })),

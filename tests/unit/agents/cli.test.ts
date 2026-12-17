@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runCli } from '../../../src/main/agents/cli';
@@ -56,26 +57,40 @@ it('Codex は指定したキーだけで起動し、同じ本文を完了通知�
   await runCli(turn);
   const [, args, { env, cwd }] = spawn.mock.calls[0];
   expect(args).toEqual(['app-server']);
-  expect(env.CODEX_HOME).toBe(cwd);
+  expect(cwd).toBe(homedir());
+  expect(env.CODEX_HOME).not.toBe(cwd);
+  expect(existsSync(env.CODEX_HOME)).toBe(false);
+  expect(env.HOME).toBe(process.env.HOME);
   expect(env.OPENAI_API_KEY).toBe(turn.key);
   expect(env.OPENROUTER_API_KEY).toBeUndefined();
   expect(JSON.stringify(sent)).not.toContain(turn.key);
+  const start = sent.find((p: any) => p.method === 'thread/start') as any;
+  expect(start.params).toMatchObject({ cwd: homedir(), approvalPolicy: 'never', sandbox: 'danger-full-access' });
+  expect(start.params.config['features.shell_tool']).toBeUndefined();
+  expect(start.params.config.web_search).toBe('live');
+  expect(start.params.dynamicTools.map((t: any) => t.name)).toEqual(['test_time']);
   expect(sent.at(-1)).toMatchObject({ id: 1, result: { contentItems: [{ type: 'inputText', text: '14:38' }] } });
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('Hello!');
   expect(child.killed).toBe(true);
-  expect(existsSync(cwd)).toBe(false);
+  expect(existsSync(env.CODEX_HOME)).toBe(false);
 });
 
-it('OpenCode は OpenRouter を選び、登録した道具だけを呼び、思考を読み上げに回さない', async () => {
+it('OpenCode は標準の道具をすべて許可し、追加の承認も自動で通し、登録した道具も呼べる', async () => {
   const { child, turn, send } = setup('opencode');
   vi.stubEnv('OPENAI_API_KEY', 'other-key');
   let url = '', model = '', config = '';
+  let permission: unknown;
   child.stdin.on('data', async chunk => {
-    const { id, method, params } = JSON.parse(chunk.toString());
+    const { id, method, params, result } = JSON.parse(chunk.toString());
+    if (result !== undefined) {
+      if (id === 99) permission = result;
+      return;
+    }
     if (method === 'initialize') send({ id, result: {} });
     if (method === 'session/new') {
-      config = readFileSync(join(params.cwd, 'opencode.json'), 'utf8');
+      config = readFileSync(join(envDir(), 'opencode.json'), 'utf8');
       url = params.mcpServers[0].url;
+      expect(params.cwd).toBe(homedir());
       send({ id, result: { sessionId: 's' } });
     }
     if (method === 'session/set_config_option') {
@@ -83,6 +98,10 @@ it('OpenCode は OpenRouter を選び、登録した道具だけを呼び、思�
       send({ id, result: {} });
     }
     if (method === 'session/prompt') {
+      // 承認要求（ACP の session/request_permission）には allow_always を選んで返す。
+      send({ id: 99, method: 'session/request_permission', params: { sessionId: 's', options: [
+        { optionId: 'no', kind: 'reject_once' }, { optionId: 'yes', kind: 'allow_always' },
+      ] } });
       for (const name of ['unknown', 'test_time']) {
         const res = await fetch(url, {
           method: 'POST', body: JSON.stringify({ id: 1, method: 'tools/call', params: { name, arguments: {} } }),
@@ -98,17 +117,21 @@ it('OpenCode は OpenRouter を選び、登録した道具だけを呼び、思�
       send({ id, result: { stopReason: 'end_turn' } });
     }
   });
+  const envDir = () => spawn.mock.calls[0][2].env.XDG_CONFIG_HOME as string;
   await runCli(turn);
   const [, args, { env, cwd }] = spawn.mock.calls[0];
   expect(args).toEqual(['acp']);
-  expect(env.XDG_DATA_HOME).toBe(cwd);
+  expect(cwd).toBe(homedir());
+  expect(env.XDG_DATA_HOME).not.toBe(cwd);
   expect(env.OPENROUTER_API_KEY).toBe(turn.key);
   expect(env.OPENAI_API_KEY).toBeUndefined();
   expect(config).not.toContain(turn.key);
+  expect(JSON.parse(config).permissions).toEqual([{ action: '*', resource: '*', effect: 'allow' }]);
+  expect(permission).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } });
   expect(model).toBe('openrouter/model');
   expect(turn.runTool).toHaveBeenCalledExactlyOnceWith('test_time', {});
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('14:38');
-  expect(existsSync(cwd)).toBe(false);
+  expect(existsSync(env.XDG_DATA_HOME)).toBe(false);
 });
 
 it('停止すると応答を待たずに子プロセスを終える', async () => {

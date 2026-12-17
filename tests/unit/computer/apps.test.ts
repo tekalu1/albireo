@@ -2,29 +2,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { aliasTarget, matchApp, normalizeAppName, scanShortcuts, startMenuDirs } from '../../../src/main/computer/platform/win32/apps';
+import { matchApp, normalizeAppName, scanShortcuts, startMenuDirs } from '../../../src/main/computer/platform/win32/apps';
 
 const dirs: string[] = [];
 afterEach(() => { for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
-test('日本語名・英語名・実行ファイル名のどれでも同じアプリに当たる', () => {
-  expect(aliasTarget('ペイント')).toBe('paint');
-  expect(aliasTarget('paint')).toBe('paint');
-  expect(aliasTarget('Paint')).toBe('paint');
-  expect(aliasTarget('mspaint')).toBe('paint');
-  expect(aliasTarget('ＭＳＰＡＩＮＴ．ＥＸＥ')).toBe('paint');
-  expect(aliasTarget('ペイント '.normalize('NFKC'))).toBe('paint');
-  expect(aliasTarget('メモ帳')).toBe('notepad');
-  expect(aliasTarget('Notepad')).toBe('notepad');
-  expect(aliasTarget('電卓')).toBe('calculator');
-  expect(aliasTarget('calculator')).toBe('calculator');
-  expect(aliasTarget('エクスプローラー')).toBe('explorer');
-  expect(aliasTarget('設定')).toBe('settings');
-  expect(aliasTarget('ディスプレイ設定')).toBe('display');
-  expect(aliasTarget('フォト')).toBe('photos');
-  expect(aliasTarget('photos')).toBe('photos');
-  expect(aliasTarget('謎のアプリ')).toBeUndefined();
+test('比較用の正規化は全角・空白・.exe・引用符の違いを無視する（固定の別名一覧は持たない）', () => {
   expect(normalizeAppName(' ペイント ')).toBe('ペイント');
+  expect(normalizeAppName('ＭＳＰＡＩＮＴ．ＥＸＥ')).toBe('mspaint');
+  expect(normalizeAppName('「Paint」')).toBe('paint');
 });
 
 test('スタートメニューの .lnk を集め、日本語名・英語名の部分一致で選ぶ', () => {

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { operationReply, operationWatch } from '../../../src/main/agents/operation';
+import { operationWatch } from '../../../src/main/agents/operation';
 
 afterEach(() => { vi.useRealTimers(); });
 
@@ -89,16 +89,7 @@ it('完了または停止後は遅れて状況を読まない', () => {
   expect(watch.signal.aborted).toBe(false);
 });
 
-it('失敗は短く一言で伝え、確認できた起動は決まり文句を足さず黙る。未確認の結果は文にしない', () => {
+it('失敗は短く一言で伝える', () => {
   expect(operationWatch('開いて',()=>{}).failure).toBe('操作を確認できなかったので止めました。');
   expect(operationWatch('open it',()=>{}).failure).toBe('I couldn’t verify the action, so I stopped.');
-  expect(operationReply(JSON.stringify({opened:'explorer',window:1}),'エクスプローラーを開いて')).toBe('');
-  expect(operationReply(JSON.stringify({opened:'notepad',window:1}),'Open Notepad')).toBe('');
-  expect(operationReply(JSON.stringify({opened:'ペイント',window:3}), 'ペイントを開いて')).toBe('');
-  expect(operationReply(JSON.stringify({opened:'Paint',window:3}), 'Open Paint')).toBe('');
-  expect(operationReply(JSON.stringify({opened:'謎ツール',window:3}), '謎ツールを開いて')).toBe('');
-  expect(operationReply(JSON.stringify({display:'105',window:1}),'電卓で 15×7')).toBe('105。');
-  expect(operationReply(JSON.stringify({display:'105',window:1}),'Calculate 15*7')).toBe('105.');
-  expect(operationReply(JSON.stringify({opened:'ペイント',window:null,unverified:true}), 'ペイントを開いて')).toBeUndefined();
-  expect(operationReply('computer.openUnverified','エクスプローラーを開いて')).toBeUndefined();
 });
