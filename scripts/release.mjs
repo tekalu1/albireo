@@ -1,5 +1,5 @@
-#!/usr/bin/env node
 // 版を上げる道具（パッチだけ上げる）。手本は Pleiad の scripts/release-bump.mjs を小さくしたもの。
+// `node scripts/release.mjs` で実行する（shebang は付けない。vitest が読み込むとき、変換後のコードの先頭に来ずに構文エラーになるため）。
 //   node scripts/release.mjs            版を 1 つ上げ、package.json と package-lock.json を書き換えてコミットし、v<版> のタグを打つ
 //   node scripts/release.mjs --dry-run  何をするかだけ出す（ファイルも git も変えない）
 //   node scripts/release.mjs --push     コミットとタグの後に、今の枝とタグを origin へ送る（送ると Release のワークフローが走る）
