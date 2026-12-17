@@ -36,11 +36,11 @@ files:
   - "!node_modules/koffi/{doc,vendor,lib}/**"
   - "!node_modules/**/*.{md,markdown,map,pdb}"
   - "!node_modules/.cache/**"
-# 更新の配布先。owner/repo は scripts/release-config.cjs が環境変数 ALBIREO_RELEASE_REPOSITORY（既定 tekalu/albireo）で差し替える。
+# 更新の配布先。owner/repo は scripts/release-config.cjs が環境変数 ALBIREO_RELEASE_REPOSITORY（既定 tekalu1/albireo）で差し替える。
 # 焼き込まれた値は配布物の resources/app-update.yml に入り、electron-updater が新しい版を確かめる先になる
 publish:
   - provider: github
-    owner: tekalu
+    owner: tekalu1
     repo: albireo
 win:
   icon: build/icon.ico

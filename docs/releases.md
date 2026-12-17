@@ -33,7 +33,7 @@ runner は無料枠の hosted runner だけを使う。
 ## 公開先
 
 `app-update.yml` に焼き込む owner/repo と、ワークフローが Release を作る先は、リポジトリ変数 `ALBIREO_RELEASE_REPOSITORY`（`owner/repo` の形）で決める。
-未設定または空なら `tekalu/albireo`。
+未設定または空なら `tekalu1/albireo`。
 手元で組み立てるときは環境変数 `ALBIREO_RELEASE_REPOSITORY` でも渡せる（`scripts/release-config.cjs` が読む）。
 
 ## 署名

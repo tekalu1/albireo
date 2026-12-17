@@ -1,6 +1,6 @@
 # v* のタグを push すると、確かめ（lint・単体試験・build）→ Windows と Mac の組み立て → GitHub Release の公開、の順に流れる。
 # - runner は無料枠の hosted runner だけ（windows-latest・macos-latest・ubuntu-latest）。
-# - 公開先は ALBIREO_RELEASE_REPOSITORY（リポジトリ変数、既定 tekalu/albireo）。app-update.yml に焼き込む owner/repo も同じ。
+# - 公開先は ALBIREO_RELEASE_REPOSITORY（リポジトリ変数、既定 tekalu1/albireo）。app-update.yml に焼き込む owner/repo も同じ。
 # - Mac は secrets（MAC_CSC_LINK・MAC_CSC_KEY_PASSWORD・APPLE_API_KEY・APPLE_API_KEY_ID・APPLE_API_ISSUER）が揃っていれば署名して公証する。
 #   空なら electron-builder は署名も公証も飛ばし、署名なしで通る。どちらで出たかは Release の本文に書く。
 # - Windows は署名なし。
@@ -47,7 +47,7 @@ jobs:
         os: [windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     env:
-      ALBIREO_RELEASE_REPOSITORY: ${{ vars.ALBIREO_RELEASE_REPOSITORY || 'tekalu/albireo' }}
+      ALBIREO_RELEASE_REPOSITORY: ${{ vars.ALBIREO_RELEASE_REPOSITORY || 'tekalu1/albireo' }}
       # Mac の署名と公証。secrets が空なら空のまま渡す（Windows のジョブには渡さない）
       CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}
       CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
