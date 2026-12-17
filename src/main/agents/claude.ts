@@ -96,7 +96,7 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   if (!pathToClaudeCodeExecutable) throw new AgentError('notInstalled');
   return {
     pathToClaudeCodeExecutable,
-    model: modelId(setup.profile.model),
+    model: modelId(setup.profile.model) || undefined,
     env: environment(setup), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     systemPrompt: setup.system, settingSources: [], persistSession: false,

@@ -39,48 +39,19 @@
 
     <div class="body" id="body">
 
-      <!-- 1 エージェント -->
+      <!-- 1 エージェント（モック agents-v2 04：エージェント → 接続先 → キー/URL/モデル） -->
       <section class="pane" id="p-agent" data-pane="agent">
         <h2 class="h" id="agent-h"></h2>
-        <div class="b-group list" id="agents">
-          <div class="ag" id="ag0">
-            <span class="st-mk" aria-hidden="true">FW</span>
-            <span class="tx"><span class="nm"></span><span class="md"></span></span>
-            <span class="act"><button class="ui-btn tb" data-size="sm" id="rekey" type="button" hidden><span data-i18n="pt.key.change"></span></button></span>
-            <div class="ag-st" id="ag0-route" hidden></div>
-            <div class="ag-st" id="ag0-st" hidden></div>
-            <div class="kf" id="kf0">
-              <div class="kf-top"><label class="kl" for="key0"></label><a class="lnk" id="mk0" href="https://fireworks.ai" target="_blank" rel="noopener" data-press data-press-scale="--press-chip"><span data-i18n="pt.key.make"></span><span class="ic" data-icon="external" data-icon-size="sm"></span></a></div>
-              <div class="kf-row">
-                <div class="ui-field keyf"><input id="key0" type="password" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip data-i18n-label="ob.key.paste"></button></div>
-                <button class="ui-btn tb go" type="button" data-variant="pri"><span class="gl"></span></button>
-              </div>
-              <p class="msg key-msg" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span data-i18n="ob.key.empty"></span></p>
-              <ul class="checks" hidden><li data-c="0"><span class="ci"></span><span data-i18n="ob.chk.key"></span></li><li data-c="1"><span class="ci"></span><span data-i18n="ob.chk.model"></span></li></ul>
-              <p class="err" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span class="et"></span></p>
-            </div>
-          </div>
-        </div>
+        <div class="b-group list" id="agents" hidden></div>
 
-        <button class="addrow" id="addrow" type="button" data-press data-press-scale="--press-ob-row">
+        <button class="addrow" id="addrow" type="button" data-press data-press-scale="--press-ob-row" hidden>
           <span class="st-mk is-add"><span class="ic" data-icon="plus" data-icon-size="sm"></span></span>
           <span class="tx"><span class="lb" data-i18n="ob.add"></span><span class="sub" data-i18n="ob.add.sub"></span></span>
         </button>
 
-        <div class="b-group addp" id="addp" hidden>
-          <div class="addp-hd"><b data-i18n="ob.add"></b><button class="ui-btn" id="addx" type="button" data-size="sm" data-icon="close" data-tip data-i18n-label="ob.add.close"></button></div>
-          <div class="ui-seg full" id="provseg"><button type="button" data-v="an" aria-pressed="true">Anthropic</button><button type="button" data-v="or">OpenRouter</button><button type="button" data-v="oa">OpenAI</button><button type="button" data-v="oc">OpenCode</button></div>
-          <div class="ag pv"><span class="st-mk" id="pv-mk" aria-hidden="true"></span><span class="tx"><span class="nm" id="pv-nm"></span><span class="md" id="pv-md"></span></span></div>
-          <div class="kf" id="kf1">
-            <div class="kf-top"><label class="kl" for="key1"></label><button class="ui-btn tb alt" data-size="sm" type="button" hidden><span class="al"></span></button><a class="lnk" id="mk1" href="https://console.anthropic.com" target="_blank" rel="noopener" data-press data-press-scale="--press-chip"><span data-i18n="pt.key.make"></span><span class="ic" data-icon="external" data-icon-size="sm"></span></a></div>
-            <div class="kf-row">
-              <div class="ui-field savedf" hidden></div>
-              <div class="ui-field keyf"><input id="key1" type="password" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip data-i18n-label="ob.key.paste"></button></div>
-              <button class="ui-btn tb go" type="button" data-variant="pri"><span class="gl"></span></button>
-            </div>
-            <ul class="checks" hidden><li data-c="0"><span class="ci"></span><span data-i18n="ob.chk.key"></span></li><li data-c="1"><span class="ci"></span><span data-i18n="ob.chk.model"></span></li></ul>
-            <p class="err" hidden><span class="ic" data-icon="alert" data-icon-size="sm"></span><span class="et"></span></p>
-          </div>
+        <div class="b-group addp mk-obp" id="addp">
+          <div class="addp-hd" id="addp-hd" hidden><b id="addp-title"></b><button class="ui-btn" id="addx" type="button" data-size="sm" data-icon="close" data-tip data-i18n-label="ob.add.close"></button></div>
+          <div id="obp"></div>
         </div>
 
         <section class="route" id="route" hidden>

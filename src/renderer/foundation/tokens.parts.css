@@ -20,8 +20,17 @@
   --dur-up-spin: 900ms;     /* 更新の回転（確認中・ダウンロード中・再起動中）の 1 周 */
   --c-scroll: rgb(255 255 255 / .1);     /* ふだんのつまみ */
   --c-scroll-hi: rgb(255 255 255 / .34); /* ホバー・送っている間のつまみ */
+  /* 各社のアイコンの色（出典は docs/brand-icons.md） */
+  --sz-brand: 18px;         /* 選択肢の行・つながった行のアイコン */
+  --sz-brand-mark: 20px;    /* 32px の印（.st-mk）の中のアイコン */
+  --brand-claude: #D97757;  /* Claude（claude.ai の公式の色） */
+  --brand-or-light: #7624F4; /* OpenRouter（ライトの地） */
+  --brand-or-dark: #C8FF00;  /* OpenRouter（ダークの地） */
+  --brand-fw-bg: #f9f7f5;   /* Fireworks のアイコンの地 */
+  --brand-fw-fg: #280016;   /* Fireworks のアイコンの印 */
 }
 [data-theme="light"] {
   --c-scroll: rgb(0 0 0 / .1);
   --c-scroll-hi: rgb(0 0 0 / .34);
 }
+:root { --sz-brand-sm: 14px; }

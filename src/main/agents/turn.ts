@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { extname } from 'node:path';
-import { DEFAULT_AGENT, fireworksIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
+import { DEFAULT_AGENT, connectionIssue, type AgentProfile, type ChatMessage, type FireworksIssue } from '@shared/agent';
 import type { ToolDef, ToolResult } from '@shared/tools';
 
 export type Part = Exclude<ToolResult, string>['parts'][number];
@@ -65,7 +65,7 @@ const imageError = /(?:could not|cannot|unable to|failed to) (?:process|decode|r
 
 export function checkProviderError(profile: AgentProfile, status: number, detail = '') {
   if (status === 429 || (status !== 412 && usageLimit.test(detail))) throw new AgentError('limit');
-  const issue = fireworksIssue(profile.secretRef, status);
+  const issue = connectionIssue(profile.secretRef, status);
   if (issue) throw new AgentError('billing', issue);
   if (imageError.test(detail)) throw new AgentError('image');
 }

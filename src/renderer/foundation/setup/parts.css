@@ -140,3 +140,60 @@
 /* 明暗・言葉の切り替え（設定の見出しの右・オンボーディングのあいさつの右上） */
 .pt-prefs { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .pt-lg button { padding: 0 var(--sp-2); }
+
+/* ============ 各社のアイコン（agents-v2 のモック） ============ */
+.brand { display: block; width: var(--sz-brand); height: var(--sz-brand); flex: none; color: currentColor; }
+.st-mk > .brand { width: var(--sz-brand-mark); height: var(--sz-brand-mark); }
+.st-opt .opt-mk { display: grid; place-items: center; width: var(--sz-brand); height: var(--sz-brand); }
+.brand-claude path { fill: var(--brand-claude); }
+.brand-or path { fill: var(--brand-or-dark); }
+[data-theme="light"] .brand-or path { fill: var(--brand-or-light); }
+.brand-fw .bg { fill: var(--brand-fw-bg); }
+.brand-fw .fg { fill: var(--brand-fw-fg); }
+.brand-cu path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 選ぶボタンの一覧でアイコンを添える行（接続先・エージェント） */
+.st-opt.has-mk { grid-template-columns: var(--sz-brand) minmax(0, 1fr) var(--sz-icon-sm); }
+.st-opt.has-mk .opt-ck { display: grid; place-items: center; color: var(--c-ink-2); }
+.st-opt.has-mk[aria-selected="false"] .opt-ck { visibility: hidden; }
+.st-opt.has-mk .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.st-opt .opt-mk .brand { width: var(--sz-brand); height: var(--sz-brand); }
+
+/* 接続先の行の URL（カスタムの接続先） */
+.st-key .url { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.st-fld .ro { font-family: var(--font-mono); font-size: var(--fs-1); color: var(--c-ink-2); overflow-wrap: anywhere; text-align: right; }
+.st-fld .mask { font-size: var(--fs-1); }
+
+/* 接続先の選択肢（オンボーディング）：アイコン・名前・説明・選んだ印 */
+.mk-choices { display: grid; gap: var(--sp-0); }
+.mk-choices .st-choice { grid-template-columns: var(--sz-set-mk) minmax(0, 1fr) var(--sz-icon); padding-left: 0; padding-left: var(--sp-2); }
+.mk-choices .st-choice .mk { display: grid; place-items: center; width: var(--sz-set-mk); height: var(--sz-set-mk); border-radius: var(--r-sm); background: var(--c-raised-2); }
+[data-theme="light"] .mk-choices .st-choice .mk { background: var(--c-btn); }
+.mk-choices .st-choice .mk .brand { width: var(--sz-brand-mark); height: var(--sz-brand-mark); }
+.mk-choices .st-choice[aria-checked="true"] { background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f), .6) * 100%), transparent)); }
+
+/* 入れ方・ログインの案内 */
+.st-install { display: grid; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); border-radius: var(--r-md); background: var(--c-btn); font-size: var(--fs-2); color: var(--c-ink-2); min-width: 0; }
+.st-install .cmd { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.st-install code { flex: 1; min-width: 0; font-family: var(--font-mono); font-size: var(--fs-2); color: var(--c-ink); overflow-wrap: anywhere; }
+.st-install .acts { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.st-install .st-link { font-size: var(--fs-2); }
+.st-fld .kv { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--sp-2); font-size: var(--fs-2); }
+.st-err { margin: 0; }
+
+/* 選ぶ行（ラジオ。選んだものに印）。オンボーディングと設定で共通（モックの .st-choice） */
+.st-choice {
+  --h: 0; --p: 0; --f: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--sz-icon); gap: var(--sp-3); align-items: center;
+  width: 100%; min-height: calc(var(--sz-btn-sm) + var(--sp-3) * 2); padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-4);
+  border-radius: var(--r-md); text-align: left; outline: none;
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-hover) calc(max(var(--h), var(--f)) * 100%), transparent));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.st-choice .tx { display: grid; min-width: 0; }
+.st-choice .lb { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-4); }
+.st-choice .sub { font-size: var(--fs-2); color: var(--c-ink-3); }
+.st-choice .ck { display: grid; place-items: center; color: var(--c-ink); }
+.st-choice .ck .ico { width: var(--sz-icon); height: var(--sz-icon); }
+.st-choice[aria-checked="false"] .ck { opacity: 0; }
+.st-choice[aria-disabled="true"] { opacity: .38; cursor: default; }

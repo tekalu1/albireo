@@ -7,28 +7,30 @@ import {
 describe('途中のページを覚える（起動し直したら続きから）', () => {
   it('ページ・開いたページ・つながった組・名前などを設定に書く形にする', () => {
     const p = progressFromState({
-      step: 'char', seen: new Set(['agent', 'char']), agents: ['fw', 'an'],
-      first: { st: 'done' }, name: 'ベガ', voice: 'calm', look: 'amber',
+      step: 'char', seen: new Set(['agent', 'char']),
+      entries: [{ a: 'cc', c: 'fw', st: 'ok' }, { a: 'cc', c: 'an', st: 'ok' }],
+      name: 'ベガ', voice: 'calm', look: 'amber',
     });
     expect(p).toEqual({
-      step: 'char', seen: ['agent', 'char'], agents: ['fw', 'an'],
-      first: 'done', name: 'ベガ', voice: 'calm', look: 'amber',
+      step: 'char', seen: ['agent', 'char'], agents: ['cc:fw', 'cc:an'],
+      name: 'ベガ', voice: 'calm', look: 'amber',
     });
   });
 
-  it('Fireworks が停止中のときは理由も残す', () => {
+  it('アカウントが止まっている組は理由も残す（接続先の名前は画面が持つ）', () => {
     const p = progressFromState({
-      step: 'agent', seen: ['agent'], agents: ['fw', 'or'],
-      first: { st: 'stopped', issue: 'payment' }, name: 'Albireo', voice: 'soft', look: 'gold',
+      step: 'agent', seen: ['agent'],
+      entries: [{ a: 'cc', c: 'fw', st: 'stopped', issue: 'payment' }, { a: 'cc', c: 'or', st: 'ok' }],
+      name: 'Albireo', voice: 'soft', look: 'gold',
     });
-    expect(p.first).toBe('stopped');
-    expect(p.issue).toBe('payment');
+    expect(p.agents).toEqual(['cc:fw', 'cc:or']);
+    expect(p.stopped).toEqual({ 'cc:fw': 'payment' });
   });
 
-  it('書いた値を読み戻せる', () => {
+  it('書いた値を読み戻せる（カスタムの接続先の鍵の名前も残す）', () => {
     const src = {
-      step: 'trust', seen: ['agent', 'char', 'trust'], agents: ['fw', 'oa'],
-      first: 'done', name: 'ベガ', voice: 'crisp', look: 'plat',
+      step: 'trust', seen: ['agent', 'char', 'trust'], agents: ['cc:fw', 'cx:CUSTOM_AB12_API_KEY'],
+      stopped: { 'cc:fw': 'billing' }, name: 'ベガ', voice: 'crisp', look: 'plat',
     };
     expect(sanitizeProgress(JSON.parse(JSON.stringify(src)))).toEqual(src);
   });
@@ -38,21 +40,27 @@ describe('途中のページを覚える（起動し直したら続きから）'
     expect(sanitizeProgress({})).toBeNull();
     expect(sanitizeProgress({ step: 'nope' })).toBeNull();
     const p = sanitizeProgress({
-      step: 'trust', seen: ['agent', 'char', 'trust', 'x'], agents: ['an', 'bad'],
+      step: 'trust', seen: ['agent', 'char', 'trust', 'x'], agents: ['cc:an', 'bad'],
       name: 'x'.repeat(40), voice: 'loud', look: 'blue',
     });
     expect(p).toEqual({
-      step: 'trust', seen: ['agent', 'char', 'trust'], agents: ['an'], name: 'x'.repeat(20),
+      step: 'trust', seen: ['agent', 'char', 'trust'], agents: ['cc:an'], name: 'x'.repeat(20),
     });
-    // 鍵が無い・Fireworks が停止中だけでは先のページに進まない
+    // 鍵が無い・止まっている組だけでは先のページに進まない
     expect(sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: [] })).toMatchObject({ step: 'agent' });
-    expect(sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: ['fw'], first: 'stopped', issue: 'billing' }))
-      .toMatchObject({ step: 'agent', agents: ['fw'], first: 'stopped', issue: 'billing' });
+    expect(sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: ['cc:fw'], stopped: { 'cc:fw': 'billing' } }))
+      .toMatchObject({ step: 'agent', agents: ['cc:fw'], stopped: { 'cc:fw': 'billing' } });
   });
 
-  it('Fireworks が done なら組に fw を補う', () => {
+  it('旧い形（fw・an などの短い名前と first・issue）も読み戻せる', () => {
+    const p = sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: ['fw'], first: 'stopped', issue: 'billing' });
+    expect(p).toMatchObject({ step: 'agent', agents: ['cc:fw'], stopped: { 'cc:fw': 'billing' } });
+    expect(sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: ['fw', 'an'] }))
+      .toMatchObject({ step: 'char', agents: ['cc:fw', 'cc:an'] });
     expect(sanitizeProgress({ step: 'char', seen: ['agent', 'char'], agents: [], first: 'done' }))
-      .toMatchObject({ step: 'char', agents: ['fw'], first: 'done' });
+      .toMatchObject({ step: 'char', agents: ['cc:fw'] });
+    expect(sanitizeProgress({ step: 'agent', seen: ['agent'], agents: ['oa', 'oc'] }))
+      .toMatchObject({ agents: ['cx:oa', 'oc:or'] });
   });
 });
 

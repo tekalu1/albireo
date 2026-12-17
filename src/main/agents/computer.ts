@@ -35,7 +35,9 @@ function computerResult(name: string, content: string) {
 }
 
 // 会話側には依頼と実行結果だけを渡す。操作の途中で接続先を替えても 1 手を重ねない。
-export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn['runTool']): ToolDef[] {
+// pcDirect は PC 操作の段（routing.pc）で選んだエージェントに、操作の道具をそのまま渡すとき。
+export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn['runTool'], pcDirect = false): ToolDef[] {
+  if (pcDirect) return tools;
   // 起動と電卓は窓を探す前に直接呼ぶ。既存の要素を操作する段には起動を委譲しない。
   const desktop = tools.filter(t => t.name.startsWith('computer_') && !['computer_open','computer_calculate'].includes(t.name));
   const pc = { ...DEFAULT_AGENT, kind: 'openai-compatible' as const };
