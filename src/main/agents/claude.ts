@@ -14,9 +14,11 @@ type Setup = Pick<Turn, 'profile' | 'system' | 'tools'>;
 
 // Claude Code はその PC のログインのまま使う（鍵も接続先も渡さない）。
 // Pleiad の claudeCompatVars と同様、別の接続先の認証や追加ヘッダーを混ぜない（決まった名前だけ渡す）。
+// Mac の Claude Code はログインをキーチェーンに置き、USER（無ければ LOGNAME）をアカウント名にして読む。
+// 渡さないと読めずに Not logged in（authentication_failed）になる。
 function environment() {
   const env: NodeJS.ProcessEnv = {};
-  for (const name of ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
+  for (const name of ['PATH', 'HOME', 'USER', 'LOGNAME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
     env[name] = process.env[name];
   }
   // ブラウザー: Claude Code の Bash から agent-browser を呼べるよう、接続先と PATH を渡す（Pleiad と同じ形）
