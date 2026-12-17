@@ -1,4 +1,5 @@
 import { DEFAULT_AGENT, NEXUS_MODEL } from '@shared/agent';
+import { directDesktop } from './operation';
 import { pcModel } from './pc-model';
 import { checkChat } from './connections';
 import { AgentError, checkProviderError, modelId, type Turn } from './turn';
@@ -96,7 +97,8 @@ async function complete(turn: Turn, messages: unknown[],
 
 export async function runOpenAI(turn: Turn, computerResult?: (name: string, content: string) => string | undefined) {
   const forDesktop = () => pcModel(turn.signal, turn);
-  let infer = computerResult ? forDesktop() : undefined;
+  // 既定の Fireworks から直接 PC 操作を始める場合は、最初の推論から短い期限と切り替えを使う。
+  let infer = computerResult || directDesktop(turn.profile,turn.tools) ? forDesktop() : undefined;
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
     ...turn.history.map(({ role, text }, index) => ({

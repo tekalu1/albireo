@@ -114,3 +114,30 @@ it.each(['reset', 'stop'] as const)('マイク切替や手動停止で保留を�
   expect(hold).toHaveBeenLastCalledWith(false);
   expect(requests.caption('次。')).toBe('次。');
 });
+
+it('操作中の相づちは元の読み上げを再開する。終了後のお願いは新しい依頼として送る', () => {
+  const { submit, requests, send, hold, reply } = call();
+  submit('開いて。');
+  requests.stream({ type:'start', turnId:'1', agentId:'agent' });
+  requests.stream({ type:'tool', turnId:'1', phase:'start', name:'computer_open' });
+  requests.start(true);
+  submit('うん。');
+  expect(send).toHaveBeenCalledOnce();
+  expect(hold.mock.calls).toEqual([[true],[false]]);
+  requests.stream({ type:'delta', turnId:'1', text:'完了を確認できませんでした。' });
+  requests.stream({ type:'end', turnId:'1', text:'完了を確認できませんでした。' });
+  expect(reply.queued).toBe(true);
+  requests.start(true);
+  submit('お願い。');
+  expect(send).toHaveBeenLastCalledWith({ text:'お願い。', via:'voice', replaceLast:false });
+});
+
+it('操作中でも言い直しや別の依頼は送る', () => {
+  const { submit, requests, send } = call();
+  submit('検索して。');
+  requests.stream({ type:'start', turnId:'1', agentId:'agent' });
+  requests.stream({ type:'tool', turnId:'1', phase:'start', name:'browser_open' });
+  requests.start(true);
+  submit('やめて。');
+  expect(send).toHaveBeenLastCalledWith({ text:'やめて。', via:'voice', replaceLast:false });
+});

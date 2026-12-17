@@ -1,4 +1,5 @@
 import type { AgentProfile } from '@shared/agent';
+import { directDesktop, operationReply } from './operation';
 import { headingReply } from './browser-read';
 import { connect } from './connections';
 import { runOpenAI } from './openai';
@@ -23,10 +24,16 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
   async function send() {
     const connection = await connect(agent, current);
     const { kind } = connection.profile;
-    const run = kind === 'openai-compatible' ? runOpenAI :
-      kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
     const turn = prepare(connection.profile, current);
+    const single = turn.firstTool === 'computer_open' || turn.firstTool === 'computer_calculate';
+    const append = turn.firstTool === 'required' && turn.tools.some(t => t.name === 'computer_type') &&
+      turn.tools.every(t => ['computer_windows','computer_elements','computer_type'].includes(t.name));
+    const direct = directDesktop(connection.profile,turn.tools);
+    if (direct) watch(12_000);
+    const run = kind === 'openai-compatible' || direct ? runOpenAI :
+      kind === 'codex' || kind === 'opencode' ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
+    current.throwIfAborted();
     // SDK や tool_choice を無視する接続先でも、実行前の「出しました」を字幕や音声に流さない。
     let pending = turn.firstTool;
     await run({
@@ -42,11 +49,29 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
         running++;
         clearTimeout(timer);
         try {
+          if (pending === 'browser_open' && name === pending && typeof input === 'object' && input) {
+            input = { ...input, newTab: true };
+          }
           const result = await turn.runTool(name, input);
           current.throwIfAborted();
+          if (append && name === 'computer_type' && result[0]?.type === 'text') {
+            // モデルが言い換えで改行などを補っても、実際に照合したことだけを伝える。
+            const verified = result[0].text;
+            if (verified === 'ok: verified original and appended text match exactly' || verified === 'ok: verified input matches exactly') {
+              turn.delta(/[ぁ-んァ-ヶ一-龠]/.test(turn.history.at(-1)!.text)
+                ? 'メモ帳に追記し、入力後の本文を照合しました。' : 'I appended the text in Notepad and verified the document.');
+              controller.abort(answered);
+            }
+          }
           if ((pending !== name && pending !== 'required') || !turn.tools.some(tool => tool.name === name) ||
               result.some(p => p.type === 'text' && p.text === 'Tool failed')) return result;
           pending = undefined;
+          if (single) {
+            const reply = result[0]?.type === 'text' && operationReply(result[0].text,turn.history.at(-1)!.text);
+            if (!reply) throw new AgentError('tool');
+            turn.delta(reply);
+            controller.abort(answered);
+          }
           if ((name === 'browser_open' || name === 'browser_snapshot') && turn.tools.every(t => t.name.startsWith('browser_')) &&
               result.length === 1 && result[0].type === 'text') {
             const heading = headingReply(turn.history.at(-1)!.text, result[0].text);

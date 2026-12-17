@@ -656,3 +656,65 @@ it('接続試験で鍵を拒否された候補は試し直しに成功するま�
     expect(events[0]).toMatchObject({ agentId: id });
   }
 });
+
+function callTool(name: string, input = {}) {
+  return stream({tool_calls:[{index:0,id:'action',function:{name,arguments:JSON.stringify(input)}}]});
+}
+
+it('既定の Fireworks で起動を直接指定する。503 の切り替え後に一度だけ実行し、窓の確認で応答を終える', async () => {
+  handlers.get('agent:save')!([DEFAULT_AGENT]);
+  const run = vi.fn(async () => JSON.stringify({opened:'explorer',window:1}));
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
+  const mock = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
+    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
+  vi.stubGlobal('fetch',mock);
+  sendTurn({text:'エクスプローラー開いてみて。',via:'voice'});
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:'新しいエクスプローラーの窓を開きました。'}));
+  expect(run).toHaveBeenCalledOnce();
+  const bodies = mock.mock.calls.map(([,opts])=>JSON.parse(opts.body));
+  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214']);
+  expect(bodies[1].tool_choice.function.name).toBe('computer_open');
+});
+
+it('操作が長引くと5秒で状況を声に流し、応答しない道具を中断する。次の依頼にはすぐ答える', async () => {
+  vi.useFakeTimers();
+  let signal: AbortSignal | undefined;
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:(_,ctx)=>{
+    signal=ctx.signal;
+    return new Promise<string>(()=>{});
+  }});
+  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'notepad'}))
+    .mockResolvedValueOnce(stream({content:'次の依頼です。'}));
+  vi.stubGlobal('fetch',mock);
+  const {turnId}=sendTurn({text:'メモ帳を開いて',via:'voice'});
+  await vi.advanceTimersByTimeAsync(4999);
+  expect(events.at(-1)).toMatchObject({type:'tool',phase:'start'});
+  await vi.advanceTimersByTimeAsync(1);
+  expect(events.at(-1)).toEqual({type:'delta',turnId,text:'アプリの表示を確認しています。'});
+  await vi.advanceTimersByTimeAsync(13000);
+  expect(signal?.aborted).toBe(true);
+  expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')});
+  sendTurn({text:'次',via:'voice'});
+  await vi.advanceTimersByTimeAsync(100);
+  expect(events.at(-1)).toMatchObject({type:'end',text:'次の依頼です。'});
+  expect(events.filter(e=>e.turnId===turnId&&e.type==='end')).toHaveLength(1);
+});
+
+it.each([['computer.uia',2],['[]',3]] as const)('同じ一覧・失敗が続いても再試行を打ち切って返答する (%s)',async (result,count)=>{
+  const run = vi.fn(async () => result);
+  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run});
+  vi.stubGlobal('fetch',vi.fn(async()=>callTool('computer_windows')));
+  sendTurn({text:'エクスプローラーの中身を確認して',via:'voice'});
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')}));
+  expect(run).toHaveBeenCalledTimes(count);
+});
+
+it('起動の確認が取れないときは未確認と読み上げ、成功とは言わない',async ()=>{
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:async ()=>'computer.openUnverified'});
+  const fetch = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
+  vi.stubGlobal('fetch',fetch);
+  sendTurn({text:'新しいエクスプローラーを開いて',via:'voice'});
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')}));
+  expect(events.filter(e=>e.type==='delta')).toHaveLength(1);
+  expect(fetch).toHaveBeenCalledOnce();
+});

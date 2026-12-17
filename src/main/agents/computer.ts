@@ -10,7 +10,7 @@ export function desktopInput(input: unknown, request: string) {
   if (/改行して|改行し[、,]|行を変え|次の行に|新しい行に|\b(?:on (?:a |the )?(?:new|next) line|add a line)\b/i.test(request)) {
     return { ...input, mode:'newLine' };
   }
-  if (/消さず|消さない|追記|書き足|言い足|続き|付け足|末尾に|追加入力|\b(?:append|continue writing)\b/i.test(request)) {
+  if (/消さず|消さない|追記|一文(?:を)?足|書き足|言い足|続き|付け足|末尾に|追加入力|\b(?:append|continue writing)\b/i.test(request)) {
     return { ...input, mode:'append' };
   }
   return input;
@@ -35,17 +35,18 @@ function computerResult(name: string, content: string) {
 
 // 会話側には依頼と実行結果だけを渡す。操作の途中で接続先を替えても 1 手を重ねない。
 export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn['runTool']): ToolDef[] {
-  const desktop = tools.filter(t => t.name.startsWith('computer_'));
+  // 起動と電卓は窓を探す前に直接呼ぶ。既存の要素を操作する段には起動を委譲しない。
+  const desktop = tools.filter(t => t.name.startsWith('computer_') && !['computer_open','computer_calculate'].includes(t.name));
   const pc = { ...DEFAULT_AGENT, kind: 'openai-compatible' as const };
   if (profile.secretRef === pc.secretRef && profile.model === NEXUS_MODEL) pc.model = NEXUS_MODEL;
   if (!desktop.length || (profile.kind === pc.kind && profile.baseUrl === pc.baseUrl && profile.model === pc.model)) return tools;
-  const other = tools.filter(t => !t.name.startsWith('computer_'));
+  const other = tools.filter(t => !desktop.includes(t));
   // 会話側が確認のため再び呼んでも、入力済みの欄を書き換えたり、メニューを閉じたりしない。
   let finished: { turnId: string; reply: string } | undefined;
   let busy = false;
   other.push({
     name: 'computer_use',
-    description: 'デスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま報告します。複数の操作は1手ずつ順番に依頼します。Web には browser_* を使います。',
+    description: '既に開いているデスクトップアプリの窓と要素の特定、クリックまたは入力、結果確認までをまとめて依頼します。事前確認や再確認のために分けて呼ばず、確認済みの結果をそのまま報告します。複数の操作は1手ずつ順番に依頼します。新規起動は computer_open、Web は browser_*。Windows キーや OS キー入力は使えません。',
     inputSchema: {
       type: 'object', required: ['task'],
       properties: {
@@ -67,7 +68,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
             'computer_windows で窓を選び、computer_elements で要素を確認し、n で直接操作します。' +
             '入力は fill=true の要素に computer_type を直接使います。事前のクリックは不要です。click=false の要素は押せません。' +
             '空欄は empty=true です。直接押せる候補がない時だけ target を使います。computer.windowChanged なら窓を選び直します。' +
-            '確認だけの依頼ならクリックや入力をせず、確認結果を短く報告します。',
+            '確認だけの依頼ならクリックや入力をせず、確認結果を短く報告します。キー入力や窓の新規起動はここではできません。操作ができない場合は同じ一覧を繰り返さず、失敗を報告します。',
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
         }, computerResult);

@@ -13,6 +13,7 @@ export function voiceRequests(
 ) {
   let pending: { text: string; turnId: string; playedAt?: number } | undefined;
   let held = false;
+  let operating: string | undefined;
 
   function resume() {
     if (held) hold(false);
@@ -20,6 +21,7 @@ export function voiceRequests(
   }
   function reset() {
     pending = undefined;
+    operating = undefined;
     resume();
   }
   function stop() {
@@ -36,7 +38,7 @@ export function voiceRequests(
     start(barge: boolean, startedAt = Date.now()) {
       if (held) return;
       if (pending?.playedAt !== undefined && startedAt - pending.playedAt > CONTINUE_MS) reset();
-      if (pending) {
+      if (pending || operating) {
         // 言い足しの認識中は再生・予約済みの音を止める。雑音なら元の答えを再開する。
         held = true;
         hold(true);
@@ -45,6 +47,12 @@ export function voiceRequests(
     discard: resume,
     caption(text: string) { return joinText(pending?.text ?? '', text); },
     submit(text: string) {
+      // 操作中の相づちで実行を中断したり、同じ操作をもう一度送ったりしない。
+      if (operating && /^(?:うん|はい|ええ|お願い(?:します)?|yes|ok(?:ay)?)[。.!！\s]*$/i.test(text.trim())) {
+        resume();
+        return;
+      }
+      if (operating) stop();
       const replaceLast = pending !== undefined;
       if (replaceLast) stop();
       // sendTurn は前の処理を同期的に中断する。そこで届く終了通知は新しい依頼に持ち越さない。
@@ -53,6 +61,7 @@ export function voiceRequests(
     },
     stream(event: AgentStreamEvent) {
       reply.stream(event);
+      if (operating && (event.type === 'start' || event.turnId === operating && (event.type === 'end' || event.type === 'error'))) reset();
       if (!pending) return;
       if (event.turnId !== pending.turnId) {
         if (event.type === 'start') reset();
@@ -61,6 +70,7 @@ export function voiceRequests(
       // 実行に移った操作は二重に頼まない。短い返事が鳴り終わっても期限は変えない。
       const silent = event.type === 'end' && !reply.queued && pending.playedAt === undefined;
       if (event.type === 'tool' || event.type === 'error' || silent) reset();
+      if (event.type === 'tool' && /^(computer|browser)_/.test(event.name)) operating = event.turnId;
     },
   };
 }

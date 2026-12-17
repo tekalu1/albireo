@@ -11,6 +11,7 @@ import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { desktopInput, toolsFor } from './computer';
+import { directDesktop, operationWatch } from './operation';
 import { selectTools } from './tool-selection';
 import { withPageText } from './browser-read';
 import { findClaude, usesClaude } from './claude-path';
@@ -127,7 +128,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     started = true;
     emit({ type: 'start', turnId, agentId });
   }
+  const operation = operationWatch(req.text, text => {
+    if (signal.aborted || speaking) return;
+    start();
+    reply += text;
+    emit({ type: 'delta', turnId, text });
+  });
+  const working = AbortSignal.any([signal, operation.signal]);
   function finish(event: AgentStreamEvent) {
+    operation.clear();
     active = undefined;
     start();
     setAppState({ state: 'on', where: null });
@@ -139,6 +148,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {
       signal.throwIfAborted();
+      const pc = /^(computer|browser)_/.test(name);
+      if (pc) operation.begin(name);
       const tool = allowed.find(item => item.name === name);
       committed = true;
       start();
@@ -149,6 +160,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         emit({ type: 'tool', turnId, name, phase: 'start' });
         signal.throwIfAborted();
         emit({ type: 'tool', turnId, name, phase: 'end', summary });
+        if (pc) operation.observe(name,'Tool failed');
         return toolParts(summary);
       }
       speaking = false;
@@ -162,9 +174,12 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             if (!signal.aborted) setAppState({ state: 'operating', where });
           },
         });
+        if (pc) operation.observe(name,result);
+        signal.throwIfAborted();
         return toolParts(await withPageText(name, result, req.text, signal));
       } catch {
         signal.throwIfAborted();
+        if (pc) operation.observe(name,'Tool failed');
         return toolParts('Tool failed');
       } finally {
         if (!signal.aborted) {
@@ -179,12 +194,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     appendMessage('user', req.text, req.via, req.replaceLast);
     const history = readHistory().slice(-40);
     const previous = history.slice(0, -1).findLast(m => m.role === 'user');
-    const { tools, guide, firstTool } = selectTools(listTools(), req.text, req.attachments, previous?.text);
+    const last = history.at(-2);
+    const { tools, guide, firstTool, operation: expected } = selectTools(listTools(), req.text, req.attachments,
+      previous?.text, last?.role === 'assistant' ? last.text : '');
+    if (expected) operation.begin();
     // 保存された履歴はそのままに、モデルが前回の操作結果を今回の成功と取り違えないようにする。
     const context = firstTool ? history.map(m => m.role === 'assistant'
       ? { ...m, text: '[Past turn only. Window IDs and results are stale.] ' + m.text } : m) : history;
     const { character, routing } = settings;
-    const order = await select(settings, req.text, signal);
+    const order = await select(settings, req.text, working);
     signal.throwIfAborted();
     agentId = order[0].id;
     if (order.length === 1) start();
@@ -199,10 +217,11 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       // 直前の候補と同じキーが上限を超えた場合にも再試行しない。
       if ((availability(agent).usage ?? 0) >= routing.skipAt) continue;
       try {
-        await attempt(agent, signal, (profile, current) => {
-          const offered = toolsFor(profile, tools, toolRunner(desktop, current));
+        await attempt(agent, working, (profile, current) => {
+          const direct = directDesktop(profile, tools);
+          const offered = direct ? tools : toolsFor(profile, tools, toolRunner(desktop, current));
           return {
-            system: [instructions(character, profile.kind === 'fireworks' ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
+            system: [instructions(character, profile.kind === 'fireworks' && !direct ? 'auto' : req.via), guide].filter(Boolean).join('\n'),
             images, history: context, firstTool,
             tools: offered, runTool: toolRunner(offered, current),
             delta(text) {
@@ -220,10 +239,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
         failure = undefined;
         break;
       } catch (error) {
-        signal.throwIfAborted();
+        working.throwIfAborted();
         const issue = error instanceof AgentError ? error : new AgentError('net');
         // 登録が既定の 1 件だけでも、SDK の応答がなければ同じモデルに一度だけ直接つなぐ。
-        if (!committed && issue.reason === 'net' && order.length === 1 && agent.kind === 'fireworks' &&
+        if (!committed && issue.reason === 'net' && order.length === 1 && agent.kind === 'fireworks' && !directDesktop(agent,tools) &&
             agent.secretRef === DEFAULT_AGENT.secretRef && agent.baseUrl === DEFAULT_AGENT.baseUrl) {
           order.push({ ...agent, kind: 'openai-compatible' });
           continue;
@@ -239,13 +258,22 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       }
     }
     if (failure) throw failure;
-    signal.throwIfAborted();
+    working.throwIfAborted();
     appendMessage('assistant', reply);
     finish({ type: 'end', turnId, text: reply });
     scheduleClaude();
   } catch (error) {
     if (signal.aborted) return;
     const issue = error instanceof AgentError ? error : new AgentError('net');
+    if (operation.active && (operation.signal.aborted || issue.reason === 'tool' || issue.reason === 'net')) {
+      // error は読み上げを破棄する。操作の失敗は音声でも伝え、会話に残して次の依頼を受ける。
+      start();
+      reply += operation.failure;
+      emit({ type: 'delta', turnId, text: operation.failure });
+      try { appendMessage('assistant',reply); } catch { /* 記録できなくても待機へ戻す */ }
+      finish({ type: 'end', turnId, text: reply });
+      return;
+    }
     const account = !issue.accountIssue && (accountFailure ?? recentFailures(settings.agents).findLast(e => e.accountIssue));
     finish({ type: 'error', turnId, message: issue.message, ...(account && { supplement: account.message }) });
   }
