@@ -1,5 +1,5 @@
-// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // swift-tools-version:5.9
+// 元: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0、commit 8310b60）の desktop/computer/mac。Albireo 向けに変更を加えた（NOTICE を参照）。
 // computer use の macOS のヘルパー（docs/specs/desktop.md）。Electron の main が子プロセスとして起こし、
 // 標準入出力の JSON Lines で撮影・入力・アプリの特定を頼む。
 //
