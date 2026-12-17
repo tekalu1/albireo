@@ -68,7 +68,7 @@ export function toolsFor(profile: AgentProfile, tools: ToolDef[], runTool: Turn[
             'computer_windows で窓を選び、computer_elements で要素を確認し、n で直接操作します。' +
             '入力は fill=true の要素に computer_type を直接使います。事前のクリックは不要です。click=false の要素は押せません。' +
             '空欄は empty=true です。直接押せる候補がない時だけ target を使います。computer.windowChanged なら窓を選び直します。' +
-            '確認だけの依頼ならクリックや入力をせず、確認結果を短く報告します。キー入力や窓の新規起動はここではできません。操作ができない場合は同じ一覧を繰り返さず、失敗を報告します。',
+            '確認だけの依頼ならクリックや入力をせず、確認結果を短く報告します。キー入力や窓の新規起動はここではできませんが、computer_open が使えるので、アプリが開いていない場合も手動で開くよう利用者に頼まず、computer_open でアプリ名（日本語・英語）を渡して開きます。操作ができない場合は同じ一覧を繰り返さず、失敗を報告します。',
           history: [{ role: 'user', text: input.task, at: Date.now(), id: turnId }],
           delta(text) { result += text; },
         }, computerResult);

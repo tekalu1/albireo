@@ -54,21 +54,26 @@ it('窓を開く依頼・複数の操作先・続きの依頼を区別する', (
 });
 
 it('起動・閲覧・追記・複合依頼にそれぞれ必要な道具を残す', () => {
-  const pc = [...tools, ...['computer_open','computer_calculate','computer_elements','computer_type','computer_click']
+  const pc = [...tools, ...['computer_open','computer_calculate','computer_elements','computer_type','computer_click','computer_wait_until']
     .map(name => ({ name, description:'', inputSchema:{}, run:async () => '' }))];
   for (const text of ['エクスプローラー開いてみて。','新しいエクスプローラーを開いて','メモ帳を開いて','Open File Explorer',
-    '設定アプリでディスプレイを開いて','エクスプローラーでダウンロードのフォルダーを開いて']) {
+    '設定アプリでディスプレイを開いて','エクスプローラーでダウンロードのフォルダーを開いて',
+    'ペイント開いてみて。','ペイントを開いて','ペイントを開いてみて','Paint を開いて','Open Paint','フォトを開いて','電卓を開いて']) {
     const selection = selectTools(pc,text);
     expect(selection.firstTool).toBe('computer_open');
-    expect(selection.tools.map(t => t.name)).toEqual(['computer_open']);
+    expect(selection.tools.map(t => t.name)).toEqual(['computer_open','computer_windows','computer_wait_until']);
+    expect(selection.guide).toContain('unverified');
   }
   expect(selectTools(pc,'お願い。',undefined,'','エクスプローラーを開き直してみましょうか?').firstTool).toBe('computer_open');
+  expect(selectTools(pc,'お願い。',undefined,'','ペイントはまだ開けていないので、もう一度試しますか?').firstTool).toBe('computer_open');
   expect(selectTools(pc,'お願い。').firstTool).toBeUndefined();
   expect(selectTools(pc,'電卓で 12×34').firstTool).toBe('computer_calculate');
   expect(selectTools(pc,'Chrome で新しいタブを開いて検索して').firstTool).toBe('browser_open');
   expect(selectTools(pc,'エクスプローラーの中身を確認して').tools.map(t=>t.name)).toEqual(['computer_windows','computer_elements']);
   expect(selectTools(pc,'開いているメモ帳に一文足して').tools.map(t=>t.name)).toEqual(['computer_windows','computer_elements','computer_type']);
-  for (const text of ['エクスプローラーを開かないで','メモ帳を開いてから入力','メモ帳のファイルメニューを開いて']) {
+  expect(selectTools(pc,'ペイントで丸を描いて').tools.map(t=>t.name)).toContain('computer_open');
+  for (const text of ['エクスプローラーを開かないで','メモ帳を開いてから入力','メモ帳のファイルメニューを開いて',
+    'AOMプリセッツのフォルダ開いて。','example.com を開いて見出しだけ答えて','open the file menu','Open https://test.example']) {
     expect(selectTools(pc,text).firstTool).not.toBe('computer_open');
   }
 });

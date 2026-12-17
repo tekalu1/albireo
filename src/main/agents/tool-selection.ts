@@ -1,18 +1,33 @@
 import type { ToolDef } from '@shared/tools';
+import { aliasTarget } from '../computer/platform/win32/apps';
 import type { Turn } from './turn';
 
 const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
 const pageReference = /ページ|本文|段落|見出し|リンク|\b(?:page|paragraph|heading|link)s?\b/i;
 
 // 単独の起動依頼だけを絞る。「ファイルメニューを開いて」「開かないで」や複合依頼では強制しない。
-const launchTarget = /エクスプローラ|メモ帳|電卓|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|\b(?:explorer|notepad|calculator|downloads|settings)\b/i;
+const launchTarget = /エクスプローラ|メモ帳|電卓|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|ペイント|フォト|ワードパッド|コマンドプロンプト|ターミナル|タスクマネージャー|コントロールパネル|スニッピング|エクセル|(?<!パス)ワード|パワーポイント|\b(?:explorer|notepad|calculator|downloads|settings|paint|mspaint|mspaint|photos|wordpad|terminal|excel|word|powerpoint|outlook)\b/i;
+function jpDestination(target: string) {
+  return /^(?:エクスプローラー?|メモ帳|電卓)(?:の?(?:窓|ウィンドウ))?$/.test(target) ||
+    /^(?:エクスプローラー?[での])?(?:ダウンロード|ドキュメント|デスクトップ)(?:の?フォルダー?)?$/.test(target) ||
+    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(target);
+}
 function launchOnly(text: string) {
-  if (/^(?:please)?(?:open|launch|start)(?:an?|the)?(?:new)?(?:fileexplorer|explorer|notepad|calculator|downloads(?:folder)?|displaysettings|settings)$/i.test(text)) return true;
   const match = /^(?:新し[いく]|もう一つ|別の)?(.+?)を?(?:開いて|開けて|起動して|表示して|出して)(?:みて)?(?:ください|くれる)?$/.exec(text);
-  if (!match) return false;
-  return /^(?:エクスプローラー?|メモ帳|電卓)(?:の?(?:窓|ウィンドウ))?$/.test(match[1]) ||
-    /^(?:エクスプローラー?[での])?(?:ダウンロード|ドキュメント|デスクトップ)(?:の?フォルダー?)?$/.test(match[1]) ||
-    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(match[1]);
+  if (match) {
+    const target = match[1].trim();
+    if (jpDestination(target) || aliasTarget(target)) return true;
+    // 固定の一覧に無いアプリも、名前だけの起動依頼なら computer_open に渡す（ショートカット・ストアアプリ・Windows の検索で探す）。
+    if (target.length < 2 || target.length > 24) return false;
+    return !/フォルダ|ファイル|ページ|サイト|窓|ウィンドウ|タブ|メニュー|リンク|本文|文書|動画|音楽|ブラウザ|の中|設定で|edge|chrome|firefox/i.test(target);
+  }
+  // 呼び出し側で空白を除いた文字列も来るので、単語の間の空白には頼らない。
+  const en = /^(?:please)?(?:open|launch|start)(?:an?|the)?(?:new)?(.+?)(?:forme)?$/i.exec(text);
+  if (!en) return false;
+  const target = en[1].trim();
+  if (aliasTarget(target)) return true;
+  if (target.length > 30) return false;
+  return !/https?:|www\.|\.(?:com|org|net|jp|io|dev|co|ai)|tab|page|website|site|url|file|folder|directory|menu|window(?!s)|image|document|link|browser|edge|chrome|firefox/i.test(target);
 }
 
 const contentGuide = 'Call a tool in this turn before speaking. Previous window IDs and results are stale. ' +
@@ -39,14 +54,19 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const content = /content_|(?:画像|コンテンツ|表|説明|文書)の?窓|窓に(?:表|画像|印)|\b(?:content|image|table|document) window\b/i.test(text);
   const compact = text.replace(/\s/g,'').replace(/[。.!！?？]+$/,'');
   const yes = /^(?:うん|はい|お願い(?:します)?|yes|please)$/i.test(compact) &&
-    /(?:エクスプローラ|メモ帳|電卓).*(?:開き|起動).*(?:ましょうか|ますか)[？?]$/.test(lastReply);
+    /(?:開き|起動|試し).*(?:ましょうか|ますか)[？?]$/.test(lastReply);
   const openApp = yes || launchOnly(compact);
   const calculate = /^(?:電卓で|(?:use)?calculator(?:to)?(?:calculate)?)\d{1,12}[-+×*x÷/]\d{1,12}(?:を?(?:計算して|お願い))?$/i.test(compact.normalize('NFKC'));
   const first = openApp ? 'computer_open' : calculate ? 'computer_calculate' : undefined;
   if (first && !attachments?.length && tools.some(t => t.name === first)) return {
-    tools: tools.filter(t => t.name === first), firstTool: first, operation: true,
-    guide: 'Call the tool exactly once now. For an affirmative follow-up use the app in the last offer. ' +
-      'Opening an app requires a fresh window even if one exists. For folders or display settings use the specific destination. Report only verified results.',
+    tools: first === 'computer_open'
+      ? ['computer_open', 'computer_windows', 'computer_wait_until'].flatMap(n => tools.filter(t => t.name === n))
+      : tools.filter(t => t.name === first),
+    firstTool: first, operation: true,
+    guide: 'Call computer_open exactly once now with the app name the user said (Japanese or English; e.g. ペイント, Paint, メモ帳, 電卓, 設定). ' +
+      'For an affirmative follow-up use the app in the last offer. ' +
+      'Opening an app requires a fresh window even if one exists. For folders or display settings use the specific destination. ' +
+      'If the result says unverified, do not tell the user to open it manually: check computer_windows or wait with computer_wait_until, then continue. Report only verified results.',
   };
   const desktop = launchTarget.test(text) || /computer_|アプリ|パソコン|\b(?:desktop|notepad|excel|word|app|pc)\b/i.test(text);
   // 閲覧だけで再読み込みボタンを押したり、追記前に余分な窓を開いたりさせない。
@@ -64,7 +84,9 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
     guide: desktop ? 'For desktop app actions use computer tools, never browser tools. ' +
       (inspect ? 'Read the target with computer_elements. Return only visible items, not navigation or toolbar buttons. ' :
        append ? 'Append once to the identified document. Do not insert a newline unless explicitly requested. ' :
-      'Open apps or folders directly with computer_open. Listing windows never opens one. Use computer_calculate for Calculator arithmetic. Never claim to send OS keys or operate the taskbar. ') +
+      'Open apps or folders directly with computer_open, using the app name the user said (Japanese or English, e.g. ペイント, Paint). Listing windows never opens one. ' +
+      'Never tell the user to open an app manually while computer_open is available; if a window is unverified, re-check with computer_windows or computer_wait_until and continue. ' +
+      'Use computer_calculate for Calculator arithmetic. Never claim to send OS keys or operate the taskbar. ') +
       'Use the app and title to identify the window. Ask if the target is ambiguous; never guess. ' +
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +

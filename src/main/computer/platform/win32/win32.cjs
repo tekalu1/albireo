@@ -26,7 +26,13 @@ function defineTypes(koffi) {
     hStdInput: 'intptr_t', hStdOutput: 'intptr_t', hStdError: 'intptr_t',
   });
   koffi.struct('CU_PROCESS_INFORMATION', { process: 'intptr_t', thread: 'intptr_t', pid: 'uint32_t', tid: 'uint32_t' });
-  const defined = { RECT, POINT, INPUT, LASTINPUTINFO, STARTUP };
+  const SHELLEXECUTEINFO = koffi.struct('CU_SHELLEXECUTEINFOW', {
+    cbSize: 'uint32_t', fMask: 'uint32_t', hwnd: 'intptr_t',
+    lpVerb: 'str16', lpFile: 'str16', lpParameters: 'str16', lpDirectory: 'str16',
+    nShow: 'int32_t', hInstApp: 'intptr_t', lpIDList: 'void *', lpClass: 'str16',
+    hkeyClass: 'intptr_t', dwHotKey: 'uint32_t', hIcon: 'intptr_t', hProcess: 'intptr_t',
+  });
+  const defined = { RECT, POINT, INPUT, LASTINPUTINFO, STARTUP, SHELLEXECUTEINFO };
   types.set(koffi, defined);
   return defined;
 }
@@ -41,6 +47,7 @@ function createWin32(koffi) {
   const gdi32 = koffi.load('gdi32.dll');
   const kernel32 = koffi.load('kernel32.dll');
   const dwmapi = koffi.load('dwmapi.dll');
+  const shell32 = koffi.load('shell32.dll');
   const f = {
     GetSystemMetrics: user32.func('int __stdcall GetSystemMetrics(int index)'),
     GetAsyncKeyState: user32.func('int16_t __stdcall GetAsyncKeyState(int key)'),
@@ -77,6 +84,7 @@ function createWin32(koffi) {
     QueryFullProcessImageNameW: kernel32.func('bool __stdcall QueryFullProcessImageNameW(intptr_t h, uint32_t flags, _Out_ uint8_t *buf, _Inout_ uint32_t *len)'),
     GetLastError: kernel32.func('uint32_t __stdcall GetLastError()'),
     PrintWindow: user32.func('bool __stdcall PrintWindow(intptr_t hwnd,intptr_t hdc,uint32_t flags)'),
+    ShellExecuteExW: shell32.func('bool __stdcall ShellExecuteExW(_Inout_ CU_SHELLEXECUTEINFOW *info)'),
   };
 
   const callAsync = (fn, ...args) => new Promise((resolve, reject) => fn.async(...args, (err, res) => (err ? reject(err) : resolve(res))));
@@ -156,6 +164,14 @@ function createWin32(koffi) {
         { cb: koffi.sizeof(t.STARTUP), dwFlags: 1, wShowWindow: 4 }, pi)) throw new Error('computer.launch');
       f.CloseHandle(pi.thread);
       f.CloseHandle(pi.process);
+    },
+    // スタートメニューの .lnk をシェルに開かせる（SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC, SW_SHOWNOACTIVATE）。
+    async shellOpen(file) {
+      const info = { cbSize: koffi.sizeof(t.SHELLEXECUTEINFO), fMask: 0x140, hwnd: 0, lpVerb: null, lpFile: file,
+        lpParameters: null, lpDirectory: null, nShow: 4 };
+      const ok = await callAsync(f.ShellExecuteExW, info);
+      if (info.hProcess) f.CloseHandle(info.hProcess);
+      if (!ok) throw new Error('computer.launch');
     },
     windowInfo,
     topLevelWindows: () => walk(f.GetTopWindow(0), h => f.GetWindow(h, GW_HWNDNEXT)),
