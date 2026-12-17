@@ -25,7 +25,7 @@ import { login } from './cli-login';
 import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 import { plan, rewindNative, saveNative, toolInput, toolResult, type Native } from './native';
-import { beforeTurn, scheduleCompaction, setCompactionBusy } from './compaction';
+import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit' | 'replace';
@@ -63,6 +63,8 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
 }
 
 function stop(reason: StopReason = 'user'): void {
+  // 人が止めたら、離れた後の圧縮も止める（言い直しで前の回を替えるときは、次の回が圧縮の終わりを待つので止めない）
+  if (reason !== 'replace') stopCompaction();
   current?.controller.abort(reason);
 }
 
@@ -350,8 +352,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
 
   try {
-    // 離れた後の圧縮の予約を取り消し、走っている圧縮は終わるまで待つ（compaction.ts）
-    const compactionRevision = await beforeTurn();
+    // 離れた後の圧縮の予約を取り消し、走っている圧縮は終わるまで待つ。止めたら待たずに終える（compaction.ts）
+    const compactionRevision = await beforeTurn(signal);
     signal.throwIfAborted();
     // 前の回を人が止めていたら、その記録を AI に伝える（人の発言の前に、別のブロックで置く）
     const previous = readHistory().at(-1);

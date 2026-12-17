@@ -8,6 +8,8 @@
 // - Claude Code は続けた会話に /compact を送る（Pleiad が圧縮のターンに '/compact' を送るのと同じ）。
 //   Pleiad Agent は残した会話の中身を session.compact（llm-summary）で詰め直す（Pleiad の stdio の 'compact' と同じ）。
 // - 新しい回が始まったら予約を取り消し、走っている圧縮は終わるまで待ってから回を始める（Pleiad の圧縮のターンの後に送信が続くのと同じ）。
+//   人が止めたら、待っている回は待たずに終え、走っている圧縮も止める（Pleiad の停止は、圧縮のターンも ac.abort で止める）。
+//   止めた圧縮は会話を書き替えない（Pleiad Agent は compacted のときだけ残す。Claude Code は CLI を止めるだけで、記録は圧縮の前のまま）。
 // - 予約はメモリにだけ置く。Albireo を閉じたら消える（Pleiad は保存して戻すが、遅れすぎた予約は COMPACTION_GRACE_MS で走らせない）。
 import type { AgentProfile } from '@shared/agent';
 import { COMPACTION_MIN_TOKENS, IDLE_COMPACTION_AGENT_MS, IDLE_COMPACTION_CLAUDE_MS } from '@shared/execution-limits';
@@ -28,7 +30,8 @@ export function idleDelay(kind: AgentProfile['kind']): number | null {
 interface Job { agent: AgentProfile; system: string }
 /** 予約した圧縮に使う接続先と、Claude Code に送る system（その会話の回と同じもの） */
 let job: Job | undefined;
-let running: Promise<void> | undefined;
+/** 走っている圧縮。止めるための controller を持つ（Pleiad の圧縮のターンの turn.ac） */
+let running: { done: Promise<void>; controller: AbortController } | undefined;
 let busy = () => false;
 
 /** 回が走っているか（走っていれば予約が来ても圧縮しない。index.ts が渡す） */
@@ -42,14 +45,16 @@ const scheduler = createCompactionScheduler({
   },
   compact: async (_id: string, nativeId: string) => {
     if (!job) return;
-    running = run(job, nativeId).catch(error => console.warn('[agent] compaction failed', String((error as Error)?.message ?? error)))
-      .finally(() => { running = undefined; });
-    await running;
+    const controller = new AbortController();
+    const done = run(job, nativeId, controller.signal)
+      .catch(error => { if (!controller.signal.aborted) console.warn('[agent] compaction failed', String((error as Error)?.message ?? error)); })
+      .finally(() => { if (running?.controller === controller) running = undefined; });
+    running = { done, controller };
+    await done;
   },
 });
 
-async function run({ agent, system }: Job, nativeId: string): Promise<void> {
-  const signal = new AbortController().signal;
+async function run({ agent, system }: Job, nativeId: string, signal: AbortSignal): Promise<void> {
   const { profile, key } = await connect(agent, signal);
   if (profile.kind === 'openai-compatible') {
     const { compactPleiad } = await import('./pleiad');
@@ -66,20 +71,33 @@ async function run({ agent, system }: Job, nativeId: string): Promise<void> {
       runTool: async () => [],
     });
   }
+  // 止めた圧縮は大きさを残す（次の回の終わりにまた予約する）
+  signal.throwIfAborted();
   // 圧縮した後の大きさは次の回で分かる。それまでは予約し直さない
   const native = readNative();
   if (native?.id === nativeId) saveNative({ agent: native.agent, id: native.id, through: native.through });
 }
 
 /**
- * 回の始め。予約を取り消し、走っている圧縮があれば終わるまで待つ。返す版は、回の終わりの予約（scheduleCompaction）に渡す
- * （回の間に別の回が始まって取り消されたら、予約しない。Pleiad の compactionRevision）
+ * 回の始め。予約を取り消し、走っている圧縮があれば終わるまで待つ。回の signal が止まったら待たずに戻る（止めた理由は呼ぶ側が見る）。
+ * 返す版は、回の終わりの予約（scheduleCompaction）に渡す（回の間に別の回が始まって取り消されたら、予約しない。Pleiad の compactionRevision）
  */
-export async function beforeTurn(): Promise<number> {
+export async function beforeTurn(signal: AbortSignal): Promise<number> {
   scheduler.cancel(THREAD);
   const revision = scheduler.revision(THREAD);
-  await running;
+  const now = running;
+  if (now && !signal.aborted) {
+    let leave!: () => void;
+    const stopped = new Promise<void>(resolve => { leave = resolve; });
+    signal.addEventListener('abort', leave, { once: true });
+    try { await Promise.race([now.done, stopped]); } finally { signal.removeEventListener('abort', leave); }
+  }
   return revision;
+}
+
+/** 人が止めた。走っている圧縮を止める（Pleiad の停止が、圧縮のターンも含めて走っているターンを止めるのと同じ） */
+export function stopCompaction(): void {
+  running?.controller.abort();
 }
 
 /** 回がふつうに終わった。結んだ会話が大きければ、離れた後の圧縮を予約する */
