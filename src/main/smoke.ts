@@ -3,15 +3,52 @@
 //    app:state・voice:level・voice:mic・voice:transcript・voice:speaking・computer:borrow をモックの値で流して作る。
 // 2. 文字を送って、スタブの返事が字幕に出るのを確かめる（smoke.txt）。
 // 撮るのは自前の窓の capturePage だけ。人の前面の窓・OS の入力は触らない。
-import { app, type BrowserWindow } from 'electron';
+import { app, BrowserWindow, desktopCapturer, screen } from 'electron';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { broadcast, sendTo } from './ipc/handle';
 import { setAppState } from './app-ipc';
 import { loadSettings } from './store/settings';
 import { setMainMode } from './windows/main-window';
+import { buildMenu } from './windows/tray';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * トレイ・星のメニュー（OS のメニュー）を撮る。capturePage では写らないので、自前の不透明な下地の窓の上に
+ * メニューを出し、画面の写しから下地の四角だけを切り出す（人の窓の中身は写さない）。OS の入力は使わない。
+ */
+async function menuShot(to: string, name: string, lang: 'ja' | 'en'): Promise<string> {
+  const d = screen.getPrimaryDisplay();
+  const wa = d.workArea;
+  const size = { width: 320, height: 280 };
+  const bg = new BrowserWindow({
+    x: Math.round(wa.x + (wa.width - size.width) / 2), y: Math.round(wa.y + (wa.height - size.height) / 2), ...size,
+    frame: false, resizable: false, focusable: false, skipTaskbar: true, alwaysOnTop: true, show: false, backgroundColor: '#1b1d22',
+  });
+  try {
+    await bg.loadURL('data:text/html,<body style="margin:0;background:%231b1d22"></body>');
+    bg.showInactive();
+    await sleep(300);
+    const menu = buildMenu(lang);
+    menu.popup({ window: bg, x: 16, y: 16 });
+    await sleep(700);
+    const sf = d.scaleFactor;
+    const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) } }))
+      .find((s) => s.display_id === String(d.id));
+    menu.closePopup(bg);
+    if (!src) return 'no-screen';
+    const b = bg.getBounds();
+    const img = src.thumbnail.crop({
+      x: Math.round((b.x - d.bounds.x) * sf), y: Math.round((b.y - d.bounds.y) * sf),
+      width: Math.round(b.width * sf), height: Math.round(b.height * sf),
+    });
+    writeFileSync(join(to, `${name}.png`), img.toPNG());
+    return 'ok';
+  } finally {
+    bg.destroy();
+  }
+}
 
 const LINES = {
   req: '来週の火曜の 10 時に、会議室を 1 時間とっておいて。',
@@ -235,10 +272,20 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await shot(dir, '03-reply');
     const hasCanvas = await js<boolean>(`!!document.querySelector('.panel canvas')?.getContext`);
     log.push(`canvas=${hasCanvas}`);
+    // トレイ・星の右クリックのメニュー（日本語・マイクが入っている／英語・マイクを切った後）
+    await js(`${M}.setPanel(false)`);
+    await sleep(600);
+    log.push(`menu-ja=${await menuShot(shotsA, 'tray-menu', 'ja')}`);
+    await js(`${M}.setMuted(true, { silent: true })`);
+    await sleep(200);
+    log.push(`menu-en=${await menuShot(shotsA, 'tray-menu-en-muted', 'en')}`);
+    log.push('quit=menu');
     writeFileSync(join(dir, 'smoke.txt'), log.join('\n') + '\n');
   } catch (e) {
     writeFileSync(join(dir, 'smoke.txt'), `error=${(e as Error).stack}\n`);
   } finally {
-    app.exit(0);
+    // メニューの「Albireo を終了」と同じ道（stop-all → app.quit）で終える。launch.mjs がプロセスの残りを見る
+    const quit = buildMenu('ja').getMenuItemById('quit');
+    if (quit) quit.click(); else app.exit(0);
   }
 }

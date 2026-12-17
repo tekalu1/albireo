@@ -2,7 +2,8 @@
 import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
-import { reportOrbRect, setMainHit, setMainMode } from './windows/main-window';
+import { getMainWindow, reportOrbRect, setMainHit, setMainMode } from './windows/main-window';
+import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
 
 let state: CharacterState = 'on';
@@ -53,6 +54,8 @@ export function registerApp(): void {
   handle('win:close', (_req, e) => BrowserWindow.fromWebContents(e.sender)?.close());
   handle('win:hit', ({ on }) => setMainHit(on));
   handle('win:orbRect', (r) => reportOrbRect(r));
+  handle('win:menu', () => popupMenu(getMainWindow()));
+  handle('win:menuState', (s) => setMenuState(s));
   handle('app:setOff', ({ off: o }) => {
     off = o;
     if (!o) { state = 'on'; where = null; }

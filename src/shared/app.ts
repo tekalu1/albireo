@@ -27,6 +27,10 @@ export type AppInvoke = {
   'win:orbRect': { req: { x: number; y: number; width: number; height: number } | null; res: void };
   /** キャラを押して ON/OFF（OFF はマイクも止まる：Q-01）。本体は OFF の間 app:state を off にして流す */
   'app:setOff': { req: { off: boolean }; res: void };
+  /** 星の右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）を出す */
+  'win:menu': { req: void; res: void };
+  /** メニューの文言のために、マイクと ON/OFF の今を本体へ知らせる */
+  'win:menuState': { req: { muted: boolean; off: boolean }; res: void };
 };
 
 export type AppEvents = {
@@ -40,4 +44,6 @@ export type AppEvents = {
   'win:contentFx': { kind: 'emerge' | 'retract'; left: number };
   /** オンボーディングが終わって本物の星に渡った。星の横の吹き出しで挨拶する（again：2 回目のとき） */
   'win:greet': { again: boolean };
+  /** トレイ・星のメニューで選ばれた、画面が持つ操作（マイクを切る・入れる） */
+  'win:menuAction': { action: 'mic' };
 };

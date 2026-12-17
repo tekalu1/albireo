@@ -9,6 +9,7 @@ import { registerSettings } from './settings';
 import { runSmoke } from './smoke';
 import { registerVoice } from './voice';
 import { createMainWindow } from './windows/main-window';
+import { createTray } from './windows/tray';
 
 app.setName('Albireo');
 if (!app.requestSingleInstanceLock()) app.quit();
@@ -21,6 +22,7 @@ app.whenReady().then(async () => {
   registerVoice();
   registerContent();
   const main = createMainWindow();
+  createTray();
   if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
 });

@@ -277,6 +277,8 @@ export function startMain(root: HTMLElement): () => void {
   }
 
   // ---------- ON / OFF・マイク ----------
+  /** トレイ・星のメニューの文言（マイクを切る／入れる）のために、本体へ今を知らせる */
+  const menuState = () => call(bridge.invoke('win:menuState', { muted: S.muted, off: S.off }));
   function setOff(off: boolean, { silent = false } = {}) {
     if (S.off === off) return;
     if (off && busy()) { call(bridge.invoke('agent:stop', undefined)); call(bridge.invoke('voice:stopSpeaking', undefined)); call(bridge.invoke('computer:stop', undefined)); }
@@ -285,6 +287,7 @@ export function startMain(root: HTMLElement): () => void {
     // OFF はマイクも止める。ON に戻すと、ミュートにする前のマイクの状態に戻る（Q-01）
     call(bridge.invoke('voice:setMic', { on: !off && !S.muted }));
     charEl.setAttribute('aria-checked', String(!off));
+    menuState();
     charEl.dataset.i18nLabel = off ? 'char.wake' : 'char.sleep';
     A.i18n.apply(panel);
     if (off) {
@@ -304,6 +307,7 @@ export function startMain(root: HTMLElement): () => void {
     if (S.muted === m) return;
     S.muted = m;
     mic.setAttribute('aria-pressed', String(m));
+    menuState();
     mic.dataset.i18nLabel = m ? 'btn.mic.on' : 'btn.mic';
     A.i18n.apply(comp);
     ui.swapIcon(mic, m ? 'mic-off' : 'mic');
@@ -403,6 +407,10 @@ export function startMain(root: HTMLElement): () => void {
   // ---------- 触ったとき ----------
   orb.addEventListener('click', () => { if (busy()) stopAll(); else void setPanel(true); });
   charEl.addEventListener('click', () => { if (busy()) stopAll(); else setOff(!S.off); });
+  // 右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）。左クリックの動きは変えない
+  const menu = (e: MouseEvent) => { e.preventDefault(); call(bridge.invoke('win:menu', undefined)); };
+  orb.addEventListener('contextmenu', menu);
+  charEl.addEventListener('contextmenu', menu);
   $('[data-min]').addEventListener('click', () => void setPanel(false));
   // 返事の吹き出し：押すとパネルが開いて返事が残る。載せている間は消さない
   bubble.addEventListener('click', () => { if (!S.panel) void setPanel(true); });
@@ -506,6 +514,7 @@ export function startMain(root: HTMLElement): () => void {
     }),
     bridge.on('computer:borrow', ({ phase, seconds }) => onBorrow(phase, seconds)),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
+    bridge.on('win:menuAction', ({ action }) => { if (action === 'mic' && !S.off) setMuted(!S.muted); }),
     // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
     bridge.on('win:contentFx', ({ kind, left }) => {
       const home = S.panel ? charEl : orb;
