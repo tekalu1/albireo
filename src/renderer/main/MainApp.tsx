@@ -91,10 +91,7 @@ export function MainApp() {
         </section>
       </div>
       <div className="b-toast" data-toast role="status" hidden>
-        <span className="count" data-count>
-          <svg viewBox="0 0 28 28"><circle className="trk" cx="14" cy="14" r="11" /><circle className="arc" data-arc cx="14" cy="14" r="11" pathLength={1} strokeDasharray="1" strokeDashoffset="0" /></svg>
-          <span data-icon="cursor" />
-        </span>
+        <span className="count"><span data-icon="cursor" /></span>
         <span className="txt"><span className="t1" data-t1 data-i18n="toast.borrow" /><span className="t2" data-t2 data-i18n="toast.borrow.sub" /></span>
         {/* 知らせの ■ は Esc でも止まる（借りる知らせが出ている間だけ、本体が Esc を受ける） */}
         <button className="ui-btn" type="button" data-toast-stop data-variant="ai" data-size="sm" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.esc" data-tip data-tip-side="top" />

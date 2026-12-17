@@ -51,7 +51,7 @@
   /* 時間（色・透明度・遅れ・ループ）。位置・大きさは下のばねで動かす */
   --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
   --dur-tip: 350ms; --dur-shine: 800ms; --dur-orbit: 3000ms; --dur-breathe: 3600ms;
-  --dur-stagger: 34ms; --dur-blink: 140ms; --dur-borrow: 2400ms; --dur-beat: 900ms;
+  --dur-stagger: 34ms; --dur-blink: 140ms; --dur-beat: 900ms;
   --ease-out: cubic-bezier(.2, .7, .2, 1);
   --ease-organic: cubic-bezier(.65, 0, .25, 1);
   --ease-shine: cubic-bezier(.25, 1, .5, 1);

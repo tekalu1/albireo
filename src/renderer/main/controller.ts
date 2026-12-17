@@ -16,7 +16,7 @@ import { hasPreviewNotes } from '../pleiad-adapter/MainNotes';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
-type Borrow = 'countdown' | 'borrowing' | 'yielded' | 'returned' | 'cancelled';
+type Borrow = 'borrowing' | 'yielded' | 'returned';
 
 // 入力の縁の光：待機は無彩色、聞く＝サファイア（人）、考える・操作・話す＝トパーズ（AI）
 const SHINE: Partial<Record<CharacterState, Shine>> = {
@@ -96,7 +96,7 @@ export function startMain(root: HTMLElement): () => void {
       'where.stopped': 'Stopped',
       'btn.go': 'Continue',
       'steer.pending': 'Will pass to the AI at the next break',
-      'toast.back.sub': "I'll borrow it again once your hand rests",
+      'toast.back.sub': "I'll borrow it again when you stop",
       'composer.ph.stopped': 'Change the instruction and continue',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
@@ -112,7 +112,7 @@ export function startMain(root: HTMLElement): () => void {
   // 入れ物ごとのボタン（モックの BTN。残るボタンは滑り、消えるボタンは縮んで消え、新しいボタンははねて出る）
   const slotBtns: Record<string, HTMLElement> = { stop: $('[data-stop]'), send: $('[data-send]'), go: $('[data-go]') };
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
-  const toast = $('[data-toast]'), arc = $('[data-arc]'), count = $('[data-count]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
+  const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
     A.createCharacter($<HTMLCanvasElement>('[data-cv-p]'), { state: 'on', pointerTarget: panel }),
@@ -127,7 +127,7 @@ export function startMain(root: HTMLElement): () => void {
     where: null as OperatingWhere,
     view: 'on' as CharacterState, // いま見せている状態
     off: false, muted: false, panel: false,
-    borrow: null as Borrow | null, arcAnim: null as { stop(): void } | null,
+    borrow: null as Borrow | null,
     cap: null as null | { who: 'ai' | 'human'; text: string; h: Caption; n: number },
     clearT: 0 as ReturnType<typeof setTimeout> | 0, toastT: 0 as ReturnType<typeof setTimeout> | 0,
     busyLabel: false,
@@ -564,51 +564,45 @@ export function startMain(root: HTMLElement): () => void {
 
   // ---------- 本物のマウスを借りる知らせ（computer:borrow） ----------
   /**
-   * count：借りる前に数える（「マウスを少し借ります」「動かすと、すぐ返します」）。
-   * back：人が動かしたので返した（「マウスを返しました」「手が止まったら、また借ります」。弧は隠す）。
-   * done：押し終えて返した（「マウスを返しました」だけ）
+   * 数えずに、借りた瞬間から出す（承認済み 2026-12-17 の 02）。
+   * now：借りている（「マウスを借りています」「動かすと、すぐ返します」）。
+   * back：人が動かしたので返した（「マウスを返しました」「手が止まったら、また借ります」）。
+   * done：作業の終わりに返した（「マウスを返しました」だけ。少し出してから消える）
    */
-  function toastText(kind: 'count' | 'back' | 'done') {
-    t1.dataset.i18n = kind === 'count' ? 'toast.borrow' : 'toast.back';
-    t2.dataset.i18n = kind === 'count' ? 'toast.borrow.sub' : 'toast.back.sub';
+  function toastText(kind: 'now' | 'back' | 'done') {
+    t1.dataset.i18n = kind === 'now' ? 'toast.borrow' : 'toast.back';
+    t2.dataset.i18n = kind === 'now' ? 'toast.borrow.sub' : 'toast.back.sub';
     t2.hidden = kind === 'done';
-    count.toggleAttribute('data-back', kind !== 'count');
     A.i18n.apply(toast);
   }
   function endBorrow(now: boolean) {
     S.borrow = null;
-    S.arcAnim?.stop(); S.arcAnim = null;
     if (S.toastT) { clearTimeout(S.toastT); S.toastT = 0; }
     if (now && !toast.hidden) ui.hide(toast, { y: ui.num('--sz-rise') });
   }
-  function onBorrow(phase: Borrow, seconds?: number, again = false) {
-    if (phase === 'countdown') {
+  /** 知らせを出す。出ている間に中身が替わるときは小さく弾ませる（モック 02 の setToast） */
+  function presentToast() {
+    if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
+  }
+  /** phase が null なら知らせを消す（試験・撮影の後始末） */
+  function onBorrow(phase: Borrow | null) {
+    if (phase === 'borrowing') {
       endBorrow(false);
-      S.borrow = 'countdown';
-      // 人の手が止まって数え直すときは、字は「返しました・手が止まったら、また借ります」のまま弧だけ数える（字を行き来させない）
-      toastText(again ? 'back' : 'count');
-      if (again) count.removeAttribute('data-back');
-      ui.animate(arc, { strokeDashoffset: 0 }, { duration: 0 });
-      if (!again) ui.sfx('borrow');
-      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') });
-      const d = seconds && seconds > 0 ? seconds : ui.sec('--dur-borrow');
-      S.arcAnim = ui.animate(arc, { strokeDashoffset: [0, 1] }, { duration: d, ease: 'linear' });
-    } else if (phase === 'borrowing') {
       S.borrow = 'borrowing';
-      S.arcAnim?.stop(); S.arcAnim = null;
-      ui.animate(arc, { strokeDashoffset: 1 }, { duration: 0 });
-      toastText('count');
-      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') });
+      toastText('now');
+      // 借りるたび（手が止まって借り直すときも）に音を鳴らす。返した知らせが出ていれば、弾ませて中身を替える
+      ui.sfx('borrow');
+      presentToast();
     } else if (phase === 'yielded') {
       // 人がマウスを動かした。マウスだけ返して、作業は続く（■ は残す）
       endBorrow(false);
       S.borrow = 'yielded';
       toastText('back');
-      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
+      presentToast();
     } else if (phase === 'returned') {
       endBorrow(false);
       toastText('done');
-      if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
+      presentToast();
       S.toastT = setTimeout(() => { S.toastT = 0; ui.hide(toast, { y: ui.num('--sz-rise') }); }, ui.sec('--dur-beat') * 1.2 * 1000);
     } else {
       endBorrow(true);
@@ -744,7 +738,7 @@ export function startMain(root: HTMLElement): () => void {
         if (!busy()) clearLater();
       }
     }),
-    bridge.on('computer:borrow', ({ phase, seconds, again }) => onBorrow(phase, seconds, again)),
+    bridge.on('computer:borrow', ({ phase }) => onBorrow(phase)),
     // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
     bridge.on('agent:steer', ({ id, state }) => {
       if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);

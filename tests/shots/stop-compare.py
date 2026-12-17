@@ -79,7 +79,7 @@ for theme in ('dark', 'light'):
           [(n, [mock(f'{theme}-cellsComp-{i}'), app(f'{theme}-panel-{s}', crop='comp')]) for i, (n, s) in enumerate(zip(names, states))],
           f'02-composer-{theme}-vs-mockup.png')
     # 03 マウスを借りる知らせ：モック 03 と 06
-    states = ['toast-count', 'toast-hover', 'toast-back', 'toast-again']
+    states = ['toast-now', 'toast-hover', 'toast-back', 'toast-again']
     names = ['借りる前に数えている', '■ にホバー（Esc）', '人がマウスを動かした', '手が止まって数え直す（モックは 03 の返した後）']
     mocks = [f'{theme}-cellsToast-0', f'{theme}-cellsToast-1', f'{theme}-cellsToast-2', f'{theme}-c3b2']
     table(f'マウスを借りる知らせ {theme}', ['モック ToBe', 'Albireo 100%'],

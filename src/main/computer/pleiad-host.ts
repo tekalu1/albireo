@@ -33,8 +33,11 @@ type Any = any;
 /** Albireo の方針は「常に全許可」。承認のカードは出さない（禁止アプリの一覧は Pleiad の判定のまま守る） */
 const PREFS = { computerUse: { enabled: true, allowAllApps: true, introduced: true } };
 export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
-/** マウスとキーボードを借りる前の予告の秒数 */
-export const NOTICE_SECONDS = 3;
+/**
+ * 人がマウスを動かして返した後、手がこの秒数止まっていたら借り直す（画面には出さない）。
+ * 以前の「借りる前の 3 秒の予告」（NOTICE_SECONDS）の値をそのまま使う（承認済み 2026-12-17、02-2）
+ */
+export const HAND_STILL_SECONDS = 3;
 const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(?:\.exe)?\b|google chrome|microsoft edge/i;
 const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
 /** 自分の入力の後、カーソルがこれより動いていれば人の手とみなす（画素、縦横の和） */
@@ -93,12 +96,13 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   driver.onEscape((owner: string) => lock.escape(owner));
   driver.onReady(() => lock.reset());
 
-  // Albireo の足し: マウスとキーボードを借りる前の 3 秒の予告と、借りている間の人の手の見張り。
-  // 人がマウスを動かしたら（数えている間も、借りている間も）マウスだけ返し、作業は止めない（yielded）。
-  // 次に入力するときに、人の手が止まるのを待ってから、最初と同じ数え方（again）でまた借りる。止めるのは ■・Esc・止めるキーだけ
+  // Albireo の足し: マウスとキーボードを借りる知らせと、借りている間の人の手の見張り。
+  // 借りるときは数えずにすぐ借りて知らせる（borrowing。承認済み 2026-12-17 の 02）。
+  // 人がマウスを動かしたらマウスだけ返し、作業は止めない（yielded）。次に入力するときは、
+  // 人の手が HAND_STILL_SECONDS 止まるのを待ってから借り直す（again）。止めるのは ■・Esc・止めるキーだけ
   let notified: string | undefined;
   let watching: string | undefined;
-  /** 人に返している持ち主（次の入力の前に、手が止まるのを待って数え直す） */
+  /** 人に返している持ち主（次の入力の前に、手が止まるのを待って借り直す） */
   let yielded: string | undefined;
   // 人の手の見分けはカーソルの位置で行う。最後の入力の時刻（GetLastInputInfo）は、モデルがシェルから送ったキー
   // （貼り付けなど）も人の入力に数えてしまい、実機で絵を描く途中に止まった
@@ -129,7 +133,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   }
   function returned() {
     clearInterval(watchTimer);
-    // 数えている間に人へ返したまま終わったときも、知らせを閉じる
+    // 人へ返したまま終わったときも、知らせを閉じる
     if (watching || yielded) broadcast('computer:borrow', { phase: 'returned' });
     watching = undefined;
     yielded = undefined;
@@ -143,41 +147,25 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
       if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, { once: true });
     });
   }
-  /** 人の手が止まる（見張りの 1 回の間にカーソルが動かない）まで待つ */
+  /** 人の手が HAND_STILL_SECONDS 続けて止まる（カーソルが動かない）まで待つ。動いたら数え直す */
   function still(signal?: AbortSignal) {
     let last = cursor();
+    let since = Date.now();
     return poll(() => {
       const now = cursor();
-      const rest = !now || !last || !moved(now, last);
+      if (now && last && moved(now, last)) since = Date.now();
       last = now;
-      return rest;
+      return Date.now() - since >= HAND_STILL_SECONDS * 1000;
     }, signal);
   }
-  /** 予告の秒を数える。数えている間に人が動かしたら false（借りない） */
-  async function countdown(signal: AbortSignal | undefined, again: boolean) {
-    broadcast('computer:borrow', { phase: 'countdown', seconds: NOTICE_SECONDS, ...(again ? { again: true } : {}) });
-    const from = cursor();
-    const end = Date.now() + NOTICE_SECONDS * 1000;
-    let human = false;
-    await poll(() => {
-      const now = cursor();
-      human = !!now && !!from && moved(now, from);
-      return human || Date.now() >= end;
-    }, signal);
-    return !human;
-  }
+  /** 入力の前に借りる。初めはすぐ借りる。人に返していたら、手が止まるのを待ってから借り直す（返している間の入力はここで待つ） */
   async function notice(owner: string, signal?: AbortSignal) {
     if (notified === owner && yielded !== owner) return;
-    let again = yielded === owner;
-    for (;;) {
-      if (again) await still(signal);
-      if (await countdown(signal, again)) break;
-      yieldTo(owner);
-      again = true;
-    }
+    const again = yielded === owner;
+    if (again) await still(signal);
     notified = owner;
     yielded = undefined;
-    broadcast('computer:borrow', { phase: 'borrowing' });
+    broadcast('computer:borrow', { phase: 'borrowing', ...(again ? { again: true } : {}) });
     watchHuman(owner);
   }
   const guarded: Any = {

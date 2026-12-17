@@ -31,8 +31,8 @@ export type ComputerEvents = {
   /** 光の枠・AI のカーソルを出す／消す（null） */
   'computer:mark': OperateMark | null;
   /**
-   * マウスを借りる知らせ（countdown 秒数え、then 借りる。returned で返した）。
-   * yielded は人がマウスを動かしたので返した（作業は続く）。手が止まったら again の countdown から借り直す
+   * マウスを借りる知らせ（borrowing ですぐ借りる。数えない。returned で作業の終わりに返した）。
+   * yielded は人がマウスを動かしたので返した（作業は続く）。手が止まったら again の borrowing で借り直す
    */
-  'computer:borrow': { phase: 'countdown' | 'borrowing' | 'yielded' | 'returned' | 'cancelled'; seconds?: number; again?: boolean };
+  'computer:borrow': { phase: 'borrowing' | 'yielded' | 'returned'; again?: boolean };
 };

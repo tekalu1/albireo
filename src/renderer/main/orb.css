@@ -60,8 +60,6 @@ html, body { background: transparent; overflow: hidden; }
   height: var(--sz-btn); padding: 0 var(--sp-4) 0 var(--sp-3); font-size: var(--fs-3); color: var(--c-on-pri);
   background: color-mix(in srgb, var(--c-ink-3) calc(var(--p) * 100%), color-mix(in srgb, var(--c-ink-2) calc(var(--h) * 100%), var(--c-pri)));
 }
-/* 人が動かしたので返した間は、数える弧を隠す */
-.b-toast .count[data-back] .arc { opacity: 0; }
 
 /* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
 .panel {

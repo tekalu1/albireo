@@ -260,7 +260,7 @@ input, textarea { font: inherit; color: inherit; }
   background: radial-gradient(closest-side, var(--c-ai-hi), color-mix(in srgb, var(--c-ai) 60%, transparent) 55%, transparent);
 }
 
-/* Toast：本物のマウスを借りる知らせ（数える輪つき） */
+/* Toast：本物のマウスを借りる知らせ（数えない。承認済み 2026-12-17 の 02） */
 .b-toast {
   display: flex; align-items: center; gap: var(--sp-3); width: min(100%, var(--sz-toast-w)); padding: var(--sp-2) var(--sp-2) var(--sp-2) var(--sp-3);
   border-radius: var(--r-lg); background: var(--c-glass); box-shadow: var(--sh-pop); color: var(--c-ink);
@@ -270,9 +270,6 @@ input, textarea { font: inherit; color: inherit; }
 .b-toast .t1 { font-size: var(--fs-3); font-weight: var(--fw-medium); }
 .b-toast .t2 { font-size: var(--fs-2); color: var(--c-ink-3); }
 .b-toast .count { position: relative; width: var(--sz-countdown); height: var(--sz-countdown); color: var(--c-ai); flex: none; }
-.b-toast .count svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.b-toast .count .trk { fill: none; stroke: var(--c-btn-hi); stroke-width: 2.4; }
-.b-toast .count .arc { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .b-toast .count .ico { position: absolute; inset: 0; margin: auto; width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
 
 /* SettingsRow（設定の画面の 1 行。後の子が使う） */

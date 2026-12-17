@@ -32,7 +32,6 @@ const TX = {
   cap: 'わかりました。予約のページで、火曜の 10 時を探しますね。',
   capBorrow: '会議室 B が空いていました。予約を確定しますね。',
 };
-const BORROW_SECONDS = 3;
 
 async function capture(w: BrowserWindow): Promise<Electron.NativeImage> {
   await w.webContents.capturePage();
@@ -41,7 +40,7 @@ async function capture(w: BrowserWindow): Promise<Electron.NativeImage> {
 }
 
 /** AI の側の偽物。止める・続ける・足すに、本物と同じ知らせを返す */
-function fakeAgent() {
+function fakeAgent(win: BrowserWindow) {
   const f = { running: false, turn: 0, steer: 0 };
   const send = <C extends EventChannel>(c: C, p: IpcEventMap[C]) => broadcast(c, p);
   const swap = (channel: string, fn: (...a: unknown[]) => unknown) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, (_e, req) => fn(req)); };
@@ -51,7 +50,7 @@ function fakeAgent() {
     send('agent:stream', { type: 'end', turnId: String(f.turn), text: TX.cap, stopped: true });
     setAppState({ state: 'on', where: null });
   });
-  swap('computer:stop', () => send('computer:borrow', { phase: 'cancelled' }));
+  swap('computer:stop', () => void win.webContents.executeJavaScript('window.__albireoMain.onBorrow(null)'));
   swap('agent:resume', () => {
     f.running = true;
     send('agent:stream', { type: 'start', turnId: String(++f.turn), agentId: 'shots' });
@@ -81,7 +80,7 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
   const log: string[] = [`scale=${tag}`];
   const errors: string[] = [];
   win.webContents.on('console-message', (e) => { if (e.level === 'error' && !e.message.includes('fonts.googleapis.com')) errors.push(e.message); });
-  const fake = fakeAgent();
+  const fake = fakeAgent(win);
   // 見えない窓（不透明度 0）は描き間引かれ、ばねの動き（語が 1 つずつ出る字幕など）が撮るまで進まない。撮る間だけ切る
   win.webContents.setBackgroundThrottling(false);
   /** 経過時間を見本の秒に合わせる（作業中は始めの時刻、止めた後は止まった秒） */
@@ -143,7 +142,7 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
     fake.running = false;
     await away();
     await js(`(() => { const M = ${M}; M.S.running = false; M.setOff(true, { silent: true }); M.setOff(false, { silent: true }); })()`);
-    broadcast('computer:borrow', { phase: 'cancelled' });
+    await js(`${M}.onBorrow(null)`);
     setAppState({ state: 'on', where: null });
     await sleep(SETTLE);
   };
@@ -192,17 +191,17 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
       await reset();
       await working('app');
       await speak(TX.capBorrow);
-      broadcast('computer:borrow', { phase: 'countdown', seconds: BORROW_SECONDS * 2 });
+      broadcast('computer:borrow', { phase: 'borrowing' });
       await sleep(SETTLE);
       want = SEC.borrow;
-      await shot(`${p}-orb-toast-count`);
+      await shot(`${p}-orb-toast-now`);
       await hover('[data-toast-stop]');
       await shot(`${p}-orb-toast-hover`);
       await away();
       broadcast('computer:borrow', { phase: 'yielded' });
       await sleep(SETTLE);
       await shot(`${p}-orb-toast-back`);
-      broadcast('computer:borrow', { phase: 'countdown', seconds: BORROW_SECONDS * 2, again: true });
+      broadcast('computer:borrow', { phase: 'borrowing', again: true });
       await sleep(SETTLE);
       await shot(`${p}-orb-toast-again`);
 

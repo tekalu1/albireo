@@ -128,7 +128,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
   const log: string[] = [];
   /** 状態を作る前に、待機・星の形に戻す */
   const reset = async () => {
-    await js(`${M}.stopAll(); ${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true }); ${M}.onBorrow('cancelled')`);
+    await js(`${M}.stopAll(); ${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true }); ${M}.onBorrow(null)`);
     setAppState({ state: 'on', where: null });
     broadcast('voice:level', { level: 0 });
     broadcast('voice:mic', { level: 0 });
@@ -158,7 +158,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
       await speaking(LINES.ack, 4, 0.5);
       await sleep(900);
       await shot(shotsA, p('orb-operating'));
-      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      broadcast('computer:borrow', { phase: 'borrowing' });
       setAppState({ state: 'operating', where: 'mouse' });
       await sleep(1200);
       await shot(shotsA, p('orb-borrow'));
@@ -208,7 +208,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
       await js(`${M}.setOff(false, { silent: true })`);
       await sleep(600);
 
-      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      broadcast('computer:borrow', { phase: 'borrowing' });
       setAppState({ state: 'operating', where: 'mouse' });
       await sleep(1200);
       await shot(shotsA, p('panel-borrow'));
@@ -336,7 +336,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
       await reset();
       setMainMode('panel'); await sleep(1400);
       edges.push(`${theme}-panel:${await edgeCount(win, join(shotsA, `edge-${theme}-panel.png`))}`);
-      broadcast('computer:borrow', { phase: 'countdown', seconds: 3 });
+      broadcast('computer:borrow', { phase: 'borrowing' });
       setAppState({ state: 'operating', where: 'mouse' });
       await sleep(1200);
       edges.push(`${theme}-panel-borrow:${await edgeCount(win, join(shotsA, `edge-${theme}-panel-borrow.png`))}`);

@@ -1,6 +1,6 @@
 // PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use・agent-browser・シェル（src/pleiad/ の写し。読むのは pleiad-host.ts だけ）で、
 // albireo_computer の HTTP の MCP サーバー（server.ts）で、どのエージェントにも同じ道具を出す。
-// Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・3 秒の予告と、人がマウスを動かしたらマウスだけ返す見張り（pleiad-host.ts）。
+// Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・マウスを借りる知らせと、人がマウスを動かしたらマウスだけ返す見張り（pleiad-host.ts）。
 import { app, globalShortcut } from 'electron';
 import { homedir } from 'node:os';
 import type { ToolDef, ToolResult } from '@shared/tools';

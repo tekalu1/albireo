@@ -1,5 +1,5 @@
 // 人の手の見張り（pleiad-host.ts）と止めるキー（computer/index.ts）。
-// 人がマウスを動かしたらマウスだけ返して作業は続け（yielded）、手が止まったら同じ数え方（again）で借り直す（承認済み 2026-12-17）。
+// 数えずにすぐ借り（borrowing）、人がマウスを動かしたらマウスだけ返して作業は続け（yielded）、手が止まったら借り直す（again。承認済み 2026-12-17 の 02）。
 // 止めるキーは Pleiad の computer-overlay の Esc と同じく、作業の間だけ握り、ほかのアプリが持っていたら見張らない。
 import { afterEach, expect, test, vi } from 'vitest';
 
@@ -41,7 +41,7 @@ vi.mock('../../../src/pleiad/core/computer-bridge.mjs', () => ({
 }));
 
 import { broadcast } from '../../../src/main/ipc/handle';
-import { createComputerHost, NOTICE_SECONDS } from '../../../src/main/computer/pleiad-host';
+import { createComputerHost, HAND_STILL_SECONDS } from '../../../src/main/computer/pleiad-host';
 
 afterEach(() => { vi.useRealTimers(); vi.mocked(broadcast).mockClear(); });
 
@@ -61,44 +61,48 @@ function start() {
   return { host, controller, input, phases };
 }
 
-test('借りている間に人が動かしたら、マウスだけ返して止めない。次の入力は手が止まってから数え直して借りる', async () => {
+test('数えずにすぐ借りる。借りている間に人が動かしたら、マウスだけ返して止めない。次の入力は手が止まってから借り直す', async () => {
   const { host, input, phases } = start();
   const first = input();
-  await vi.advanceTimersByTimeAsync(NOTICE_SECONDS * 1000 + 100);
+  await vi.advanceTimersByTimeAsync(0);
   await expect(first).resolves.toBe('done');
-  expect(phases()).toEqual(['countdown', 'borrowing']);
+  expect(phases()).toEqual(['borrowing']);
 
   h.cursor = { x: 200, y: 10 };
   await vi.advanceTimersByTimeAsync(200);
-  expect(phases()).toEqual(['countdown', 'borrowing', 'yielded']);
+  expect(phases()).toEqual(['borrowing', 'yielded']);
   expect(h.releaseAll).toHaveBeenCalled();
   // 作業は止めない（Pleiad の Esc の扱い＝止めた印は付けない）
   expect(h.escape).not.toHaveBeenCalled();
   expect(h.lockEscape).not.toHaveBeenCalled();
 
-  // 次の入力。手が動いている間は待ち、止まったら again で数えてから借りる
+  // 返している間の入力は待つ。手が動き続ける間は借りない
   const second = input();
-  h.cursor = { x: 300, y: 10 };
-  await vi.advanceTimersByTimeAsync(60);
+  for (let i = 0; i < 4; i++) {
+    h.cursor = { x: 300 + i * 50, y: 10 };
+    await vi.advanceTimersByTimeAsync(HAND_STILL_SECONDS * 1000 / 2);
+  }
   expect(h.driverCall).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(NOTICE_SECONDS * 1000 + 200);
+  expect(phases()).toEqual(['borrowing', 'yielded']);
+  // 手が HAND_STILL_SECONDS 止まったら借り直す
+  await vi.advanceTimersByTimeAsync(HAND_STILL_SECONDS * 1000 + 200);
   await expect(second).resolves.toBe('done');
-  expect(phases()).toEqual(['countdown', 'borrowing', 'yielded', 'countdown+again', 'borrowing']);
+  expect(phases()).toEqual(['borrowing', 'yielded', 'borrowing+again']);
   host.endTurn('t1');
   expect(phases().at(-1)).toBe('returned');
 });
 
-test('数えている間に人が動かしても返して数え直す。止めるのは止めたとき（signal）だけ', async () => {
+test('返している間に止めたら、借り直さずに止まる（signal）', async () => {
   const { controller, input, phases } = start();
-  const task = input().then(() => 'ok', () => 'stopped');
-  await vi.advanceTimersByTimeAsync(1000);
+  await input();
   h.cursor = { x: 10, y: 120 };
   await vi.advanceTimersByTimeAsync(200);
-  expect(phases()).toEqual(['countdown', 'yielded', 'countdown+again']);
-  expect(h.driverCall).not.toHaveBeenCalled();
+  const task = input().then(() => 'ok', () => 'stopped');
+  await vi.advanceTimersByTimeAsync(1000);
   controller.abort();
   await expect(task).resolves.toBe('stopped');
-  expect(h.driverCall).not.toHaveBeenCalled();
+  expect(h.driverCall).toHaveBeenCalledTimes(1);
+  expect(phases()).toEqual(['borrowing', 'yielded']);
 });
 
 test('止めるキーは作業の間だけ握る。ほかのアプリが持っていたら見張らず、次の作業でもう一度握りに行く', async () => {
