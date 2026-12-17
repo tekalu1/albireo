@@ -19,7 +19,8 @@
     "test": "vitest run",
     "test:smoke": "node tests/smoke/launch.mjs",
     "e2e": "node tests/e2e/run-all.mjs",
-    "dist:win": "npm run build && electron-builder --win --publish never"
+    "dist:win": "npm run build && electron-builder --config scripts/release-config.cjs --win --publish never",
+    "dist:mac": "npm run build && electron-builder --config scripts/release-config.cjs --mac --publish never"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.348",
@@ -28,6 +29,7 @@
     "@fontsource-variable/noto-serif-jp": "5.3.2",
     "@fontsource/instrument-serif": "5.3.1",
     "agent-browser": "0.39.1",
+    "electron-updater": "6.8.11",
     "koffi": "3.3.3",
     "motion": "15.0.3",
     "pdfjs-dist": "6.5.438",

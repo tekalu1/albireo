@@ -1,5 +1,7 @@
-# Albireo の配布（Windows x64・NSIS・署名なし・自動更新なし）。手本は Pleiad の electron-builder.yml。
-# `npm run dist:win` が out/（electron-vite の出力）を固めて release/ に Albireo-<版>-win-x64.exe を作る。
+# Albireo の配布（Windows x64 の NSIS・Mac の dmg と zip（x64・arm64））。手本は Pleiad の electron-builder.yml。
+# 設定は scripts/release-config.cjs がこのファイルを読んで electron-builder に渡す（publish の owner/repo だけを環境変数で差し替える）。
+# 手元では `npm run dist:win` が out/（electron-vite の出力）を固めて release/ に Albireo-<版>-win-x64.exe を作る。
+# タグを送ると .github/workflows/release.yml が Windows と Mac を組み立てて Release に載せる。
 appId: dev.albireo.desktop
 productName: Albireo
 artifactName: Albireo-${version}-${os}-${arch}.${ext}
@@ -28,11 +30,18 @@ files:
   # Agent SDK のオプション依存に含まれる Claude Code は再配布しない。
   - "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
   - "!**/claude.exe"
-  # Windows x64 だけを配る。ほかの OS の agent-browser・ビルド用のソース・文書は要らない
-  - "!node_modules/agent-browser/bin/agent-browser-{darwin,linux}*"
+  # 配るのは Windows と Mac だけ。Linux の agent-browser・ビルド用のソース・文書は要らない。
+  # 他の OS の分（win32 を Mac で・darwin を Windows で・Mac の別の arch）は afterPack が展開先から消す
+  - "!node_modules/agent-browser/bin/agent-browser-linux*"
   - "!node_modules/koffi/{doc,vendor,lib}/**"
   - "!node_modules/**/*.{md,markdown,map,pdb}"
   - "!node_modules/.cache/**"
+# 更新の配布先。owner/repo は scripts/release-config.cjs が環境変数 ALBIREO_RELEASE_REPOSITORY（既定 tekalu/albireo）で差し替える。
+# 焼き込まれた値は配布物の resources/app-update.yml に入り、electron-updater が新しい版を確かめる先になる
+publish:
+  - provider: github
+    owner: tekalu
+    repo: albireo
 win:
   icon: build/icon.ico
   executableName: Albireo
@@ -45,3 +54,20 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
   include: build/installer.nsh
+# Mac。署名（Developer ID Application）は CSC_LINK と CSC_KEY_PASSWORD があるときだけ行い、無ければ署名も公証もせずに組み立てだけ通す。
+# 公証は APPLE_API_KEY（.p8 のパス）・APPLE_API_KEY_ID・APPLE_API_ISSUER があるときだけ electron-builder が行う。
+# どちらで出たかは .github/workflows/release.yml が Release の本文に書く
+mac:
+  icon: build/icon.icns
+  category: public.app-category.productivity
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Albireo listens to your voice to take spoken requests.
+  # zip は自動更新（electron-updater）に要る。dmg だけでは更新できない
+  target:
+    - target: dmg
+      arch: [x64, arm64]
+    - target: zip
+      arch: [x64, arm64]

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac の署名（hardened runtime）で付ける権利。手本は Pleiad の build/entitlements.mac.plist。
+  - allow-jit / allow-unsigned-executable-memory / allow-dyld-environment-variables：Electron と V8 が動くのに要る
+  - device.audio-input：声（マイク）を録るのに要る
+  - 画面の収録とアクセシビリティ（PC 操作）は権利のキーではなく、利用者が OS の許可（TCC）で与える。App Sandbox は有効にしない
+  - カメラは使わないので device.camera は付けない
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+  <key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+  <true/>
+  <key>com.apple.security.cs.allow-dyld-environment-variables</key>
+  <true/>
+  <key>com.apple.security.device.audio-input</key>
+  <true/>
+</dict>
+</plist>
