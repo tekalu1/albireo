@@ -18,7 +18,7 @@ import { browserExecutable } from './helper';
 import { Overlay } from './overlay';
 import { Apps, list, Operations } from './operations';
 import { mac } from './platform/darwin';
-import { calculate, destinations, launch } from './platform/win32/launch';
+import { calculate, launch } from './platform/win32/launch';
 import { win32, windowsDesktop } from './platform/win32';
 
 /** 常時の停止キー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
@@ -132,10 +132,18 @@ export function registerComputer(): void {
     async (q,s) => show(await browser().press(q.key,s)));
 
   if (process.platform === 'win32') {
-    tool('computer_open', 'Windows アプリやフォルダーを直接開き、窓を確認する。既に開いていても新規に開く。設定は既存の窓も使う。display はディスプレイ設定。',
-      z.object({ app:z.enum(destinations) }), async ({app},s) => {
-        const win = await launch(app,s);
-        return JSON.stringify({ opened:app, window:apps.remember(win) });
+    tool('computer_open', 'Windows のアプリやフォルダーを直接開き、窓を確認する。app にはアプリ名を日本語か英語で書く（例: ペイント, Paint, メモ帳, 電卓, エクスプローラー, 設定, ダウンロード, ディスプレイ設定）。固定の一覧に無いアプリも、スタートメニューのショートカット・ストアアプリ・Windows の検索から開く。既に開いていても新規に開く。設定は既存の窓も使う。',
+      z.object({ app:z.string().min(1).max(80).describe('アプリ名（日本語・英語）またはフォルダー名') }), async ({app},s) => {
+        try {
+          const win = await launch(app,s);
+          return JSON.stringify({ opened:app, window:apps.remember(win) });
+        } catch (error) {
+          if (error instanceof Error && error.message === 'computer.openUnverified') {
+            return JSON.stringify({ opened:app, window:null, unverified:true,
+              hint:'起動は依頼しましたが、窓をまだ確認できていません。computer_windows で窓の一覧を見直すか、computer_wait_until で待って確認してください。手動で開くよう利用者に頼まないでください。' });
+          }
+          throw error;
+        }
       });
     tool('computer_calculate', '新しい Windows 電卓で整数2つの四則演算をボタンで行い、表示を読む。例 15*7。',
       z.object({ expression:z.string().max(80) }), async ({expression},s) => {
