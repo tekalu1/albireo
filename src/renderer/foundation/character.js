@@ -114,6 +114,21 @@ void main(){
     baseSize = 1.4;
   }
   p *= uScale;
+  // 周回する輪と惑星は、星の球の後ろに回ったら隠す（カメラは z=4.2、球は原点で半径 R）。
+  // 球の縁では滑らかに消し、手前を通るときは隠さない。
+  if (aType > .5 && aType < 2.5) {
+    vec3 cam = vec3(0., 0., 4.2);
+    vec3 toP = p - cam;
+    float tP = length(toP);
+    vec3 rd = toP / max(tP, .0001);
+    float tc = dot(-cam, rd);
+    float d = length(cam + rd * tc);
+    float R = uScale * mix(1., .38, uCollapse);
+    float sil = 1. - smoothstep(R - .04, R + .04, d);
+    float entry = tc - sqrt(max(R * R - d * d, 0.));
+    float behind = smoothstep(entry - .08, entry + .08, tP);
+    alpha *= 1. - sil * behind;
+  }
   float zc = 4.2 - p.z;
   float persp = 1.8 / max(zc, .4);
   gl_Position = vec4(p.xy * persp, 0., 1.);
@@ -358,6 +373,7 @@ function buildPoints() {
     pos.push(Math.cos(th) * rad, y, Math.sin(th) * rad);
     seed.push(r(), r(), r(), r()); type.push(0);
   }
+  const orbitStart = type.length;
   for (let ring = 0; ring < 2; ring++) {
     const n = ring ? 260 : 220;
     for (let i = 0; i < n; i++) { pos.push((i / n) * Math.PI * 2, ring, 0); seed.push(r(), r(), r(), r()); type.push(1); }
@@ -366,11 +382,15 @@ function buildPoints() {
     const g = () => (r() + r() + r() - 1.5) / 1.5;
     pos.push(g(), g(), g()); seed.push(r(), r(), r(), r()); type.push(2);
   }
+  const dustStart = type.length;
   for (let i = 0; i < 150; i++) {
     pos.push((r() * 2 - 1) * 3.2, (r() * 2 - 1) * 3.2, -3.6 + r() * 5.2);
     seed.push(r(), r(), r(), r()); type.push(3);
   }
-  return { pos: new Float32Array(pos), seed: new Float32Array(seed), type: new Float32Array(type), count: type.length };
+  return {
+    pos: new Float32Array(pos), seed: new Float32Array(seed), type: new Float32Array(type), count: type.length,
+    sphereCount: NS, orbitStart, orbitCount: dustStart - orbitStart, dustStart, dustCount: type.length - dustStart,
+  };
 }
 
 function readArt(el) {
@@ -501,8 +521,11 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform1f(u.uRingTilt, P.ringTilt); gl.uniform1f(u.uRingLevel, P.ringLevel);
     gl.uniform1f(u.uPx, (canvas.width / 380));
     gl.uniform1f(u.uPhSwirl, ph.swirl); gl.uniform1f(u.uPhOrbit, ph.orbit); gl.uniform1f(u.uPhComp, ph.comp);
+    // 奥から順に：背景の粒 → 星の球 → 顔 → 周回する輪と惑星。
+    // 輪と惑星は球の後ろではシェーダーで消えるので、手前にあるときだけ顔の上に出る。
     gl.bindVertexArray(vao);
-    gl.drawArrays(gl.POINTS, 0, data.count);
+    gl.drawArrays(gl.POINTS, data.dustStart, data.dustCount);
+    gl.drawArrays(gl.POINTS, 0, data.sphereCount);
 
     gl.useProgram(face.p);
     const f = face.u;
@@ -517,6 +540,10 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform1f(f.uLens, P.lens);
     gl.bindVertexArray(quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.useProgram(pts.p);
+    gl.bindVertexArray(vao);
+    gl.drawArrays(gl.POINTS, data.orbitStart, data.orbitCount);
   }
   function loop() {
     raf = requestAnimationFrame((now) => { raf = 0; if (dead) return; frame(now); if (visible) loop(); });
