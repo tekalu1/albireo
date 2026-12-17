@@ -27,8 +27,8 @@ export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
 export const NOTICE_SECONDS = 3;
 const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(?:\.exe)?\b|google chrome|microsoft edge/i;
 const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
-/** 自分の入力の後、これより後に入力があれば人の入力とみなす（ミリ秒） */
-const OWN_INPUT_GRACE_MS = 400;
+/** 自分の入力の後、カーソルがこれより動いていれば人の手とみなす（画素、縦横の和） */
+const HUMAN_MOVE_PX = 4;
 
 /** core 側（driver の parentPort の形: { data }）と main 側（worker の形: そのまま）の組 */
 function pair() {
@@ -58,7 +58,7 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
   overlay = attachComputerOverlay(host, {
     electron: { BrowserWindow, globalShortcut, screen },
     t: (key: string, vars?: object) => translate('desktop', locale(), key, vars),
-    onEscape: (owner: string | null) => service.escape({ owner, notify: false }),
+    onEscape: (owner: string | null) => { log('Escape pressed; stopping the operation'); return service.escape({ owner, notify: false }); },
     page: join(app.getAppPath(), 'resources/pleiad/computer-overlay.html'),
     preload: join(app.getAppPath(), 'resources/pleiad/computer-overlay-preload.cjs'),
   });
@@ -75,19 +75,25 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
   // Albireo の足し: マウスとキーボードを借りる前の 3 秒の予告と、借りている間に人が触ったら止める見張り
   let notified: string | undefined;
   let watching: string | undefined;
+  // 人の手の見分けはカーソルの位置で行う。最後の入力の時刻（GetLastInputInfo）は、モデルがシェルから送ったキー
+  // （貼り付けなど）も人の入力に数えてしまい、実機で絵を描く途中に止まった
   let busy = 0;
-  let ownInputAt = 0;
+  let ownCursor: { x: number; y: number } | null = null;
   let watchTimer: NodeJS.Timeout | undefined;
+  const cursor = () => { try { return win32?.cursor?.() ?? null; } catch { return null; } };
+  function settled() { ownCursor = cursor(); }
   function watchHuman(owner: string) {
     watching = owner;
     clearInterval(watchTimer);
-    if (!win32?.lastInputAgeMs) return;
+    settled();
+    if (!ownCursor) return;
     watchTimer = setInterval(() => {
-      const age = win32.lastInputAgeMs();
-      if (age === null || busy > 0) return;
-      const at = Date.now() - age;
-      if (at > ownInputAt + OWN_INPUT_GRACE_MS) {
+      if (busy > 0) return;
+      const now = cursor();
+      if (!now || !ownCursor) return;
+      if (Math.abs(now.x - ownCursor.x) + Math.abs(now.y - ownCursor.y) > HUMAN_MOVE_PX) {
         clearInterval(watchTimer);
+        log('the person moved the mouse; stopping the operation');
         // Pleiad の Esc と同じ扱い: 押したままを離し、このターンの操作を止める
         service.escape({ owner });
         lock.escape(owner);
@@ -109,7 +115,6 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
       signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')); }, { once: true });
     });
     broadcast('computer:borrow', { phase: 'borrowing' });
-    ownInputAt = Date.now();
     watchHuman(owner);
   }
   const guarded: Any = {
@@ -124,7 +129,7 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
       await notice(owner, turn?.signal);
       busy++;
       try { return await driver.call(owner, op, args); }
-      finally { busy--; ownInputAt = Date.now(); }
+      finally { busy--; settled(); }
     },
   };
 
@@ -146,10 +151,11 @@ export function createComputerHost({ locale, current }: { locale: () => string; 
 
   return {
     bridge, lock, driver, service, win32,
-    /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の入力と見なさない */
+    /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の手と見なさない。シェルが送る Esc で Pleiad の Esc が働かないよう、その間は外す */
     async ownWork<T>(work: () => Promise<T>): Promise<T> {
       busy++;
-      try { return await work(); } finally { busy--; ownInputAt = Date.now(); }
+      const resume = overlay?.suspendEscape?.() ?? (() => {});
+      try { return await work(); } finally { resume(); busy--; settled(); }
     },
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {
