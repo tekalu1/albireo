@@ -1,18 +1,18 @@
 import type { ToolDef } from '@shared/tools';
 import type { Turn } from './turn';
 
-const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
+const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|Safari|サファリ|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
 const pageReference = /ページ|本文|段落|見出し|リンク|\b(?:page|paragraph|heading|link)s?\b/i;
 
 // 単独の起動依頼だけを絞る。「ファイルメニューを開いて」「開かないで」や複合依頼では強制しない。
-const launchTarget = /エクスプローラ|メモ帳|電卓|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|\b(?:explorer|notepad|calculator|downloads|settings)\b/i;
+const launchTarget = /エクスプローラ|メモ帳|電卓|計算機|Finder|ファインダー|テキストエディット|TextEdit|システム設定|システム環境設定|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|\b(?:explorer|notepad|calculator|textedit|finder|downloads|preferences|settings)\b/i;
 function launchOnly(text: string) {
-  if (/^(?:please)?(?:open|launch|start)(?:an?|the)?(?:new)?(?:fileexplorer|explorer|notepad|calculator|downloads(?:folder)?|displaysettings|settings)$/i.test(text)) return true;
+  if (/^(?:please)?(?:open|launch|start)(?:an?|the)?(?:new)?(?:fileexplorer|explorer|notepad|calculator|downloads(?:folder)?|documents(?:folder)?|displaysettings|settings|finder|textedit|systemsettings|systempreferences)$/i.test(text)) return true;
   const match = /^(?:新し[いく]|もう一つ|別の)?(.+?)を?(?:開いて|開けて|起動して|表示して|出して)(?:みて)?(?:ください|くれる)?$/.exec(text);
   if (!match) return false;
-  return /^(?:エクスプローラー?|メモ帳|電卓)(?:の?(?:窓|ウィンドウ))?$/.test(match[1]) ||
-    /^(?:エクスプローラー?[での])?(?:ダウンロード|ドキュメント|デスクトップ)(?:の?フォルダー?)?$/.test(match[1]) ||
-    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(match[1]);
+  return /^(?:エクスプローラー?|メモ帳|電卓|計算機|Finder|ファインダー|テキストエディット|TextEdit|システム設定|システム環境設定)(?:の?(?:窓|ウィンドウ))?$/i.test(match[1]) ||
+    /^(?:(?:エクスプローラー?|Finder|ファインダー?)(?:で|の))?(?:ダウンロード|ドキュメント|書類|デスクトップ)(?:の?フォルダー?)?$/i.test(match[1]) ||
+    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^(?:(?:macOS|Mac)の?)?(?:システム設定|システム環境設定)(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(match[1]);
 }
 
 const contentGuide = 'Call a tool in this turn before speaking. Previous window IDs and results are stale. ' +
@@ -39,9 +39,9 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const content = /content_|(?:画像|コンテンツ|表|説明|文書)の?窓|窓に(?:表|画像|印)|\b(?:content|image|table|document) window\b/i.test(text);
   const compact = text.replace(/\s/g,'').replace(/[。.!！?？]+$/,'');
   const yes = /^(?:うん|はい|お願い(?:します)?|yes|please)$/i.test(compact) &&
-    /(?:エクスプローラ|メモ帳|電卓).*(?:開き|起動).*(?:ましょうか|ますか)[？?]$/.test(lastReply);
+    /(?:エクスプローラ|メモ帳|電卓|計算機|Finder|ファインダー|テキストエディット|TextEdit|システム設定|システム環境設定).*(?:開き|起動).*(?:ましょうか|ますか)[？?]$/i.test(lastReply);
   const openApp = yes || launchOnly(compact);
-  const calculate = /^(?:電卓で|(?:use)?calculator(?:to)?(?:calculate)?)\d{1,12}[-+×*x÷/]\d{1,12}(?:を?(?:計算して|お願い))?$/i.test(compact.normalize('NFKC'));
+  const calculate = /^(?:電卓で|計算機で|(?:use)?calculator(?:to)?(?:calculate)?)\d{1,12}[-+×*x÷/]\d{1,12}(?:を?(?:計算して|お願い))?$/i.test(compact.normalize('NFKC'));
   const first = openApp ? 'computer_open' : calculate ? 'computer_calculate' : undefined;
   if (first && !attachments?.length && tools.some(t => t.name === first)) return {
     tools: tools.filter(t => t.name === first), firstTool: first, operation: true,
@@ -54,8 +54,13 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const appOnly = desktop && !web && !content && !pageReference.test(text) && !/検索|調べ|Edge|\bsearch\b/i.test(text);
   const inspect = appOnly && /(?:中身|内容|一覧|項目|ファイル名)/.test(text) &&
     /確認|教えて|読んで|見せて/.test(text) && !/開いて(?!いる)|メニュー|入力|追記|押して|クリック|保存|閉じ/.test(text);
-  const append = appOnly && /メモ帳|notepad/i.test(text) && /追記|書き足|一文を?足|末尾に|\bappend\b/i.test(text) &&
+  const append = appOnly && /メモ帳|notepad|テキストエディット|textedit/i.test(text) && /追記|書き足|一文を?足|末尾に|\bappend\b/i.test(text) &&
     !/ないで|開いて(?!いる)|保存|閉じ|次に|それから|メニュー|\b(?:open|save|close|then)\b/i.test(text);
+  const hasOpen = tools.some(t => t.name === 'computer_open');
+  const openGuide = hasOpen
+    ? 'Open apps or folders directly with computer_open. Listing windows never opens one. ' +
+      (tools.some(t => t.name === 'computer_calculate') ? 'Use computer_calculate for Calculator arithmetic. ' : '')
+    : 'If computer_open is unavailable, find an open window with computer_windows and act with computer_elements, computer_click, computer_type or computer_use; say so if the target app is not open. Listing windows never opens one. ';
   if (!web && !content) return {
     operation: desktop,
     firstTool: inspect || append ? 'required' : undefined,
@@ -65,7 +70,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
     guide: desktop ? 'For desktop app actions use computer tools, never browser tools. ' +
       (inspect ? 'Read the target with computer_elements. Return only visible items, not navigation or toolbar buttons. ' :
        append ? 'Append once to the identified document. Do not insert a newline unless explicitly requested. ' :
-      'Open apps or folders directly with computer_open. Listing windows never opens one. Use computer_calculate for Calculator arithmetic. Never claim to send OS keys or operate the taskbar. ') +
+      openGuide + 'Never claim to send OS keys or operate the taskbar. ') +
       'Use the app and title to identify the window. Ask if the target is ambiguous; never guess. ' +
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +

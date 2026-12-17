@@ -1,5 +1,5 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
-import { BrowserWindow, screen } from 'electron';
+import { app, BrowserWindow, screen } from 'electron';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import { getMainWindow, getPanelBounds } from '../windows/main-window';
 
@@ -30,9 +30,17 @@ export function openPageWindow(page: Page, query: Record<string, string> = {}): 
   ensurePageWindow(page, query);
 }
 
+// Mac は Dock を隠して常駐する。オンボーディングは通常の窓なので、開いている間だけ Dock に出す。
+function setDock(show: boolean) {
+  if (process.platform !== 'darwin') return;
+  if (show) void app.dock?.show();
+  else app.dock?.hide();
+}
+
 export function ensurePageWindow(page: Page, query: Record<string, string> = {}): BrowserWindow {
   const had = open.get(page);
   if (had && !had.isDestroyed()) { had.show(); had.focus(); return had; }
+  if (page === 'onboarding') setDock(true);
   const win = new BrowserWindow(page === 'settings' ? {
     ...sheetBounds(),
     show: false,
@@ -61,7 +69,10 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
   if (process.env.ALBIREO_SMOKE_DIR) win.webContents.setBackgroundThrottling(false);
   else win.once('ready-to-show', () => (process.env.ALBIREO_SHOT_DIR ? win.showInactive() : win.show()));
   void loadPage(win, page, query);
-  win.on('closed', () => open.delete(page));
+  win.on('closed', () => {
+    open.delete(page);
+    if (page === 'onboarding') setDock(false);
+  });
   open.set(page, win);
   return win;
 }
