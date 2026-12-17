@@ -71,7 +71,7 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   browser?.watchProfile();
 }
 
-/** 会話のターンの終わり（agents が呼ぶ）。Pleiad と同じく、使わなかったブラウザーの置き場・先に起こしたデーモンを片付ける */
+/** 会話のターンの終わり（agents が呼ぶ）。Pleiad と同じく、使わなかったブラウザーの置き場を片付ける（Windows で先に起こしたデーモンは次の回のため残す。browser.ts の settle） */
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) {

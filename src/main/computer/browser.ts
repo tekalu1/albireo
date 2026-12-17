@@ -222,8 +222,14 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
    * そのターンで agent-browser を呼ばなかった（デーモンが一度も起きていない）なら設定の置き場を消し、
    * 先に起こしたまま一度もタブを使っていないデーモンは止めてから消す。使った会話のデーモンは次のターンのため残す。
    * アプリの終了では止めない（Pleiad も止めない。デーモンは使われないまま BROWSER_IDLE_TIMEOUT_MS で自分から終わる）。
+   *
+   * Windows（回の初めにデーモンを先に起こす。environment）では何もしない。Pleiad は会話がたくさんあり、続かない会話のデーモンを残さないために止めるが、
+   * Albireo の会話は 1 つ（SESSION）で、次の回も同じデーモンを使う。止めると、止めるときのプロセスの一覧（tasklist。実機の Windows で約 0.9 秒）が
+   * 続けて頼んだ次の回の始めを待たせ（同じ置き場の順番待ち）、次の回はデーモンを起こし直していた（短い返事が 0.3 秒から 1.4〜1.7 秒）。
+   * 残したデーモンは Chrome を起こすまで 14 MB ほどで、使われないまま BROWSER_IDLE_TIMEOUT_MS で自分から終わる（使った回のデーモンと同じ）。
    */
-  async function settle(busy: () => boolean) {
+  async function settle(busy: () => boolean, platform = process.platform) {
+    if (platform === 'win32') return;
     await (settleBrowserEnvironment as Any)({ bridge, dataDir: userData, sessionId: SESSION, busy })
       .catch((error: unknown) => console.warn('[browser]', error));
   }

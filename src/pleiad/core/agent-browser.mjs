@@ -1,4 +1,4 @@
-// Albireo: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0）の core/agent-browser.mjs を写したもの（commit 8310b60）。中継の無い Albireo のために、印の付いた 2 か所だけ変えた。
+// Albireo: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0）の core/agent-browser.mjs を写したもの（commit 8310b60）。中継の無い Albireo のためと、回の始めの待ちを減らすために、印の付いた 3 か所だけ変えた。
 import fs from 'node:fs/promises';
 import { lstatSync, readdirSync, rmSync } from 'node:fs';
 import { run, runBackground, detach } from './process.mjs';
@@ -339,6 +339,9 @@ export async function stopBrowserDaemon(dir, { processes = listProcesses, kill =
   if (text === null) return 'none';
   const pid = Number(text.trim());
   if (!Number.isInteger(pid) || pid <= 0) return 'gone';
+  // Albireo の変更: 記録の pid が生きていなければ、プロセスの一覧を引かずに「もう居ない」とする。一覧（tasklist）は実機（Windows・548 プロセス）で約 0.9 秒かかり、
+  // PC の再起動の後などに残った記録を、回の始めの先に起こす所（prestartBrowserDaemon）が毎回これで待っていた。生きていれば今までどおり名前で確かめる（pid は使い回される）
+  if (!isAlive(pid)) return 'gone';
   const list = await processes();
   if (!list) return isAlive(pid) ? 'unknown' : 'gone';
   const name = list.get(pid);
