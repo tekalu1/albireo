@@ -29,6 +29,14 @@ This product includes or uses software developed by third parties:
 - The voice processing is modified from Pleiad's core/voice and
   web/voice, Copyright 2026 tekalu, licensed under the Apache License,
   Version 2.0.
+- The macOS computer-use helper (desktop/computer/mac, originally
+  Pleiad's desktop/computer/mac) and its Node bridge
+  (src/main/computer/platform/darwin/mac*.cjs, errors.cjs, capture.cjs,
+  displays.cjs, process.cjs, originally Pleiad's desktop/computer) and
+  scripts/build-computer-mac.cjs are derived from Pleiad,
+  Copyright 2026 tekalu, licensed under the Apache License, Version 2.0.
+  The accessibility element operations in the helper and the Albireo
+  adapter were added for Albireo.
 - Speech recognition uses CohereLabs' Cohere Transcribe 2.0 and Nano.
   The models are downloaded separately: 2.0 as the GGUF Q4_K version by
   sakasegawa (Apache License, Version 2.0), and Nano as the int4 ONNX

@@ -1,10 +1,16 @@
 // Pleiad の settle と decider を、対象の窓だけで使う。静止の比較は端末内で行う。
 import { setTimeout as sleep } from 'node:timers/promises';
 import { settle, SETTLE } from './settle.mjs';
-import { capture, readFrame } from './platform/win32/mouse';
+import { capture, readFrame, type Frame } from './platform/mouse';
 import type { Element, WindowTarget } from './platform/types';
 
-export function compareFrame({rect,bgra}: Awaited<ReturnType<typeof readFrame>>) {
+export function compareFrame(frame: Frame) {
+  const { rect } = frame;
+  if ('gray' in frame) {
+    // Mac のヘルパーは既に長辺 320 画素以下の灰色のコマを返す
+    return { gray: frame.gray, width: frame.width, height: frame.height };
+  }
+  const { bgra } = frame;
   const stride = Math.ceil(Math.max(rect.w,rect.h)/SETTLE.frameEdge);
   const width = Math.ceil(rect.w/stride), height = Math.ceil(rect.h/stride);
   const gray = new Uint8Array(width*height);

@@ -23,6 +23,7 @@ Mac は Intel（x64）と Apple Silicon（arm64）の `.dmg` と `.zip`（`.zip`
 
 1. `check`（windows-latest）: タグと `package.json` の版が同じことを確かめ、`npm run lint`・`npx vitest run tests/unit`・`npm run build` を流す。
 2. `package`（windows-latest と macos-latest）: `npm run dist:win` と `npm run dist:mac` で組み立て、成果物を artifact に上げる。
+   Mac のジョブは先に Swift ヘルパー（`desktop/computer/mac`）を `swift test` して `node scripts/build-computer-mac.cjs` で作る（`dist:mac` も同じものを作る）。
 3. `release`（ubuntu-latest）: artifact を集め、GitHub Release を下書きではなく公開で作る。
    本文に署名の有無を書く（Windows は署名なし。Mac は署名・公証の有無）。
 
@@ -81,5 +82,6 @@ gh secret set APPLE_API_ISSUER
 ## 手元で確かめる
 
 - Windows: `npm run dist:win`（`release/` に `.exe` と `latest.yml` が出る）。
-- Mac: `npm run dist:mac`（Mac の上で。署名の secrets は環境変数 `CSC_LINK`・`CSC_KEY_PASSWORD`・`APPLE_API_KEY`（パス）・`APPLE_API_KEY_ID`・`APPLE_API_ISSUER` で渡す）。
+- Mac: `npm run dist:mac`（Mac の上で。Swift ヘルパーを `desktop/computer/mac/dist/pleiad-computer-helper` に作ってから組み立て、`Albireo.app/Contents/Helpers/pleiad-computer-helper` に同梱する。署名の secrets は環境変数 `CSC_LINK`・`CSC_KEY_PASSWORD`・`APPLE_API_KEY`（パス）・`APPLE_API_KEY_ID`・`APPLE_API_ISSUER` で渡す）。
+  Swift ヘルパーだけを試験・組み立てするときは `swift test --package-path desktop/computer/mac` と `node scripts/build-computer-mac.cjs`。
 - ワークフロー: `actionlint .github/workflows/release.yml`。

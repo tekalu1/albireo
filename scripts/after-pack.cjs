@@ -26,6 +26,9 @@ module.exports = async function afterPack(context) {
       ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources', 'app')
       : path.join(context.appOutDir, 'resources', 'app');
   const nm = path.join(app, 'node_modules');
+  const contents = platform === 'darwin'
+    ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents')
+    : null;
   const archName = platform === 'win32' ? 'x64' : ARCH_NAMES[context.arch] || 'x64';
   // その OS・arch で使う agent-browser のファイル名（win32 は .exe）
   const browserFile = platform === 'win32' ? 'agent-browser-win32-x64.exe' : `agent-browser-darwin-${archName}`;
@@ -37,13 +40,24 @@ module.exports = async function afterPack(context) {
     // NOTICE が指す声の第三者の表示
     ['src/main/voice/LICENSE-speech.txt', path.join(app, 'src', 'main', 'voice', 'LICENSE-speech.txt')],
   ];
+  // Mac は PC 操作の Swift ヘルパー（Contents/Helpers）とトレイのテンプレート画像も要る
+  const helper = contents ? path.join(contents, 'Helpers', 'pleiad-computer-helper') : null;
+  if (contents) {
+    need.push(['Contents/Helpers/pleiad-computer-helper', helper]);
+    need.push(['resources/tray/trayTemplate.png', path.join(app, 'resources', 'tray', 'trayTemplate.png')]);
+  }
   const missing = need.filter(([, p]) => !fs.existsSync(p)).map(([n]) => n);
   // .node は koffi と sherpa-onnx のそれぞれが 1 つ以上要る
   const nodeFiles = fs.existsSync(nm) ? walk(nm).filter((p) => p.endsWith('.node')) : [];
   for (const dep of ['koffi', 'sherpa-onnx']) {
     if (!nodeFiles.some((p) => p.includes(dep))) missing.push(`${dep} の .node`);
   }
-  if (missing.length) throw new Error(`afterPack: 展開先に足りないもの: ${missing.join(' / ')}`);
+  if (missing.length) {
+    const hint = helper && missing.includes('Contents/Helpers/pleiad-computer-helper')
+      ? '（Mac で先に node scripts/build-computer-mac.cjs を流す）' : '';
+    throw new Error(`afterPack: 展開先に足りないもの: ${missing.join(' / ')}${hint}`);
+  }
+  if (helper) fs.chmodSync(helper, 0o755);
   // ほかの OS・別の arch の agent-browser が残っていたら消す（files の除外の取りこぼし）
   const bin = path.join(nm, 'agent-browser', 'bin');
   for (const f of fs.readdirSync(bin)) {
