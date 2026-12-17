@@ -44,5 +44,5 @@ jobs:
           fi
           python -X utf8 tools/lint-publish.py --commits "$range"
       - run: npm run lint
-      - run: npx vitest run tests/unit
+      - run: npx vitest run tests/unit tests/renderer
       - run: npm run build

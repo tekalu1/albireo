@@ -44,7 +44,7 @@ jobs:
             exit 1
           fi
       - run: npm run lint
-      - run: npx vitest run tests/unit
+      - run: npx vitest run tests/unit tests/renderer
       - run: npm run build
   package-windows:
     needs: check

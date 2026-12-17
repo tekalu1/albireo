@@ -514,7 +514,10 @@ function rerender(v, focusSel) {
 }
 function wire(v, el) {
   qa("[data-go]", el).forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
-  if (v === "root") qa("[data-uprow] [data-act]", el).forEach((b) => b.addEventListener("click", () => upAct(b.dataset.act)));
+  if (v === "root") qa("[data-uprow]", el).forEach((g) => g.addEventListener("click", (e) => {
+    const b = e.target?.closest?.("[data-act]");
+    if (b && g.contains(b)) upAct(b.dataset.act);
+  }));
   qa("[data-sel]", el).forEach((b) => {
     b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") toggleMenu(b); });
     b.addEventListener("keydown", (e) => menuKey(e, b));

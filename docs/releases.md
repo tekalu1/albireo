@@ -33,7 +33,7 @@ CI が通った `release/<版>` の head を、そのまま main へ fast-forwar
 
 `v[0-9]*` のタグを push すると Release ワークフローが動き、次の順に流れる。
 
-1. `check`（windows-latest）: タグと `package.json` の版が同じことを確かめ、`npm run lint`・`npx vitest run tests/unit`・`npm run build` を流す。
+1. `check`（windows-latest）: タグと `package.json` の版が同じことを確かめ、`npm run lint`・`npx vitest run tests/unit tests/renderer`・`npm run build` を流す。
 2. `package`（windows-latest と macos-latest）: `npm run dist:win` と `npm run dist:mac` で組み立て、成果物を artifact に上げる。
    Mac のジョブは先に Swift ヘルパー（`desktop/computer/mac`）を `swift test` して `node scripts/build-computer-mac.cjs` で作る（`dist:mac` も同じものを作る）。
 3. `release`（ubuntu-latest）: artifact を集め、GitHub Release を下書きではなく公開で作る。
