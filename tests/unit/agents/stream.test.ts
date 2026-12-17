@@ -711,7 +711,10 @@ it('操作が長引くと10秒で短く一度だけ実況し、応答しない�
   expect(events.at(-1)).toMatchObject({type:'tool',phase:'start'});
   await vi.advanceTimersByTimeAsync(1);
   expect(events.at(-1)).toEqual({type:'delta',turnId,text:'確認しています。'});
-  await vi.advanceTimersByTimeAsync(8000);
+  await vi.advanceTimersByTimeAsync(13000);
+  // computer_open は窓が出るまで長めに待つので、18 秒では打ち切らない。
+  expect(signal?.aborted).toBe(false);
+  await vi.advanceTimersByTimeAsync(7000);
   expect(signal?.aborted).toBe(true);
   expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')});
   sendTurn({text:'次',via:'voice'});
@@ -720,7 +723,7 @@ it('操作が長引くと10秒で短く一度だけ実況し、応答しない�
   expect(events.filter(e=>e.turnId===turnId&&e.type==='end')).toHaveLength(1);
 });
 
-it.each([['computer.uia',2],['[]',3]] as const)('同じ一覧・失敗が続いても再試行を打ち切って返答する (%s)',async (result,count)=>{
+it.each([['computer.uia',3],['[]',5]] as const)('同じ一覧・失敗が続いても再試行を打ち切って返答する (%s)',async (result,count)=>{
   const run = vi.fn(async () => result);
   registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run});
   vi.stubGlobal('fetch',vi.fn(async()=>callTool('computer_windows')));
@@ -729,12 +732,16 @@ it.each([['computer.uia',2],['[]',3]] as const)('同じ一覧・失敗が続い�
   expect(run).toHaveBeenCalledTimes(count);
 });
 
-it('起動の確認が取れないときは未確認と読み上げ、成功とは言わない',async ()=>{
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:async ()=>'computer.openUnverified'});
-  const fetch = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
+it('起動の確認が取れないときは成功と読まず、モデルに窓の確認を続けさせる',async ()=>{
+  const run = vi.fn(async ()=>JSON.stringify({opened:'ペイント',window:null,unverified:true}));
+  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
+  const fetch = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'ペイント'}))
+    .mockResolvedValueOnce(stream({content:'窓の一覧を確かめました。'}));
   vi.stubGlobal('fetch',fetch);
-  sendTurn({text:'新しいエクスプローラーを開いて',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')}));
-  expect(events.filter(e=>e.type==='delta')).toHaveLength(1);
-  expect(fetch).toHaveBeenCalledOnce();
+  sendTurn({text:'ペイント開いてみて。',via:'voice'});
+  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:'窓の一覧を確かめました。'}));
+  expect(run).toHaveBeenCalledOnce();
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(events.filter(e=>e.type==='delta').every(e=>!String(e.text).includes('開きました'))).toBe(true);
+  expect(events.filter(e=>e.type==='delta').every(e=>!String(e.text).includes('確認できなかった'))).toBe(true);
 });

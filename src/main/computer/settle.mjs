@@ -60,7 +60,8 @@ async function untilStill({ grab, base, deadline, allowAlreadyStill, quietSince,
     prev = frame;
     if (lastChange !== null && at - lastChange >= o.stillMs) return { end: 'still', sawChange: true, last: prev, state: state() };
     if (lastChange === null && allowAlreadyStill && at - start >= o.firstChangeMs) return { end: 'still', sawChange: false, last: prev, state: state() };
-    if (lastChange !== null && at >= askAt) return { end: 'due', sawChange: true, last: prev, state: state() };
+    // 画面が変わらなくても、定期の問いの時刻が来たら条件を確かめ直す（いいえの後、静止したまま聞かずに時間切れになるのを防ぐ）。
+    if (at >= askAt) return { end: 'due', sawChange: lastChange !== null, last: prev, state: state() };
   }
 }
 

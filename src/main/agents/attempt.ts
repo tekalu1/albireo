@@ -66,9 +66,12 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
           pending = undefined;
           if (single) {
             const reply = result[0]?.type === 'text' && operationReply(result[0].text,turn.history.at(-1)!.text);
-            if (reply === undefined) throw new AgentError('tool');
-            if (reply) turn.delta(reply);
-            controller.abort(answered);
+            // 確認できた起動は黙って終える（空文字）。窓を確認できなかった結果（undefined）は
+            // 完了として打ち切らず、窓の一覧や待機で確かめる続きをモデルに任せる。
+            if (reply !== undefined) {
+              if (reply) turn.delta(reply);
+              controller.abort(answered);
+            }
           }
           if ((name === 'browser_open' || name === 'browser_snapshot') && turn.tools.every(t => t.name.startsWith('browser_')) &&
               result.length === 1 && result[0].type === 'text') {

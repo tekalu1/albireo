@@ -13,6 +13,18 @@ test('変化してから 400ms 静止するまでローカルで待つ',async ()
   expect(result).toMatchObject({status:'success',asks:0,sawChange:true,waitedMs:600});
 });
 
+test('条件が いいえ でも画面が変わらなくても、2 秒ごとに聞き直して はい なら終わる',async () => {
+  let now=0, calls=0;
+  const result=await settle({
+    grab:async () => compareFrame({rect,bgra:Buffer.alloc(4*rect.w*rect.h,100)}),
+    ask:async () => (++calls === 1 ? {ok:true,p:0} : {ok:true,p:0.9}),
+    now:()=>now, sleep:async ms=>{now+=ms;}, timeoutMs:20000,
+  });
+  expect(result).toMatchObject({status:'success',asks:2,sawChange:false,p:0.9});
+  expect(result.waitedMs).toBeGreaterThanOrEqual(2900);
+  expect(result.waitedMs).toBeLessThanOrEqual(3200);
+});
+
 test('Mac の灰色のコマ（長辺 320 画素）はそのまま比べる', () => {
   const rect = {x:10,y:20,w:640,h:400};
   const gray = new Uint8Array(320*200).fill(128);
