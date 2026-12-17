@@ -2,6 +2,7 @@ import type { AgentStreamEvent } from '@shared/agent';
 import type { sendTurn } from '../agents';
 import type { replies } from './reply';
 import { joinText } from './turn-hold.mjs';
+import { isBackchannelOnly } from './backchannel';
 
 const CONTINUE_MS = 1500;
 
@@ -47,10 +48,10 @@ export function voiceRequests(
     discard: resume,
     caption(text: string) { return joinText(pending?.text ?? '', text); },
     submit(text: string) {
-      // 操作中の相づちで実行を中断したり、同じ操作をもう一度送ったりしない。
-      if (operating && /^(?:うん|はい|ええ|お願い(?:します)?|yes|ok(?:ay)?)[。.!！\s]*$/i.test(text.trim())) {
+      // 相づちや笑い声だけには返事をしない（AI に送らず捨てる）。操作中も実行を止めない。
+      if (isBackchannelOnly(text) || (operating && /^(?:お願い(?:します)?|please)[。.!！\s]*$/i.test(text.trim()))) {
         resume();
-        return;
+        return false;
       }
       if (operating) stop();
       const replaceLast = pending !== undefined;
@@ -58,6 +59,7 @@ export function voiceRequests(
       // sendTurn は前の処理を同期的に中断する。そこで届く終了通知は新しい依頼に持ち越さない。
       const { turnId } = send({ text, via: 'voice', replaceLast });
       pending = { text, turnId };
+      return true;
     },
     stream(event: AgentStreamEvent) {
       reply.stream(event);

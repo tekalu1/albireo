@@ -141,6 +141,25 @@ export class Browser {
     return this.snapshot(signal);
   }
 
+  // 今のタブを閉じる。残りのタブがあればそのページを返し、無ければ専用ブラウザーを終了して undefined を返す。
+  async closeTab(signal: AbortSignal) {
+    this.last = undefined;
+    try {
+      await this.batch(signal, ['tab','close']);
+    } catch {
+      signal.throwIfAborted();
+      await this.close();
+      return undefined;
+    }
+    try {
+      return await this.snapshot(signal);
+    } catch {
+      signal.throwIfAborted();
+      await this.close();
+      return undefined;
+    }
+  }
+
   async capture(signal: AbortSignal) {
     const path = join(tmpdir(), randomUUID()+'.png');
     try {

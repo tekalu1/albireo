@@ -1,12 +1,3 @@
-import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
-import type { ToolDef } from '@shared/tools';
-
-// 既定の Fireworks で操作先が PC だけなら、会話と操作で同じモデルを二重に呼ばない。
-export function directDesktop(profile: AgentProfile, tools: ToolDef[]) {
-  return profile.kind === 'fireworks' && profile.baseUrl === DEFAULT_AGENT.baseUrl && profile.model === DEFAULT_AGENT.model &&
-    tools.length > 0 && tools.every(t => t.name.startsWith('computer_') && t.name !== 'computer_use');
-}
-
 // 会話と PC 操作の両方のモデルを、依頼単位で監視する。
 // 起動・待機・要素の読み取りは道具ごとに時間がかかるので、全体の固定期限ではなく「道具が動いていない時間」で止める。
 // 道具を始めた時・結果が返った時に計り直し、同じ失敗が続くか、同じ一覧を読み続けた時だけ止める。

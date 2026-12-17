@@ -24,6 +24,9 @@ export interface MacCg {
   };
   postMove(x: number, y: number): void;
   postClick(): void;
+  postDown?(): void;
+  postUp?(): void;
+  postDrag?(x: number, y: number): void;
 }
 
 let cgCache: MacCg | undefined;
@@ -156,6 +159,9 @@ export function createMacMouseTools({ backend, displays, cg = loadCg }: {
         },
         move(p) { return post(() => api.postMove(p.x, p.y)); },
         click: () => post(() => api.postClick()),
+        down: () => post(() => { if (!api.postDown) throw new Error('computer.input'); api.postDown(); }),
+        up: () => post(() => { if (!api.postUp) throw new Error('computer.input'); api.postUp(); }),
+        drag(p) { return post(() => { if (!api.postDrag) throw new Error('computer.input'); api.postDrag(p.x, p.y); }); },
       };
     },
   };

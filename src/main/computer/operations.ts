@@ -20,7 +20,7 @@ export class Operations {
     }
   }
 
-  async run(ctx: ToolContext, action: (signal: AbortSignal) => Promise<string>) {
+  async run<T = string>(ctx: ToolContext, action: (signal: AbortSignal) => Promise<T>): Promise<T | string> {
     if (this.current) return 'computer.busy';
     if (this.blocked.has(ctx.turnId) || ctx.signal.aborted) return 'computer.stopped';
     const controller = new AbortController();

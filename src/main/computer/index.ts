@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { helperEnvironment } from './env';
 import { z } from 'zod';
-import type { ToolContext } from '@shared/tools';
+import type { ToolContext, ToolResult } from '@shared/tools';
 import { askComputer, subscribeStream } from '../agents';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
@@ -13,7 +13,8 @@ import { getSecret } from '../store/secrets';
 import { loadSettings } from '../store/settings';
 import { borrow } from './borrow';
 import { waitUntil } from './wait';
-import { choose } from './grounding';
+import { choose, pixels } from './grounding';
+import { drag } from './drag';
 import { capture, mouseFor } from './platform/mouse';
 import { registerTool } from '../tools/registry';
 import { Browser } from './browser';
@@ -91,16 +92,16 @@ export function registerComputer(): void {
   });
 
   function tool<S extends z.ZodObject>(name: string, description: string, schema: S,
-    action: (input: z.infer<S>, signal: AbortSignal, ctx: ToolContext) => Promise<string>) {
+    action: (input: z.infer<S>, signal: AbortSignal, ctx: ToolContext) => Promise<ToolResult>) {
     const { $schema, ...inputSchema } = z.toJSONSchema(schema);
     registerTool({
       name, description, inputSchema,
-      run(input, ctx) {
+      run(input, ctx): Promise<ToolResult> {
         if (getAppState().off) return Promise.resolve('computer.stopped');
         return ops.run(ctx, signal => {
           setAppState({state:'operating',where:name.startsWith('browser_') ? 'browser' : 'app'});
           return action(schema.parse(input), signal, ctx);
-        });
+        }) as Promise<ToolResult>;
       },
     });
   }
@@ -112,11 +113,25 @@ export function registerComputer(): void {
   const ask = (s:AbortSignal) => (prompt:string,png?:Buffer) => askComputer(s,prompt,png);
   const show = ({url, items, headings}: Awaited<ReturnType<Browser['snapshot']>>) =>
     JSON.stringify({ url, headings, elements: list(items) });
-  tool('browser_show', '人が見たいときに専用ブラウザーの映像を表示する。visible=false で裏に戻す。',
+  tool('browser_show', '人が見たいときに専用ブラウザーの映像の窓（プレビュー）を表示する。visible=false で閉じて隠す。',
     z.object({visible:z.boolean()}), async (q,s) => {
       if (q.visible) await overlay.showBrowser(await browser().stream(s));
       else overlay.hideBrowser();
       return 'ok';
+    });
+  tool('browser_close_window', '専用ブラウザーの映像の窓（プレビュー）を閉じて消す。タブとページはそのまま残る。',
+    z.object({}), async () => {
+      overlay.hideBrowser();
+      return 'ok: closed the browser preview window';
+    });
+  tool('browser_close_tab', '専用ブラウザーの今のタブ（ページ）を閉じる。最後のタブなら専用ブラウザーを終了し、映像の窓も閉じる。',
+    z.object({}), async (_,s) => {
+      const page = await browser().closeTab(s);
+      if (!page) {
+        overlay.hideBrowser();
+        return JSON.stringify({ closed: true, tabs: 0 });
+      }
+      return show(page);
     });
 
   tool('browser_open', '専用ブラウザーで URL を開く。新しいタブの指定時は newTab=true。見出しと番号付きの操作できる要素を返す。',
@@ -220,6 +235,42 @@ export function registerComputer(): void {
   }
   tool('computer_windows', 'デスクトップアプリの窓の一覧。Web 操作は browser_open を使う。',
     z.object({}), async () => JSON.stringify(apps.windows()));
+  tool('computer_screenshot', '窓の画面写し（画像）を撮る。窓番号は computer_windows の番号。描いた結果や画面の変化を確かめるときに使う。',
+    z.object({ window }), async (q,s) => {
+      const win = apps.target(q.window);
+      s.throwIfAborted();
+      const { png } = await capture(win);
+      s.throwIfAborted();
+      let image = png;
+      try {
+        const { nativeImage } = await import('electron');
+        const source = nativeImage.createFromBuffer(png);
+        const { width, height } = source.getSize();
+        const scale = Math.min(1, 1280 / Math.max(width, height));
+        if (scale < 1) image = source.resize({ width: Math.round(width * scale), height: Math.round(height * scale) }).toPNG();
+      } catch { /* 縮小できなくても撮った画像を返す */ }
+      return { parts: [
+        { type: 'text', text: `窓 ${q.window} の画面写し。座標は窓の左上(0,0)〜右下(1000,1000)の整数。` },
+        { type: 'image', mime: 'image/png', base64: image.toString('base64') },
+      ] };
+    });
+  tool('computer_drag', '窓の中でマウスの左ボタンを押したまま動かして離す（ドラッグ）。ペイントで線を描くときなどに使う。start と end は窓の左上(0,0)〜右下(1000,1000)の整数。',
+    z.object({
+      window,
+      start: z.object({ x: z.number().int().min(0).max(1000), y: z.number().int().min(0).max(1000) }).describe('押し始める位置'),
+      end: z.object({ x: z.number().int().min(0).max(1000), y: z.number().int().min(0).max(1000) }).describe('離す位置'),
+    }), async (q,s,ctx) => {
+      const win = apps.target(q.window);
+      const allowed = () => !getAppState().off && loadSettings().permissions.borrowMouse;
+      if (!allowed()) throw new Error('computer.mouseDisabled');
+      const { rect } = await capture(win);
+      const start = pixels(rect, q.start);
+      const end = pixels(rect, q.end);
+      s.throwIfAborted();
+      ctx.setWhere('mouse');
+      await drag(mouseFor(win, rect, start, allowed), start, end, s);
+      return 'ok: dragged';
+    });
   tool('computer_elements', '窓を前面に出さず直接操作できる要素の一覧を返す。',
     z.object({ window }), async (q,s) => JSON.stringify(list(await apps.elements(q.window,s))));
   tool('computer_click', 'アプリのボタンを n で直接押す。メニューバーでは展開して項目の一覧も返す。番号が無ければ target に目的を書く。直接押せる候補がないときだけマウスを借りる。',

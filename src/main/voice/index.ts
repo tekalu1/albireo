@@ -103,7 +103,7 @@ export function registerVoice(): void {
             broadcast('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
-            requests.submit(text);
+            if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
         });
         epoch++;

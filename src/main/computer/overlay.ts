@@ -29,7 +29,11 @@ export class Overlay {
     if (this.preview === win) win.showInactive();
   }
 
-  hideBrowser() { this.preview?.destroy(); }
+  hideBrowser() {
+    const win = this.preview;
+    this.preview = undefined;
+    if (win && !win.isDestroyed()) win.destroy();
+  }
 
   readonly browserMark = (item: Element) => {
     if (this.preview) sendTo(this.preview,'computer:mark',{ layer:'browser',rect:item.rect,label:item.name });
