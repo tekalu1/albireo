@@ -42,3 +42,22 @@ export const STT_2B_MODEL = Object.freeze({
 
 export const STT_THREADS = 4;
 export const STT_IDLE_MS = 10 * 60_000;
+
+// Cohere Transcribe 2.0 Nano（456M。Apache-2.0）。Windows で GPU を使わないときは、GGUF の Q8_0 を speech.cpp の CPU で動かす。
+// 現行の ONNX int4（上の STT_MODEL）より軽く（493MB）高精度（合成音声 19 ケースで CER strict 30.9%・int4 は 38.2%）。Intel Mac は ONNX のまま。
+// 量子化を替えるときは、この 1 か所（下の STT_NANO_QUANT・bytes・sha256）だけ差し替える。
+const STT_NANO_REPO = 'sakasegawa/cohere-transcribe-2.0-nano-GGUF';
+const STT_NANO_COMMIT = '4155e4a616703c5ca9c62e75b3fb73c12abaaecf';
+const STT_NANO_QUANT = Object.freeze({
+  Q8_0: { file: 'cohere-transcribe-456M-v2.0-Q8_0.gguf', bytes: 493_259_520, sha256: '5c697c255404e2dfc006c96500d34db677f2c750172065f5ff1ff3ce982fc672' },
+});
+const STT_NANO_USE = 'Q8_0';
+export const STT_NANO_MODEL = Object.freeze({
+  id: 'cohere-transcribe-2.0-nano',
+  dirName: 'cohere-transcribe-2.0-nano',
+  quant: STT_NANO_USE,
+  files: Object.freeze([Object.freeze({
+    ...STT_NANO_QUANT[STT_NANO_USE],
+    url: `https://huggingface.co/${STT_NANO_REPO}/resolve/${STT_NANO_COMMIT}/${STT_NANO_QUANT[STT_NANO_USE].file}`,
+  })]),
+});

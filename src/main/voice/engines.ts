@@ -4,8 +4,9 @@ import { join } from 'node:path';
 import type { Lang, Settings } from '@shared/settings';
 import { SYNTHESIS_TIMEOUT_MS } from '@shared/execution-limits';
 import { gpu, modelPath, nano, recognitionModel, speechPath, tts } from './downloads';
-import { openGpu, childOptions } from './stt-speech.mjs';
+import { openGpu, openCpu, childOptions } from './stt-speech.mjs';
 import { reading, speechParts } from './reading.mjs';
+import { STT_THREADS } from './stt-model.mjs';
 import { speechOptions } from './preferences';
 import workerPath from './sherpa-worker.mjs?modulePath';
 
@@ -50,6 +51,7 @@ type Sherpa = ReturnType<typeof sherpa>;
 /** マイクを止めてもモデルは次の発話に使う。休止が続いたら解放する。 */
 export class Engines {
   private recognition?: Gpu;
+  private speechCpu?: Gpu;   // GPU の無い Windows の Nano Q8（speech.cpp の CPU）
   private cpu?: Sherpa;
   private speaker?: Sherpa;
   private language?: Lang;
@@ -59,7 +61,7 @@ export class Engines {
   private loading?: Promise<void>;
   private disposed = false;
 
-  get sttReady() { return !!this.recognition || (!!this.cpu && !this.cpu.closed); }
+  get sttReady() { return !!this.recognition || !!this.speechCpu || (!!this.cpu && !this.cpu.closed); }
   get ttsReady() { return !!this.speaker && !this.speaker.closed; }
 
   openTts() {
@@ -94,19 +96,28 @@ export class Engines {
   }
 
   private async loadStt(gen: number, language: Lang, useGpu: boolean) {
-    if (useGpu) {
-      const [dir, exe] = await Promise.all([modelPath(gpu), speechPath()]);
-      if (dir && exe && gen === this.generation) {
-        const worker = await openGpu(exe, join(dir, gpu.files[0].file)).catch(() => null);
+    const model = useGpu ? gpu : nano;
+    const dir = await modelPath(model);
+    const gguf = model.files[0].file.endsWith('.gguf');
+    if (dir && gguf && gen === this.generation) {
+      const exe = await speechPath();
+      if (exe) {
+        const file = join(dir, model.files[0].file);
+        const worker = useGpu ? await openGpu(exe, file).catch(() => null) : await openCpu(exe, file, STT_THREADS).catch(() => null);
         if (worker) {
           if (gen !== this.generation) await worker.stop();
-          else this.recognition = worker;
+          else if (useGpu) this.recognition = worker;
+          else this.speechCpu = worker;
           return;
         }
       }
     }
-    const dir = await modelPath(nano);
-    if (!dir || gen !== this.generation) throw new Error('voice.nano.missing');
+    // GPU の worker を開けなければ CPU の Nano に替える（Windows は GGUF、Mac は ONNX）
+    if (useGpu) {
+      if (gen === this.generation) await this.loadStt(gen, language, false);
+      return;
+    }
+    if (gguf || !dir || gen !== this.generation) throw new Error('voice.nano.missing');
     const worker = sherpa();
     try {
       await worker.request({ type: 'nano', dir, language });
@@ -137,7 +148,22 @@ export class Engines {
     }
     await this.openStt(language);
     signal.throwIfAborted();
-    if (!this.cpu || gen !== this.generation) throw new Error('voice.nano.unavailable');
+    if (gen !== this.generation) throw new Error('voice.nano.unavailable');
+    if (this.speechCpu) {
+      const worker = this.speechCpu;
+      try {
+        const { text } = await worker.request(pcm, { signal, language });
+        return { text, model: nano.id, tookMs: Date.now() - started };
+      } catch (error) {
+        // 壊れた worker は捨てて、次の読みで開き直す
+        if (worker === this.speechCpu) {
+          this.speechCpu = undefined;
+          void worker.stop();
+        }
+        throw error;
+      }
+    }
+    if (!this.cpu) throw new Error('voice.nano.unavailable');
     const text = await this.cpu.request<string>({ type: 'decode', pcm });
     return { text, model: nano.id, tookMs: Date.now() - started };
   }
@@ -164,8 +190,9 @@ export class Engines {
     this.generation++;
     this.opening = undefined;
     void this.recognition?.stop();
+    void this.speechCpu?.stop();
     this.cpu?.close();
-    this.recognition = this.cpu = undefined;
+    this.recognition = this.speechCpu = this.cpu = undefined;
   }
 
   close() {

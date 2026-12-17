@@ -5,11 +5,15 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 import { loadSettings } from '../store/settings';
-import { STT_2B_MODEL, STT_MODEL } from './stt-model.mjs';
+import { STT_2B_MODEL, STT_MODEL, STT_NANO_MODEL } from './stt-model.mjs';
 import { TTS_FILES } from './tts-model.mjs';
 import { download, locate, valid, type Model } from './model-download';
 
-export const nano = STT_MODEL;
+const win = process.platform === 'win32' && process.arch === 'x64';
+// Windows の CPU は Nano Q8 GGUF（speech.cpp の CPU）。Intel Mac は Metal 版が無いので ONNX の Nano int4 のまま。
+export const nano = win
+  ? { ...STT_NANO_MODEL, dirName: join(STT_NANO_MODEL.dirName, STT_NANO_MODEL.files[0].sha256) }
+  : STT_MODEL;
 export const gpu = { ...STT_2B_MODEL, dirName: join(STT_2B_MODEL.dirName, STT_2B_MODEL.files[0].sha256) };
 export const tts = { dirName: 'supertonic-3-int8', files: TTS_FILES };
 
@@ -32,8 +36,9 @@ const speech = mac
   : { file: 'speech.exe', bytes: 47804928, sha256: 'e10422efdad5817119dc0038415478c7be38072e60b0d812a939206582875ebb' };
 const root = () => join(app.getPath('userData'), 'models');
 // Cohere Transcribe 2.0（2B）を GPU で動かせる PC。Windows は Vulkan の NVIDIA、Mac は Apple Silicon の Metal。
-const gpuSupported = (process.platform === 'win32' && process.arch === 'x64') ||
-  (process.platform === 'darwin' && process.arch === 'arm64');
+const gpuSupported = win || (process.platform === 'darwin' && process.arch === 'arm64');
+// speech.cpp の worker で動かすモデル（GPU の 2B、Windows の CPU の Nano Q8）は実行ファイルも要る。
+const usesSpeech = (model: Model) => model === gpu || (win && model === nano);
 const system = (exe: string) => {
   const dir = process.env.SystemRoot;
   if (process.platform !== 'win32' || !dir) throw new Error('voice.platform');
@@ -80,11 +85,11 @@ export function recognitionModel() {
 
 function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0); }
 
-// 初回設定の「文字起こし」1 行には、返事に必要な読み上げと GPU 用の補助も含める。
+// 初回設定の「文字起こし」1 行には、返事に必要な読み上げと speech.cpp の実行ファイルも含める。
 function item(model: Model): DownloadItem {
   return {
     id: 'stt', owner: 'voice', label: model === gpu ? 'Cohere Transcribe 2.0' : 'Cohere Transcribe 2.0 Nano',
-    bytes: bytes(model) + bytes(tts) + (model === gpu && gpuSupported ? archive.bytes : 0),
+    bytes: bytes(model) + bytes(tts) + (usesSpeech(model) ? archive.bytes : 0),
   };
 }
 
@@ -110,7 +115,7 @@ async function install(model: Model, report: (n: number) => void) {
   const offset = bytes(tts);
   await installModel(model, n => report(offset + n));
   const done = offset + bytes(model);
-  if (model !== gpu || !gpuSupported || await speechPath()) return;
+  if (!usesSpeech(model) || await speechPath()) return;
   const dir = bin();
   const zip = await download(dir, archive, n => report(done + n));
   const staging = join(dir, 'extract');

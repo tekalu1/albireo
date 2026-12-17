@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { pickDevice } from '../../../src/main/voice/stt-speech.mjs';
+import { pickCpu, pickDevice } from '../../../src/main/voice/stt-speech.mjs';
 
 it('Windows は NVIDIA の Vulkan を空きメモリーの多い順に選ぶ', () => {
   const devices = [
@@ -23,4 +23,13 @@ it('当てはまる GPU が無ければ選ばない', () => {
   expect(pickDevice([{ name: 'CPU', description: 'x', kind: 'cpu' }], 'win32')).toBeUndefined();
   expect(pickDevice([{ name: 'Vulkan0', description: 'AMD Radeon', kind: 'gpu' }], 'win32')).toBeUndefined();
   expect(pickDevice([{ name: 'CPU', description: 'Apple M6', kind: 'cpu' }], 'darwin')).toBeUndefined();
+});
+
+it('CPU の装置を選ぶ（GPU の無い Windows の Nano Q8）', () => {
+  const devices = [
+    { name: 'CPU', description: 'Ryzen', kind: 'cpu' },
+    { name: 'Vulkan1', description: 'NVIDIA GeForce RTX 4070', kind: 'gpu' },
+  ];
+  expect(pickCpu(devices)?.name).toBe('CPU');
+  expect(pickCpu([devices[1]])).toBeUndefined();
 });
