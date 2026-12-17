@@ -1,7 +1,5 @@
 import { expect, test, vi } from 'vitest';
 import { createMacDesktop, macError, type MacBackend, type MacHelper } from '../../../src/main/computer/platform/darwin';
-import { createMacMouseTools, type MacCg } from '../../../src/main/computer/platform/darwin/mouse';
-import { compareFrame } from '../../../src/main/computer/wait';
 import { helperCandidates, PERMISSION_PANES } from '../../../src/main/computer/platform/darwin/mac.cjs';
 import { callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
 
@@ -120,66 +118,4 @@ test('同期の呼び出しは、ヘルパーの hello と答えを読む', () =
   ].join(' ');
   const data = callSync({ command: process.execPath, args: ['-e', script], op: 'windows', data: { x: 7 } });
   expect(data).toEqual({ windows: [{ id: 7 }] });
-});
-
-test('borrow の Mac の Mouse: 自分が送った入力は自分の時刻に固定し、人の入力だけ変化として見る', () => {
-  let now = 1000;
-  let raw = 500;
-  const calls: string[] = [];
-  const cg: MacCg = {
-    now: () => now,
-    cursor: () => ({ x: 20, y: 30 }),
-    inputTick: () => raw,
-    postMove(x, y) { calls.push(`move ${x},${y}`); },
-    postClick() { calls.push('click'); },
-    probe: vi.fn(() => ({ target: { id: 11, pid: 200, bounds: { x: 0, y: 0, w: 100, h: 100 } }, at: { id: 11, pid: 200, bounds: { x: 0, y: 0, w: 100, h: 100 } } })),
-  };
-  const { backend } = fakeBackend();
-  const tools = createMacMouseTools({ backend, displays: () => [], cg: () => cg });
-  const rect = { x: 0, y: 0, w: 100, h: 100 };
-  let allowed = true;
-  const mouse = tools.mouseFor({ hwnd: 11, pid: 200, title: 'メモ' }, rect, { x: 50, y: 50 }, () => allowed);
-  const before = mouse.inputTick();
-  now = 1010; raw = 502; // 丸めの揺れ
-  expect(mouse.inputTick()).toBe(before);
-  const tick = mouse.move({ x: 50, y: 50 });
-  now = 1020; raw = 500; // OS の最後の入力がまだ古いままでも、自分が送った値に固定
-  expect(mouse.inputTick()).toBe(tick);
-  now = 1050; raw = 1070; // 自分より新しい入力（人）
-  expect(mouse.inputTick()).not.toBe(tick);
-  expect(mouse.check()).toBe(true);
-  allowed = false;
-  expect(mouse.check()).toBe(false);
-  allowed = true;
-  expect(mouse.click()).toBeGreaterThan(0);
-  expect(calls).toEqual(['move 50,50', 'click']);
-  expect(cg.probe).toHaveBeenCalledWith(50, 50, 11);
-});
-
-test('Mac の readFrame は窓の範囲をディスプレイに収め、長辺 320 画素以下の灰色をヘルパーから受け取る', async () => {
-  const gray = Buffer.alloc(320 * 290, 7);
-  let captured: Record<string, unknown> | undefined;
-  const call = vi.fn(async (op: string, args: Record<string, unknown>) => {
-    if (op === 'windowRect') return { x: 100, y: 100, width: 640, height: 400 };
-    if (op === 'capture') {
-      captured = args;
-      return { gray: gray.toString('base64'), width: 320, height: 290 };
-    }
-    return {};
-  });
-  const { backend } = fakeBackend({ call });
-  const tools = createMacMouseTools({
-    backend,
-    displays: () => [{ id: 5, bounds: { x: 0, y: 0, width: 540, height: 800 }, scaleFactor: 2 }],
-    cg: () => { throw new Error('unused'); },
-  });
-  const frame = await tools.readFrame({ hwnd: 11, pid: 200, title: 'メモ' });
-  expect(frame.rect).toEqual({ x: 100, y: 100, w: 640, h: 400 });
-  expect(frame.width).toBe(320);
-  expect(frame.height).toBe(290);
-  expect(frame.gray.length).toBe(320 * 290);
-  expect(captured).toEqual({
-    display: 5, rect: { x: 100, y: 100, width: 440, height: 400 }, width: 320, height: 290, quality: 75, gray: true, excludePid: 100,
-  });
-  expect(compareFrame(frame)).toMatchObject({ width: 320, height: 290 });
 });

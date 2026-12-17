@@ -1,15 +1,25 @@
-// Pleiad core/agent-browser.mjs の専用セッション・常駐デーモン。人の Chrome には接続しない。
-import { spawn } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { homedir, tmpdir } from 'node:os';
-import { readFile, rm } from 'node:fs/promises';
-import type { Point } from './grounding';
-import { existsSync, mkdirSync } from 'node:fs';
-import { join } from 'node:path';
-import { sessionEnvironment } from './env';
-import type { Element } from './platform/types';
+// ブラウザー: Pleiad と同じく、エージェントがシェルから agent-browser の CLI を直接使う（core/agent-browser.mjs）。
+// Pleiad は PC の Chrome へ中継（CDP）でつなぐ。Albireo には中継が無いので、agent-browser が専用のプロファイル（<userData>/chrome）で
+// 窓のある Chrome を自分で起こす（設定ファイルに headed・profile・executablePath を書く）。人が見たいときは、その窓をそのまま前に出す。
+// albireo_computer の close_browser_window・list_downloads・fill_secret（core/browser-bridge.mjs）の中身は、その Chrome に CDP でつないで行う。
+import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { delimiter, dirname, join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { browserConfigFile, browserEnvironment, browserInstruction, stopBrowserDaemon } from '../pleiad/core/agent-browser.mjs';
+import { createChromeDownloads } from '../pleiad/core/chrome/downloads.mjs';
+import { agentT } from '../pleiad/core/i18n.mjs';
+import { getSecret, listSecrets } from '../store/secrets';
+import { browserExecutable } from './helper';
 
-/** 専用セッションに使う Chrome / Edge の候補。Mac は /Applications と ~/Applications を見る。 */
+/* eslint-disable @typescript-eslint/no-explicit-any -- CDP と Pleiad の JS の部品の境目 */
+type Any = any;
+
+/** 会話は 1 本なので、agent-browser の設定の置き場・ダウンロードの記録の持ち主は 1 つ */
+export const SESSION = 'albireo';
+const AGENT_BROWSER_VERSION = '0.39.1';
+
+/** 専用の窓に使う Chrome / Edge の候補。Mac は /Applications と ~/Applications を見る。 */
 export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) {
   if (platform === 'darwin') return [
     '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
@@ -24,144 +34,186 @@ export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform
   ].filter((path): path is string => !!path);
 }
 
-export function browserPath(env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) {
-  return browserCandidates(env, platform, home).find(existsSync);
-}
+export const browserPath = (env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) =>
+  browserCandidates(env, platform, home).find(existsSync);
 
-type Ref = { name: string; role: string };
-type Snapshot = { refs?: Record<string, Ref>; snapshot?: string; origin?: string };
-type Box = { x: number; y: number; width: number; height: number };
-type Result = Snapshot & Box & { url?: string; port?: number; result?: unknown };
-type Reply = { success: boolean; result: Result };
-// ページを開いて何が表示されたかを見出しで返す。クリック候補とは分け、本文や入力内容は拾わない。
-const headings = `Array.from(document.querySelectorAll('h1,h2,h3,[role="heading"]'))
-  .filter(e=>e.getClientRects().length).slice(0,12)
-  .map(e=>({level:e.getAttribute("aria-level") || e.tagName, name:(e.innerText||e.textContent||'').trim().slice(0,200)}))`;
-
-export function elements(data: Snapshot): Element[] {
-  const disabled = new Set((data.snapshot ?? '').split('\n')
-    .filter(line => /\[[^\]]*\bdisabled\b[^\]]*\]/.test(line)).map(line => /ref=e(\d+)/.exec(line)?.[1]));
-  return Object.entries(data.refs ?? {}).flatMap(([id, { role, name }]) => {
-    if (!/^e\d+$/.test(id) || disabled.has(id.slice(1))) return [];
-    const fillable = ['textbox','combobox','searchbox','spinbutton'].includes(role);
-    const actionable = fillable || ['link','button','checkbox','radio','switch','tab','option','menuitem',
-      'menuitemcheckbox','menuitemradio','treeitem'].includes(role);
-    if (!actionable || (!name && !fillable)) return [];
-    return [{ n: Number(id.slice(1)), role, name: name || '', fillable, actionable, rect: {x:0,y:0,w:0,h:0} }];
-  });
-}
-
-export class Browser {
-  private readonly env: NodeJS.ProcessEnv;
-  private started = false;
-  private last?: { url: string; items: Element[] };
-
-  constructor(private readonly exe: string, dir: string) {
-    const browser = browserPath();
-    mkdirSync(join(dir,'socket'), { recursive: true });
-    this.env = sessionEnvironment(dir);
-    // 見つからないときは渡さない（空文字を渡すと agent-browser が実行ファイルを開こうとする）
-    if (browser) this.env.AGENT_BROWSER_EXECUTABLE_PATH = browser;
-  }
-
-  // 入力文はコマンドラインに置かない。デーモンがパイプを継いでも exit で回収する。
-  private async batch(signal: AbortSignal, ...commands: string[][]) {
-    signal.throwIfAborted();
-    this.started = true;
-    return new Promise<Result[]>((resolve, reject) => {
-      const child = spawn(this.exe, ['--json','batch','--json','--bail'], {
-        env: this.env, windowsHide: true, signal, timeout: 25000,
-      });
-      let output = '';
-      const fail = () => reject(new Error('computer.browser'));
-      child.stdin.on('error', fail);
-      child.stdin.end(JSON.stringify(commands));
-      child.stderr.resume();
-      child.stdout.setEncoding('utf8').on('data', chunk => { output += chunk; });
-      child.on('error', fail).on('exit', () => {
-        child.stdout.destroy();
-        child.stderr.destroy();
-        try {
-          const replies: Reply[] = JSON.parse(output);
-          if (replies.length !== commands.length || !replies.every(r => r.success)) return fail();
-          resolve(replies.map(r => r.result));
-        } catch { fail(); }
-      });
+/** 最小の CDP の口（ブラウザー全体の WebSocket。flatten のセッションで各タブへ送る） */
+class Cdp {
+  private next = 0;
+  private pending = new Map<number, { resolve(v: Any): void; reject(e: Error): void }>();
+  private listeners = new Set<(method: string, params: Any) => void>();
+  closed = false;
+  private constructor(private ws: WebSocket) {
+    ws.addEventListener('message', event => {
+      const m = JSON.parse(String(event.data));
+      if (m.id !== undefined) {
+        const p = this.pending.get(m.id);
+        this.pending.delete(m.id);
+        if (m.error) p?.reject(new Error(m.error.message)); else p?.resolve(m.result);
+      } else for (const fn of this.listeners) fn(m.method, m.params);
+    });
+    ws.addEventListener('close', () => {
+      this.closed = true;
+      for (const p of this.pending.values()) p.reject(new Error('cdp closed'));
+      this.pending.clear();
+      for (const fn of this.listeners) fn('closed', null);
     });
   }
-
-  async close() {
-    if (!this.started) return;
-    this.last = undefined;
-    await this.batch(AbortSignal.timeout(4000), ['close']).catch(() => {});
-    this.started = false;
+  static open(url: string) {
+    return new Promise<Cdp>((resolve, reject) => {
+      const ws = new WebSocket(url);
+      const timer = setTimeout(() => { ws.close(); reject(new Error('cdp timeout')); }, 5000);
+      ws.addEventListener('open', () => { clearTimeout(timer); resolve(new Cdp(ws)); }, { once: true });
+      ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('cdp error')); }, { once: true });
+    });
   }
-
-  reset() { this.last = undefined; }
-
-  async open(url: string, signal: AbortSignal, newTab = false) {
-    const u = new URL(url);
-    if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) throw new Error('computer.url');
-    this.last = undefined;
-    // tab new URL はナビゲーションを待たず about:blank を返す。open で遷移を待つ。
-    if (newTab) await this.batch(signal, ['tab','new'], ['open',u.href]);
-    else await this.batch(signal, ['open',u.href]);
-    const page = await this.snapshot(signal);
-    if (!/^https?:/.test(page.url)) throw new Error('computer.pageUnverified');
-    return page;
+  send(method: string, params: object = {}, sessionId?: string): Promise<Any> {
+    const id = ++this.next;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject });
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId && { sessionId }) }));
+    });
   }
-
-  async snapshot(signal: AbortSignal) {
-    const [location, data, titles] = await this.batch(signal, ['get','url'], ['snapshot','-i'], ['eval',headings]);
-    if (!location.url || !data.snapshot && !data.refs) throw new Error('computer.browser');
-    this.last = { url:location.url, items:elements(data) };
-    return { ...this.last, headings:titles.result };
-  }
-
-  async act(n: number, signal: AbortSignal, mark: (item: Element) => void, text?: string) {
-    const previous = this.last;
-    const item = previous?.items.find(i => i.n === n);
-    if (!item || (text !== undefined && !item.fillable)) throw new Error('computer.number');
-    // 描画し直しで番号が別の要素に割り当てられた場合は押さない。
-    const current = await this.snapshot(signal);
-    const check = current.items.find(i => i.n === n);
-    if (current.url !== previous?.url || check?.role !== item.role || check.name !== item.name) {
-      throw new Error('computer.stale');
-    }
-    const ref = '@e' + n;
-    const [box] = await this.batch(signal, ['get','box',ref]);
-    mark({ ...item, rect: { x: box.x, y: box.y, w: box.width, h: box.height } });
-    this.last = undefined;
-    await this.batch(signal, text === undefined ? ['click',ref] : ['fill',ref,text]);
-    return this.snapshot(signal);
-  }
-
-  async press(key: string, signal: AbortSignal) {
-    await this.batch(signal, ['press',key]);
-    return this.snapshot(signal);
-  }
-
-  async capture(signal: AbortSignal) {
-    const path = join(tmpdir(), randomUUID()+'.png');
-    try {
-      const [size] = await this.batch(signal, ['eval','[innerWidth,innerHeight]'], ['screenshot',path]);
-      const [w,h] = size.result as number[];
-      const png = await readFile(path);
-      return { png, rect:{ x:0,y:0,w,h } };
-    } finally { await rm(path,{force:true}); }
-  }
-
-  async clickPoint(point: Point, signal: AbortSignal) {
-    const url = this.last?.url;
-    const current = await this.snapshot(signal);
-    if (url !== current.url || current.items.some(i => i.name)) throw new Error('computer.stale');
-    await this.batch(signal,['mouse','move',String(point.x),String(point.y)],['mouse','down'],['mouse','up']);
-    return this.snapshot(signal);
-  }
-
-  async stream(signal: AbortSignal) {
-    const [status] = await this.batch(signal, ['stream','status']);
-    if (!status.port) throw new Error('computer.preview');
-    return status.port;
-  }
+  on(fn: (method: string, params: Any) => void) { this.listeners.add(fn); }
+  close() { this.ws.close(); }
 }
+
+// 値はページの中でだけ使い、返すのは結果の印と origin だけ
+const FILL = `(function (selector, value) {
+  const el = selector ? document.querySelector(selector) : document.activeElement;
+  if (!el) return { code: 'missing' };
+  if (el.tagName === 'IFRAME') return { code: 'frame' };
+  const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+  if (!input && !el.isContentEditable) return { code: 'notEditable' };
+  el.focus();
+  if (input) {
+    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
+    if (setter) setter.call(el, value); else el.value = value;
+  } else el.textContent = value;
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.dispatchEvent(new Event('change', { bubbles: true }));
+  return { code: 'ok', origin: location.origin };
+})`;
+
+export function createBrowser({ userData, locale }: { userData: string; locale: () => string }) {
+  const profile = join(userData, 'chrome');
+  const downloads: Any = createChromeDownloads();
+  let cdp: Cdp | undefined;
+  let connecting: Promise<Cdp | undefined> | undefined;
+
+  /** エージェントのシェルが `agent-browser` で呼べる名前の実行ファイル（同梱のものを userData に写す） */
+  function cli() {
+    const source = browserExecutable();
+    if (!source) return undefined;
+    const exe = join(userData, 'computer', 'bin', process.platform === 'win32' ? 'agent-browser.exe' : 'agent-browser');
+    if (!existsSync(exe) || statSync(exe).size !== statSync(source).size) {
+      mkdirSync(dirname(exe), { recursive: true });
+      copyFileSync(source, exe);
+    }
+    return exe;
+  }
+
+  const bridge = {
+    pinTab: true,
+    endpoint: async () => null,
+    config: () => ({ headed: true, profile, ...(browserPath() && { executablePath: browserPath() }) }),
+  };
+
+  /** ターンの初めに: agent-browser の設定を書き、Windows はデーモンを先に起こす。エージェントのシェルに渡す環境を返す */
+  async function environment(): Promise<NodeJS.ProcessEnv | null> {
+    const exe = cli();
+    if (!exe) return null;
+    const env = await (browserEnvironment as Any)({
+      bridge, dataDir: userData, sessionId: SESSION,
+      daemon: process.platform === 'win32' ? { exe, version: AGENT_BROWSER_VERSION } : null,
+      log: (line: string) => console.warn('[browser]', line),
+    });
+    if (!env) return null;
+    const path = [dirname(exe), process.env.PATH ?? process.env.Path ?? ''].join(delimiter);
+    return { ...env, PATH: path };
+  }
+
+  /** agent-browser が起こした Chrome の CDP（プロファイルの DevToolsActivePort）。起きていなければ undefined */
+  async function connect(): Promise<Cdp | undefined> {
+    if (cdp && !cdp.closed) return cdp;
+    connecting ??= (async () => {
+      try {
+        const [port, path] = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/);
+        const next = await Cdp.open(`ws://127.0.0.1:${Number(port)}${path}`);
+        next.on((method, params) => {
+          if (method === 'Browser.downloadWillBegin') {
+            downloads.begin({ sessionId: SESSION, guid: params.guid, name: params.suggestedFilename, pageUrl: params.url });
+          } else if (method === 'Browser.downloadProgress') downloads.progress(params);
+          else if (method === 'closed') downloads.disconnected();
+        });
+        await next.send('Browser.setDownloadBehavior', { behavior: 'default', eventsEnabled: true });
+        cdp = next;
+        return next;
+      } catch { return undefined; }
+      finally { connecting = undefined; }
+    })();
+    return connecting;
+  }
+
+  /** agent-browser が今見ているタブ（get url と同じ URL のページ）。無ければ最初のページ */
+  async function currentPage(c: Cdp): Promise<string | undefined> {
+    const env = await environment();
+    const url = await new Promise<string>(resolve => execFile('agent-browser', ['get', 'url'],
+      { env: { ...process.env, ...env }, windowsHide: true, timeout: 5000 }, (_e, out) => resolve(String(out ?? '').trim())));
+    const { targetInfos } = await c.send('Target.getTargets');
+    const pages = (targetInfos as Any[]).filter(t => t.type === 'page');
+    return (pages.find(t => t.url === url) ?? pages[0])?.targetId;
+  }
+
+  async function fillSecret(_sessionId: string, { item, field, selector }: { item: string; field: 'username' | 'password'; selector: string | null }) {
+    const lc = locale();
+    const t = (key: string, params?: object) => agentT(lc, `browserBridge.fillSecret.${key}`, params);
+    const entry = listSecrets().find(s => s.name === item);
+    if (!entry) return { ok: false, text: t('notFound', { item }) };
+    if (!entry.user) return { ok: false, text: t('notLogin', { label: item }) };
+    const value = field === 'username' ? entry.user : getSecret(item);
+    if (!value) return { ok: false, text: t(field === 'username' ? 'noUsername' : 'noValue', { label: item }) };
+    const c = await connect();
+    if (!c) return { ok: false, text: t('noTab') };
+    const targetId = await currentPage(c);
+    if (!targetId) return { ok: false, text: t('noTab') };
+    const { sessionId } = await c.send('Target.attachToTarget', { targetId, flatten: true });
+    try {
+      const { result } = await c.send('Runtime.evaluate', {
+        expression: `${FILL}(${JSON.stringify(selector)}, ${JSON.stringify(value)})`, returnByValue: true,
+      }, sessionId);
+      const r = result?.value ?? {};
+      if (r.code === 'ok') return { ok: true, text: t(field === 'username' ? 'doneUsername' : 'donePassword', { label: item, site: r.origin }) };
+      if (r.code === 'missing') return { ok: false, text: t('missing', { selector: selector ?? '' }) };
+      if (r.code === 'frame' || r.code === 'notEditable') return { ok: false, text: t(r.code) };
+      return { ok: false, text: t('failed') };
+    } finally { await c.send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
+  }
+
+  /** 専用の窓を閉じる: agent-browser のデーモンを止めると、デーモンが起こした Chrome も閉じる */
+  async function closeWindow() {
+    const state = await stopBrowserDaemon(dirname(browserConfigFile(userData, SESSION)));
+    cdp?.close();
+    cdp = undefined;
+    if (state === 'alive' || state === 'unknown') return { failed: true };
+    return { closed: state === 'stopped' };
+  }
+
+  return {
+    environment,
+    connect,
+    fillSecret,
+    closeWindow,
+    downloads: {
+      async list(sessionId: string, { wait }: { wait?: number }, _locale: string, signal: AbortSignal | null) {
+        await connect();
+        if (wait) await downloads.wait(sessionId, wait, signal);
+        return downloads.list(sessionId);
+      },
+    },
+    instruction: (env: NodeJS.ProcessEnv | null) => browserInstruction(env, locale(), agentT),
+    dispose: () => { cdp?.close(); },
+  };
+}
+
+export type BrowserHost = ReturnType<typeof createBrowser>;

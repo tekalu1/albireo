@@ -11,6 +11,7 @@ vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
   ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query, startup,
 }));
 vi.mock('electron', () => ({ app: {} }));
+vi.mock('../../../src/main/computer', () => ({ computerShellEnv: () => null, SERVER_NAME: 'albireo_computer' }));
 
 function turn(): Turn {
   return {
@@ -150,7 +151,7 @@ it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許�
   expect(options.allowedTools).toBeUndefined();
   expect(options.permissionMode).toBe('bypassPermissions');
   expect(options.allowDangerouslySkipPermissions).toBe(true);
-  expect(options.mcpServers).toHaveProperty('albireo');
+  expect(options.mcpServers).toHaveProperty('albireo_computer');
   expect(options.persistSession).toBe(false);
   const { value } = await prompt.next();
   expect(value.message.content[1].source).toMatchObject({ media_type: 'image/png', data: 'YQ==' });

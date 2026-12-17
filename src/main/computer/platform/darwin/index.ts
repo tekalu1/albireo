@@ -23,6 +23,8 @@ export interface MacBackend {
   callSync(op: string, args?: object): Record<string, unknown>;
   selfPid: number;
   selfBundleId?: string;
+  /** loadMac の結果そのもの（Pleiad の desktop/computer/service.cjs の backend に渡す） */
+  raw?: unknown;
   dispose(): void;
 }
 
@@ -78,6 +80,7 @@ function defaultLoad(): MacBackend {
     callSync: (op, args) => callSync({ command: mac.command, op, data: args }) as Record<string, unknown>,
     selfPid: process.pid,
     selfBundleId,
+    raw: mac,
     dispose: () => mac.dispose(),
   };
 }

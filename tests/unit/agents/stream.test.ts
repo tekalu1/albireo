@@ -8,7 +8,6 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { instructions, registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
-import { headingReply, withPageText } from '../../../src/main/agents/browser-read';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -19,6 +18,10 @@ vi.mock('../../../src/main/agents/claude-path', async importOriginal => ({
 const dir = mkdtempSync(join(tmpdir(), 'albireo-agent-'));
 vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
+vi.mock('../../../src/main/computer', () => ({
+  beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
+  computerShellEnv: () => null, SERVER_NAME: 'albireo_computer',
+}));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),
 }));
@@ -81,98 +84,6 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(handlers.get('agent:history')!().map((message: { text: string }) => message.text)).toEqual(['前回', '何時？', '正午です']);
   expect(readFileSync(file, 'utf8')).toContain('\n{"id":');
   expect(readFileSync(file, 'utf8')).not.toContain('test-only');
-});
-
-it('繰り返し窓を頼んでも最初の推論だけ開く操作を必須にし、過去の結果を保存し直さない', async () => {
-  const run = vi.fn(async () => '窓を出しました');
-  for (const name of ['content_draw', 'content_list', 'content_open']) {
-    registerTool({ name, description: name, inputSchema: { type: 'object' }, run });
-  }
-  const mock = vi.fn();
-  vi.stubGlobal('fetch', mock);
-  for (let i = 1; i <= 3; i++) {
-    mock.mockResolvedValueOnce(stream({ content: '先走った返事' }, {
-      tool_calls: [{ index: 0, id: 'open', function: { name: 'content_open', arguments: '{"demo":"lp"}' } }],
-    })).mockResolvedValueOnce(stream({ content: '出しました c' + i }));
-    const { turnId } = sendTurn({ text: '画像の窓を出して', via: 'text' });
-    await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '出しました c' + i }));
-    const first = JSON.parse(mock.mock.calls.at(-2)![1].body);
-    expect(first.tool_choice).toEqual({ type: 'function', function: { name: 'content_open' } });
-    expect(first.tools.map((t: { function: { name: string } }) => t.function.name)).toEqual(['content_draw', 'content_list', 'content_open']);
-    expect(JSON.parse(mock.mock.calls.at(-1)![1].body).tool_choice).toBeUndefined();
-    if (i > 1) expect(first.messages.at(-2).content).toContain('stale.] 出しました c' + (i - 1));
-    expect(first.messages.at(-1).content).toBe('画像の窓を出して');
-    expect(handlers.get('agent:history')!().at(-1).text).toBe('出しました c' + i);
-    expect(run).toHaveBeenCalledTimes(i);
-  }
-});
-
-it('接続先が必須の道具を無視しても、未実行の「出しました」を流さない', async () => {
-  registerTool({ name: 'content_open', description: '開く', inputSchema: {}, run: async () => 'ok' });
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream({ content: '出しました' })));
-  sendTurn({ text: '画像の窓を出して', via: 'text' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.tool' }));
-  expect(events.some(e => e.type === 'delta')).toBe(false);
-});
-
-it('注釈の回に渡していない道具は実行せず、一覧をモデルに返し呼び出しと結果を記録する', async () => {
-  const run = vi.fn(async () => 'ok');
-  for (const name of ['content_draw', 'content_list', 'content_open', 'content_close']) {
-    registerTool({ name, description: name, inputSchema: { type: 'object' }, run });
-  }
-  const folder = join(dir, 'albireo-content');
-  mkdirSync(folder, { recursive: true });
-  const path = join(folder, 'c17-123.png');
-  writeFileSync(path, 'test');
-  const mock = vi.fn().mockResolvedValueOnce(stream({
-    tool_calls: [{ index: 0, id: 'call', function: { name: 'content_close', arguments: '{}' } }],
-  })).mockResolvedValueOnce(stream({ content: '確認' }));
-  vi.stubGlobal('fetch', mock);
-  const { turnId } = sendTurn({ text: '印をつけて', via: 'text', attachments: [path] });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.tool' }));
-  const summary = 'この回では使えない道具です。使える道具は content_draw、content_list、content_open です。';
-  expect(JSON.parse(mock.mock.calls[1][1].body).messages.at(-1)).toEqual({ role: 'tool', tool_call_id: 'call', content: summary });
-  expect(events.filter(e => e.type === 'tool')).toEqual([
-    { type: 'tool', turnId, name: 'content_close', phase: 'start' },
-    { type: 'tool', turnId, name: 'content_close', phase: 'end', summary },
-  ]);
-  expect(run).not.toHaveBeenCalled();
-});
-
-it('見出しを補えたら文字だけを返し、存在しないという説明を付けない', async () => {
-  const content = JSON.stringify({ headingText: 'Sample heading', title: 'Page title' });
-  registerTool({ name: 'browser_open', description: '開く', inputSchema: {}, run: async () => content });
-  const mock = vi.fn().mockResolvedValueOnce(stream({
-    tool_calls: [{ index: 0, id: 'read', function: { name: 'browser_open', arguments: '{}' } }],
-  }));
-  vi.stubGlobal('fetch', mock);
-  const { turnId } = sendTurn({ text: 'example.com を開いて、ページの見出しを教えて', via: 'text' });
-  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: 'Sample heading' }));
-  expect(mock).toHaveBeenCalledTimes(1);
-  expect(headingReply('Read the page heading', content)).toBe('Sample heading');
-  expect(headingReply('本文を翻訳して、見出しを教えて', content)).toBeUndefined();
-  expect(headingReply('見出しをメモ帳に入力して', content)).toBeUndefined();
-});
-
-it('ブラウザーで見出しを聞いたら見出しかタイトル、翻訳を頼まれたら同じページの本文も補う', async () => {
-  const signal = new AbortController().signal;
-  const snapshot = { url: 'https://site.test/', headings: [], elements: [] };
-  const original = JSON.stringify(snapshot);
-  const read = vi.fn(async () => ({ url: snapshot.url, title: 'Title', text: 'Paragraph' }));
-  expect(await withPageText('browser_open', original, '見出しの文字だけ答えて', signal, read))
-    .toBe(JSON.stringify({ url: snapshot.url, elements: [], headingText: 'Title', title: 'Title' }));
-  expect(read).toHaveBeenLastCalledWith(signal, false);
-  const page = await withPageText('browser_snapshot', original, '見出しを教えて', signal,
-    async () => ({ url: snapshot.url, title: 'Title', heading: 'Heading' }));
-  expect(JSON.parse(String(page)).headingText).toBe('Heading');
-  expect(await withPageText('browser_snapshot', original, '本文を訳して', signal, read))
-    .toBe(JSON.stringify({ ...snapshot, title: 'Title', text: 'Paragraph' }));
-  expect(read).toHaveBeenLastCalledWith(signal, true);
-  await withPageText('browser_open', original, 'ページを開いて', signal, read);
-  await withPageText('browser_snapshot', JSON.stringify({ ...snapshot, text: 'Already read' }), '本文を訳して', signal, read);
-  expect(read).toHaveBeenCalledTimes(2);
-  read.mockResolvedValueOnce({ url: 'https://other.test/', title: 'Other', text: 'Private' });
-  expect(await withPageText('browser_snapshot', original, 'Translate the paragraph', signal, read)).toBe(original);
 });
 
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {
@@ -392,25 +303,6 @@ it('道具が動いた後の通信切断では別の候補へやり直さない'
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.net' }));
   expect(run).toHaveBeenCalledOnce();
   expect(fetchMock).toHaveBeenCalledTimes(2);
-});
-
-it('PC 操作は会話で選んだモデルから分け、Fireworks 直結の道具で実行する', async () => {
-  handlers.get('agent:save')!([next]);
-  const run = vi.fn(async () => '確認した窓');
-  registerTool({ name: 'computer_windows', description: '窓', inputSchema: { type: 'object' }, run });
-  const fetchMock = vi.fn()
-    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'delegate', function: { name: 'computer_use', arguments: '{"task":"窓を確認"}' } }] }))
-    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'action', function: { name: 'computer_windows', arguments: '{}' } }] }))
-    .mockResolvedValueOnce(stream({ content: '窓を確認しました' }))
-    .mockResolvedValueOnce(stream({ content: '確認済みです' }));
-  vi.stubGlobal('fetch', fetchMock);
-  sendTurn({ text: '窓を確認', via: 'text' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認済みです' }));
-  expect(run).toHaveBeenCalledOnce();
-  const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
-  expect(bodies.map(b => b.model)).toEqual(['second', DEFAULT_AGENT.model, DEFAULT_AGENT.model, 'second']);
-  expect(bodies.map(b => b.tools[0].function.name)).toEqual(['computer_use', 'computer_windows', 'computer_windows', 'computer_use']);
-  expect(JSON.stringify(bodies[3])).not.toContain('確認した窓');
 });
 
 it('登録時は鍵の値を除き、重複した ID や別サービスへの鍵の転送を防ぐ', async () => {
@@ -666,144 +558,4 @@ it('指示は成功時に黙り、必要なときだけ一言で話す方針を�
   expect(text).toContain('say nothing by default');
   expect(text).toContain('no preamble');
   expect(text).toContain('Do not narrate steps in progress');
-});
-
-it('既定の Fireworks では起動の道具を決め打ちせず、モデルが computer_open を選んだら 503 の切り替え後に一度だけ実行し、成功後に黙る', async () => {
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  const run = vi.fn(async () => JSON.stringify({opened:'explorer',window:1}));
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
-  const mock = vi.fn().mockResolvedValueOnce(new Response('',{status:503}))
-    .mockResolvedValueOnce(callTool('computer_open',{app:'explorer'}));
-  vi.stubGlobal('fetch',mock);
-  sendTurn({text:'エクスプローラー開いてみて。',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
-  expect(events.some(e=>e.type==='delta')).toBe(false);
-  expect(run).toHaveBeenCalledOnce();
-  const bodies = mock.mock.calls.map(([,opts])=>JSON.parse(opts.body));
-  expect(bodies.map(b=>b.model)).toEqual([DEFAULT_AGENT.model,'accounts/fireworks/models/deepseek-v4p1-flash-1214']);
-  // どの道具を使うかは決め打ちしないが、道具を1つ以上呼ぶことだけは求める。
-  expect(bodies[1].tool_choice).toBe('required');
-  expect(bodies[1].tools.map((t: { function: { name: string } }) => t.function.name)).toContain('computer_open');
-});
-
-it('追記の照合が取れたら完了の決まり文句を足さず黙って終える', async () => {
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  for (const name of ['computer_windows', 'computer_elements', 'computer_type']) {
-    registerTool({ name, description: name, inputSchema: {}, run: async () => 'ok: verified input matches exactly' });
-  }
-  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_type', { window: 1, n: 2, text: '一文' }));
-  vi.stubGlobal('fetch', mock);
-  sendTurn({ text: 'メモ帳の内容を消さず、一文足して', via: 'voice' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
-  expect(events.some(e => e.type === 'delta')).toBe(false);
-});
-
-it('操作が長引くと10秒で短く一度だけ実況し、応答しない道具を中断する。次の依頼にはすぐ答える', async () => {
-  vi.useFakeTimers();
-  let signal: AbortSignal | undefined;
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:(_,ctx)=>{
-    signal=ctx.signal;
-    return new Promise<string>(()=>{});
-  }});
-  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'notepad'}))
-    .mockResolvedValueOnce(stream({content:'次の依頼です。'}));
-  vi.stubGlobal('fetch',mock);
-  const {turnId}=sendTurn({text:'メモ帳を開いて',via:'voice'});
-  await vi.advanceTimersByTimeAsync(9999);
-  expect(events.at(-1)).toMatchObject({type:'tool',phase:'start'});
-  await vi.advanceTimersByTimeAsync(1);
-  expect(events.at(-1)).toEqual({type:'delta',turnId,text:'確認しています。'});
-  await vi.advanceTimersByTimeAsync(13000);
-  // computer_open は窓が出るまで長めに待つので、18 秒では打ち切らない。
-  expect(signal?.aborted).toBe(false);
-  await vi.advanceTimersByTimeAsync(7000);
-  expect(signal?.aborted).toBe(true);
-  expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')});
-  sendTurn({text:'次',via:'voice'});
-  await vi.advanceTimersByTimeAsync(100);
-  expect(events.at(-1)).toMatchObject({type:'end',text:'次の依頼です。'});
-  expect(events.filter(e=>e.turnId===turnId&&e.type==='end')).toHaveLength(1);
-});
-
-it.each([['computer.uia',3],['[]',5]] as const)('同じ一覧・失敗が続いても再試行を打ち切って返答する (%s)',async (result,count)=>{
-  const run = vi.fn(async () => result);
-  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run});
-  vi.stubGlobal('fetch',vi.fn(async()=>callTool('computer_windows')));
-  sendTurn({text:'エクスプローラーの中身を確認して',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:expect.stringContaining('確認できなかった')}));
-  expect(run).toHaveBeenCalledTimes(count);
-});
-
-it('起動の確認が取れないときは成功と読まず、モデルに窓の確認を続けさせる',async ()=>{
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  const open = vi.fn(async ()=>JSON.stringify({opened:'ペイント',window:null,unverified:true}));
-  const windows = vi.fn(async ()=>JSON.stringify([{window:1,title:'無題 - ペイント'}]));
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run:open});
-  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run:windows});
-  const fetch = vi.fn().mockResolvedValueOnce(callTool('computer_open',{app:'ペイント'}))
-    .mockResolvedValueOnce(callTool('computer_windows'))
-    .mockResolvedValueOnce(stream({content:'窓の一覧を確かめました。'}));
-  vi.stubGlobal('fetch',fetch);
-  sendTurn({text:'ペイント開いてみて。',via:'voice'});
-  await vi.waitFor(()=>expect(events.at(-1)).toMatchObject({type:'end',text:''}));
-  expect(open).toHaveBeenCalledOnce();
-  expect(windows).toHaveBeenCalledOnce();
-  // 窓の一覧で確かめられたら、次の推論を待たずに黙って終える。
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(events.some(e=>e.type==='delta')).toBe(false);
-});
-
-it('道具を呼ばずに成功と言う返事は外に出さず、確かめられなければ失敗を伝える', async () => {
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  const run = vi.fn(async () => JSON.stringify({opened:'メモ帳',window:1}));
-  registerTool({name:'computer_open',description:'起動',inputSchema:{},run});
-  registerTool({name:'computer_type',description:'入力',inputSchema:{},run});
-  registerTool({name:'computer_windows',description:'一覧',inputSchema:{},run});
-  const mock = vi.fn(async (_url: string, _opts?: RequestInit) => stream({ content: 'メモ帳が開き、一文追記しました。' }));
-  vi.stubGlobal('fetch', mock);
-  sendTurn({ text: 'メモ帳を開いて一文追記', via: 'voice' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: expect.stringContaining('確認できなかった') }));
-  expect(events.filter(e => e.type === 'delta').some(e => String(e.text).includes('追記しました'))).toBe(false);
-  expect(run).not.toHaveBeenCalled();
-  // 最初の推論で道具を呼ぶことを求め、無視されたら一度だけ続きを促す。
-  expect(mock).toHaveBeenCalledTimes(2);
-  const first = JSON.parse(String(mock.mock.calls[0][1]?.body));
-  expect(first.tool_choice).toBe('required');
-  const retry = JSON.parse(String(mock.mock.calls[1][1]?.body));
-  expect(retry.messages.at(-1).content).toContain('まだ実行・確認されていません');
-});
-
-it('開いただけで描いたと言う返事は捨て、描く道具を呼ぶまで成功とみなさない', async () => {
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  const open = vi.fn(async () => JSON.stringify({ opened: 'ペイント', window: 1 }));
-  registerTool({ name: 'computer_open', description: '起動', inputSchema: {}, run: open });
-  registerTool({ name: 'computer_type', description: '入力', inputSchema: {}, run: async () => 'ok' });
-  registerTool({ name: 'computer_windows', description: '一覧', inputSchema: {}, run: async () => '[]' });
-  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open', { app: 'ペイント' }))
-    .mockResolvedValueOnce(stream({ content: '丸(楕円)を描きました。' }))
-    .mockResolvedValueOnce(stream({ content: '丸(楕円)を描きました。' }));
-  vi.stubGlobal('fetch', mock);
-  sendTurn({ text: 'ペイントで丸を描いて', via: 'voice' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: expect.stringContaining('確認できなかった') }));
-  expect(open).toHaveBeenCalledOnce();
-  expect(events.some(e => e.type === 'delta' && String(e.text).includes('描きました'))).toBe(false);
-  expect(mock).toHaveBeenCalledTimes(3);
-});
-
-it('開いてから追記の道具が照合できたら、次の推論を待たずに黙って終える', async () => {
-  handlers.get('agent:save')!([DEFAULT_AGENT]);
-  const open = vi.fn(async () => JSON.stringify({ opened: 'メモ帳', window: 1 }));
-  const type = vi.fn(async () => 'ok: verified original and appended text match exactly');
-  registerTool({ name: 'computer_open', description: '起動', inputSchema: {}, run: open });
-  registerTool({ name: 'computer_type', description: '入力', inputSchema: {}, run: type });
-  registerTool({ name: 'computer_windows', description: '一覧', inputSchema: {}, run: async () => '[]' });
-  const mock = vi.fn().mockResolvedValueOnce(callTool('computer_open', { app: 'mspaint' }))
-    .mockResolvedValueOnce(callTool('computer_type', { window: 1, n: 2, text: '一文' }));
-  vi.stubGlobal('fetch', mock);
-  sendTurn({ text: 'メモ帳を開いて一文追記', via: 'voice' });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
-  expect(open).toHaveBeenCalledOnce();
-  expect(type).toHaveBeenCalledOnce();
-  expect(mock).toHaveBeenCalledTimes(2);
-  expect(events.some(e => e.type === 'delta')).toBe(false);
 });

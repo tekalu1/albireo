@@ -1,4 +1,1 @@
 body { overflow: hidden; background: transparent; pointer-events: none; }
-body.preview { background: var(--c-bg); }
-#page { display: none; }
-.preview #page { display: block; width: 100%; height: 100%; object-fit: contain; }

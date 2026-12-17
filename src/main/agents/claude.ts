@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { noteUsage } from './connections';
 import { findClaude } from './claude-path';
 import { AgentError, checkProviderError, conversation, modelId, type Turn } from './turn';
+import { computerShellEnv, SERVER_NAME } from '../computer';
 
 type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
 
@@ -17,6 +18,8 @@ function environment(turn: Setup) {
   for (const name of ['PATH', 'HOME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
     env[name] = process.env[name];
   }
+  // ブラウザー: Claude Code の Bash から agent-browser を呼べるよう、接続先と PATH を渡す（Pleiad と同じ形）
+  Object.assign(env, computerShellEnv() ?? {});
   if (!turn.profile.baseUrl && !turn.key) return env;
   const model = modelId(turn.profile.model);
   const native = turn.profile.secretRef === 'ANTHROPIC_API_KEY';
@@ -66,7 +69,7 @@ function toolServer(definitions: Turn['tools'], runTool: Turn['runTool']) {
       };
     });
   });
-  return createSdkMcpServer({ name: 'albireo', tools });
+  return createSdkMcpServer({ name: SERVER_NAME, tools });
 }
 
 function spawnInWorker({ command, args, cwd, env, signal }: SpawnOptions): SpawnedProcess {
@@ -100,12 +103,12 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     env: environment(setup), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     systemPrompt: setup.system, settingSources: [], persistSession: false,
-    includePartialMessages: true, maxTurns: 24, thinking: { type: 'disabled' },
+    includePartialMessages: true, maxTurns: 60, thinking: { type: 'disabled' },
     // Claude Code 標準の道具（シェル・ファイル・検索・Web 取得など）を全部使い、承認は常に通す。
     // Albireo の道具は MCP サーバーとして足す。
     tools: { type: 'preset', preset: 'claude_code' }, strictMcpConfig: true,
     permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true,
-    mcpServers: setup.tools.length ? { albireo: toolServer(setup.tools, runTool) } : {},
+    mcpServers: setup.tools.length ? { [SERVER_NAME]: toolServer(setup.tools, runTool) } : {},
   };
 }
 
@@ -174,7 +177,7 @@ export async function runClaude(turn: Turn): Promise<void> {
   const abortController = prepared?.controller ?? new AbortController();
   const abort = () => abortController.abort();
   turn.signal.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, 90_000);
+  const timeout = setTimeout(abort, 600_000);
   try {
     const session = prepared?.ready?.query(prompt(turn)) ??
       query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });

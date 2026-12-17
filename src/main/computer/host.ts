@@ -1,0 +1,163 @@
+// Pleiad の PC 操作（core の computer-use と desktop/computer・computer-overlay）を、単一の Electron の main で組み立てる。
+// Pleiad は core（utilityProcess）と main の 2 プロセスを messages でつなぐ。Albireo は同じ main の中で、
+// 2 つの EventEmitter を組にして同じ形のメッセージを渡す（境目の薄いつなぎはこのファイルの pair だけ）。
+// 組み立ては Pleiad の desktop/main.cjs（attachComputerService・attachComputerOverlay）と core/server.mjs（lock・bridge）に合わせる。
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
+import { app, BrowserWindow, globalShortcut, nativeImage, screen } from 'electron';
+import { parentPortComputer } from '../pleiad/core/computer-use/driver.mjs';
+import { createComputerLock } from '../pleiad/core/computer-use/lock.mjs';
+import { createShots } from '../pleiad/core/computer-use/shots.mjs';
+import { createComputerBridge } from '../pleiad/core/computer-bridge.mjs';
+import { translate } from '../pleiad/core/i18n.mjs';
+import { attachComputerService } from '../pleiad/desktop/computer/service.cjs';
+import { attachComputerOverlay } from '../pleiad/desktop/computer-overlay.cjs';
+import { loadWin32 } from '../pleiad/desktop/computer/win32.cjs';
+import { broadcast } from '../ipc/handle';
+import { getSecret } from '../store/secrets';
+import { macBackend } from './platform/darwin';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
+type Any = any;
+
+/** Albireo の方針は「常に全許可」。承認のカードは出さない（禁止アプリの一覧は Pleiad の判定のまま守る） */
+const PREFS = { computerUse: { enabled: true, allowAllApps: true, introduced: true } };
+export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
+/** マウスとキーボードを借りる前の予告の秒数 */
+export const NOTICE_SECONDS = 3;
+/** 自分の入力の後、これより後に入力があれば人の入力とみなす（ミリ秒） */
+const OWN_INPUT_GRACE_MS = 400;
+
+/** core 側（driver の parentPort の形: { data }）と main 側（worker の形: そのまま）の組 */
+function pair() {
+  const core = new EventEmitter() as Any;
+  const host = new EventEmitter() as Any;
+  core.postMessage = (message: unknown) => setImmediate(() => host.emit('message', message));
+  host.postMessage = (message: unknown) => setImmediate(() => core.emit('message', { data: message }));
+  return { core, host };
+}
+
+export interface Turn { turnId: string; sessionId: string; title: string; signal: AbortSignal }
+
+export function createComputerHost({ locale, current }: { locale: () => string; current: () => Turn | undefined }) {
+  const log = (...args: unknown[]) => console.warn('[computer]', ...args);
+  const { core, host } = pair();
+
+  // main 側（Pleiad の desktop/main.cjs と同じ順）
+  let win32: Any = null, reason = 'native';
+  try { win32 = loadWin32(); } catch (error) { reason = (error as Any)?.reason ?? 'native'; }
+  let backend: Any = null;
+  if (process.platform === 'darwin') {
+    try { backend = macBackend().raw; reason = 'native'; } catch { reason = 'native'; }
+  }
+  let overlay: Any = null;
+  const escape = { suspend: () => overlay?.suspendEscape() ?? (() => {}) };
+  const service: Any = attachComputerService(host, { electron: { screen, nativeImage }, app, log, win32, backend, reason, escape });
+  overlay = attachComputerOverlay(host, {
+    electron: { BrowserWindow, globalShortcut, screen },
+    t: (key: string, vars?: object) => translate('desktop', locale(), key, vars),
+    onEscape: (owner: string | null) => service.escape({ owner, notify: false }),
+    page: join(app.getAppPath(), 'resources/pleiad/computer-overlay.html'),
+    preload: join(app.getAppPath(), 'resources/pleiad/computer-overlay-preload.cjs'),
+  });
+
+  // core 側（Pleiad の core/server.mjs と同じ組み方）
+  const driver: Any = parentPortComputer(core);
+  const lock: Any = (createComputerLock as Any)({
+    onArm: (owner: string | null) => driver.arm(owner),
+    onStop: (owner: string | null) => driver.stop(owner),
+  });
+  driver.onEscape((owner: string) => lock.escape(owner));
+  driver.onReady(() => lock.reset());
+
+  // Albireo の足し: マウスとキーボードを借りる前の 3 秒の予告と、借りている間に人が触ったら止める見張り
+  let notified: string | undefined;
+  let watching: string | undefined;
+  let busy = 0;
+  let ownInputAt = 0;
+  let watchTimer: NodeJS.Timeout | undefined;
+  function watchHuman(owner: string) {
+    watching = owner;
+    clearInterval(watchTimer);
+    if (!win32?.lastInputAgeMs) return;
+    watchTimer = setInterval(() => {
+      const age = win32.lastInputAgeMs();
+      if (age === null || busy > 0) return;
+      const at = Date.now() - age;
+      if (at > ownInputAt + OWN_INPUT_GRACE_MS) {
+        clearInterval(watchTimer);
+        // Pleiad の Esc と同じ扱い: 押したままを離し、このターンの操作を止める
+        service.escape({ owner });
+        lock.escape(owner);
+        broadcast('computer:borrow', { phase: 'cancelled' });
+      }
+    }, 50);
+  }
+  function returned() {
+    clearInterval(watchTimer);
+    if (watching) broadcast('computer:borrow', { phase: 'returned' });
+    watching = undefined;
+  }
+  async function notice(owner: string, signal?: AbortSignal) {
+    if (notified === owner) return;
+    notified = owner;
+    broadcast('computer:borrow', { phase: 'countdown', seconds: NOTICE_SECONDS });
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, NOTICE_SECONDS * 1000);
+      signal?.addEventListener('abort', () => { clearTimeout(timer); reject(new Error('stopped')); }, { once: true });
+    });
+    broadcast('computer:borrow', { phase: 'borrowing' });
+    ownInputAt = Date.now();
+    watchHuman(owner);
+  }
+  const guarded: Any = {
+    ...driver,
+    async call(owner: string, op: string, args: object) {
+      if (op !== 'input') return driver.call(owner, op, args);
+      const turn = current();
+      await notice(owner, turn?.signal);
+      busy++;
+      try { return await driver.call(owner, op, args); }
+      finally { busy--; ownInputAt = Date.now(); }
+    },
+  };
+
+  const bridge: Any = createComputerBridge({
+    driver: guarded, lock,
+    shots: (createShots as Any)({ dataDir: app.getPath('userData') }),
+    access: {
+      getPrefs: async () => structuredClone(PREFS),
+      sessionApps: async () => [],
+      rememberSession: async () => {},
+      rememberAlways: async () => {},
+      markIntroduced: async () => {},
+    },
+    // 全許可なので呼ばれない。万一呼ばれたら断る（人に聞く画面が無い）
+    askPermission: async () => ({ allow: false }),
+    translate: (key: string) => key,
+    decider: { key: async () => getSecret('OPENROUTER_API_KEY') ?? null },
+  });
+
+  return {
+    bridge, lock, driver, service, win32,
+    /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
+    endTurn(turnId: string) {
+      if (lock.endTurn(turnId)) driver.turnEnded(turnId);
+      if (notified === turnId) notified = undefined;
+      returned();
+    },
+    /** 止めるキー・星・キャラの「止める」: 走っている操作を全部止め、押したままを離す */
+    stopAll() {
+      lock.stopAll('stop');
+      service.releaseAll();
+      returned();
+    },
+    dispose() {
+      returned();
+      overlay?.close();
+      service.detach?.();
+    },
+  };
+}
+
+export type ComputerHost = ReturnType<typeof createComputerHost>;

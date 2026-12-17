@@ -1,20 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { Apps, list, Operations } from '../../../src/main/computer/operations';
-
-test('止めたら同じ依頼内では再開しない。次の依頼は動く', async () => {
-  const ops = new Operations();
-  const ctx = { turnId:'1', signal: new AbortController().signal, setWhere: vi.fn() };
-  ops.start('1');
-  const action = vi.fn(async () => 'ok');
-  const task = ops.run(ctx, s => new Promise(resolve => s.addEventListener('abort', () => resolve('aborted'))));
-  expect(await ops.run(ctx, action)).toBe('computer.busy');
-  ops.stop();
-  expect(await task).toBe('computer.stopped');
-  expect(await ops.run(ctx, action)).toBe('computer.stopped');
-  expect(action).not.toHaveBeenCalled();
-  ops.end('1');
-  expect(await ops.run({...ctx,turnId:'2'},action)).toBe('ok');
-});
+import { Apps, list } from '../../../src/main/computer/operations';
 
 test('要素一覧に座標は含めない。違う窓や入力できない欄は操作しない', async () => {
   const signal = new AbortController().signal;

@@ -7,9 +7,7 @@ const { ui, i18n } = Albireo();
 const bridge = window.albireo;
 const ghost = document.querySelector<HTMLElement>('#gh')!;
 const light = document.querySelector<HTMLElement>('#hl')!;
-const page = document.querySelector<HTMLImageElement>('#page')!;
 const params = new URLSearchParams(location.search);
-const port = Number(params.get('port'));
 const media = matchMedia('(prefers-color-scheme: light)');
 let theme: Settings['theme'] = 'dark';
 let generation = 0;
@@ -30,18 +28,6 @@ media.addEventListener('change',applyTheme);
 bridge.on('settings:changed',configure);
 void bridge.invoke('settings:get',undefined).then(configure);
 
-// 専用 Chrome の映像だけを表示。ページのスクリプトはこの窓では動かさない。
-if (port > 0 && port < 65536) {
-  document.body.classList.add('preview');
-  const stream = new WebSocket('ws://127.0.0.1:' + port + '/?maxFps=10');
-  stream.onmessage = ev => {
-    const frame = JSON.parse(ev.data);
-    if (frame.type !== 'frame') return;
-    page.src = 'data:image/jpeg;base64,' + frame.data;
-  };
-  addEventListener('pagehide',() => stream.close());
-}
-
 const wait = (beats:number) => new Promise<void>(r => setTimeout(r,ui.sec('--dur-beat') * beats * 1000));
 async function draw(mark:OperateMark|null) {
   const seq = ++generation;
@@ -51,19 +37,10 @@ async function draw(mark:OperateMark|null) {
     return;
   }
   const r = mark.rect;
-  let scale = 1, offsetX = 0, offsetY = 0;
-  if (port) {
-    // stream.metadata は外枠込みの場合がある。DOM の座標は実際の映像の中で換算する。
-    if (!page.naturalWidth && page.src) await page.decode().catch(() => {});
-    if (seq !== generation || !page.naturalWidth) return;
-    scale = Math.min(innerWidth/page.naturalWidth,innerHeight/page.naturalHeight);
-    offsetX = (innerWidth-scale*page.naturalWidth)/2;
-    offsetY = (innerHeight-scale*page.naturalHeight)/2;
-  }
   const pad = ui.num('--sp-1');
   const box = {
-    x:r.x*scale + offsetX-pad, y:r.y*scale + offsetY-pad,
-    w:r.w*scale + 2*pad, h:r.h*scale + 2*pad,
+    x:r.x-pad, y:r.y-pad,
+    w:r.w + 2*pad, h:r.h + 2*pad,
   };
   if (getComputedStyle(ghost).opacity === '0') {
     ui.animate(ghost,{

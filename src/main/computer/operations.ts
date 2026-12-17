@@ -1,40 +1,4 @@
-import type { ToolContext } from '@shared/tools';
 import type { Element, Desktop, InputMode, WindowTarget } from './platform/types';
-
-// 1 回の依頼の途中で止めたら、モデルが同じ操作をもう一度提案しても再開しない。
-export class Operations {
-  private current?: { id: string; controller: AbortController };
-  private blocked = new Set<string>();
-  private turn?: string;
-
-  start(id: string) { this.turn = id; }
-  end(id: string) {
-    this.blocked.delete(id);
-    if (this.turn === id) this.turn = undefined;
-  }
-  stop() {
-    if (this.turn) this.blocked.add(this.turn);
-    if (this.current) {
-      this.blocked.add(this.current.id);
-      this.current.controller.abort();
-    }
-  }
-
-  async run(ctx: ToolContext, action: (signal: AbortSignal) => Promise<string>) {
-    if (this.current) return 'computer.busy';
-    if (this.blocked.has(ctx.turnId) || ctx.signal.aborted) return 'computer.stopped';
-    const controller = new AbortController();
-    this.current = { id: ctx.turnId, controller };
-    const signal = AbortSignal.any([ctx.signal, controller.signal]);
-    try {
-      const result = await action(signal);
-      return signal.aborted ? 'computer.stopped' : result;
-    } catch (error) {
-      if (signal.aborted) return 'computer.stopped';
-      return error instanceof Error && /^computer\.\w+$/.test(error.message) ? error.message : 'computer.failed';
-    } finally { this.current = undefined; }
-  }
-}
 
 export function list(items: Element[]) {
   return items.map(({ n, role, name, fillable, actionable, expanded, empty }) => ({

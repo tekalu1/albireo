@@ -1,0 +1,136 @@
+// albireo_computer: Albireo の PC 操作とブラウザーの道具を 1 つの HTTP の MCP サーバーで出す（どのエージェントからも同じ道具）。
+// 形は Pleiad の core/computer-bridge.mjs と同じ（JSON-RPC 2.0 の POST・Bearer の鍵・initialize / ping / tools/list / tools/call）。
+// - Pleiad の 24 の道具（pleiad_computer と同じ名前・引数・説明・印）は、Pleiad の computer-bridge の handle にそのまま渡す
+// - close_browser_window・list_downloads・fill_secret は、Pleiad の browser-bridge の handle にそのまま渡す
+// - Albireo の要素の道具（computer_windows など）とシェルの run は、ここで呼ぶ
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { Readable } from 'node:stream';
+import { COMPUTER_TOOL_NAMES, computerTools } from '../pleiad/core/computer-use/tools.mjs';
+import { browserTools, downloadTools, fillSecretTool } from '../pleiad/core/browser-bridge.mjs';
+import { claimToken } from '../pleiad/core/mcp-token.mjs';
+import type { LocalTool } from './elements';
+
+/* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
+type Any = any;
+
+export const SERVER_NAME = 'albireo_computer';
+export const MCP_PATH = '/mcp';
+const BROWSER_TOOLS = ['close_browser_window', 'list_downloads', 'fill_secret'];
+const BODY_MAX = 256_000;
+
+export interface McpTool { name: string; description: string; inputSchema: Record<string, unknown> }
+export interface McpContent { type: 'text'; text: string }
+export interface McpImage { type: 'image'; mimeType: string; data: string }
+export interface McpResult { isError?: boolean; content: (McpContent | McpImage)[] }
+
+export function createComputerServer({ computerBridge, browserBridge, local, owner, locale, before }: {
+  computerBridge: Any; browserBridge: Any; local: () => LocalTool[];
+  owner: () => Promise<Any>; locale: () => string;
+  /** 道具を呼ぶ直前（Albireo の状態の札・オフのときは断る）。文字列を返したらその文で断る */
+  before: (name: string) => string | undefined;
+}) {
+  const token = claimToken(new Map());
+  let port = 0;
+  // Pleiad の 2 つの橋に同じ鍵で口を開く（どちらも会話ごとの Bearer。Albireo は会話が 1 本なので 1 つ）
+  computerBridge.open({ origin: '', owner, locale: locale(), token });
+  browserBridge.open({ origin: '', owner, locale: locale(), token });
+  const auth = `Bearer ${token}`;
+
+  function tools(lc = locale()): McpTool[] {
+    const browser = [...browserTools(lc), fillSecretTool(lc), ...downloadTools(lc)].filter((t: McpTool) => BROWSER_TOOLS.includes(t.name));
+    return [
+      ...local().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
+      ...computerTools(lc, process.platform),
+      ...browser,
+    ];
+  }
+
+  /** Pleiad の橋の handle に、読み終えた本文をもう一度渡す */
+  function forward(bridge: Any, req: IncomingMessage, body: Buffer, res: ServerResponse) {
+    const replay = Object.assign(Readable.from([body]), { headers: req.headers, method: req.method });
+    return bridge.handle(replay, res);
+  }
+
+  async function callLocal(name: string, args: Record<string, unknown>): Promise<McpResult> {
+    const tool = local().find(t => t.name === name);
+    if (!tool) return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
+    const info = await owner();
+    try {
+      return { content: [{ type: 'text', text: await tool.run(args, info.signal) }] };
+    } catch (error) {
+      return { isError: true, content: [{ type: 'text', text: String((error as Error)?.message ?? error) }] };
+    }
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse) {
+    const reply = (status: number, body?: unknown) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' });
+      res.end(body === undefined ? undefined : JSON.stringify(body));
+    };
+    if (req.headers.authorization !== auth) return reply(401, { error: 'Unauthorized' });
+    if (req.method !== 'POST' || (req.url ?? '').split('?')[0] !== MCP_PATH) return reply(405);
+    if (req.headers.origin) {
+      try { if (new URL(req.headers.origin).host !== req.headers.host) return reply(403); } catch { return reply(403); }
+    }
+    let body: Buffer, m: Any;
+    try {
+      const chunks: Buffer[] = []; let size = 0;
+      for await (const chunk of req) { size += chunk.length; if (size > BODY_MAX) return reply(413); chunks.push(chunk); }
+      body = Buffer.concat(chunks);
+      m = JSON.parse(body.toString('utf8'));
+    } catch { return reply(400, { error: 'Invalid JSON' }); }
+    if (m?.jsonrpc !== '2.0' || typeof m.method !== 'string') return reply(400);
+    if (m.id === undefined) return reply(202);
+    const ok = (result: unknown) => reply(200, { jsonrpc: '2.0', id: m.id, result });
+    if (m.method === 'initialize') return ok({ protocolVersion: '2025-03-26', capabilities: { tools: {} }, serverInfo: { name: SERVER_NAME, version: '1.0.0' } });
+    if (m.method === 'ping') return ok({});
+    if (m.method === 'tools/list') return ok({ tools: tools() });
+    if (m.method !== 'tools/call') return reply(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+    const name = String(m.params?.name ?? '');
+    const refused = before(name);
+    if (refused) return ok({ isError: true, content: [{ type: 'text', text: refused }] });
+    if (COMPUTER_TOOL_NAMES.includes(name)) return forward(computerBridge, req, body, res);
+    if (BROWSER_TOOLS.includes(name)) return forward(browserBridge, req, body, res);
+    const args = m.params?.arguments;
+    return ok(await callLocal(name, args && typeof args === 'object' && !Array.isArray(args) ? args : {}));
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch(error => {
+      console.warn('[computer] mcp failed:', error);
+      if (!res.headersSent) { res.writeHead(500); res.end(); }
+    });
+  });
+  const ready = new Promise<void>(resolve => server.listen(0, '127.0.0.1', () => {
+    port = (server.address() as { port: number }).port;
+    resolve();
+  }));
+
+  /** MCP の口（url と鍵）。エージェントの設定（Claude の mcpServers など）にそのまま渡す */
+  async function endpoint() {
+    await ready;
+    return { url: `http://127.0.0.1:${port}${MCP_PATH}`, headers: { Authorization: auth } };
+  }
+
+  /** 組み込みの MCP の客（Fireworks 直結の経路）: HTTP で tools/list・tools/call を呼ぶ */
+  async function rpc(method: string, params: object, signal?: AbortSignal): Promise<Any> {
+    const { url, headers } = await endpoint();
+    const res = await fetch(url, {
+      method: 'POST', signal, headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    const data = await res.json() as Any;
+    if (data.error) throw new Error(data.error.message);
+    return data.result;
+  }
+
+  return {
+    endpoint,
+    tools,
+    list: async (signal?: AbortSignal): Promise<McpTool[]> => (await rpc('tools/list', {}, signal)).tools,
+    call: (name: string, args: unknown, signal?: AbortSignal): Promise<McpResult> => rpc('tools/call', { name, arguments: args ?? {} }, signal),
+    close: () => server.close(),
+  };
+}
+
+export type ComputerServer = ReturnType<typeof createComputerServer>;
