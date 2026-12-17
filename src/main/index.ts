@@ -7,6 +7,7 @@ import { registerComputer } from './computer';
 import { registerContent } from './content';
 import { registerSettings } from './settings';
 import { runSmoke } from './smoke';
+import { registerUpdate } from './update';
 import { registerVoice } from './voice';
 import { createMainWindow } from './windows/main-window';
 import { createTray } from './windows/tray';
@@ -21,6 +22,7 @@ app.whenReady().then(async () => {
   registerComputer();
   registerVoice();
   registerContent();
+  registerUpdate();
   const main = createMainWindow();
   createTray();
   if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
