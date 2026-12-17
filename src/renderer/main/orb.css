@@ -145,6 +145,40 @@ html, body { background: transparent; overflow: hidden; }
 }
 [data-theme="light"] .panel .p-req { color: var(--c-human); }
 .panel .p-log[data-long] .b-caption, .panel .p-log[data-long] .p-req { text-align: left; justify-self: stretch; }
+
+/* ---------- 頼みに付けた絵（承認済み 2026-12-17。docs/mockups/agent-ui/05-annotation の ToBe） ---------- */
+/* 頼みの行（パネル）と人の頼みの字幕（吹き出し）の左に、その頼みで送った絵の縮み絵 */
+.req-line { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); max-width: 100%; }
+.req-line:has(> .p-req[hidden]) { display: none; }
+.req-line:has(> .atts:not(:empty)) .p-req { text-align: left; }
+.panel .p-log[data-long] .req-line { justify-self: stretch; justify-content: flex-start; }
+.atts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
+.atts:empty { display: none; }
+/* 縮み絵（Pleiad の .msg-att-zoom と同じく押して大きく見る。B：コンテンツの窓に出し直す）。縦横比は元の絵のまま。
+   ライトで絵と面の境が消えるので、--c-app-line の細い縁を常に付け、ホバーで --c-ink-3 に替える（囲む枠ではなく絵の端） */
+.att { --h: 0; --p: 0; --f: 0; position: relative; flex: none; display: block; height: var(--sz-an-thumb); padding: 0; border: 0; border-radius: var(--r-sm);
+  overflow: hidden; cursor: zoom-in; outline: none; background: var(--c-app);
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus), 0 0 0 var(--sz-line) color-mix(in srgb, var(--c-ink-3) calc(var(--h) * 100%), var(--c-app-line)); }
+.att .pic { display: block; width: auto; height: 100%; }
+/* 3 枚以上：1 枚目と残りの数 */
+.att-more { --h: 0; --p: 0; --f: 0; flex: none; height: var(--sz-an-thumb); min-width: var(--sz-an-thumb); padding: 0 var(--sp-2); border: 0; border-radius: var(--r-sm); outline: none;
+  font: inherit; font-size: var(--fs-3); font-weight: var(--fw-medium); color: var(--c-ink-2); font-variant-numeric: tabular-nums; cursor: pointer;
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
+  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); }
+.cap-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
+.cap-line > .b-caption { min-width: 0; }
+.cap-line:has(> .atts:empty):has(> .b-caption:empty) { display: none; }
+/* 添付の一覧（Pleiad の web/attachment-list.mjs と同じ中身。押した数の近くに浮かせる） */
+.att-list { position: fixed; z-index: 3; width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
+  border-radius: var(--r-lg); background: var(--c-raised); box-shadow: var(--sh-pop); }
+.att-list > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sz-btn-sm); padding-left: var(--sp-2); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
+.att-list > header .ttl { flex: 1; }
+.att-list .row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; padding: var(--sp-1); border: 0; border-radius: var(--r-md); background: none; color: var(--c-ink); font: inherit; font-size: var(--fs-3); text-align: left; cursor: pointer; outline: none; }
+.att-list .row:hover, .att-list .row:focus-visible { background: var(--c-hover); }
+.att-list .row .att { height: var(--sz-an-thumb-s); }
+.att-list .row .tx { display: grid; min-width: 0; }
+.att-list .row .tx b { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.att-list .row .tx span { font-size: var(--fs-2); color: var(--c-ink-3); }
 .panel > footer { padding: var(--sp-3); display: grid; justify-items: center; min-height: calc(var(--sz-field) + var(--sp-3) * 2); }
 
 /* ---------- 借りる知らせ（星の上。開いた画面のときはその上） ---------- */

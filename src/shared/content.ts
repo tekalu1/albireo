@@ -46,8 +46,20 @@ export interface ContentWindowState {
 export interface ContentNotes {
   notes: Record<string, unknown>[];
   /** id は絵の鍵（chat:<窓の id>:image:<番号>） */
-  pictures: { id: string; name: string; png: Uint8Array; commentIds: string[] }[];
+  /** thumb は線の周りを切り出した縮み絵（頼みの行に出す。承認済みモック 05-annotation の 05-4） */
+  pictures: { id: string; name: string; png: Uint8Array; thumb?: Uint8Array; commentIds: string[] }[];
   sent: { token: number };
+}
+
+/** 頼みに付けて送った絵（頼みの行の縮み絵。押すとコンテンツの窓に出し直す） */
+export interface SentPicture {
+  /** userData に残した、線とコメントの番号を焼き込んだ PNG */
+  path: string;
+  name: string;
+  /** 縮み絵（data: の URL） */
+  thumb: string;
+  /** その絵に付いたコメントの数（0 は線だけ） */
+  comments: number;
 }
 
 export type ContentInvoke = {
@@ -58,11 +70,15 @@ export type ContentInvoke = {
   'content:send': { req: AgentInvoke['agent:send']['req']; res: AgentInvoke['agent:send']['res'] };
   /** コメントの束から開き直す（Pleiad の pleiad-chat-reopen に当たる。そのタブを窓で前に出す） */
   'content:reveal': { req: { id: string }; res: void };
+  /** 頼みの行の縮み絵を押した。送った絵をコンテンツの窓に出し直す（05-1 の B） */
+  'content:openSent': { req: { path: string; name: string }; res: void };
 };
 
 export type ContentEvents = {
   /** 送ったコメントと書き込みを主の窓の下書きから消す（Pleiad の previewComments.clearSent） */
   'content:notesSent': ContentNotes['sent'];
+  /** 頼みを送った。その頼みで送った絵（無ければ空。頼みの行の縮み絵を替える） */
+  'content:sent': { pictures: SentPicture[] };
   /** 窓の中身が変わった（AI が印を足した）。主の窓が BroadcastChannel でページへ伝える */
   'content:changed': { id: string };
 };

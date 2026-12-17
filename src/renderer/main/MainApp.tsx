@@ -78,7 +78,11 @@ export function MainApp() {
               <Go attr="data-bgo" />
             </span>
           </div>
-          <p className="b-caption" data-cap aria-hidden="true" />
+          {/* 人の頼みの字幕の左に、その頼みで送った絵の縮み絵（承認済みモック 05-annotation） */}
+          <div className="cap-line">
+            <span className="atts" data-batt />
+            <p className="b-caption" data-cap aria-hidden="true" />
+          </div>
           <Ask attr="data-ask" />
           <Steer attr="data-bsteer" />
         </div>
@@ -99,7 +103,11 @@ export function MainApp() {
             <div className="where-slot"><Where attr="data-where-p" /></div>
             {/* 直前の 1 往復（人の頼みと AI の返事の全文）。次の頼みまで残し、長ければこの欄の中でスクロールする */}
             <div className="p-log" data-log>
-              <p className="p-req" data-req-p hidden />
+              {/* 頼みの行。左に、その頼みで送った絵の縮み絵（承認済みモック 05-annotation） */}
+              <div className="req-line">
+                <span className="atts" data-ratt />
+                <p className="p-req" data-req-p hidden />
+              </div>
               <Steer attr="data-steer" />
               <p className="b-caption" data-cap-p aria-hidden="true" />
               <Ask attr="data-ask-p" />

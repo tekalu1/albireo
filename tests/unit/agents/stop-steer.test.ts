@@ -19,7 +19,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
   beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
-  computerShellEnv: () => null, SERVER_NAME: 'albireo_computer',
+  computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}),
   setShellEndHandler: (fn: (prompt: string) => void) => { shellEnd.fn = fn; },
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
@@ -202,6 +202,28 @@ it('止めたときに渡っていなかった頼みは保留にし、［続け�
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: res.turnId, text: '水曜でとります' }));
   expect(body(mock, 1).messages.at(-1)).toEqual({ role: 'user', content: 'やっぱり水曜' });
   expect(steerEvents().at(-1)).toEqual({ id: steer, state: 'delivered' });
+});
+
+// 承認済みモック 05-annotation の 05-3：頼みに付けた絵は、その作業が終わるまで AI に渡し続ける（記録にも残す）
+it('頼みに付けた絵は、止めて［続ける］の回にも渡し、作業が終わった後の新しい頼みには渡さない', async () => {
+  const pic = 'data:image/png;base64,QUJD';
+  const tool = slowTool();
+  const mock = vi.fn()
+    .mockResolvedValueOnce(stream(call('test_slow')))
+    .mockResolvedValueOnce(stream({ content: '印の部屋をとりました' }))
+    .mockResolvedValueOnce(stream({ content: 'どういたしまして' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '赤で囲んだ部屋をとって', via: 'text', attachments: [pic] });
+  await tool.started;
+  expect(history().at(-1)).toMatchObject({ role: 'user', text: '赤で囲んだ部屋をとって', attachments: [pic] });
+  handlers.get('agent:stop')!();
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true }));
+  const res = handlers.get('agent:resume')!();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: res.turnId, text: '印の部屋をとりました' }));
+  expect(JSON.stringify(body(mock, 1).messages)).toContain(pic);
+  const next = sendTurn({ text: 'ありがとう', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId: next.turnId }));
+  expect(JSON.stringify(body(mock, 2).messages)).not.toContain(pic);
 });
 
 it('相づちだけの発話は、作業を止めず足しもしない', async () => {

@@ -10,3 +10,12 @@
   話し終えてから消えるまで：--dur-read ＋ 字数 × --dur-read-ch（長い返事ほど長く残す。上限 --dur-read-max）。
 */
 :root { --sz-bub-h: 220px; --dur-read: 4000ms; --dur-read-ch: 40ms; --dur-read-max: 15000ms; }
+
+/*
+  頼みに付けた絵（承認済みモック 05-annotation）。新しい数は作らず、土台の数をこの役目の名前で呼ぶ。
+*/
+:root {
+  --sz-an-thumb: var(--sz-btn-lg);    /* 頼みの行・吹き出しの縮み絵の高さ（44） */
+  --sz-an-thumb-s: var(--sz-btn-sm);  /* 添付の一覧の縮み絵の高さ（28） */
+  --sz-an-list-w: var(--sz-card-w);   /* 添付の一覧の幅（300） */
+}

@@ -19,7 +19,7 @@ vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
   beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
-  computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', setShellEndHandler: () => {},
+  computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}), setShellEndHandler: () => {},
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),

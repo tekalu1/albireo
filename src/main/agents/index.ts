@@ -39,6 +39,13 @@ let current: {
  * （Pleiad の中断で保留になった未送信。core/server.mjs の resumeWritableSession の retryPaused）
  */
 let held: SteerItem[] = [];
+/**
+ * 同じ作業の中で頼みに付けた絵（承認済みモック 05-annotation の 05-3）。作業が続く回（止めて［続ける］・作業中に足した頼み・
+ * 止めた後の言い直し）にも AI に渡し続け、新しい作業の始めに空にする（記録の thread.jsonl には残る）
+ */
+let workImages: string[] = [];
+/** 作業の後に続けて渡す頼み（sendLate）から回を始めている間。同じ作業の続きとして扱う */
+let continuing = false;
 
 function emit(e: AgentStreamEvent): void {
   broadcast('agent:stream', e);
@@ -89,14 +96,17 @@ function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']
     if (!item.notice) broadcast('agent:steer', { id: item.id, state: 'delivered' });
   });
   current = { turnId, controller, steers, after: [] };
-  void answer(req, turnId, controller.signal, steers);
+  void answer(req, turnId, controller.signal, steers, continuing);
   return { turnId };
 }
 
 /** 作業の終わりまでに渡らなかった頼みを、続けて送る（Pleiad の late。最初の 1 つで回を始め、残りはそこへ足す） */
 function sendLate(items: SteerItem[]) {
   for (const item of items) broadcast('agent:steer', { id: item.id, state: 'late' });
-  for (const item of items) sendTurn({ text: item.text, via: item.via, ...(item.attachments ? { attachments: item.attachments } : {}) });
+  continuing = true;
+  try {
+    for (const item of items) sendTurn({ text: item.text, via: item.via, ...(item.attachments ? { attachments: item.attachments } : {}) });
+  } finally { continuing = false; }
 }
 
 /**
@@ -208,7 +218,7 @@ function scheduleClaude() {
   setImmediate(() => { void prepareClaude().catch(() => { /* 未設定なら依頼時に通常の手順で接続する */ }); });
 }
 
-async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers) {
+async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false) {
   const settings = loadSettings();
   let reply = '';
   let started = false;
@@ -309,12 +319,17 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く。言い足しは直前の発言を置き換えてから足す）
     const pending = held.splice(0);
-    if (req.replaceLast) appendMessage('user', req.text, req.via, true);
+    if (req.replaceLast) appendMessage('user', req.text, req.via, true, undefined, req.attachments);
     for (const item of pending) {
-      appendMessage('user', item.text, item.via);
+      appendMessage('user', item.text, item.via, false, undefined, item.attachments);
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
-    if (!req.replaceLast) appendMessage('user', req.text, req.via);
+    if (!req.replaceLast) appendMessage('user', req.text, req.via, false, undefined, req.attachments);
+    // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
+    const sameWork = late || !!req.replaceLast || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
+    const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
+    const earlier = sameWork ? workImages.filter((p) => !fresh.includes(p)) : [];
+    workImages = [...earlier, ...fresh];
     const history = readHistory().slice(-40);
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     await beginComputerTurn(turnId, signal);
@@ -324,9 +339,12 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     signal.throwIfAborted();
     agentId = order[0].id;
     if (order.length === 1) start();
-    const images = await Promise.all((req.attachments ?? []).map(loadImage)).catch(() => {
-      throw new AgentError('image');
-    });
+    // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
+    // 読めなくなっていたら（人が消したなど）その絵だけ外す
+    const images = [
+      ...await Promise.all(fresh.map(loadImage)).catch(() => { throw new AgentError('image'); }),
+      ...(await Promise.all(earlier.map((p) => loadImage(p).catch(() => null)))).filter((x): x is string => !!x),
+    ];
     let failure: AgentError | undefined;
     for (const agent of order) {
       signal.throwIfAborted();

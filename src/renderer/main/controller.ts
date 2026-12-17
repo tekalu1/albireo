@@ -9,6 +9,7 @@
 //   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import type { ComputerAsk } from '@shared/computer';
+import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
 import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
@@ -57,7 +58,7 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .bubble, .panel, .b-toast';
+const HIT = '.b-orb, .bubble, .panel, .b-toast, .att-list';
 
 export function startMain(root: HTMLElement): () => void {
   const A = Albireo(), ui = A.ui, t = (k: string) => A.i18n.t(k);
@@ -85,6 +86,12 @@ export function startMain(root: HTMLElement): () => void {
       'btn.done': '終わった',
       'btn.save': '保存',
       'btn.cancel': 'やめる',
+      'att.open': '{name} を窓で開く',
+      'att.more': '添付 {n} 件の一覧を開く',
+      'att.more.n': '+{n}',
+      'att.count': '添付 {n} 件',
+      'att.comments': 'コメント {n} 件',
+      'att.lines': '線だけ',
       'ask.login': '{site} のログイン情報を入れてください',
       'ask.loginFail': '{site} にログインできませんでした',
       'ask.user': 'ユーザー名',
@@ -114,6 +121,12 @@ export function startMain(root: HTMLElement): () => void {
       'btn.done': 'Done',
       'btn.save': 'Save',
       'btn.cancel': 'Cancel',
+      'att.open': 'Open {name} in a window',
+      'att.more': 'Open list of {n} attachments',
+      'att.more.n': '+{n}',
+      'att.count': '{n} attachments',
+      'att.comments': '{n} comments',
+      'att.lines': 'Lines only',
       'ask.login': 'Enter your sign-in details for {site}',
       'ask.loginFail': "Couldn't sign in to {site}",
       'ask.user': 'Username',
@@ -379,17 +392,121 @@ export function startMain(root: HTMLElement): () => void {
     sync(instant);
   }
 
+  // ---------- 頼みに付けた絵（承認済みモック 05-annotation） ----------
+  // 頼みの行（パネル）と人の頼みの字幕（吹き出し）の左に、その頼みで送った絵の縮み絵を出す。次の頼みを送ると替わり、
+  // 線の無い頼みなら出さない（05-2）。押すとコンテンツの窓に出し直す（05-1 の B）。3 枚以上は 1 枚目と「+N」で、押すと一覧
+  const THUMBS_SHOWN = 2; // 2 枚までは並べる（モックの MAX_THUMBS。形の決まり）
+  const fill = (k: string, v: Record<string, string | number>) => Object.entries(v).reduce((s, [a, b]) => s.replace(`{${a}}`, String(b)), t(k));
+  let sentPics: SentPicture[] = [];
+  const ratt = $('[data-ratt]'), batt = $('[data-batt]');
+  const openSent = (p: SentPicture) => { ui.sfx('tick'); call(bridge.invoke('content:openSent', { path: p.path, name: p.name })); };
+  function thumbEl(p: SentPicture, tag: 'button' | 'span') {
+    const el = document.createElement(tag);
+    el.className = 'att';
+    const img = new Image();
+    img.className = 'pic'; img.alt = ''; img.src = p.thumb;
+    el.append(img);
+    if (el instanceof HTMLButtonElement) {
+      el.type = 'button';
+      el.setAttribute('aria-label', fill('att.open', { name: p.name }));
+      el.dataset.tip = ''; el.dataset.press = ''; el.dataset.pressScale = '--press-chip';
+      el.addEventListener('click', (e) => { e.stopPropagation(); openSent(p); });
+    }
+    return el;
+  }
+  function setAtts(box: HTMLElement, list: SentPicture[], instant = false) {
+    const key = list.map((p) => p.path).join('|');
+    const b = box as HTMLElement & { __key?: string };
+    if (b.__key === key) return;
+    b.__key = key;
+    if (!list.length) {
+      if (!box.firstChild) return;
+      if (instant) { box.replaceChildren(); return; }
+      void ui.fade(box, { opacity: 0 }, '--dur-fast').then(() => { if (b.__key === '') { box.replaceChildren(); box.style.opacity = ''; } });
+      return;
+    }
+    const many = list.length > THUMBS_SHOWN;
+    const els: HTMLElement[] = (many ? list.slice(0, 1) : list).map((p) => thumbEl(p, 'button'));
+    if (many) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'att-more'; more.textContent = fill('att.more.n', { n: list.length - 1 });
+      more.setAttribute('aria-label', fill('att.more', { n: list.length }));
+      more.dataset.tip = ''; more.dataset.press = ''; more.dataset.pressScale = '--press-chip';
+      more.addEventListener('click', (e) => { e.stopPropagation(); openList(list, more); });
+      els.push(more);
+    }
+    box.replaceChildren(...els); box.style.opacity = '';
+    ui.mount(box);
+    if (instant) return;
+    els.forEach((c) => { ui.animate(c, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.8 }, { duration: 0 }); ui.move(c, { opacity: 1, scale: 1 }, 'pop', '--dur-base'); });
+  }
+  /** 吹き出しの縮み絵は人の頼みの字幕のときだけ（AI の字幕に替わったら下げる。見返すのはパネル） */
+  const paintBatt = () => setAtts(batt, S.cap?.who === 'human' ? sentPics : []);
+  // 添付の一覧（Pleiad の web/attachment-list.mjs の動き：押した所の近くに浮かせ、Esc・外を押すと閉じ、閉じたら押したボタンへ焦点を戻す）
+  let list: { el: HTMLElement; anchor: HTMLElement } | null = null;
+  function closeList() {
+    if (!list) return false;
+    const { el, anchor } = list;
+    list = null;
+    const back = el.contains(document.activeElement);
+    void ui.fade(el, { opacity: 0 }, '--dur-fast').then(() => el.remove());
+    if (back && anchor.isConnected) anchor.focus({ preventScroll: true });
+    return true;
+  }
+  function openList(pics: SentPicture[], anchor: HTMLElement) {
+    closeList();
+    ui.sfx('tick');
+    const el = document.createElement('div');
+    el.className = 'att-list'; el.setAttribute('role', 'dialog');
+    const title = fill('att.count', { n: pics.length });
+    el.setAttribute('aria-label', title);
+    const head = document.createElement('header');
+    const ttl = document.createElement('span'); ttl.className = 'ttl'; ttl.textContent = title;
+    const x = document.createElement('button');
+    x.type = 'button'; x.className = 'ui-btn'; x.dataset.size = 'sm'; x.dataset.icon = 'close'; x.dataset.kbd = 'kbd.esc'; x.dataset.tip = '';
+    x.setAttribute('aria-label', t('btn.close'));
+    x.addEventListener('click', () => closeList());
+    head.append(ttl, x);
+    el.append(head, ...pics.map((p) => {
+      const row = document.createElement('button');
+      row.type = 'button'; row.className = 'row';
+      row.setAttribute('aria-label', fill('att.open', { name: p.name }));
+      const tx = document.createElement('span'); tx.className = 'tx';
+      const nm = document.createElement('b'); nm.textContent = p.name;
+      const sub = document.createElement('span'); sub.textContent = p.comments ? fill('att.comments', { n: p.comments }) : t('att.lines');
+      tx.append(nm, sub);
+      row.append(thumbEl(p, 'span'), tx);
+      row.addEventListener('click', () => { closeList(); openSent(p); });
+      return row;
+    }));
+    shell.append(el);
+    ui.mount(el);
+    // 押した数の上に出す（入らなければ下）。左右は窓の中に収める
+    const r = anchor.getBoundingClientRect(), gap = ui.num('--sp-2');
+    const left = Math.max(gap, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - gap));
+    const top = r.top - gap - el.offsetHeight >= gap ? r.top - gap - el.offsetHeight : r.bottom + gap;
+    el.style.left = `${left}px`; el.style.top = `${top}px`; // design-ignore: 押した所から測った位置
+    ui.animate(el, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }, { duration: 0 });
+    ui.move(el, { opacity: 1, scale: 1 }, 'pop', '--dur-base');
+    el.querySelector<HTMLElement>('.row')?.focus({ preventScroll: true });
+    list = { el, anchor };
+  }
+  const onListOut = (e: PointerEvent) => { if (list && !list.el.contains(e.target as Node) && !list.anchor.contains(e.target as Node)) closeList(); };
+  addEventListener('pointerdown', onListOut, true);
+
   // ---------- 字幕 ----------
   // 直前の 1 往復（人の頼みと AI の返事の全文）。パネルでは次の頼みまで残し、星だけのときは読む時間の後に消す
   const last = { req: '', reply: '' };
   const LONG = 80; // これより長い返事は、パネルの欄で左寄せにして読みやすくする
   function setReq(text: string) {
     reqEl.textContent = text; reqEl.hidden = !text;
+    setAtts(ratt, text ? sentPics : []);
     if (text.length + last.reply.length > LONG) log.dataset.long = ''; else delete log.dataset.long;
   }
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
   function clearCap() {
     cancelClear(); S.cap = null;
+    paintBatt();
     setReq('');
     const c = capEl();
     c.removeAttribute('data-live');
@@ -423,6 +540,7 @@ export function startMain(root: HTMLElement): () => void {
     if (all) h.all();
     S.cap = { who, text, h, n: h.spans.length };
     if (who === 'human') { last.req = text; last.reply = ''; setReq(''); } else setReq(last.req);
+    paintBatt();
     scrollTo(0);
     sync();
     return h;
@@ -449,7 +567,9 @@ export function startMain(root: HTMLElement): () => void {
    *  「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
   function liveCap(text: string) {
     cancelClear();
-    last.req = text; last.reply = ''; setReq('');
+    // 話している頼みの絵はまだ送っていない。前の頼みの縮み絵は下げる（送ると content:sent で替わる）
+    sentPics = [];
+    last.req = text; last.reply = ''; setReq(''); paintBatt();
     const el = capEl(); el.style.opacity = '';
     S.hidBub = false; el.removeAttribute('data-dim'); el.setAttribute('data-live', '');
     const prev = S.cap?.who === 'human' && text.startsWith(S.cap.text.slice(0, 1)) ? S.cap.n : 0;
@@ -818,6 +938,8 @@ export function startMain(root: HTMLElement): () => void {
     if ((!text && !hasPreviewNotes()) || S.off) return;
     inp.value = '';
     ui.sfx('send');
+    // 前の頼みの縮み絵は下げる。この頼みで送った絵は content:sent で届く
+    sentPics = [];
     // 作業中なら止めずに足す（本体が次の区切りで AI に渡す。Pleiad の途中送信）。
     // パネルでは足した頼みを上に出し、AI の字幕はそのまま残す（モックの steer）。
     // 前の返事を読み上げているだけ（頼みは終わっている）なら新しい頼みなので、前の返事の字幕を頼みに替える
@@ -830,6 +952,8 @@ export function startMain(root: HTMLElement): () => void {
   });
   const onKey = (e: KeyboardEvent) => {
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); if (!S.off) setMuted(!S.muted); return; }
+    // 添付の一覧が開いていれば、Esc はそれだけを閉じる（Pleiad の attachment-list と同じ）
+    if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && closeList()) { e.preventDefault(); return; }
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey) {
       // Esc 単独：この窓に焦点があるときだけ（ここに届くのはそのときだけ）。作業中・借りている間は止め、そうでなければ閉じる
       if (busy() || S.borrow) stopAll(); else if (S.panel) void setPanel(false);
@@ -936,6 +1060,13 @@ export function startMain(root: HTMLElement): () => void {
     }),
     bridge.on('computer:borrow', ({ phase }) => onBorrow(phase)),
     bridge.on('computer:ask', (ask) => setAsk(ask)),
+    // 頼みを送った。その頼みで送った絵（無ければ空）で、頼みの行と吹き出しの縮み絵を替える
+    bridge.on('content:sent', ({ pictures }) => {
+      sentPics = pictures;
+      closeList();
+      setAtts(ratt, reqEl.hidden ? [] : sentPics);
+      paintBatt();
+    }),
     // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
     bridge.on('agent:steer', ({ id, state }) => {
       if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);
@@ -1112,6 +1243,7 @@ export function startMain(root: HTMLElement): () => void {
     offs.forEach((f) => f());
     removeEventListener('albireo:lang', onLang);
     removeEventListener('keydown', onKey);
+    removeEventListener('pointerdown', onListOut, true);
     removeEventListener('mousemove', onMove);
     document.documentElement.removeEventListener('mouseleave', onLeave);
     offSettings();

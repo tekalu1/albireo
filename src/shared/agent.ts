@@ -114,6 +114,8 @@ export interface ChatMessage {
    * 次の回の始めに、中断の記録として AI に伝える（Pleiad の core/interrupt-stops.mjs）
    */
   stopped?: { at: number; reason: 'user' | 'quit'; tools: { tool: string; target: string }[] };
+  /** 頼みに付けた絵のパス（userData に残したもの）。同じ作業が続く間は、次の回にも AI に渡す */
+  attachments?: string[];
 }
 
 /**

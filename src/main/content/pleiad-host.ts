@@ -12,11 +12,10 @@ import { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, net, protoco
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentInvoke } from '@shared/agent';
-import type { ContentKind, ContentMark, ContentNotes } from '@shared/content';
+import type { ContentKind, ContentMark, ContentNotes, SentPicture } from '@shared/content';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
 import { handle, sendTo } from '../ipc/handle';
@@ -272,18 +271,29 @@ export function closeAllWindows(): void { windows?.closeAll(); }
 // ---------- 送る口（Pleiad の chat-delivery.mjs の送り方） ----------
 let notes: ContentNotes | null = null;
 /** 言い足し（replaceLast）で同じ頼みを送り直すとき、前に付けたものを付け直す */
-let lastUsed: { text: (body: string) => string; paths: string[] } | null = null;
+let lastUsed: { text: (body: string) => string; paths: string[]; sent: SentPicture[] } | null = null;
 type SendReq = AgentInvoke['agent:send']['req'];
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
+/** 送った絵を残す所。記録（thread.jsonl）が絵を指すので、tmp ではなく userData に置く（承認済みモック 05-annotation の 05-3） */
+export const sentDir = () => join(app.getPath('userData'), 'attachments');
+/** 主の窓へ、この頼みで送った絵を知らせる（頼みの行の縮み絵。無ければ空で、前の縮み絵を下げる。05-2） */
+function sentNotice(pictures: SentPicture[]) {
+  const m = getMainWindow();
+  if (m && !m.isDestroyed()) sendTo(m, 'content:sent', { pictures });
+}
 function withNotes(req: SendReq): { req: SendReq; after: () => void } {
   const n = notes;
   if (!n || (!n.notes.length && !n.pictures.length)) {
-    if (req.replaceLast && lastUsed) return { req: { ...req, text: lastUsed.text(req.text), attachments: [...(req.attachments ?? []), ...lastUsed.paths] }, after: () => {} };
+    if (req.replaceLast && lastUsed) {
+      const used = lastUsed;
+      return { req: { ...req, text: used.text(req.text), attachments: [...(req.attachments ?? []), ...used.paths] }, after: () => sentNotice(used.sent) };
+    }
     lastUsed = null;
-    return { req, after: () => {} };
+    return { req, after: () => sentNotice([]) };
   }
-  const dir = join(tmpdir(), 'albireo-content');
+  const dir = sentDir();
   mkdirSync(dir, { recursive: true });
+  const sent: SentPicture[] = [];
   let images = (req.attachments ?? []).filter((p) => IMAGE.test(p)).length;
   const attached = new Map<string, number>();
   const paths: string[] = [];
@@ -293,16 +303,18 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
     const path = join(dir, `${cid}-${Date.now()}${paths.length}.png`);
     writeFileSync(path, pic.png);
     paths.push(path);
+    const thumb = Buffer.from(pic.thumb ?? pic.png).toString('base64');
+    sent.push({ path, name: pic.name, thumb: `data:image/png;base64,${thumb}`, comments: pic.commentIds.length });
     images++;
     for (const id of pic.commentIds) attached.set(id, images);
   }
   const lang = loadSettings().lang;
   const text = (body: string) => commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never) // comment-text.mjs の既定値 null から型が絞られるため;
-  lastUsed = { text, paths };
+  lastUsed = { text, paths, sent };
   notes = null;
   return {
     req: { ...req, text: text(req.text), attachments: [...(req.attachments ?? []), ...paths] },
-    after: () => { const m = getMainWindow(); if (m && !m.isDestroyed()) sendTo(m, 'content:notesSent', n.sent); },
+    after: () => { const m = getMainWindow(); if (m && !m.isDestroyed()) sendTo(m, 'content:notesSent', n.sent); sentNotice(sent); },
   };
 }
 /** sendTurn と同じ。コメントと書き込みの下書きがあれば足して送り、送った分を消す（文字・声の両方の頼みがここを通る） */

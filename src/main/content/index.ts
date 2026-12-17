@@ -3,13 +3,13 @@
 // 窓の見た目・動き・操作（タブ・ピン・コメント・書き込み・送り方）は Pleiad のプレビューの写し（src/pleiad/）。ここは AI が見せる入口だけで、
 // Pleiad につなぐ所は ./pleiad-host.ts にまとめてある。
 import { readFile, stat } from 'node:fs/promises';
-import { basename, extname } from 'node:path';
+import { basename, dirname, extname, resolve } from 'node:path';
 import type { ContentKind, ContentMark, ContentTable, ContentWindowState } from '@shared/content';
 import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
-import { addShown, allShown, closeTab, forgetShown, getShown, onTabsChange, openTabs, peekSend, registerPleiadHost, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { addShown, allShown, closeTab, forgetShown, getShown, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -213,6 +213,19 @@ export function registerContent(): void {
     starFx();
   });
   handle('content:list', () => list());
+  // 頼みの行の縮み絵を押した → 送った絵をコンテンツの窓に出し直す（承認済みモック 05-annotation の 05-1 の B）。
+  // 出ていれば同じタブを前に出す。開けるのは送った絵を残す所（sentDir）の中だけ
+  const reopened = new Map<string, string>();
+  handle('content:openSent', async ({ path, name }) => {
+    const file = resolve(path);
+    if (dirname(file) !== resolve(sentDir())) return;
+    const id = reopened.get(file);
+    const s = id ? getShown(id) : undefined;
+    if (s) { showTab(s); return; }
+    const msg = await openContent({ kind: 'file', file, title: name });
+    const opened = /id: (c\d+)/.exec(msg)?.[1];
+    if (opened) reopened.set(file, opened);
+  });
   // e2e（tests/e2e/flow-content.mjs）が AI を呼ばずに入口を呼ぶための口。ALBIREO_E2E_CONTENT のときだけ置く
   if (process.env['ALBIREO_E2E_CONTENT']) {
     (globalThis as Record<string, unknown>)['__albireoContent'] = { openContent, closeContent, drawContent, listContent, peekSend, windows: windowsSummary };
