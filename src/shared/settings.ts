@@ -98,6 +98,8 @@ export interface SecretMeta {
   updatedAt: number;
   /** ログイン情報のときのユーザー名（名前は `login:<サイト>`） */
   user?: string;
+  /** ログイン情報を AI が最後に入れた時刻（fill_secret。承認済み 2026-12-17 の 03-login の「最後の入力」） */
+  usedAt?: number;
 }
 
 /** 鍵を試した結果。error は key（鍵が違う）・model（モデルが使えない）・net（つながらない） */

@@ -53,7 +53,7 @@ function blank() {
     tier: "normal", addOpen: false, add: { a: "cc", c: "an", err: null, busy: false },
     perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
-    secForm: null, delArm: null,
+    secForm: null, delArm: null, secEdit: null,
     prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold" },
   };
 }
@@ -423,13 +423,18 @@ function vPerm() {
 }
 
 // ---------- 秘密情報 ----------
+/** 「最後の入力」の日付（AI が fill_secret で入れた日。承認済み 2026-12-17 の 03-login） */
+const lastUse = (ms) => f("st.sec.lastUse", { when: new Intl.DateTimeFormat(A.i18n.lang, { month: "short", day: "numeric" }).format(new Date(ms)) });
 function secRow(kind, i) {
+  if (kind === "login" && S.secEdit === i) return secEditForm(i);
   const r = kind === "key" ? S.secrets[i] : S.logins[i];
   const name = kind === "key" ? r.n : r.site;
   const armed = S.delArm === kind + i;
   const sub = kind === "key" ? mask(r.tail) : `<span>${esc(r.user)}</span><span class="mask" aria-hidden="true">••••••••</span>`;
-  return `<div class="st-item st-secrow" data-row="${kind}${i}"><span class="tx"><span class="lb${kind === "key" ? " mono" : ""}">${esc(name)}</span><span class="sub">${sub}</span></span>
-    <span class="ctl"><span class="st-del">${armed ? tb(t("st.sec.del"), `data-act="del2" data-k="${kind}" data-i="${i}"`, "danger")
+  const used = kind === "login" && r.usedAt ? `<span class="sub">${esc(lastUse(r.usedAt))}</span>` : "";
+  const edit = kind === "login" ? tb(t("st.sec.edit"), `data-act="sedit" data-i="${i}" aria-label="${esc(f("st.sec.edit.label", { name }))}"`, "") : "";
+  return `<div class="st-item st-secrow" data-row="${kind}${i}"><span class="tx"><span class="lb${kind === "key" ? " mono" : ""}">${esc(name)}</span><span class="sub">${sub}</span>${used}</span>
+    <span class="ctl">${edit}<span class="st-del">${armed ? tb(t("st.sec.del"), `data-act="del2" data-k="${kind}" data-i="${i}"`, "danger")
       : ibtn("trash", f("st.sec.del.label", { name }), `data-act="del1" data-k="${kind}" data-i="${i}"`)}</span></span></div>`;
 }
 function secForm(kind) {
@@ -439,6 +444,14 @@ function secForm(kind) {
   return `<form class="st-form" data-sform="${kind}" autocomplete="off">${flds.map(([k, l, ty, cls, ph]) =>
     `<input class="ui-field ${cls}" type="${ty}" data-f="${k}" aria-label="${esc(l)}" placeholder="${esc(ph || l)}" spellcheck="false">`).join("")}
     <div class="acts">${tb(t("st.key.cancel"), 'data-act="scancel"', "")}${tb(t("st.c.addbtn"), 'data-act="sadd" type="submit" aria-disabled="true"', "pri")}</div></form>`;
+}
+/** ログインの［編集］：ユーザー名とパスワード。パスワードは空で開き、入れたときだけ差し替える（Pleiad の secrets.edit） */
+function secEditForm(i) {
+  const r = S.logins[i];
+  return `<form class="st-form" data-sedit="${i}" autocomplete="off"><span class="lb">${esc(r.site)}</span>
+    <input class="ui-field" type="text" data-f="user" aria-label="${esc(t("st.sec.user"))}" placeholder="${esc(t("st.sec.user"))}" value="${esc(r.user)}" spellcheck="false">
+    <input class="ui-field" type="password" data-f="pass" aria-label="${esc(t("st.sec.pass"))}" placeholder="${esc(t("st.sec.replace"))}" spellcheck="false" autocomplete="new-password">
+    <div class="acts">${tb(t("st.key.cancel"), 'data-act="secancel"', "")}${tb(t("st.sec.save"), `data-act="sesave" type="submit"${r.user ? "" : ' aria-disabled="true"'}`, "pri")}</div></form>`;
 }
 function vSecret() {
   return sec(t("st.sec.keys"), group(S.secrets.map((_, i) => secRow("key", i)).join("") + (S.secForm === "key" ? secForm("key") : addRow(t("st.sec.addkey"), "sopen-key")), 'data-sg="key"'))
@@ -939,9 +952,27 @@ function wireSecret(el) {
     const a = b.dataset.act, kind = b.dataset.k, i = +b.dataset.i;
     if (a === "sopen-key" || a === "sopen-login") openSecForm(a.slice(6));
     if (a === "scancel") { e.preventDefault(); closeSecForm(); }
+    if (a === "sedit") { S.secEdit = i; S.secForm = null; S.delArm = null; render("secret"); q("form[data-sedit] input", viewEl("secret"))?.focus(); }
+    if (a === "secancel") { e.preventDefault(); S.secEdit = null; rerender("secret", `[data-row="login${i}"] [data-act="sedit"]`); }
     if (a === "del1") armDel(kind, i);
     if (a === "del2") doDel(kind, i);
   }));
+  qa("form[data-sedit]", el).forEach((form) => {
+    const i = +form.dataset.sedit, [user, pass] = qa("input", form), ok = q('[data-act="sesave"]', form);
+    const back = () => { S.secEdit = null; rerender("secret", `[data-row="login${i}"] [data-act="sedit"]`); };
+    form.addEventListener("input", () => ok.setAttribute("aria-disabled", String(!user.value.trim())));
+    form.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); } });
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!user.value.trim()) return;
+      const r = S.logins[i], v = { user: user.value.trim(), pass: pass.value };
+      pass.value = "";   // 値を画面に残さない
+      if (!SHOT) await api.invoke("secrets:set", { name: LOGIN + r.site, value: v.pass, user: v.user }).catch(() => {});
+      r.user = v.user;
+      back();
+      flash(q(`[data-row="login${i}"]`, viewEl("secret"))); say(f("st.sec.saved", { name: r.site })); ui.sfx("done");
+    });
+  });
   qa("form[data-sform]", el).forEach((form) => {
     const kind = form.dataset.sform, ins = qa("input", form), ok = q('[data-act="sadd"]', form);
     form.addEventListener("input", () => ok.setAttribute("aria-disabled", String(!ins.every((x) => x.value.trim()))));
@@ -1424,7 +1455,7 @@ function readSecrets(list) {
   }
   const owned = new Set([...KEY_CONNS.map((c) => PROV[c].secret), ...Object.keys(S.custom)]);
   S.secrets = list.filter((x) => !owned.has(x.name) && !x.name.startsWith(LOGIN)).map((x) => ({ n: x.name, tail: x.hint }));
-  S.logins = list.filter((x) => x.name.startsWith(LOGIN)).map((x) => ({ site: x.name.slice(LOGIN.length), user: x.user || "" }));
+  S.logins = list.filter((x) => x.name.startsWith(LOGIN)).map((x) => ({ site: x.name.slice(LOGIN.length), user: x.user || "", usedAt: x.usedAt || 0 }));
 }
 // キーごとの週の使用率（B の agent:usage。キーの名前 → 0〜100 か null）。null は出さない
 async function readUsage() {
@@ -1483,7 +1514,7 @@ async function boot() {
   });
   api.on("secrets:changed", (list) => {
     readSecrets(list); readUsage();
-    if (S.view === "secret" && !S.secForm && !S.delArm) render("secret");
+    if (S.view === "secret" && !S.secForm && !S.delArm && S.secEdit === null) render("secret");
     if (S.view === "root") render("root");
   });
   api.on("settings:changed", (s) => {

@@ -1,7 +1,7 @@
 // albireo_computer: Albireo の PC 操作とブラウザーの道具を 1 つの HTTP の MCP サーバーで出す（どのエージェントからも同じ道具）。
 // 形は Pleiad の core/computer-bridge.mjs と同じ（JSON-RPC 2.0 の POST・Bearer の鍵・initialize / ping / tools/list / tools/call）。
 // - Pleiad の 23 の道具（pleiad_computer と同じ名前・引数・説明・印）は、Pleiad の computer-bridge の handle にそのまま渡す
-// - close_browser_window・list_downloads・fill_secret は、Pleiad の browser-bridge の handle にそのまま渡す
+// - hand_to_user・close_browser_window・list_downloads・fill_secret は、Pleiad の browser-bridge の handle にそのまま渡す
 // - シェルの run・start・output・stop・list は、Pleiad の shell-bridge の handle にそのまま渡す（同じ鍵で開く）
 // - Albireo の要素の道具（computer_windows など）は、ここで呼ぶ
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
@@ -14,7 +14,8 @@ type Any = any;
 
 export const SERVER_NAME = 'albireo_computer';
 export const MCP_PATH = '/mcp';
-const BROWSER_TOOLS = ['close_browser_window', 'list_downloads', 'fill_secret'];
+// hand_to_user は reason が captcha だけ（Albireo の core/chrome/handoff.mjs の HANDOFF_REASONS。承認済み 2026-12-17 の 04-captcha）
+const BROWSER_TOOLS = ['hand_to_user', 'close_browser_window', 'list_downloads', 'fill_secret'];
 const BODY_MAX = 256_000;
 
 export interface McpTool { name: string; description: string; inputSchema: Record<string, unknown> }

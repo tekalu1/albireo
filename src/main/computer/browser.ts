@@ -6,8 +6,8 @@ import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync, watch as w
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
-import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, settleBrowserEnvironment, stopBrowserDaemon } from './pleiad-host';
-import { getSecret, listSecrets } from '../store/secrets';
+import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, createSecretFill, normalizeSite, settleBrowserEnvironment, siteMatches, stopBrowserDaemon } from './pleiad-host';
+import { getSecret, listSecrets, LOGIN_PREFIX, markSecretUsed } from '../store/secrets';
 import { browserExecutable } from './helper';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- CDP と Pleiad の JS の部品の境目 */
@@ -76,23 +76,6 @@ class Cdp {
   on(fn: (method: string, params: Any) => void) { this.listeners.add(fn); }
   close() { this.ws.close(); }
 }
-
-// 値はページの中でだけ使い、返すのは結果の印と origin だけ
-const FILL = `(function (selector, value) {
-  const el = selector ? document.querySelector(selector) : document.activeElement;
-  if (!el) return { code: 'missing' };
-  if (el.tagName === 'IFRAME') return { code: 'frame' };
-  const input = el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
-  if (!input && !el.isContentEditable) return { code: 'notEditable' };
-  el.focus();
-  if (input) {
-    const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')?.set;
-    if (setter) setter.call(el, value); else el.value = value;
-  } else el.textContent = value;
-  el.dispatchEvent(new Event('input', { bubbles: true }));
-  el.dispatchEvent(new Event('change', { bubbles: true }));
-  return { code: 'ok', origin: location.origin };
-})`;
 
 /** CDP の WebSocket を開くのを待つ上限。Pleiad の core/remote/device-link.mjs の openTimeoutMs（10_000）と同じ */
 const CDP_OPEN_TIMEOUT_MS = 10_000;
@@ -167,29 +150,89 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
     return (pages.find(t => t.url === url) ?? pages[0])?.targetId;
   }
 
-  async function fillSecret(_sessionId: string, { item, field, selector }: { item: string; field: 'username' | 'password'; selector: string | null }) {
-    const lc = locale();
-    const t = (key: string, params?: object) => agentT(lc, `browserBridge.fillSecret.${key}`, params);
-    const entry = listSecrets().find(s => s.name === item);
-    if (!entry) return { ok: false, text: t('notFound', { item }) };
-    if (!entry.user) return { ok: false, text: t('notLogin', { label: item }) };
-    const value = field === 'username' ? entry.user : getSecret(item);
-    if (!value) return { ok: false, text: t(field === 'username' ? 'noUsername' : 'noValue', { label: item }) };
+  /**
+   * fill_secret の中身は Pleiad の core/secret-fill.mjs をそのまま使う（サイトが合う https のページの、枠の外の欄にだけ入れる。値は式に埋めず CDP の引数で渡す）。
+   * Albireo が渡すのは、中継の代わり（agent-browser の Chrome に CDP でつなぎ、今のタブに付く）と、秘密の保存（login:<サイト>）の口だけ
+   */
+  const fill = (createSecretFill as Any)({
+    relay: () => ({
+      view: {
+        // Pleiad の中継は今のタブの id をすぐ返す。Albireo は CDP で探すので、ここでは Promise を渡し、attach で待つ
+        shown: () => connect().then(c => (c ? currentPage(c) : undefined)),
+        async attach(_sessionId: string, target: Promise<string | undefined>) {
+          const c = await connect();
+          const targetId = await target;
+          if (!c || !targetId) throw new Error('no tab');
+          const { sessionId } = await c.send('Target.attachToTarget', { targetId, flatten: true });
+          return {
+            send: (method: string, params: object) => c.send(method, params, sessionId),
+            detach: () => c.send('Target.detachFromTarget', { sessionId }),
+          };
+        },
+      },
+    }),
+    secrets: {
+      known(item: string) {
+        const entry = loginEntry(item);
+        if (!entry) return null;
+        const site = entry.name.slice(LOGIN_PREFIX.length);
+        return { kind: 'login', label: site, sites: [site] };
+      },
+      async loginFor(item: string, origin: string) {
+        const entry = loginEntry(item)!;
+        const site = (siteMatches as Any)([entry.name.slice(LOGIN_PREFIX.length)], origin);
+        if (!site) throw Object.assign(new Error('site mismatch'), { code: 'SITE_MISMATCH' });
+        return { site, username: entry.user ?? null, password: getSecret(entry.name) ?? null };
+      },
+      async recordUse(item: string) {
+        const entry = loginEntry(item);
+        if (entry) markSecretUsed(entry.name);
+      },
+    },
+    log: (event: string) => console.warn('[browser]', event),
+  });
+  /** item はサイト（rooms.example.com）か、保存の名前（login:rooms.example.com） */
+  function loginEntry(item: string) {
+    const raw = String(item ?? '');
+    const site = (normalizeSite as Any)(raw.startsWith(LOGIN_PREFIX) ? raw.slice(LOGIN_PREFIX.length) : raw);
+    return site ? listSecrets().find(s => s.name === LOGIN_PREFIX + site) : undefined;
+  }
+  const fillSecret = (sessionId: string, args: { item: string; field: 'username' | 'password'; selector: string | null }) => fill(sessionId, args, locale());
+
+  /**
+   * 裏の窓を前に出す（ロボットの確認を人に渡すとき。承認済み 2026-12-17 の 04-captcha の 04-1）。
+   * 最小化を戻して（normal）、AI が使っているタブを前にする。入力の焦点は取りに行かない（窓を作らず、focus も呼ばない）
+   */
+  async function front(): Promise<boolean> {
     const c = await connect();
-    if (!c) return { ok: false, text: t('noTab') };
-    const targetId = await currentPage(c);
-    if (!targetId) return { ok: false, text: t('noTab') };
-    const { sessionId } = await c.send('Target.attachToTarget', { targetId, flatten: true });
+    const targetId = c ? await currentPage(c) : undefined;
+    if (!c || !targetId) return false;
     try {
-      const { result } = await c.send('Runtime.evaluate', {
-        expression: `${FILL}(${JSON.stringify(selector)}, ${JSON.stringify(value)})`, returnByValue: true,
-      }, sessionId);
-      const r = result?.value ?? {};
-      if (r.code === 'ok') return { ok: true, text: t(field === 'username' ? 'doneUsername' : 'donePassword', { label: item, site: r.origin }) };
-      if (r.code === 'missing') return { ok: false, text: t('missing', { selector: selector ?? '' }) };
-      if (r.code === 'frame' || r.code === 'notEditable') return { ok: false, text: t(r.code) };
-      return { ok: false, text: t('failed') };
-    } finally { await c.send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
+      const { windowId } = await c.send('Browser.getWindowForTarget', { targetId });
+      await c.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'normal' } });
+      const { sessionId } = await c.send('Target.attachToTarget', { targetId, flatten: true });
+      try { await c.send('Page.bringToFront', {}, sessionId); } finally { await c.send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
+      return true;
+    } catch (error) { console.warn('[browser] front failed:', error); return false; }
+  }
+  /** 裏の窓を戻す（最小化。通った後） */
+  async function back(): Promise<void> {
+    const c = await connect();
+    const targetId = c ? await currentPage(c) : undefined;
+    if (!c || !targetId) return;
+    try {
+      const { windowId } = await c.send('Browser.getWindowForTarget', { targetId });
+      await c.send('Browser.setWindowBounds', { windowId, bounds: { windowState: 'minimized' } });
+    } catch (error) { console.warn('[browser] back failed:', error); }
+  }
+  /** 今のページの URL と題（hand_to_user の答えに添える） */
+  async function page(): Promise<{ url: string | null; title: string | null }> {
+    const c = await connect();
+    const targetId = c ? await currentPage(c) : undefined;
+    if (!c || !targetId) return { url: null, title: null };
+    const { targetInfos } = await c.send('Target.getTargets');
+    const t = (targetInfos as Any[]).find(x => x.targetId === targetId);
+    return { url: t?.url ?? null, title: t?.title ?? null };
   }
 
   /** ダウンロードの知らせを受けるため、agent-browser が Chrome を起こして DevToolsActivePort を書いたらすぐ CDP につなぐ（フォルダーの変化の知らせで動く） */
@@ -241,6 +284,9 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
     unwatchProfile,
     settle,
     fillSecret,
+    front,
+    back,
+    page,
     closeWindow,
     downloads: {
       async list(sessionId: string, { wait }: { wait?: number }, _locale: string, signal: AbortSignal | null) {

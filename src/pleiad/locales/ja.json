@@ -288,19 +288,30 @@
     "description": "専用の Chrome の窓で始まったダウンロードを、新しい順に返す。状態（downloading・completed・canceled・failed・unknown）、ファイル名、受け取った量と全体の大きさ（バイト）、保存したパス（終わったものだけ）、始まったページの URL。wait に秒数を渡すと、進行中のものが終わるか、その秒数が過ぎるまで待ってから返す。",
     "waitDescription": "進行中のダウンロードが終わるのを待つ秒数（0〜120）。省くと待たずに返す。"
    },
+   "requestLogin": {
+    "description": "人にログイン情報（ユーザー名とパスワード）の入力を頼んで待つ。fill_secret で入れるログイン情報が預けられていないときや、入れたのにログインできなかったときに使う。Albireo の星の横に入力の欄が出て、人が［保存］か［やめる］を押すまでこの呼び出しは戻らない。値はあなたに返らない。保存されたら fill_secret（item はサイト）で入れる。",
+    "site": "ログインするサイトのホスト名（例: rooms.example.com）。",
+    "failed": "預けた値でログインできなかったとき true（入れ直しを頼む）。",
+    "saved": "人が {{site}} のログイン情報を保存しました。fill_secret（item: {{site}}）で入れられます。値はあなたには返りません。",
+    "cancelled": "人が入力をやめました。{{site}} のログイン情報は預けられていません。",
+    "aborted": "待つのをやめました（作業が止められました）。",
+    "invalidSite": "site にはログインするサイトのホスト名（例: rooms.example.com）を入れてください。",
+    "guide": "ログインは fill_secret で入れる（値はあなたに返らない）。預けてあるログイン情報のサイト: {{sites}}。預けていないサイト・入れてもログインできなかったときは request_login で人に頼む。ロボットの確認（CAPTCHA）が出たら hand_to_user（reason: captcha）で人に渡す。確認コード（メール・SMS）は自分で進める。",
+    "none": "（なし）"
+   },
    "handToUser": {
-    "description": "ブラウザーの操作を人に渡して待つ。Albireo に人への依頼カードが出て、人が「AI に戻す」を押すとこの呼び出しが戻る。「まだ待っています」は、人がまだ操作を終えていないことを表す。Chrome を使わずに進める選択も人に示される。",
-    "messageDescription": "人に伝えること（何をしてほしいか。例: example.com にログインしてください）。",
-    "resumed": "人が操作を終えて戻しました（{{detail}}）。人が操作している間にページの状態が変わっている可能性があります。agent-browser snapshot -i で現在の操作対象を取得できます。",
+    "description": "ロボットの確認（CAPTCHA。「私はロボットではありません」など）が出たときだけ使う。人に頼んで待つ。Albireo の星の横に頼みの一文と［終わった］が出て、裏のブラウザーの窓が前に出る。人が確認を済ませて［終わった］を押すとこの呼び出しが戻るので、ページを見て通ったかを確かめる。まだなら、もう一度呼んで頼む。ログインは fill_secret（預けていなければ request_login）、確認コード（メール・SMS）は自分で進める。「まだ待っています」は、人がまだ終えていないことを表す。",
+    "messageDescription": "人への頼みの一文（星の横に出る。例: 予約の前に、ロボットの確認が出ました。お願いできますか？）。",
+    "resumed": "人が［終わった］を押しました（{{detail}}）。ロボットの確認が済んだかは、まだ分かりません。agent-browser snapshot -i でページを見て確かめ、まだなら hand_to_user でもう一度頼んでください。",
     "connected": "Chrome につながりました。もう一度 agent-browser を実行してください。",
-    "waiting": "まだ待っています（{{minutes}} 分）。人はまだ終えていません。待つならもう一度 hand_to_user を呼んでください。Chrome を使わずに進められるなら、そうしてかまいません。",
+    "waiting": "まだ待っています（{{minutes}} 分）。人はまだ終えていません。待つならもう一度 hand_to_user を呼んでください。",
     "declined": "人が今回のブラウザー操作を断りました。",
     "skipped": "人が今回の作業を Chrome なしで続けることを選びました。",
     "aborted": "待つのをやめました（会話が止められました）。",
     "withdrawn": "Albireo の更新（再起動）のため、人への依頼を取り下げました。断られたのではありません。",
     "none": "待っている依頼がありません。",
     "noTurn": "この呼び出しがどの会話のターンにも結び付きません。",
-    "invalidArgs": "hand_to_user の引数が正しくありません（{{problems}}）。reason は login・captcha・two_factor・payment・other のどれか、message は人への依頼の文（必須・空でない文字列。例: example.com にログインしてください）です。依頼の文は reason ではなく message に入れ、引数を直して呼び直してください。人の画面にはまだ何も出していません。"
+    "invalidArgs": "hand_to_user の引数が正しくありません（{{problems}}）。reason は captcha（Albireo が人に渡すのはロボットの確認だけ）、message は人への頼みの一文（必須・空でない文字列）です。引数を直して呼び直してください。人の画面にはまだ何も出していません。"
    }
   },
   "shell": {

@@ -1,5 +1,5 @@
 // 単位 F：設定の保存・鍵の保存・鍵の確かめの分け方の単体試験。
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -19,7 +19,7 @@ vi.mock('electron', () => ({
 }));
 
 const { DEFAULT_SETTINGS, loadSettings, resetSettingsCache, saveSettings } = await import('../../../src/main/store/settings');
-const { deleteSecret, getSecret, hasSecret, listSecrets, maskHint, setSecret } = await import('../../../src/main/store/secrets');
+const { deleteSecret, getSecret, hasSecret, listSecrets, markSecretUsed, maskHint, setSecret } = await import('../../../src/main/store/secrets');
 const { classify, testKey } = await import('../../../src/main/settings/keytest');
 const { hasUsableAgent } = await import('../../../src/main/settings/index');
 
@@ -74,10 +74,27 @@ describe('鍵の保存', () => {
     deleteSecret('FIREWORKS_API_KEY', p);
     expect(listSecrets(p)).toEqual([]);
   });
-  it('ログイン情報はユーザー名も持つ', () => {
+  it('ログイン情報はユーザー名も持ち、パスワードの末尾（hint）は作らない・返さない', () => {
     const p = join(dir, 'secrets.json');
     setSecret('login:github.com', 'password-xyz9', 'me', p);
-    expect(listSecrets(p)[0]).toMatchObject({ name: 'login:github.com', user: 'me', hint: 'xyz9' });
+    expect(listSecrets(p)[0]).toMatchObject({ name: 'login:github.com', user: 'me', hint: '' });
+    expect(readFileSync(p, 'utf8')).not.toContain('xyz9');
+  });
+  it('前の版が保存したログインの hint も返さず、AI が入れたら消して「最後の入力」を残す', () => {
+    const p = join(dir, 'secrets.json');
+    writeFileSync(p, JSON.stringify({ 'login:old.example.com': { enc: 'x', hint: 'abcd', updatedAt: 1, user: 'me' } }));
+    expect(listSecrets(p)[0].hint).toBe('');
+    markSecretUsed('login:old.example.com', p);
+    expect(readFileSync(p, 'utf8')).not.toContain('abcd');
+    expect(listSecrets(p)[0].usedAt).toBeGreaterThan(0);
+  });
+  it('ログインの［編集］は、パスワードが空ならユーザー名だけ替える（鍵は空を断る）', () => {
+    const p = join(dir, 'secrets.json');
+    setSecret('login:github.com', 'password-xyz9', 'me', p);
+    setSecret('login:github.com', '', 'you', p);
+    expect(listSecrets(p)[0]).toMatchObject({ user: 'you' });
+    expect(getSecret('login:github.com', p)).toBe('password-xyz9');
+    expect(() => setSecret('SOME_KEY', '', undefined, p)).toThrow();
   });
   it('空の値は保存しない・短い値は末尾も出さない', () => {
     const p = join(dir, 'secrets.json');

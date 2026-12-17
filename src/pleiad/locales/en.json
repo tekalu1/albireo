@@ -289,19 +289,30 @@
     "description": "Lists downloads started in the dedicated Chrome window, newest first: state (downloading, completed, canceled, failed, unknown), file name, received and total bytes, saved path (completed only), and the page URL. Pass wait in seconds to wait until running downloads finish or the time passes.",
     "waitDescription": "Seconds to wait for downloads in progress to finish (0-120). Omit to return right away."
    },
+   "requestLogin": {
+    "description": "Ask the user to enter sign-in details (username and password) and wait. Use it when no sign-in for the site is saved for fill_secret, or when signing in with the saved one failed. Albireo shows input fields next to its star, and this call does not return until the user presses [Save] or [Cancel]. The values are never returned to you. Once saved, enter them with fill_secret (item is the site).",
+    "site": "Host name of the site to sign in to (e.g. rooms.example.com).",
+    "failed": "true when signing in with the saved details failed (asks the user to enter them again).",
+    "saved": "The user saved sign-in details for {{site}}. Enter them with fill_secret (item: {{site}}). The values are not returned to you.",
+    "cancelled": "The user cancelled. No sign-in details are saved for {{site}}.",
+    "aborted": "Stopped waiting (the work was stopped).",
+    "invalidSite": "Put the host name of the site to sign in to in site (e.g. rooms.example.com).",
+    "guide": "Enter sign-in details with fill_secret (the values are never returned to you). Sites with saved sign-in details: {{sites}}. For a site without saved details, or when signing in failed, ask the user with request_login. If a robot check (CAPTCHA) appears, hand it to the user with hand_to_user (reason: captcha). Handle verification codes (email, SMS) yourself.",
+    "none": "(none)"
+   },
    "handToUser": {
-    "description": "Hand browser control to the user and wait. Albireo shows the user a request card, and this call returns when the user presses \"Return to AI\". \"Still waiting\" means the user has not finished. The user is also offered the choice to continue without Chrome.",
-    "messageDescription": "What to tell the user (what you need them to do, e.g. log in to example.com).",
-    "resumed": "The user finished and handed control back ({{detail}}). The page may have changed while the user was operating it. agent-browser snapshot -i returns the current operable elements.",
+    "description": "Use only when a robot check (CAPTCHA, e.g. \"I'm not a robot\") appears. Asks the user and waits. Albireo shows your one-line request and a [Done] button next to its star and brings the background browser window to the front. This call returns when the user finishes and presses [Done]; then look at the page to confirm it passed. If not, call it again to ask again. For sign-in use fill_secret (request_login if nothing is saved); handle verification codes (email, SMS) yourself. \"Still waiting\" means the user has not finished.",
+    "messageDescription": "Your one-line request to the user (shown next to the star, e.g. A robot check appeared before booking. Could you take care of it?).",
+    "resumed": "The user pressed [Done] ({{detail}}). It is not yet known whether the robot check passed. Look at the page with agent-browser snapshot -i to confirm, and if not, ask again with hand_to_user.",
     "connected": "Chrome is connected. Run agent-browser again.",
-    "waiting": "Still waiting ({{minutes}} min). The user has not finished yet. Call hand_to_user again to keep waiting. If you can proceed without Chrome, you may do so.",
+    "waiting": "Still waiting ({{minutes}} min). The user has not finished yet. Call hand_to_user again to keep waiting.",
     "declined": "The user declined this browser operation.",
     "skipped": "The user chose to continue this work without Chrome.",
     "aborted": "Stopped waiting (the conversation was stopped).",
     "withdrawn": "The request to the user was withdrawn because Albireo is updating (restarting). It was not declined.",
     "none": "No request is waiting.",
     "noTurn": "This call is not tied to any conversation turn.",
-    "invalidArgs": "The arguments to hand_to_user are invalid ({{problems}}). reason must be one of login, captcha, two_factor, payment, other; message is required and must be a non-empty string telling the user what to do (e.g. log in to example.com). Put the request text in message, not in reason, fix the arguments and call again. Nothing has been shown to the user yet."
+    "invalidArgs": "The arguments to hand_to_user are invalid ({{problems}}). reason must be captcha (Albireo only hands robot checks to the user); message is required and must be a non-empty one-line request to the user. Fix the arguments and call again. Nothing has been shown to the user yet."
    }
   },
   "shell": {

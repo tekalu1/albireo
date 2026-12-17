@@ -5,7 +5,14 @@
 export type CharacterState = 'on' | 'off' | 'listening' | 'thinking' | 'speaking' | 'operating' | 'muted';
 
 /** AI がいまどこを触っているか（場所の札。main/desk.html の WHERE） */
-export type OperatingWhere = 'browser' | 'app' | 'mouse' | null;
+export type OperatingWhere = 'browser' | 'app' | 'mouse'
+  /** fill_secret でログイン情報を入れている（承認済み 2026-12-17 の 03-login。札は「ログインする」） */
+  | 'login'
+  /** 人にログイン情報の入力を頼んで待っている（03-login。札は「ログイン情報の入力待ち」） */
+  | 'loginWait'
+  /** ロボットの確認を人に渡して待っている（04-captcha。札は「ブラウザーの操作待ち」） */
+  | 'handoff'
+  | null;
 
 /** 案 A の窓の形：角の星（orb）か、開いたメインの画面（panel） */
 export type MainWindowMode = 'orb' | 'panel';

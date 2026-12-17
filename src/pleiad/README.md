@@ -64,7 +64,10 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
 - 中身は変えない。変えたのは次だけ（どれもコメントに「Albireo の変更」と書いた）。
   - `core/agent-browser.mjs` の 3 か所（中継の無い Albireo のための 2 か所と、記録の pid が生きていなければプロセスの一覧を引かない 1 か所）。
   - `core/shell-bridge.mjs` の run・start に `title`（必須）を足し、ジョブに覚えさせた所（作業中の札に出す。承認済み 2026-12-17 の 01-activity）。説明の文は `locales/*.json` の `shell.tools.titleArg`。
-- 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/execution-limits.mjs`・`core/chrome/handoff.mjs`・`desktop/i18n.cjs`。
+- 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/execution-limits.mjs`・`core/chrome/handoff.mjs`・`core/secrets.mjs`・`desktop/i18n.cjs`。
+  - `core/chrome/handoff.mjs` は、Pleiad（`97308092b`）の人への依頼の台帳の核（開いている依頼・まだ返していない答え・待っている呼び出し・待つ 1 回の長さ・中断）を写した。承認のカード・Chrome の接続の案内・PC で操作する・タブの持ち手は無く、依頼は星の吹き出しに出す（`src/main/computer/asks.ts`）。reason は captcha だけ（承認済み 2026-12-17 の 04-captcha）。
+  - `core/secrets.mjs` は、Pleiad（`97308092b`）の `normalizeSite`・`siteMatches` だけを中身を変えずに写した（保存は `src/main/store/secrets.ts`）。
+- `core/secret-fill.mjs`（fill_secret の中身）は、Pleiad（`97308092b`）から中身を変えずに写した。Albireo は中継の代わり（agent-browser の Chrome に CDP でつなぐ）と秘密の保存の口を `src/main/computer/browser.ts` で渡す（承認済み 2026-12-17 の 03-login）。
   - `core/process.mjs` は Pleiad の run() のうち、host-shell.mjs が使う口（onOutput・detached・stdio・killTree・exitCloseGraceMs・killedCloseGraceMs・timeoutMs・signal・maxOutputChars）を持つ。保持役・起動専用プロセス（spawn-pool）・子の追跡は使わない。
   - `core/execution-limits.mjs` は `JOB_TIMEOUT_MS` を Albireo の台帳（`src/shared/execution-limits.ts`）から読む。
 - 文言は Pleiad の `web/locales/*/agent.json`・`desktop.json` から使う所だけを `locales/*.json` に抜き出し、Pleiad の名前を Albireo に替えた。ブラウザーの指示やシェルの説明（`shell.*`。`pleiad_shell` は `albireo_computer`、作業フォルダーの既定は利用者のホーム）など、Albireo の形に合わない文だけ書き直した。
@@ -73,9 +76,9 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
 - Albireo のほかの所は、この組を直接 import しない。読むのは `src/main/computer/pleiad-host.ts` だけで、Pleiad の core と main の 2 プロセスを 1 つの main でつなぐ所（EventEmitter の組）もここにある。
 - 試験（`tests/unit/computer-*.mjs`・`tests/lib/`）は Pleiad の形のまま写し、`tests/unit/pleiad/pleiad.test.ts` が vitest で回す。シェルのジョブの試験は Albireo の `tests/unit/computer/shell.test.ts` にある。
 
-写したファイル（53。LICENSE は上の組と共有）:
+写したファイル（55。LICENSE は上の組と共有）:
 
-- `core`: agent-browser.mjs・atomic-file.mjs・browser-bridge.mjs・computer-bridge.mjs・execution-budget.mjs・execution-limits.mjs・host-shell.mjs・i18n.mjs・mcp-bridge.mjs・mcp-token.mjs・modes.mjs・process.mjs・redact.mjs・shell-bridge.mjs・system-messages.mjs・win-system.mjs
+- `core`: agent-browser.mjs・atomic-file.mjs・browser-bridge.mjs・computer-bridge.mjs・execution-budget.mjs・execution-limits.mjs・host-shell.mjs・i18n.mjs・mcp-bridge.mjs・mcp-token.mjs・modes.mjs・process.mjs・redact.mjs・secret-fill.mjs・secrets.mjs・shell-bridge.mjs・system-messages.mjs・win-system.mjs
 - `core/chrome`: downloads.mjs・handoff.mjs
 - `core/computer-use`: actions.mjs・apps.mjs・coords.mjs・decider.mjs・display.mjs・driver.mjs・lock.mjs・policy.mjs・settle.mjs・shots.mjs・tools.mjs
 - `desktop`: computer-overlay.cjs・i18n.cjs・process.cjs

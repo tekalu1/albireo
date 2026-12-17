@@ -12,6 +12,7 @@ const settleBrowserEnvironment = vi.fn(async () => true);
 vi.mock('../../../src/main/computer/pleiad-host', () => ({
   agentT: () => '', browserConfigFile: () => '', browserEnvironment: vi.fn(), browserInstruction: () => '',
   createChromeDownloads: () => ({}), settleBrowserEnvironment, stopBrowserDaemon: vi.fn(),
+  createSecretFill: () => async () => ({ ok: false, text: '' }), normalizeSite: (s: string) => s, siteMatches: () => null,
 }));
 vi.mock('../../../src/main/store/secrets', () => ({ getSecret: () => null, listSecrets: () => [] }));
 vi.mock('../../../src/main/computer/helper', () => ({ browserExecutable: () => undefined }));

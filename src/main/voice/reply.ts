@@ -79,6 +79,8 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     /** 読み上げが残っている・これから鳴る（話している扱いを保つ） */
     get pending() { return playing || held || texts.size > 0; },
     stop,
+    /** 決まった一文を読む（人にログイン情報を頼む文。返事の流れの外） */
+    say(text: string) { speaker.speak(text); },
     stream(event: AgentStreamEvent) {
       if (event.type === 'start') {
         stop();

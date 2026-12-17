@@ -22,9 +22,24 @@ export interface OperateMark {
   label?: string;
 }
 
+/** 人に頼んでいる欄（吹き出し・パネル）。承認済み 2026-12-17 の 03-login・04-captcha */
+export type ComputerAsk =
+  /** ロボットの確認を人に渡した。message は AI の頼みの一文（字幕に出す） */
+  | { kind: 'handoff'; message: string }
+  /** ログイン情報の入力を頼んだ。user は預けてあるユーザー名（入れ直しのとき）。failed は前の入力でログインできなかった */
+  | { kind: 'login'; site: string; user?: string; failed?: boolean };
+
+/** 頼みへの答え。値（パスワード）は本体の中で保存するだけで、AI には返さない */
+export type ComputerAnswer =
+  | { kind: 'handoff' }
+  | { kind: 'login'; cancel: true }
+  | { kind: 'login'; user: string; password: string };
+
 export type ComputerInvoke = {
   /** 人が「止める」を押した（マウスを借りている最中も、すぐ返す） */
   'computer:stop': { req: void; res: void };
+  /** 頼みに答えた（［終わった］・［保存］・［やめる］）。ok=false は保存できなかった（欄を残す） */
+  'computer:answer': { req: ComputerAnswer; res: { ok: boolean } };
 };
 
 export type ComputerEvents = {
@@ -35,4 +50,6 @@ export type ComputerEvents = {
    * yielded は人がマウスを動かしたので返した（作業は続く）。手が止まったら again の borrowing で借り直す
    */
   'computer:borrow': { phase: 'borrowing' | 'yielded' | 'returned'; again?: boolean };
+  /** 人に頼む欄を出す（null で閉じる） */
+  'computer:ask': ComputerAsk | null;
 };

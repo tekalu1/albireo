@@ -14,6 +14,7 @@ import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
 import { elementTools, type LocalTool } from './elements';
 import { Overlay } from './overlay';
+import { createAsks, type Asks } from './asks';
 
 export { SERVER_NAME };
 
@@ -66,6 +67,7 @@ export function setShellEndHandler(fn: (prompt: string) => void): void {
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };
+  asks?.turnChanged(true);
   holdStopKey();
   elements?.reset();
   shellEnv = await browser?.environment().catch(error => { console.warn('[browser]', error); return null; }) ?? null;
@@ -77,6 +79,7 @@ export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) {
     current = undefined;
+    asks?.turnChanged(false);
     releaseStopKey();
   }
   browser?.unwatchProfile();
@@ -85,6 +88,18 @@ export function endComputerTurn(turnId: string) {
 
 /** エージェントのシェルに足す環境（agent-browser の接続先と PATH）。ターンの初めに作る */
 export const computerShellEnv = () => shellEnv;
+
+/** 声の「終わった」「できた」（と英語の done など）。文の終わりの句読点は見ない */
+const DONE_WORDS = /^(?:終わった|終わりました|できた|できました|done|finished|i'?m done)[。.!！\s]*$/i;
+/**
+ * ロボットの確認を頼んでいる間に声で「終わった」と言われたら、［終わった］と同じに受ける（04-4）。受けたら true。
+ * 頼みが開いていない間は受けない（ほかの場面の会話を取り違えない）
+ */
+export function answerHandoffByVoice(text: string): boolean {
+  if (asks?.current()?.kind !== 'handoff' || !DONE_WORDS.test(text.trim())) return false;
+  void asks.answer({ kind: 'handoff' });
+  return true;
+}
 
 /** MCP の口（Claude Code の mcpServers などに渡す） */
 export async function computerMcp() {
@@ -102,6 +117,7 @@ export function computerGuide(): string {
       ? 'To operate a desktop app, first use computer_windows and computer_elements, and press or fill elements by number with computer_click and computer_type (no mouse; faster and more reliable). Only when an element cannot be found, use screenshot and the coordinate tools. To open an app, use open_application.'
       : 'デスクトップのアプリは、まず computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定して直接押す・入れる（マウスを使わないので速く確か）。要素が取れない・見つからないときだけ screenshot と座標の道具を使う。アプリを開くときは open_application を使う。',
     browser?.instruction(shellEnv ?? {}) ?? null,
+    asks?.guide() ?? null,
   ].filter(Boolean).join('\n');
 }
 
@@ -126,7 +142,11 @@ export function toolActivity(name: string, args: Record<string, unknown> = {}): 
     return { where: AGENT_BROWSER.test(String(job?.command ?? '')) ? 'browser' : 'app', title: text(job?.title) };
   }
   if (name === 'list') return { where: 'app' };
-  if (['close_browser_window', 'list_downloads', 'fill_secret'].includes(name)) return { where: 'browser' };
+  // ログインと人への頼みは、title が無くても札を替える（03-login・04-captcha の決まり。文は辞書の決まった文言）
+  if (name === 'fill_secret') return { where: 'login' };
+  if (name === 'request_login') return { where: 'loginWait' };
+  if (name === 'hand_to_user') return { where: 'handoff' };
+  if (['close_browser_window', 'list_downloads'].includes(name)) return { where: 'browser' };
   return { where: 'app', title: text(args.title) };
 }
 
@@ -150,6 +170,7 @@ export function computerToolDefs(): ToolDef[] {
 }
 
 let elements: ReturnType<typeof elementTools> | undefined;
+let asks: Asks | undefined;
 
 export function registerComputer(): void {
   const overlay = new Overlay();
@@ -157,6 +178,8 @@ export function registerComputer(): void {
   const local = elements.tools;
   host = createComputerHost({ locale, current: () => current, onEscape: stopAll });
   browser = createBrowser({ userData: app.getPath('userData'), locale });
+  asks = createAsks({ browser: () => browser, locale, session: SESSION, live: () => Boolean(current) });
+  const asking = asks;
   // Pleiad の pleiad_shell（core/shell-bridge.mjs）をそのまま使う。承認は MODE の autonomy: 'never' で常に通る（askPermission は呼ばれない）
   shellBridge = (createShellBridge as Any)({
     askPermission: async () => ({ allow: true }),
@@ -181,8 +204,8 @@ export function registerComputer(): void {
   });
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目
   const browserBridge = (createBrowserBridge as any)({
-    // hand_to_user は載せない（渡すのは close_browser_window・list_downloads・fill_secret だけ）。fill_secret は handoffs があるときだけ通る
-    handoffs: { ask: () => {}, wait: async () => ({ kind: 'none' }) },
+    // hand_to_user はロボットの確認だけを人に渡す（asks.ts。台帳は Pleiad の core/chrome/handoff.mjs の核の写し）
+    handoffs: asking.handoffs,
     closeWindow: () => browser!.closeWindow(),
     fillSecret: (sessionId: string, args: { item: string; field: 'username' | 'password'; selector: string | null }) => browser!.fillSecret(sessionId, args),
   });
@@ -191,7 +214,7 @@ export function registerComputer(): void {
     computerBridge: host.bridge, browserBridge,
     // シェル（pleiad_shell）と要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
     shellBridge: { open: (...args: Any[]) => shellBridge.open(...args), handle: (req: Any, res: Any) => host!.ownWork(() => shellBridge.handle(req, res)) },
-    local: () => local.map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })),
+    local: () => [...local.map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })), ...asking.tools],
     locale,
     owner: async () => {
       if (!current) throw new Error('この呼び出しがどの会話のターンにも結び付きません。');
@@ -201,18 +224,21 @@ export function registerComputer(): void {
     before(name, args) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';
       if (!current) return undefined;
+      asking.beforeTool(name);
       setAppState({ state: 'operating', ...toolActivity(name, args) });
       return undefined;
     },
   });
 
   const stop = () => {
+    asking.stop();
     host?.stopAll();
     overlay.clear();
   };
   registerStopHandler('computer', stop);
   // 星・キャラと停止キーはここで同じ停止処理に合流する。
   handle('computer:stop', stopAll);
+  handle('computer:answer', req => asking.answer(req));
   let quitting = false;
   app.once('before-quit', (event) => {
     if (quitting) return;

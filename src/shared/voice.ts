@@ -29,6 +29,8 @@ export type VoiceInvoke = {
   'voice:setMic': { req: { on: boolean }; res: void };
   /** 読み上げを止める（話している途中で人が話しかけた・止めるを押した） */
   'voice:stopSpeaking': { req: void; res: void };
+  /** 決まった一文を読み上げる（人にログイン情報を頼む文。承認済み 2026-12-17 の 03-login の 03-4）。字幕は描く側が出さない */
+  'voice:say': { req: { text: string }; res: void };
   'voice:status': { req: void; res: { micOn: boolean; capturing: boolean; sttReady: boolean; ttsReady: boolean } };
 };
 

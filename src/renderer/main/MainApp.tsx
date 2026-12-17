@@ -24,6 +24,36 @@ function Go(props: { attr: 'data-go' | 'data-bgo'; pri?: boolean }) {
   );
 }
 
+/** ［終わった］（ロボットの確認を人に渡している間。承認済み 2026-12-17 の 04-captcha。入力欄の［続ける］と同じ .go.pri） */
+function Done(props: { attr: 'data-done' | 'data-bdone' }) {
+  return (
+    <button className="go pri" type="button" {...{ [props.attr]: '' }} data-press data-press-scale="--press-chip" hidden>
+      <span data-icon="check" /><span data-i18n="btn.done" />
+    </button>
+  );
+}
+
+/**
+ * 人に頼む欄（吹き出し・パネルの中。承認済み 2026-12-17 の 03-login・04-captcha）。
+ * ロボットの確認は［終わった］の行だけ（字幕は AI の頼みの一文）。ログインは頼む文・ユーザー名・パスワード・［やめる］［保存］
+ */
+function Ask(props: { attr: 'data-ask' | 'data-ask-p' }) {
+  return (
+    <div className="ask-box" {...{ [props.attr]: '' }} hidden>
+      {props.attr === 'data-ask' && <div className="b-act" data-ask-act hidden><Done attr="data-bdone" /></div>}
+      <form className="lg-ask" data-lform autoComplete="off" hidden>
+        <p className="lg-q" data-lq />
+        <input className="ui-field" type="text" data-lu data-i18n-ph="ask.user" data-i18n-label="ask.user" spellCheck={false} autoComplete="off" />
+        <input className="ui-field" type="password" data-lp data-i18n-ph="ask.pass" data-i18n-label="ask.pass" spellCheck={false} autoComplete="new-password" />
+        <div className="b-act">
+          <button className="go" type="button" data-lcancel data-press data-press-scale="--press-chip"><span data-icon="close" /><span data-i18n="btn.cancel" /></button>
+          <button className="go pri" type="submit" data-lsave data-press data-press-scale="--press-chip" aria-disabled="true"><span data-icon="check" /><span data-i18n="btn.save" /></button>
+        </div>
+      </form>
+    </div>
+  );
+}
+
 /** 足した頼みの「次の区切りで渡します」（Pleiad の chat.delivery.pending） */
 function Steer(props: { attr: 'data-steer' | 'data-bsteer' }) {
   return (
@@ -49,6 +79,7 @@ export function MainApp() {
             </span>
           </div>
           <p className="b-caption" data-cap aria-hidden="true" />
+          <Ask attr="data-ask" />
           <Steer attr="data-bsteer" />
         </div>
         <button className="b-orb" type="button" data-orb data-press data-press-scale="--press-orb" data-tip data-tip-side="left"
@@ -71,6 +102,7 @@ export function MainApp() {
               <p className="p-req" data-req-p hidden />
               <Steer attr="data-steer" />
               <p className="b-caption" data-cap-p aria-hidden="true" />
+              <Ask attr="data-ask-p" />
             </div>
           </div>
           <footer>
@@ -82,6 +114,7 @@ export function MainApp() {
               <input type="text" data-inp data-i18n-ph="composer.ph" data-i18n-label="composer.ph" enterKeyHint="send" />
               {/* 作業中は ■、打てば ■ と ↑。止めた後は［続ける］、打てば ↑（Pleiad の入力欄の中断・再開と同じ並び） */}
               <span className="send-slot" data-slot>
+                <Done attr="data-done" />
                 <button className="ui-btn" type="button" data-stop data-variant="ai" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.stop" data-tip hidden />
                 <button className="ui-btn" type="submit" data-send data-variant="pri" data-icon="send" data-i18n-label="btn.send" data-kbd="kbd.send" data-tip hidden />
                 <Go attr="data-go" pri />

@@ -52,6 +52,8 @@
   --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
   --dur-tip: 350ms; --dur-shine: 800ms; --dur-orbit: 3000ms; --dur-breathe: 3600ms;
   --dur-stagger: 34ms; --dur-blink: 140ms; --dur-beat: 900ms;
+  /* 押せないボタンの濃さ（.ui-btn と、頼む欄の［保存］の .go。承認済み 2026-12-17 の 03-login） */
+  --op-off: .38;
   --ease-out: cubic-bezier(.2, .7, .2, 1);
   --ease-organic: cubic-bezier(.65, 0, .25, 1);
   --ease-shine: cubic-bezier(.25, 1, .5, 1);

@@ -8,6 +8,7 @@
 //   作業中に足した頼み（打っても話しても）は止めずに次の区切りで AI に渡す（Pleiad の途中送信）。
 //   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, OperatingWhere } from '@shared/app';
+import type { ComputerAsk } from '@shared/computer';
 import type { Settings } from '@shared/settings';
 import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
@@ -34,9 +35,17 @@ const CHIPS: Record<Chip, [string, string]> = {
   browser: ['globe', 'where.browser'],
   app: ['app', 'where.app'],
   mouse: ['cursor', 'where.mouse'],
+  // ログイン（03-login）とロボットの確認（04-captcha）。文は辞書の決まった文言（title を載せない）
+  login: ['globe', 'where.login'],
+  loginWait: ['key', 'where.loginWait'],
+  handoff: ['hand', 'where.handoff'],
   speaking: ['sound', 'status.speaking'],
   stopped: ['stop', 'where.stopped'],
 };
+/** 札の文を辞書の決まった文言にする場所（title を載せない。03・04） */
+const FIXED = new Set<Chip>(['login', 'loginWait', 'handoff']);
+/** 人の番の札（ここへ移るとき・ここから戻るときは、文だけでなく札ごと替える。stop の「止めました」と同じ区切り） */
+const EDGE = new Set<Chip>(['stopped', 'loginWait', 'handoff']);
 /** 経過時間の 1 秒（表示の刻み。待ちではない） */
 const SECOND = 1000;
 /** 経過時間の書き方（1 時間を超えたら h:mm:ss、それまでは m:ss） */
@@ -73,6 +82,13 @@ export function startMain(root: HTMLElement): () => void {
       'kbd.esc': 'Esc',
       'where.stopped': '止めました',
       'btn.go': '続ける',
+      'btn.done': '終わった',
+      'btn.save': '保存',
+      'btn.cancel': 'やめる',
+      'ask.login': '{site} のログイン情報を入れてください',
+      'ask.loginFail': '{site} にログインできませんでした',
+      'ask.user': 'ユーザー名',
+      'ask.pass': 'パスワード',
       'steer.pending': '次の区切りで渡します',
       'toast.back.sub': '手が止まったら、また借ります',
       'composer.ph.stopped': '指示を変えて続ける',
@@ -95,6 +111,13 @@ export function startMain(root: HTMLElement): () => void {
       'kbd.esc': 'Esc',
       'where.stopped': 'Stopped',
       'btn.go': 'Continue',
+      'btn.done': 'Done',
+      'btn.save': 'Save',
+      'btn.cancel': 'Cancel',
+      'ask.login': 'Enter your sign-in details for {site}',
+      'ask.loginFail': "Couldn't sign in to {site}",
+      'ask.user': 'Username',
+      'ask.pass': 'Password',
       'steer.pending': 'Will pass to the AI at the next break',
       'toast.back.sub': "I'll borrow it again when you stop",
       'composer.ph.stopped': 'Change the instruction and continue',
@@ -109,8 +132,11 @@ export function startMain(root: HTMLElement): () => void {
   const charEl = $('[data-char]'), comp = $<HTMLFormElement>('[data-comp]'), mic = $('[data-mic]');
   const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]');
   const brow = $('[data-brow]'), bslot = $('[data-bslot]'), bsteer = $('[data-bsteer]'), psteer = $('[data-steer]');
+  // 人に頼む欄（03-login・04-captcha）。ログインの欄は吹き出しとパネルに 1 つずつあり、値は両方に写す
+  const askB = $('[data-ask]'), askP = $('[data-ask-p]'), bdone = $('[data-bdone]');
+  const forms = [askB, askP].map((box) => box.querySelector<HTMLFormElement>('[data-lform]')!);
   // 入れ物ごとのボタン（モックの BTN。残るボタンは滑り、消えるボタンは縮んで消え、新しいボタンははねて出る）
-  const slotBtns: Record<string, HTMLElement> = { stop: $('[data-stop]'), send: $('[data-send]'), go: $('[data-go]') };
+  const slotBtns: Record<string, HTMLElement> = { done: $('[data-done]'), stop: $('[data-stop]'), send: $('[data-send]'), go: $('[data-go]') };
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const chs: CharacterHandle[] = [
@@ -129,6 +155,8 @@ export function startMain(root: HTMLElement): () => void {
     view: 'on' as CharacterState, // いま見せている状態
     off: false, muted: false, panel: false,
     borrow: null as Borrow | null,
+    ask: null as ComputerAsk | null, // 人に頼んでいる欄（computer:ask）
+    askSpeech: '', // ログインを頼む文（声で読む。字幕には出さない）
     cap: null as null | { who: 'ai' | 'human'; text: string; h: Caption; n: number },
     clearT: 0 as ReturnType<typeof setTimeout> | 0, toastT: 0 as ReturnType<typeof setTimeout> | 0,
     busyLabel: false,
@@ -171,7 +199,7 @@ export function startMain(root: HTMLElement): () => void {
     bubble.classList.toggle('has-row', row);
     bubble.classList.toggle('no-text', !text && !steer);
     brow.hidden = !(chip || row);
-    presence(bubble, !S.hidBub && (text || chip || row || steer), instant);
+    presence(bubble, !S.hidBub && (text || chip || row || steer || !!S.ask), instant);
   }
 
   // ---------- 場所の札と経過時間（モックの chipHTML・setTm） ----------
@@ -276,8 +304,8 @@ export function startMain(root: HTMLElement): () => void {
     if (!was) {
       // 札が出るとき：中身をすぐ入れてから出す
       unq(w); fillChip(w, spec); qOf(w).at = performance.now();
-    } else if (w.dataset.k === 'stopped' || kind === 'stopped') {
-      // 作業の区切り（止めました へ移る・戻る）は、今までどおり札ごと替える
+    } else if (EDGE.has(w.dataset.k as Chip) || EDGE.has(kind!)) {
+      // 作業の区切り（止めました・人の番へ移る・戻る）は、今までどおり札ごと替える
       if (w.dataset.key !== chipKey(spec)) { unq(w); fillChip(w, spec); qOf(w).at = performance.now(); if (!instant) ui.bulge(w, 1.06); }
     } else swapChip(w, spec, instant);
     setTm(tm, tmOf(kind), instant);
@@ -439,7 +467,9 @@ export function startMain(root: HTMLElement): () => void {
   // 作業中は ■。打てば ■ と ↑ を並べる（送っても止めず、次の区切りで渡す）。止めた後は［続ける］、打てば ↑。
   function slotKinds(): string[] {
     const typed = !!inp.value.trim();
-    if (busy() || S.borrow) return typed ? ['stop', 'send'] : ['stop'];
+    // ロボットの確認を頼んでいる間は、［終わった］を ■ の左に置く（04 のパネル）
+    const done = S.ask?.kind === 'handoff' ? ['done'] : [];
+    if (busy() || S.borrow) return [...done, ...(typed ? ['stop', 'send'] : ['stop'])];
     if (S.stopped) return typed ? ['send'] : ['go'];
     return typed ? ['send'] : [];
   }
@@ -480,9 +510,7 @@ export function startMain(root: HTMLElement): () => void {
     }
     if (!BUSY.has(m) && !S.stopped) S.t0 = 0;
     if (m === prev) { paint(); return; }
-    chs.forEach((c) => c.setState(m));
-    if (m === 'off') sh.set({ gl: 0 });
-    else { const s = SHINE[m]; if (s) { sh.set(s); sh.speed(s.sp); } }
+    look();
     paint();
     say('status.' + m);
     setBusyLabels(BUSY.has(m));
@@ -492,6 +520,13 @@ export function startMain(root: HTMLElement): () => void {
     else if (m === 'speaking' && prev === 'operating') ui.sfx('done');
     // 作業が終わって待機に戻ったら、返事は全文にして残し（パネル）、星だけのときは読む時間の後に消す
     if ((m === 'on' || m === 'muted') && (BUSY.has(prev) || prev === 'listening')) settle();
+  }
+  /** キャラと入力の縁の光。人に頼んでいる間は「聞いています」の姿で待つ（見た目だけ。S.base は聞く状態にしない。04） */
+  function look() {
+    const m = S.view, v: CharacterState = S.ask && m === 'operating' ? 'listening' : m;
+    chs.forEach((c) => c.setState(v));
+    if (v === 'off') sh.set({ gl: 0 });
+    else { const s = SHINE[v]; if (s) { sh.set(s); sh.speed(s.sp); } }
   }
   function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
 
@@ -601,7 +636,8 @@ export function startMain(root: HTMLElement): () => void {
     } else { to.innerHTML = fromCap.innerHTML; to.dataset.who = fromCap.dataset.who || ''; }
     to.toggleAttribute('data-dim', fromCap.hasAttribute('data-dim'));
     fromCap.textContent = ''; fromCap.removeAttribute('data-dim'); fromCap.removeAttribute('data-live');
-    // 札と経過時間・ボタンは、開いた先で描き直す
+    // 札と経過時間・ボタン・人に頼む欄は、開いた先で描き直す
+    paintAsk(true);
     paint(true);
     // 開いたら直前の 1 往復を出す（星だけのときに消えた返事も、パネルでは読み返せる）。閉じたら吹き出しは読む時間の後に消す
     if (open && S.cap?.who === 'ai') setReq(last.req);
@@ -688,7 +724,7 @@ export function startMain(root: HTMLElement): () => void {
   charEl.addEventListener('contextmenu', menu);
   $('[data-min]').addEventListener('click', () => void setPanel(false));
   // 返事の吹き出し：押すとパネルが開いて返事が残る。載せている間は消さない
-  bubble.addEventListener('click', (e) => { if (!S.panel && !(e.target as Element).closest('button')) void setPanel(true); });
+  bubble.addEventListener('click', (e) => { if (!S.panel && !(e.target as Element).closest('button, .ask-box')) void setPanel(true); });
   bubble.addEventListener('mouseenter', cancelClear);
   bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && (S.cap || S.stopped)) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
@@ -697,6 +733,82 @@ export function startMain(root: HTMLElement): () => void {
   bslotBtns.stop.addEventListener('click', stopAll);
   slotBtns.go.addEventListener('click', resume);
   bslotBtns.go.addEventListener('click', resume);
+  // ---------- 人に頼む欄（03-login・04-captcha） ----------
+  const answerHandoff = () => { if (S.ask?.kind === 'handoff') call(bridge.invoke('computer:answer', { kind: 'handoff' })); };
+  bdone.addEventListener('click', answerHandoff);
+  slotBtns.done.addEventListener('click', answerHandoff);
+  const fields = (f: HTMLFormElement) => [f.querySelector<HTMLInputElement>('[data-lu]')!, f.querySelector<HTMLInputElement>('[data-lp]')!] as const;
+  const filled = (f: HTMLFormElement) => { const [u, pw] = fields(f); return !!u.value.trim() && !!pw.value; };
+  function syncForms(from?: HTMLFormElement) {
+    for (const f of forms) {
+      if (from && f !== from) { const [u, pw] = fields(f), [fu, fpw] = fields(from); u.value = fu.value; pw.value = fpw.value; }
+      f.querySelector('[data-lsave]')!.setAttribute('aria-disabled', String(!filled(f)));
+    }
+  }
+  function clearForms() { for (const f of forms) fields(f)[1].value = ''; syncForms(); }
+  for (const f of forms) {
+    f.addEventListener('input', () => syncForms(f));
+    f.addEventListener('submit', (e) => {
+      e.preventDefault();
+      if (S.ask?.kind !== 'login' || !filled(f)) return;
+      const [u, pw] = fields(f);
+      const req = { kind: 'login' as const, user: u.value.trim(), password: pw.value };
+      // 値は画面に残さない（保存できなかったときは、ユーザー名だけ残して入れ直してもらう）
+      clearForms();
+      bridge.invoke('computer:answer', req).then((res) => { if (res.ok) ui.sfx('done'); }).catch(() => undefined);
+    });
+    f.querySelector('[data-lcancel]')!.addEventListener('click', () => {
+      if (S.ask?.kind === 'login') call(bridge.invoke('computer:answer', { kind: 'login', cancel: true }));
+    });
+  }
+  /** 欄の出し入れ（吹き出しかパネルのどちらか。ロボットの確認のパネルは入力欄の［終わった］だけ） */
+  function paintAsk(instant = false) {
+    const a = S.ask, login = a?.kind === 'login';
+    for (const box of [askB, askP]) {
+      const here = box === askB ? !S.panel : S.panel;
+      const on = !!a && here && (login || box === askB);
+      if (box.hidden === on) { box.hidden = !on; if (on && !instant) ui.fade(box, { opacity: [0, 1] }, '--dur-base'); }
+      box.querySelector<HTMLElement>('[data-ask-act]')?.toggleAttribute('hidden', a?.kind !== 'handoff');
+      box.querySelector<HTMLElement>('[data-lform]')!.hidden = !login;
+    }
+    bdone.hidden = a?.kind !== 'handoff';
+    bubble.classList.toggle('has-ask', login);
+    panel.classList.toggle('has-ask', login);
+    log.classList.toggle('has-ask', login);
+    sync(instant);
+    slotForInput(instant);
+  }
+  function setAsk(ask: ComputerAsk | null) {
+    const prev = S.ask;
+    S.ask = ask;
+    if (ask?.kind === 'handoff') {
+      S.hidBub = false;
+      if (ask.message) showCap(ask.message, 'ai');
+      // 頼みごとに 1 回、窓が出る音（emerge）。吹き出しが出ていれば少しふくらませる（もう一度頼むとき＝まだ通っていない）
+      ui.sfx('emerge');
+      if (!bubble.hidden && !S.panel) ui.bulge(bubble, 1.03);
+    } else if (ask?.kind === 'login') {
+      S.hidBub = false;
+      const q = t(ask.failed ? 'ask.loginFail' : 'ask.login').replace('{site}', ask.site);
+      for (const f of forms) {
+        f.querySelector('[data-lq]')!.textContent = q;
+        const [u, pw] = fields(f);
+        u.value = ask.user ?? (prev?.kind === 'login' && prev.site === ask.site ? u.value : '');
+        pw.value = '';
+      }
+      syncForms();
+      // 頼む文は声でも読む（03-4）。字幕は足さない
+      S.askSpeech = q;
+      call(bridge.invoke('voice:say', { text: q }));
+    } else {
+      for (const f of forms) fields(f)[0].value = '';
+      clearForms();
+      S.askSpeech = '';
+    }
+    paintAsk();
+    look();
+    paint();
+  }
   $('[data-toast-stop]').addEventListener('click', stopAll);
   inp.addEventListener('input', () => slotForInput());
   comp.addEventListener('submit', (e) => {
@@ -748,9 +860,14 @@ export function startMain(root: HTMLElement): () => void {
         // 道具の title を札の文にする。title の無い道具は前の文を残し、前の文も無ければ場所の決まった文言（01-activity）
         if (next === 'operating') {
           const k = where ?? 'app';
-          if (title) S.act = { k, text: title };
-          else if (!S.act) S.act = { k };
-        } else if (next !== 'thinking') S.act = null;
+          if (FIXED.has(k)) S.act = { k };
+          else if (title) S.act = { k, text: title };
+          // 人の番から戻った後は、title の無い道具でも人の番の札を残さない
+          else if (!S.act || EDGE.has(S.act.k)) S.act = { k };
+        } else if (next === 'thinking') {
+          // 人の番から AI に戻った直後は「考えています」（04：［終わった］の後・03：保存・やめるの後）
+          if (S.act && EDGE.has(S.act.k)) S.act = null;
+        } else S.act = null;
         setWhere(where ?? null); render();
       };
       // 考える・操作する → 待機 は 1 拍待つ。その間に話し始めたら（声の用意の間）、待機を挟まずに話すへ移る
@@ -776,6 +893,8 @@ export function startMain(root: HTMLElement): () => void {
       if (S.off) return;
       // 止めた読み上げの終わり（今の字幕でない区切り）は出さない。新しい頼みを送った直後も同じ
       if (done && (S.sending || S.cap?.text !== text)) return;
+      // ログインを頼む文は欄の頭にだけ出す（字幕は足さない。03）
+      if (S.askSpeech && text === S.askSpeech) return;
       if (!S.cap || S.cap.who !== 'ai' || S.cap.text !== text) showCap(text, 'ai', false);
       const h = S.cap!.h;
       if (typeof wordIndex === 'number') { for (let i = 0; i <= wordIndex; i++) h.light(i); follow(h.spans[wordIndex]); }
@@ -816,6 +935,7 @@ export function startMain(root: HTMLElement): () => void {
       }
     }),
     bridge.on('computer:borrow', ({ phase }) => onBorrow(phase)),
+    bridge.on('computer:ask', (ask) => setAsk(ask)),
     // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
     bridge.on('agent:steer', ({ id, state }) => {
       if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);
@@ -978,7 +1098,7 @@ export function startMain(root: HTMLElement): () => void {
 
   // 試験の入口（smoke.ts が executeJavaScript で呼ぶ）。人の操作の代わりに状態を作って撮る
   (window as unknown as { __albireoMain: unknown }).__albireoMain = {
-    S, setOff, setMuted, setPanel, stopAll, onBorrow, resume, paint,
+    S, setOff, setMuted, setPanel, stopAll, onBorrow, setAsk, resume, paint,
     theme: (t: 'dark' | 'light') => { document.documentElement.dataset.theme = t; },
   };
 

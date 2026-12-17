@@ -15,7 +15,10 @@ import { attachComputerOverlay } from '../../pleiad/desktop/computer-overlay.cjs
 import { loadWin32 } from '../../pleiad/desktop/computer/win32.cjs';
 // Albireo のほかの所は Pleiad の写し（src/pleiad/）を直接読まず、ここを通す（差し込み口はこのファイル 1 つ）。
 export { computerInstructions } from '../../pleiad/core/computer-bridge.mjs';
-export { createBrowserBridge, browserTools, downloadTools, fillSecretTool } from '../../pleiad/core/browser-bridge.mjs';
+export { createBrowserBridge, browserTools, downloadTools, fillSecretTool, BROWSER_WAIT_SLICE_MS } from '../../pleiad/core/browser-bridge.mjs';
+export { createChromeHandoffs } from '../../pleiad/core/chrome/handoff.mjs';
+export { createSecretFill } from '../../pleiad/core/secret-fill.mjs';
+export { normalizeSite, siteMatches } from '../../pleiad/core/secrets.mjs';
 export { COMPUTER_TOOL_NAMES, computerTools } from '../../pleiad/core/computer-use/tools.mjs';
 export { claimToken } from '../../pleiad/core/mcp-token.mjs';
 export { browserConfigFile, browserEnvironment, browserInstruction, settleBrowserEnvironment, stopBrowserDaemon } from '../../pleiad/core/agent-browser.mjs';

@@ -1,6 +1,7 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
 import { subscribeStream } from '../agents';
+import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler } from '../stop-all';
@@ -108,6 +109,8 @@ export function registerVoice(): void {
             broadcast('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
+            // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
+            if (answerHandoffByVoice(text)) return;
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
         });
@@ -134,6 +137,7 @@ export function registerVoice(): void {
   });
   registerStopHandler('voice', requests.stop);
   handle('voice:stopSpeaking', requests.stop);
+  handle('voice:say', ({ text }) => { if (active() && text.trim()) reply.say(text.trim()); });
   handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
   handle('voice:sync', (req, event) => {
     if (win.isDestroyed() || event.sender !== win.webContents) return;

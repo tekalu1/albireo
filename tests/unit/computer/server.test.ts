@@ -29,15 +29,16 @@ function server(local: any[] = []) {
   return { s, calls, shellCalls };
 }
 
-test('albireo_computer は Pleiad の 23 の道具とブラウザーの 3 つとシェルの 5 つと Albireo の道具を出し、どの形も zod で読める（Claude の SDK の MCP）', async () => {
+test('albireo_computer は Pleiad の 23 の道具とブラウザーの 4 つ（hand_to_user はロボットの確認だけ）とシェルの 5 つと Albireo の道具を出し、どの形も zod で読める（Claude の SDK の MCP）', async () => {
   const run = async () => 'ok';
   const { s } = server([{ name: 'computer_windows', description: 'd', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, run }]);
   const tools = await s.list();
   const names = tools.map(t => t.name);
   expect(COMPUTER_TOOL_NAMES).toHaveLength(23); // Pleiad の main（8310b60）の pleiad_computer の道具の数
   expect(SHELL_TOOL_NAMES).toEqual(['run', 'start', 'output', 'stop', 'list']);
-  for (const n of [...COMPUTER_TOOL_NAMES, 'close_browser_window', 'list_downloads', 'fill_secret', ...SHELL_TOOL_NAMES, 'computer_windows']) expect(names).toContain(n);
-  expect(names).not.toContain('hand_to_user');
+  for (const n of [...COMPUTER_TOOL_NAMES, 'hand_to_user', 'close_browser_window', 'list_downloads', 'fill_secret', ...SHELL_TOOL_NAMES, 'computer_windows']) expect(names).toContain(n);
+  const hand = tools.find(t => t.name === 'hand_to_user')!;
+  expect((hand.inputSchema as any).properties.reason.enum).toEqual(['captcha']);
   expect(computerTools('ja', 'win32')).toHaveLength(23);
   for (const t of tools) expect(z.fromJSONSchema(t.inputSchema as any)).toBeInstanceOf(z.ZodObject);
   s.close();

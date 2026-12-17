@@ -65,6 +65,29 @@ html, body { background: transparent; overflow: hidden; }
   background: color-mix(in srgb, var(--c-ink-3) calc(var(--p) * 100%), color-mix(in srgb, var(--c-ink-2) calc(var(--h) * 100%), var(--c-pri)));
 }
 
+/* ---------- 人に頼む欄（承認済み 2026-12-17 の 03-login・04-captcha） ---------- */
+/* 頼みのボタンの行：字幕の下に左寄せで置き、折り返す（04 の .b-act） */
+.b-act { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ask-box { display: grid; gap: var(--sp-2); justify-self: stretch; overflow: clip; overflow-clip-margin: var(--sp-1); text-align: left; cursor: default; }
+.ask-box[hidden], .ask-box [hidden] { display: none; }
+.lg-ask { display: grid; gap: var(--sp-2); margin: 0; }
+.lg-q { margin: 0; font-size: var(--fs-4); line-height: var(--lh-snug); color: var(--c-ink); text-wrap: pretty; }
+.lg-ask .ui-field { width: 100%; }
+/* ［保存］を押せないとき（両方入るまで）：土台の押せないボタンと同じ濃さ */
+.go[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }
+/* ログインの欄を出す間は、吹き出しを細道の幅いっぱいにする */
+.res-a .bubble.has-ask { width: var(--sz-rail-w); }
+/* パネルでは、ログインの欄を出す間だけキャラを小さくし、字幕の代わりに欄を出す */
+.panel.has-ask .char { width: var(--sz-stage-xs); height: var(--sz-stage-xs); }
+.panel.has-ask .b-wave { top: calc(var(--sz-stage-xs) / 2 - var(--sz-wave-h) / 2); }
+.panel .p-log.has-ask > .b-caption { display: none; }
+.panel .ask-box { width: 100%; }
+/* 人の番の札（ブラウザーの操作待ち・ログイン情報の入力待ち）：アイコンだけ人の色 */
+.shell .b-where[data-k="handoff"] .ico, .shell .b-where[data-k="loginWait"] .ico { color: var(--c-human-hi); }
+[data-theme="light"] .shell .b-where[data-k="handoff"] .ico, [data-theme="light"] .shell .b-where[data-k="loginWait"] .ico { color: var(--c-human); }
+/* ［終わった］と ■ が並ぶと入力欄が狭くなるので、案内の文は … で切る */
+.panel .b-composer input { text-overflow: ellipsis; }
+
 /* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
 .panel {
   position: absolute; right: 0; bottom: 0; width: var(--sz-panel-w); height: var(--sz-panel-h);
