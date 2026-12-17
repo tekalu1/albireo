@@ -7,9 +7,10 @@ import { createInterface } from 'node:readline';
 import { AgentError, cliError, type Turn } from './turn';
 import { codex } from './codex';
 import { openCode } from './opencode';
+import { findExecutable, searchDirs } from './claude-path';
 
 function executable(name: string): string {
-  if (process.platform !== 'win32') return name;
+  if (process.platform !== 'win32') return findExecutable(name) ?? name;
   const names = [name + '.exe'];
   if (name === 'opencode') names.push('node_modules/@opencode/cli/bin/opencode.exe');
   for (const dir of (process.env.PATH ?? '').split(delimiter).filter(isAbsolute)) {
@@ -45,6 +46,8 @@ export async function runCli(turn: Turn) {
     XDG_CONFIG_HOME: dir, XDG_CACHE_HOME: dir, XDG_DATA_HOME: dir, XDG_STATE_HOME: dir,
   };
   for (const name of ['PATH', 'SystemRoot', 'ComSpec', 'PATHEXT', 'LANG']) env[name] = process.env[name];
+  // Mac の GUI 起動でも codex・opencode の中身（/usr/bin/env node など）が見つかるように、探した場所を PATH にも足す
+  if (process.platform === 'darwin') env.PATH = searchDirs().join(delimiter);
   const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(90_000)]);
   try {
     if (acp) {

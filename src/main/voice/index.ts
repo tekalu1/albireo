@@ -1,5 +1,5 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, systemPreferences } from 'electron';
 import { sendTurn, subscribeStream } from '../agents';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler } from '../stop-all';
@@ -80,34 +80,46 @@ export function registerVoice(): void {
     if (!micOn) return;
     clearTimeout(idle);
     const start = epoch;
-    void engine.openStt(lang).then(() => {
+    const begin = () => {
+      void engine.openStt(lang).then(() => {
+        if (epoch !== start || !active() || !micOn) return;
+        input = listen(engine, lang, {
+          start(startedAt) {
+            listening = true;
+            requests.start(loadSettings().call.barge !== false, startedAt);
+            setAppState({ state: 'listening', where: null });
+          },
+          discard() {
+            requests.discard();
+            if (listening) {
+              if (reply.playing) setAppState({ state: 'speaking', where: null });
+              else idleState();
+            }
+            listening = false;
+          },
+          error: () => issue('voice.stt.unavailable'),
+          transcript(suffix, final) {
+            const text = requests.caption(suffix);
+            broadcast('voice:transcript', { text, final });
+            if (!final || !active()) return;
+            listening = false;
+            requests.submit(text);
+          },
+        });
+        epoch++;
+        send();
+      }).catch(() => { if (epoch === start) issue('voice.stt.unavailable'); });
+    };
+    // Mac はマイクの許可を先に取る（断られたら案内は設定の macOS の許可に出す。ここでは取り込みを始めない）
+    if (process.platform !== 'darwin') { begin(); return; }
+    const ask = systemPreferences.getMediaAccessStatus('microphone') === 'granted'
+      ? Promise.resolve(true)
+      : systemPreferences.askForMediaAccess('microphone');
+    void ask.catch(() => false).then(ok => {
       if (epoch !== start || !active() || !micOn) return;
-      input = listen(engine, lang, {
-        start(startedAt) {
-          listening = true;
-          requests.start(loadSettings().call.barge !== false, startedAt);
-          setAppState({ state: 'listening', where: null });
-        },
-        discard() {
-          requests.discard();
-          if (listening) {
-            if (reply.playing) setAppState({ state: 'speaking', where: null });
-            else idleState();
-          }
-          listening = false;
-        },
-        error: () => issue('voice.stt.unavailable'),
-        transcript(suffix, final) {
-          const text = requests.caption(suffix);
-          broadcast('voice:transcript', { text, final });
-          if (!final || !active()) return;
-          listening = false;
-          requests.submit(text);
-        },
-      });
-      epoch++;
-      send();
-    }).catch(() => { if (epoch === start) issue('voice.stt.unavailable'); });
+      if (ok) begin();
+      else issue('voice.mic.denied');
+    });
   }
 
   handle('voice:setMic', ({ on }) => {

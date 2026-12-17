@@ -1,9 +1,9 @@
 import { execFile } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { app } from 'electron';
+import { browserExecutable } from '../computer/helper';
+import { sessionEnvironment } from '../computer/env';
 
 // browser_snapshot が操作候補しか返さない版の補完。専用の既存セッションだけで読み、再取得・遷移はしない。
 // 入力値や非表示の文を拾わず、見出しタグのないページでもタイトルと表示中の本文を区別する。
@@ -22,11 +22,8 @@ const readVisible = `(() => {
 
 async function readCurrent(signal: AbortSignal, body: boolean) {
   const dir = join(app.getPath('userData'), 'computer');
-  const exe = join(app.getAppPath().replace(/\.asar$/, '.asar.unpacked'), 'node_modules/agent-browser/bin/agent-browser-win32-x64.exe');
-  if (createHash('sha256').update(await readFile(exe)).digest('hex') !==
-      'af1ff5f2afd5c187fb50ac3bbc1e7114baadc180d67cef63f644af9031be5049') return;
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    /^(PATH|TEMP|TMP|USERPROFILE|APPDATA|LOCALAPPDATA|SYSTEMROOT|WINDIR|PROGRAMFILES|PROGRAMFILES\(X86\)|COMSPEC)$/i.test(key)));
+  const exe = browserExecutable();
+  if (!exe) return;
   const script = body ? readVisible : `({
     url: location.href, title: document.title.slice(0,300),
     heading: Array.from(document.querySelectorAll('h1,[role="heading"][aria-level="1"]'))
@@ -35,10 +32,7 @@ async function readCurrent(signal: AbortSignal, body: boolean) {
   })`;
   const { stdout } = await promisify(execFile)(exe, ['--json', 'eval', script], {
     signal, windowsHide: true, timeout: 2500, encoding: 'utf8',
-    env: {
-      ...env, AGENT_BROWSER_SOCKET_DIR: join(dir, 'socket'), AGENT_BROWSER_PROFILE: join(dir, 'chrome'),
-      AGENT_BROWSER_SESSION: 'albireo-' + createHash('sha256').update(dir).digest('hex').slice(0,12),
-    },
+    env: sessionEnvironment(dir),
   });
   return JSON.parse(stdout).data?.result as { url: string; title: string; heading?: string; text?: string } | undefined;
 }

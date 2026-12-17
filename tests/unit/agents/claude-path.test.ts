@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { findClaude } from '../../../src/main/agents/claude-path';
+import { findClaude, findExecutable, searchDirs } from '../../../src/main/agents/claude-path';
 
 const root = mkdtempSync(join(tmpdir(), 'albireo-claude-'));
 afterAll(() => rmSync(root, { recursive: true }));
@@ -25,4 +25,32 @@ it('絶対パスだけで探し、PATH、個人のインストール先、npm �
   expect(findClaude(env, 'win32')).toBe(local);
   const path = executable('with space/claude.exe');
   expect(findClaude(env, 'win32')).toBe(path);
+});
+
+it('Mac では PATH に加えて /opt/homebrew/bin・/usr/local/bin・個人のインストール先も探す', () => {
+  const home = join(root, 'mac-home');
+  // ログインシェルは試験では呼ばない（存在しないパスを SHELL にして、呼ばれたら空で返るようにする）
+  const env = { PATH: ['/usr/bin', '.', 'rel/bin'].join(delimiter), HOME: home, SHELL: join(root, 'shell-a') };
+  const dirs = searchDirs(env, 'darwin');
+  expect(dirs).toContain('/usr/bin');
+  expect(dirs).toContain('/opt/homebrew/bin');
+  expect(dirs).toContain('/usr/local/bin');
+  expect(dirs).toContain(join(home, '.local', 'bin'));
+  expect(dirs).toContain(join(home, '.npm-global', 'bin'));
+  expect(dirs).toContain(join(home, '.volta', 'bin'));
+  expect(dirs).not.toContain('.');
+  expect(dirs).not.toContain('rel/bin');
+
+  const brew = executable('brew/bin/claude');
+  const env2 = { PATH: '/opt/homebrew/bin', HOME: home, SHELL: join(root, 'shell-b') };
+  // Windows の試験でも同じ join になるよう、ディレクトリは実際の join で作る
+  expect(findExecutable('claude', { ...env2, PATH: join(root, 'brew', 'bin') }, 'darwin')).toBe(brew);
+  const npm = executable('mac-home/.npm-global/bin/codex');
+  expect(findExecutable('codex', { PATH: '', HOME: home, SHELL: join(root, 'shell-c') }, 'darwin')).toBe(npm);
+  expect(findExecutable('opencode', { PATH: '', HOME: home, SHELL: join(root, 'shell-d') }, 'darwin')).toBeUndefined();
+  const open = executable('mac-home/.local/bin/opencode');
+  expect(findExecutable('opencode', { PATH: '', HOME: home, SHELL: join(root, 'shell-e') }, 'darwin')).toBe(open);
+  // Mac では .exe や .cmd は見ない
+  executable('mac-home/.local/bin/claude.exe');
+  expect(findExecutable('claude', { PATH: '', HOME: join(root, 'empty-home'), SHELL: join(root, 'shell-f') }, 'darwin')).toBeUndefined();
 });
