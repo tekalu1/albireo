@@ -78,8 +78,6 @@ export function quitApp(): void {
   tray?.destroy();
   tray = null;
   app.quit();
-  // 終わりの片付け（before-quit）が戻らなくても、残らずに終える
-  setTimeout(() => app.exit(0), 5000);
 }
 
 /** 今の言語と状態でメニューを作る（開くたびに作り直す） */

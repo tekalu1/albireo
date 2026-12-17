@@ -2,6 +2,7 @@
 import { utilityProcess } from 'electron';
 import { join } from 'node:path';
 import type { Lang, Settings } from '@shared/settings';
+import { SYNTHESIS_TIMEOUT_MS } from '@shared/execution-limits';
 import { gpu, modelPath, nano, recognitionModel, speechPath, tts } from './downloads';
 import { openGpu, childOptions } from './stt-speech.mjs';
 import { reading, speechParts } from './reading.mjs';
@@ -30,7 +31,7 @@ function sherpa() {
     return new Promise((resolve, reject) => {
       if (closed) return reject(new Error('voice.worker.closed'));
       const key = ++id;
-      const timer = setTimeout(close, 30_000);
+      const timer = setTimeout(close, SYNTHESIS_TIMEOUT_MS);
       jobs.set(key, reply => {
         clearTimeout(timer);
         jobs.delete(key);

@@ -40,12 +40,15 @@ export async function speechPath(): Promise<string | undefined> {
   for (const exe of candidates) if (await valid(exe, speech)) return exe;
 }
 
+// Pleiad core/voice/speech-gpu.mjs の PROBE_MS（5000）に合わせた、ドライバーの応答待ち
+const PROBE_MS = 5000;
+
 let nvidia: boolean | undefined;
 function hasNvidia(): boolean {
   if (process.platform !== 'win32' || process.arch !== 'x64') return false;
   if (nvidia === undefined) {
     try {
-      const list = execFileSync(system('nvidia-smi.exe'), ['-L'], { windowsHide: true, timeout: 2000, stdio: ['ignore', 'pipe', 'ignore'] });
+      const list = execFileSync(system('nvidia-smi.exe'), ['-L'], { windowsHide: true, timeout: PROBE_MS, stdio: ['ignore', 'pipe', 'ignore'] });
       nvidia = /NVIDIA/i.test(list.toString());
     } catch { nvidia = false; }
   }

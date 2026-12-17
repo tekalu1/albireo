@@ -2,6 +2,7 @@
 // 鍵の値はログにもエラーの文にも入れない。返すのは ok と、どこで落ちたか（key・model・net）だけ。
 import type { KeyTestResult, SecretName } from '@shared/settings';
 import { probeModel } from '@shared/agent';
+import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 
 type Provider = {
   /** 鍵が通るかを見る（軽い GET） */
@@ -10,16 +11,15 @@ type Provider = {
   model?: (k: string, model: string) => Promise<Response>;
 };
 
-const TIMEOUT_MS = 15_000;
 const bearer = (k: string) => ({ Authorization: `Bearer ${k}` });
-const get = (url: string, headers: Record<string, string>) => fetch(url, { headers, signal: AbortSignal.timeout(TIMEOUT_MS) });
+const get = (url: string, headers: Record<string, string>) => fetch(url, { headers, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) });
 /** 1 字だけ返させる（料金はほぼかからない） */
 const tinyChat = (url: string, headers: Record<string, string>, model: string) =>
   fetch(url, {
     method: 'POST',
     headers: { ...headers, 'Content-Type': 'application/json' },
     body: JSON.stringify({ model, max_tokens: 1, messages: [{ role: 'user', content: 'hi' }] }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
+    signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
   });
 
 const anthropic = (k: string) => ({ 'x-api-key': k, 'anthropic-version': '2023-06-01' });
