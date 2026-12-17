@@ -2,15 +2,15 @@ import type { ToolDef } from '@shared/tools';
 import { aliasTarget } from '../computer/platform/win32/apps';
 import type { Turn } from './turn';
 
-const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
+const browserRequest = /https?:\/\/|www\.|\b[\w-]+\.(?:com|org|net|jp|io|dev|edu|gov|co|ai)\b|ブラウザ|Chrome|クローム|Safari|サファリ|ウェブ|サイト|ネットで検索|browser_|\b(?:browser|web|website|url)\b/i;
 const pageReference = /ページ|本文|段落|見出し|リンク|\b(?:page|paragraph|heading|link)s?\b/i;
 
 // 単独の起動依頼だけを絞る。「ファイルメニューを開いて」「開かないで」や複合依頼では強制しない。
-const launchTarget = /エクスプローラ|メモ帳|電卓|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|ペイント|フォト|ワードパッド|コマンドプロンプト|ターミナル|タスクマネージャー|コントロールパネル|スニッピング|エクセル|(?<!パス)ワード|パワーポイント|\b(?:explorer|notepad|calculator|downloads|settings|paint|mspaint|mspaint|photos|wordpad|terminal|excel|word|powerpoint|outlook)\b/i;
+const launchTarget = /エクスプローラ|メモ帳|電卓|計算機|Finder|ファインダー|テキストエディット|TextEdit|システム設定|システム環境設定|設定アプリ|ディスプレイ設定|パソコン|デスクトップ|ペイント|フォト|ワードパッド|コマンドプロンプト|ターミナル|タスクマネージャー|コントロールパネル|スニッピング|エクセル|(?<!パス)ワード|パワーポイント|\b(?:explorer|notepad|calculator|textedit|finder|downloads|preferences|settings|paint|mspaint|photos|wordpad|terminal|excel|word|powerpoint|outlook)\b/i;
 function jpDestination(target: string) {
-  return /^(?:エクスプローラー?|メモ帳|電卓)(?:の?(?:窓|ウィンドウ))?$/.test(target) ||
-    /^(?:エクスプローラー?[での])?(?:ダウンロード|ドキュメント|デスクトップ)(?:の?フォルダー?)?$/.test(target) ||
-    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(target);
+  return /^(?:エクスプローラー?|メモ帳|電卓|計算機|Finder|ファインダー|テキストエディット|TextEdit|システム設定|システム環境設定)(?:の?(?:窓|ウィンドウ))?$/i.test(target) ||
+    /^(?:(?:エクスプローラー?|Finder|ファインダー?)(?:で|の))?(?:ダウンロード|ドキュメント|書類|デスクトップ)(?:の?フォルダー?)?$/i.test(target) ||
+    /^(?:Windowsの?)?設定(?:アプリ)?(?:[での]ディスプレイ(?:設定)?)?$|^(?:(?:macOS|Mac)の?)?(?:システム設定|システム環境設定)(?:[での]ディスプレイ(?:設定)?)?$|^ディスプレイ設定$/i.test(target);
 }
 function launchOnly(text: string) {
   const match = /^(?:新し[いく]|もう一つ|別の)?(.+?)を?(?:開いて|開けて|起動して|表示して|出して)(?:みて)?(?:ください|くれる)?$/.exec(text);
@@ -19,7 +19,7 @@ function launchOnly(text: string) {
     if (jpDestination(target) || aliasTarget(target)) return true;
     // 固定の一覧に無いアプリも、名前だけの起動依頼なら computer_open に渡す（ショートカット・ストアアプリ・Windows の検索で探す）。
     if (target.length < 2 || target.length > 24) return false;
-    return !/フォルダ|ファイル|ページ|サイト|窓|ウィンドウ|タブ|メニュー|リンク|本文|文書|動画|音楽|ブラウザ|の中|設定で|edge|chrome|firefox/i.test(target);
+    return !/フォルダ|ファイル|ページ|サイト|窓|ウィンドウ|タブ|メニュー|リンク|本文|文書|動画|音楽|ブラウザ|の中|設定で|edge|chrome|firefox|safari|サファリ/i.test(target);
   }
   // 呼び出し側で空白を除いた文字列も来るので、単語の間の空白には頼らない。
   const en = /^(?:please)?(?:open|launch|start)(?:an?|the)?(?:new)?(.+?)(?:forme)?$/i.exec(text);
@@ -27,7 +27,7 @@ function launchOnly(text: string) {
   const target = en[1].trim();
   if (aliasTarget(target)) return true;
   if (target.length > 30) return false;
-  return !/https?:|www\.|\.(?:com|org|net|jp|io|dev|co|ai)|tab|page|website|site|url|file|folder|directory|menu|window(?!s)|image|document|link|browser|edge|chrome|firefox/i.test(target);
+  return !/https?:|www\.|\.(?:com|org|net|jp|io|dev|co|ai)|tab|page|website|site|url|file|folder|directory|menu|window(?!s)|image|document|link|browser|edge|chrome|firefox|safari/i.test(target);
 }
 
 const contentGuide = 'Call a tool in this turn before speaking. Previous window IDs and results are stale. ' +
@@ -56,7 +56,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const yes = /^(?:うん|はい|お願い(?:します)?|yes|please)$/i.test(compact) &&
     /(?:開き|起動|試し).*(?:ましょうか|ますか)[？?]$/.test(lastReply);
   const openApp = yes || launchOnly(compact);
-  const calculate = /^(?:電卓で|(?:use)?calculator(?:to)?(?:calculate)?)\d{1,12}[-+×*x÷/]\d{1,12}(?:を?(?:計算して|お願い))?$/i.test(compact.normalize('NFKC'));
+  const calculate = /^(?:電卓で|計算機で|(?:use)?calculator(?:to)?(?:calculate)?)\d{1,12}[-+×*x÷/]\d{1,12}(?:を?(?:計算して|お願い))?$/i.test(compact.normalize('NFKC'));
   const first = openApp ? 'computer_open' : calculate ? 'computer_calculate' : undefined;
   if (first && !attachments?.length && tools.some(t => t.name === first)) return {
     tools: first === 'computer_open'
@@ -74,8 +74,14 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
   const appOnly = desktop && !web && !content && !pageReference.test(text) && !/検索|調べ|Edge|\bsearch\b/i.test(text);
   const inspect = appOnly && /(?:中身|内容|一覧|項目|ファイル名)/.test(text) &&
     /確認|教えて|読んで|見せて/.test(text) && !/開いて(?!いる)|メニュー|入力|追記|押して|クリック|保存|閉じ/.test(text);
-  const append = appOnly && /メモ帳|notepad/i.test(text) && /追記|書き足|一文を?足|末尾に|\bappend\b/i.test(text) &&
+  const append = appOnly && /メモ帳|notepad|テキストエディット|textedit/i.test(text) && /追記|書き足|一文を?足|末尾に|\bappend\b/i.test(text) &&
     !/ないで|開いて(?!いる)|保存|閉じ|次に|それから|メニュー|\b(?:open|save|close|then)\b/i.test(text);
+  const hasOpen = tools.some(t => t.name === 'computer_open');
+  const openGuide = hasOpen
+    ? 'Open apps or folders directly with computer_open, using the app name the user said (Japanese or English, e.g. ペイント, Paint). Listing windows never opens one. ' +
+      'Never tell the user to open an app manually while computer_open is available; if a window is unverified, re-check with computer_windows or computer_wait_until and continue. ' +
+      'Use computer_calculate for Calculator arithmetic. '
+    : 'If computer_open is unavailable, find an open window with computer_windows and act with computer_elements, computer_click, computer_type or computer_use; say so if the target app is not open. Listing windows never opens one. ';
   if (!web && !content) return {
     operation: desktop,
     firstTool: inspect || append ? 'required' : undefined,
@@ -85,9 +91,7 @@ export function selectTools(tools: ToolDef[], text: string, attachments?: string
     guide: desktop ? 'For desktop app actions use computer tools, never browser tools. ' +
       (inspect ? 'Read the target with computer_elements. Return only visible items, not navigation or toolbar buttons. ' :
        append ? 'Append once to the identified document. Do not insert a newline unless explicitly requested. ' :
-      'Open apps or folders directly with computer_open, using the app name the user said (Japanese or English, e.g. ペイント, Paint). Listing windows never opens one. ' +
-      'Never tell the user to open an app manually while computer_open is available; if a window is unverified, re-check with computer_windows or computer_wait_until and continue. ' +
-      'Use computer_calculate for Calculator arithmetic. Never claim to send OS keys or operate the taskbar. ') +
+      openGuide + 'Never claim to send OS keys or operate the taskbar. ') +
       'Use the app and title to identify the window. Ask if the target is ambiguous; never guess. ' +
       'If computer_use is available, send the requested action in one task, preserving the exact text and append or newline instructions. ' +
       'Do not split off preliminary checks. The result includes text verification or the opened menu items. ' +
