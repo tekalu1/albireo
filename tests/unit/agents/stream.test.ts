@@ -122,12 +122,7 @@ it('言い足しは応答中も終了直後も直前の往復だけを置き換�
   sendTurn({ text, via: 'voice', replaceLast: true });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
   const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  // 履歴の返事には、その回に使った道具の印が添わる
-  expect(messages.slice(1)).toEqual([...before.map(({ role, text, context }) =>
-    ({ role, content: context ? text + '\n\n' + context : text })), { role: 'user', content: text }]);
-  expect(messages.slice(1).filter((m: { role: string }) => m.role === 'assistant').map((m: { content: string }) => m.content))
-    .toEqual(expect.arrayContaining([expect.stringContaining('[Tools used in this turn: test_time]'),
-      expect.stringContaining('[No tools were used in this turn.]')]));
+  expect(messages.slice(1)).toEqual([...before.map(({ role, text }) => ({ role, content: text })), { role: 'user', content: text }]);
   const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
   expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
     expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);

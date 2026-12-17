@@ -109,8 +109,6 @@ export interface ChatMessage {
   /** 声で来たか、文字で来たか */
   via?: 'voice' | 'text';
   at: number;
-  /** 返事の回に使った道具（モデルへ渡す履歴だけに添える。画面には出さない） */
-  context?: string;
 }
 
 /** 返事の流れ（ストリーム）。1 回の頼みごと（turnId）ごとに start → delta… → (tool…) → end */

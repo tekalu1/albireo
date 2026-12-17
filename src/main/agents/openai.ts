@@ -1,6 +1,6 @@
 import { DEFAULT_AGENT } from '@shared/agent';
 import { checkChat } from './connections';
-import { AgentError, checkProviderError, modelId, withContext, type Turn } from './turn';
+import { AgentError, checkProviderError, modelId, type Turn } from './turn';
 
 interface ToolCall {
   id: string;
@@ -98,8 +98,8 @@ export const MAX_ROUNDS = 60;
 export async function runOpenAI(turn: Turn) {
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
-    ...turn.history.map(({ role, text, context }, index) => ({
-      role, content: index === turn.history.length - 1 ? userContent(text, turn.images) : withContext(text, context),
+    ...turn.history.map(({ role, text }, index) => ({
+      role, content: index === turn.history.length - 1 ? userContent(text, turn.images) : text,
     })),
   ];
   for (let round = 0; round < MAX_ROUNDS; round++) {
