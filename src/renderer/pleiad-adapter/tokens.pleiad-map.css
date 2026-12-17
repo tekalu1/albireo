@@ -1,0 +1,12 @@
+/* Pleiad の CSS 変数と Albireo の色の決まり（foundation/tokens.css）がぶつかる所の対応表。ここ 1 か所で解決する。
+   主の窓は Albireo の tokens.css と Pleiad の web/tokens.css（src/pleiad の写し。書き換えない）を両方読む。
+   同じ名前の変数は後に読んだ Pleiad の値が勝つので、ここで Pleiad 側の名前を Albireo の値に結び直す（値は foundation/tokens.css と同じ）。
+   プレビューの窓とその中のページは Pleiad の CSS だけを読むので、この表は読まない（Pleiad と同じ見た目のまま）。
+   ぶつかる名前は 5 つ（2026-12-17 時点）: --font・--font-mono・--dur-fast・--ease-out・--ease-organic。 */
+:root {
+  --font: "Inter Variable", "Noto Sans JP Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Noto Sans JP Variable", monospace;
+  --dur-fast: 120ms;
+  --ease-out: cubic-bezier(.2, .7, .2, 1);
+  --ease-organic: cubic-bezier(.65, 0, .25, 1);
+}

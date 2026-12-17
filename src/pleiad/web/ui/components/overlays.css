@@ -1,0 +1,53 @@
+/* Pleiad の web/ui/components/overlays.css（fa5c77882）の写し */
+.shared-popover.shared-popover {
+  position: fixed;
+  z-index: 50;
+  max-inline-size: calc(100vw - 16px);
+  max-block-size: calc(100dvh - 16px);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shared-dialog {
+  box-sizing: border-box;
+  max-inline-size: 100vw;
+  max-block-size: 100dvh;
+}
+/* Every dialog sinks what is behind it with the same veil (approved 2026-11-28) */
+.shared-dialog::backdrop {
+  background: var(--surface-veil);
+}
+.shared-dialog-content {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.shared-tablist {
+  display: flex;
+  flex-wrap: wrap;
+}
+.shared-menu-decoration {
+  display: contents;
+}
+.support-host {
+  display: contents;
+}
+/* The × at the top right of a dialog (approved 2026-11-28): 30px, 44px on narrow screens */
+.dialog-close.btn-icon {
+  flex: none;
+  width: var(--hit);
+  height: var(--hit);
+  color: var(--ink-weak);
+}
+.dialog-close.btn-icon:hover {
+  color: var(--ink);
+}
+/* 見出しの行を持たないダイアログ（段が切り替わる・本文だけ）で、右上に置く。置く側が position を持つこと */
+.dialog-close.btn-icon.dialog-close-corner {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  z-index: 1;
+}
+
+.pop .li .hint.shared-menu-path { max-width: 9em; }

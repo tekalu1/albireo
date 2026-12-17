@@ -1,0 +1,629 @@
+{
+  "agentRun": {
+    "chip": "{{name}} は今 {{backend}} · {{model}} で動いています。押すと bot のページの「動かし方」を開きます",
+    "chipLoading": "{{name}} は今 {{backend}} で動いています。押すと bot のページの「動かし方」を開きます",
+    "post": "{{backend}} · {{model}}",
+    "withAccount": "{{name}}（{{account}}）",
+    "defaultAccount": "既定",
+    "unknownAccount": "不明なアカウント",
+    "limitSwitched": "使用量の上限のため {{from}} から {{to}} に切り替えました",
+    "limitStopped": "{{bot}} は {{from}} の使用量の上限に達したため、この応答を止めました。次の応答から {{to}} を使います。"
+  },
+  "nextActions": {
+    "action": "{{name}}に{{action}}",
+    "more": "ほか {{count}} 件",
+    "described": "{{name}}へのメッセージ候補。{{text}}"
+  },
+  "channelDelete": { "menu": "チャンネルを削除", "title": "チャンネル「{{name}}」を削除", "remove": "チャンネル、投稿、スレッド、その会話、チャンネルに設定されたルーティンを削除します。" },
+  "botDelete": {
+    "menu": "bot を削除…",
+    "more": "bot のメニュー",
+    "title": "「{{name}}」を削除",
+    "irreversible": "元に戻せません。",
+    "remove": "人格・動かし方・活動メモと、この bot の記憶を削除します。",
+    "conversations": "会話 {{count}} 件は残り、チャットから閲覧できます。",
+    "routines": "ルーティン {{count}} 件は一時停止します。",
+    "confirm": "削除する",
+    "deleting": "削除中…",
+    "failed": "削除できませんでした: {{error}}"
+  },
+  "plain": { "name": "エージェント" },
+  "board": {
+    "label": "スレッドのボード",
+    "archive": "アーカイブ",
+    "addStatus": "状態を足す",
+    "groupMenu": "{{name}} のメニュー",
+    "changeIcon": "アイコンを変える",
+    "changeIconOf": "{{name}} のアイコンを変える",
+    "moveLeft": "左へ移動",
+    "moveRight": "右へ移動",
+    "moveUp": "上へ移動",
+    "moveDown": "下へ移動",
+    "statusDeleted": "「{{name}}」を削除しました",
+    "newThread": "{{name}} に新しいスレッド",
+    "newThreadTitle": "新しいスレッド",
+    "dest": "行き先: {{name}}",
+    "destMenu": "行き先",
+    "closeCompose": "閉じる",
+    "closeComposeEsc": "閉じる（Esc）",
+    "view": { "label": "表示", "posts": "投稿", "board": "ボード" },
+    "layout": { "label": "並べ方", "cols": "列で並べる", "list": "縦に並べる" }
+  },
+  "side": {
+    "channelSettings": "チャンネルの設定",
+    "archiveChannel": "アーカイブ",
+    "unarchiveChannel": "アーカイブを解除",
+    "archivedChannels": "アーカイブ済みのチャンネル",
+    "settingsFailed": "チャンネルの設定を開けませんでした（{{error}}）",
+    "archiveFailed": "チャンネルのアーカイブ状態を変更できませんでした（{{error}}）",
+    "tabs": { "channels": "Channels" },
+    "sections": { "channels": "チャンネル", "bots": "Bots", "routines": "ルーティン" },
+    "newDirect": "DM を始める",
+    "newChannel": "チャンネルを作る",
+    "newChannelPlaceholder": "チャンネルの名前（Enter で作る）",
+    "newBot": "bot を作る",
+    "addChannel": "チャンネルを追加",
+    "addBot": "bot を追加",
+    "addRoutine": "ルーティンを追加",
+    "loading": "読み込んでいます…",
+    "botsEmpty": "bot はまだありません",
+    "routinesEmpty": "ルーティンはまだありません",
+    "routinesFailed_other": "失敗 {{count}} 件",
+    "botState": { "idle": "待機", "working": "作業中", "waiting": "あなた待ち", "restingShort": "{{time}} まで休憩", "resting": "休憩中" },
+    "openDm": "DM を開く",
+    "wakeBot": "再開する",
+    "openBot": "bot の設定",
+    "dm": "DM",
+    "home": "チャット",
+    "face": { "label": "表示する一覧", "chats": "チャット", "channels": "チャンネル", "waitingChats": "チャット · あなたを待っている会話があります", "waitingChannels": "チャンネル · あなたを待っているものがあります", "waitingTip": "あなたを待っているものがあります" },
+    "newChat": "新規チャット",
+    "newChatTitle": "新規チャット（{{key}}）",
+    "searchPlaceholder": "会話とチャンネルを検索",
+    "search": { "count_other": "{{count}} 件", "none": "一致する会話・チャンネルがありません" }
+  },
+  "feed": {
+    "empty": "チャンネルはまだありません。",
+    "log": "投稿",
+    "loading": "読み込んでいます…",
+    "loadFailed": "読み込めませんでした: {{error}}",
+    "retry": "もう一度読む",
+    "retryTurn": "やり直す",
+    "older": "前の投稿を読み込んでいます…",
+    "newer": "↓ 新しい投稿",
+    "day": {
+      "today": "今日",
+      "yesterday": "昨日"
+    },
+    "you": "あなた",
+    "unknownBot": "不明な bot",
+    "unknownPerson": "メンバー",
+    "requestedBy": "{{name}}さんの依頼",
+    "requestedByYou": "あなたの依頼",
+    "requestedByMember": "メンバーの依頼",
+    "routine": "ルーティン",
+    "branch": "分岐",
+    "system": "Pleiad",
+    "edited": "（編集済み）",
+    "editedAt": "{{time}} に編集",
+    "deleted": "削除された投稿",
+    "deletedToast": "投稿を削除しました",
+    "undo": "元に戻す",
+    "deleteFailed": "削除できませんでした: {{error}}",
+    "archived": "このチャンネルはアーカイブされています。",
+    "members": "メンバー: {{names}}",
+    "emptyChannel": "まだ投稿がありません。@ で bot を呼ぶと、ここから仕事を頼めます。",
+    "directMessage": "{{name}} にメッセージ",
+    "emptyDm": "{{name}} に頼みたいことを書いてください。",
+    "tools": "投稿の操作",
+    "react": "リアクションを付ける",
+    "reactPicker": "リアクション",
+    "reactFailed": "リアクションを付けられませんでした: {{error}}",
+    "reactionSep": "・",
+    "reactionOn": "（押すと付ける）",
+    "reactionOff": "（押すと外す）",
+    "quick": "{{emoji}} を付ける",
+    "reply": "スレッドで返信",
+    "more": "その他",
+    "replies_other": "{{count}} 件の返信",
+    "openThread": "スレッドを開く（{{count}} 件の返信）",
+    "openThreadTitled": "スレッドを開く（{{title}}・{{count}} 件の返信）",
+    "openThreadEmpty": "スレッドを開く",
+    "threadWorking": "作業中",
+    "liveJoin": "{{a}}・{{b}}",
+    "liveMore": "{{first}} ほか {{count}}",
+    "threadWaiting": "{{name}} があなたを待っている",
+    "lastReply": "最後の返信 {{when}}",
+    "statusChip": "状態: {{name}}",
+    "statusFailed": "状態を変えられませんでした: {{error}}",
+    "archiveThread": "アーカイブ",
+    "unarchiveThread": "アーカイブから戻す",
+    "threadArchived": "スレッドをアーカイブしました",
+    "threadUnarchived": "スレッドをアーカイブから戻しました",
+    "state": {
+      "working": "作業中",
+      "thinking": "考えている",
+      "botsThinking": "が考えている",
+      "moreBots": "ほか {{names}}",
+      "writing": "書いている",
+      "waiting": "あなた待ち",
+      "done": "終了",
+      "checking": "要確認",
+      "failed": "失敗",
+      "failedWithBody": "終わり方に問題がありました",
+      "stopped": "中断しました",
+      "skipped": "スキップ",
+      "missed": "Pleiad が止まっていた間の分"
+    },
+    "botState": {
+      "working": "作業中",
+      "waiting": "あなた待ち"
+    },
+    "composer": {
+      "label": "投稿の本文",
+      "placeholder": "#{{name}} へ投稿 · @ で bot を呼ぶ · / でスキル",
+      "shortPlaceholder": "#{{name}} へ投稿",
+      "dm": "{{name}} にメッセージ · / でスキル",
+      "send": "投稿（{{sendKeys}}）",
+      "sendKeys": "{{sendKeys}} で送信",
+      "failed": "投稿できませんでした: {{error}}"
+    },
+    "attach": {
+      "folder": "フォルダーは添付できません。中のファイルを選んでください"
+    },
+    "mention": {
+      "head": "bot とメンバー",
+      "headPeople": "メンバー",
+      "label": "@ の候補",
+      "here": "このスレッドで話した bot",
+      "everyone": "チャンネルの bot 全員",
+      "herePeople": "このスレッドで話した人と bot",
+      "everyonePeople": "チャンネルの全員",
+      "remove": "宛先から外す",
+      "added": "{{names}}をメンバーに足しました"
+    },
+    "wakeConfirm": {
+      "label": "bot を起こす確認",
+      "count": "{{count}}体を起こします",
+      "cancel": "やめる",
+      "wake": "起こす"
+    },
+    "hint": {
+      "nobody": "誰も呼ばれていないので、bot は反応しません",
+      "call": "@{{name}} を呼ぶ"
+    },
+    "skills": {
+      "one": "{{name}} のスキル",
+      "some": "{{names}} のスキル",
+      "members": "メンバーのスキル"
+    },
+    "settings": {
+      "title": "{{name}} のメモ・設定",
+      "name": "名前",
+      "purpose": "目的",
+      "cwd": "既定の作業フォルダー",
+      "cwdHint": "bot は、このフォルダーが自分のフォルダーの中にあるときだけここで動きます。外にあるときや空のときは、bot それぞれのフォルダーで動きます。",
+      "cwdNone": "指定しない",
+      "cwdRecent": "最近",
+      "cwdBrowse": "ほかのフォルダーを開く…",
+      "cwdPicker": "作業フォルダーの候補",
+      "where": "各 bot が動く場所",
+      "whereHome": "ホームフォルダー",
+      "whereOutside": "このフォルダーは {{name}} の作業場所の外なので、{{name}} は自分のフォルダーで動きます",
+      "members": "メンバー",
+      "membersHint": "メンバーは一覧に載る bot です。bot を起こすには、投稿で @ を付けます。",
+      "noBots": "bot はまだありません。",
+      "people": "チャンネルの人",
+      "peopleAdd": "名前で追加",
+      "peopleRemove": "{{name}} を外す",
+      "memo": "ここでの決まり（メモ）",
+      "memoHint": "このチャンネルで動く bot が毎回読む、短い決まり事を書けます。",
+      "notifyOn": "このチャンネルの通知を受け取る",
+      "notifyHint": "切ると、完了・失敗・@あなた の通知（通知の一覧・スマホ・この PC）が届きません。承認・質問の待ちと未読の印は残ります。",
+      "callPagesOn": "この組織の通話を、入った人のページに残す",
+      "callPagesHint": "切ると、通話の記録とスレッドへのまとめを残しません。",
+      "callPagesAdminOnly": "変えられるのは、組織の owner・admin だけです。",
+      "save": "保存",
+      "failed": "保存できませんでした: {{error}}"
+    }
+  },
+  "thread": {
+    "log": "スレッドの投稿",
+    "workLog": "作業ログ",
+    "workLogTools": "作業ログ · ツール {{count}} 件",
+    "close": "スレッドを閉じる",
+    "back": "{{name}} の流れに戻る",
+    "untitled": "スレッド",
+    "rename": "スレッドの題",
+    "compactNoSession": "宛先の bot はこのスレッドでまだ話していないので、圧縮するものがありません",
+    "renameFailed": "題を変えられませんでした: {{error}}",
+    "place": { "saveFailed": "作業場所を保存できませんでした: {{error}}" },
+    "noSource": "この投稿を受けた bot の会話はまだありません",
+    "resend": { "running": "作業中の返事は、送り直すと止まります。分岐して送ると、このスレッドで続きます。", "failed": "送り直せませんでした: {{error}}" },
+    "branch": { "original": "オリジナル", "nth": "枝 {{n}}", "from": "分岐元: 「{{title}}」の発言から", "failed": "分岐できませんでした: {{error}}" },
+    "sourceFailed": "原文を読めませんでした: {{error}}",
+    "heardMark": "聞こえた投稿",
+    "loading": "読み込んでいます…",
+    "loadFailed": "読み込めませんでした: {{error}}",
+    "replies_other": "{{count}} 件の返信",
+    "noReplies": "返信はまだありません",
+    "replyToPost": "この投稿に返信",
+    "replyTarget": { "clear": "返信先を外す", "set": "返信先 {{name}} {{excerpt}}", "cleared": "返信先を外しました" },
+    "quote": { "jump": "元の投稿へ移動 {{name}} {{excerpt}}", "deleted": "元の投稿は削除されました", "image": "画像" },
+    "postNotFound": "投稿が見つかりません。削除された可能性があります",
+    "composer": {
+      "placeholder": "スレッドに返信",
+      "working": "スレッドに返信 · 作業中でも {{name}} に届きます",
+      "to": "スレッドに返信 · {{name}} に届きます",
+      "resting": "スレッドに返信 · {{name}} は {{time}} まで休憩中"
+    },
+    "stopFailed": "止められませんでした: {{error}}",
+    "titleNoSession": "このスレッドにはまだ bot の会話がありません",
+    "shellNoSession": "宛先の bot のこのスレッドの会話がまだありません。先に話しかけてから実行してください",
+    "shellWhere": "{{name}} の作業場所で実行"
+  },
+  "bot": {
+    "iconLabel": "アイコンを変更",
+    "iconTitle": "アイコン",
+    "nameLabel": "名前",
+    "namePlaceholder": "名前（例: Owl）",
+    "openDm": "DM を開く",
+    "wake": "再開",
+    "woke": "{{bot}} を再開しました",
+    "wakeFailed": "まだ使える候補がありません",
+    "createButton": "作る",
+    "onboard": { "next": "次へ", "back": "戻る" },
+    "color": { "title": "色", "blue": "青", "orange": "橙", "green": "緑", "pink": "桃", "purple": "紫", "yellow": "黄", "teal": "青緑", "red": "赤" },
+    "persona": {
+      "title": "人格",
+      "label": "人格",
+      "placeholder": "口調・受け持ち・守ってほしいこと（自由に書けます）"
+    },
+    "run": {
+      "title": "動かし方"
+    },
+    "modeOnly": "{{backend}} では承認モードが「{{mode}}」だけです",
+    "folders": {
+      "title": "触れてよいフォルダー",
+      "add": "フォルダーを足す",
+      "none": "まだありません",
+      "rw": "読み書き",
+      "ro": "読み取り",
+      "toggle": "押すと読み書きと読み取りを切り替え",
+      "toggleAria": "{{path}}: {{access}}（押すと切り替え）",
+      "remove": "外す",
+      "removeAria": "{{path}} を外す",
+      "all": "すべてのフォルダー",
+      "unlimited": "{{mode}}ではフォルダーを限れません",
+      "placeholder": "フォルダーのパス",
+      "inputLabel": "足すフォルダーのパス（Enter で足す）"
+    },
+    "send": {
+      "label": "他の会話に送る"
+    },
+    "fold": {
+      "none": "なし",
+      "count": "{{n}} 件"
+    },
+    "todo": {
+      "open": "ToDo を見る"
+    },
+    "publish": {
+      "label": "公開と定期実行",
+      "manage": "管理"
+    },
+    "memory": {
+      "open": "記憶を見る",
+      "title": "記憶",
+      "autoLearn": "記憶を自動で整理",
+      "at": "整理する時刻",
+      "backend": "整理に使うエージェント",
+      "backendAuto": "自動"
+    },
+    "brain": {
+      "activity": "自発的な活動",
+      "activityInterval": "活動の確認間隔",
+      "intervalMin": "{{n}} 分"
+    },
+    "state": {
+      "working": "作業中",
+      "waiting": "あなた待ち",
+      "idle": "待機",
+      "restingShort": "{{time}} まで休憩"
+    },
+    "saveFailed": "保存できませんでした: {{error}}",
+    "hostUnavailable": "選択したホストに接続できません。",
+    "dmPending": "bot は作成済みです。ダイレクトメッセージの準備ができたら、一覧から開けます。",
+    "createFailed": "作れませんでした: {{error}}",
+    "notFound": "この bot は見つかりません",
+    "loadFailed": "読み込めませんでした: {{error}}",
+    "removed": "この bot は削除されました"
+  },
+  "memory": {
+    "search": "記憶を検索",
+    "count": "{{n}} 件",
+    "more": "さらに表示（残り {{n}} 件）",
+    "kind": {
+      "decision": "決めたこと", "pref": "好み", "share": "分担", "note": "メモ", "stop": "やめたこと"},
+    "use": {
+      "rule": "いつものふるまい", "scene": "場面のふるまい", "fact": "事実と置き場所", "dated": "期限つき", "idle": "使われていない"},
+    "useSub": {
+      "rule": "毎回、会話の始めに渡す", "scene": "その場面の会話で、始めに渡す", "fact": "関係するときだけ渡す",
+      "dated": "期日まで、関係するときに渡す", "idle": "始めには渡さない。使われないと消える"},
+    "useLabel": "使い道",
+    "expiresLabel": "期日",
+    "forgetAt": "{{date}} に消える",
+    "until": "{{date}} まで",
+    "tier": {
+      "none": "渡す場面は未定",
+      "standard": "それ以外",
+      "always": "重要",
+      "workspace": "重要（この作業場所）",
+      "archive": "渡さない"
+    },
+    "workspaceLabel": "作業場所",
+    "workspacePlaceholder": "/ 区切りの場所（例: D:/dev/app）",
+    "loading": "読み込んでいます…",
+    "loadFailed": "記憶を読み込めませんでした: {{error}}",
+    "source": {
+      "today": "今日",
+      "written": "あなたが書いた",
+      "none": "出どころの記録なし",
+      "open": "元の発言を開く",
+      "more": "ほか {{n}} 件",
+      "edited": "{{when}} に直した"
+    },
+    "edit": "直す",
+    "editAria": "「{{text}}」を直す",
+    "editLabel": "記憶を直す",
+    "editFailed": "直せませんでした: {{error}}",
+    "cancel": "やめる",
+    "save": "保存",
+    "forget": "忘れる",
+    "forgetAria": "「{{text}}」を忘れる",
+    "forgetFailed": "忘れられませんでした: {{error}}",
+    "forgotten": "「{{text}}」を忘れました",
+    "undo": "元に戻す",
+    "undoFailed": "元に戻せませんでした: {{error}}"
+  },
+  "routines": {
+    "webhook": {"hostOnly": "受け口の URL は、この Pleiad が動く PC の画面で取得してください。", "invalidates": "作り直すと古い秘密は使えなくなります。", "url": "受け口の URL", "copyUrl": "URL を写す", "rotate": "秘密を作り直す", "secret": "秘密（HMAC）", "once": "この秘密は今だけ表示します。閉じる前に写してください。", "copySecret": "秘密を写す", "copied": "写しました", "saveFirst": "保存すると受け口の URL と秘密を作るボタンが出ます。", "tunnel": "外から届かせるには、あなたのトンネル（ngrok など）が必要です。"},
+    "title": "ルーティン",
+    "heading": "ルーティン",
+    "headingTitle_other": "このチャンネルのルーティン（{{count}} 件）",
+    "headingNone": "このチャンネルのルーティンを作る",
+    "headingMenu": "#{{name}} のルーティン",
+    "paused": "一時停止",
+    "new": "ルーティンを作る",
+    "edit": "編集",
+    "openChannel": "チャンネルを開く",
+    "create": "作る",
+    "save": "保存",
+    "delete": "削除",
+    "deleteConfirm": "もう一度押すと削除",
+    "deleteFailed": "削除できませんでした: {{error}}",
+    "saveFailed": "保存できませんでした: {{error}}",
+    "neverRan": "まだ動いていません",
+    "last": "前回 {{when}} · {{state}}",
+    "time": "時刻",
+    "next": "次は {{when}}",
+    "nextNone": "次の予定がありません",
+    "daySep": "・",
+    "when": { "label": "いつ", "today": "今日 {{time}}", "tomorrow": "明日 {{time}}", "date": "{{date}} {{time}}" },
+    "name": { "label": "名前", "placeholder": "例: 朝のまとめ" },
+    "state": { "label": "状態", "on": "有効", "off": "一時停止", "pause": "一時停止にする", "resume": "再開する" },
+    "kind": { "daily": "毎日", "weekly": "毎週", "interval": "間隔", "cron": "cron", "event": "イベント", "webhook": "webhook", "soon": "準備中です" },
+    "day": { "0": "日", "1": "月", "2": "火", "3": "水", "4": "木", "5": "金", "6": "土" },
+    "daily": { "label": "毎日か平日か", "everyday": "毎日", "weekdays": "平日だけ" },
+    "weekly": { "label": "曜日" },
+    "interval": { "label": "間隔", "hint": "前回から数えて、この間隔で動きます", "during": "の間", "windowLabel": "時間帯", "allDay": "終日", "window": "時間帯を指定", "from": "開始の時刻", "to": "終了の時刻" },
+    "cron": { "label": "cron の式", "hint": "5 欄（分 時 日 月 曜日）で書きます。例: 0 9 * * 1-5", "daily": "毎日 {{time}}", "weekdays": "平日の {{time}}", "weekly": "毎週 {{days}} の {{time}}" },
+    "event": {
+      "label": "イベント", "done": "会話の完了", "failed": "会話の失敗", "waiting": "あなた待ち",
+      "scope": "対象", "scopeAll": "すべての会話", "scopeSome_other": "選んだ会話 {{count}} 件",
+      "hint": { "done": "会話が完了するたびに動きます（bot とルーティンの会話は除きます）", "failed": "会話が失敗するたびに動きます（bot とルーティンの会話は除きます）", "waiting": "会話があなたを待つたびに動きます（bot とルーティンの会話は除きます）" }
+    },
+    "who": {
+      "label": "誰が・どこで", "ga": "が", "de": "で", "pickBot": "bot を選ぶ", "pickChannel": "チャンネルを選ぶ",
+      "botAria": "bot: {{name}}", "channelAria": "チャンネル: {{name}}", "noBots": "bot がいません。先に bot を作ってください"
+    },
+    "where": { "label": "どこで", "dm": "DM" },
+    "prompt": { "label": "何を", "placeholder": "例: 夜の間に失敗・中断した会話を調べて、原因と次の一手を 3 行ずつまとめて" },
+    "mode": {
+      "label": "承認モード", "hint": "強くできるのは人だけです。bot や AI は変えられません",
+      "danger": "確認なしで動きます。誰もいない間も動くので、範囲に注意してください", "only": "{{backend}} では「{{mode}}」だけです"
+    },
+    "timeout": { "label": "承認待ちで", "before": "通知して、", "after": "を過ぎたら取り消して報告" },
+    "notify": {
+      "label": "通知",
+      "all": { "main": "毎回", "sub": "実行が終わるたびに通知します。" },
+      "attention": { "main": "要確認・失敗だけ", "sub": "何事もない完了は通知しません。要確認・失敗・承認待ち・@あなた は通知します。" },
+      "off": { "main": "オフ", "sub": "承認待ちだけ通知します。スレッドに書き込んだ後のやり取りは、ふつうに通知します。" }
+    },
+    "try": { "button": "試しに動かす", "running": "試しに動いています（投稿・変更はしない）", "failed": "試せませんでした: {{error}}" },
+    "unit": { "minutes_other": "{{count}} 分", "hours_other": "{{count}} 時間", "days_other": "{{count}} 日" },
+    "text": {
+      "daily": "毎日 {{time}}", "weekdays": "平日 {{time}}", "weekly": "毎週 {{days}} {{time}}", "interval": "{{every}}ごと", "window": "（{{from}}–{{to}}）",
+      "cron": "cron {{expr}}", "webhook": "webhook", "event": { "done": "会話の完了", "failed": "会話の失敗", "waiting": "あなた待ち" }
+    },
+    "error": {
+      "name": "名前を入れてください", "bot": "bot を選んでください", "channel": "チャンネルを選んでください", "prompt": "何をするか書いてください",
+      "time": "時刻を選んでください", "days": "曜日を 1 つ以上選んでください", "minutes": "間隔を選んでください",
+      "window": "時間帯の開始と終了を、違う時刻で入れてください", "cron": "式を読めません。5 欄（分 時 日 月 曜日）で書いてください",
+      "event": "イベントを選んでください", "kind": "この種類はまだ作れません"
+    }
+  },
+  "event": {
+    "post": "{{channel}} · {{from}}",
+    "thread": "{{channel}} のこれまでの投稿を渡しました",
+    "memoryCore": "覚えていることを渡しました",
+    "botRecent": "最近のスレッドを申し送りました",
+    "turnContext": "時刻と記憶の変更を渡しました",
+    "inner": "活動メモの末尾と気がかりを渡しました",
+    "wake": "予約した時刻に起きました"
+  },
+  "call": {
+    "history": {
+      "join": "参加",
+      "missed": "{{name}} からの不在着信",
+      "unread": "不在着信",
+      "back": "折り返す",
+      "ended": "通話が終わりました · {{time}}",
+      "card": "通話 · {{time}}",
+      "started": "{{name}} が通話を始めました",
+      "short": "1 分未満",
+      "minutes": "{{count}} 分",
+      "record": "記録を開く",
+      "thread": "スレッド"
+    },
+    "updateRequired": "このホストの更新が必要です",
+    "title": "通話",
+    "you": "あなた",
+    "start": "通話を始める",
+    "leaveShort": "退出",
+    "join": "通話に入る",
+    "meta_other": "{{count}} 人 · {{time}}",
+    "stopShare": "共有をやめる",
+    "micOff": "マイクをオフにする",
+    "micOn": "マイクをオンにする",
+    "cameraOff": "カメラをオフにする",
+    "cameraOn": "カメラをオンにする",
+    "share": "画面を共有する",
+    "shareBusy": "ほかの人が画面を共有しています",
+    "card": "{{name}} の通話",
+    "pickTitle": "共有する画面を選ぶ",
+    "pickKind": "共有するものの種類",
+    "pickScreen": "画面全体",
+    "pickWindow": "ウィンドウ",
+    "pickNone": "共有できるものがありません",
+    "cancel": "キャンセル",
+    "shareGo": "共有する",
+    "saved": {
+      "where": "この PC › 通話の記録",
+      "open": "開く"
+    },
+    "error": {
+      "full": "通話は {{max}} 人までです。いっぱいなので入れません",
+      "failed": "通話に入れませんでした",
+      "removed": "チャンネルから外れたので、通話を終えました"
+    },
+    "notice": {
+      "cameraUpdate": "このスマホの Pleiad アプリは古いため、通話でカメラを使えません。ストアで最新版に更新してください（声と相手の映像はこのまま使えます）"
+    },
+    "voice": {
+      "failed": "書き起こしを始められませんでした。通話の声はそのまま届きます",
+      "limit": {
+        "call": "この通話で bot が話せる時間の上限に達しました。書き起こしは続けます",
+        "daily": "今日 bot が話せる時間の上限に達しました。書き起こしは続けます"
+      }
+    },
+    "v2": {
+      "elapsed": "通話の時間",
+      "panel": "通話のパネル",
+      "panelClose": "パネルを閉じる",
+      "hostUpdate": "このホストの更新が必要です",
+      "control": {
+        "minimize": "小さくする",
+        "close": "閉じる",
+        "restore": "通話の窓に戻る",
+        "bar": "通話の操作",
+        "more": "その他"
+      },
+      "ring": {
+        "count_other": "{{count}} 人を呼び出し中",
+        "ringing": "呼び出し中",
+        "noAnswer": "応答なし",
+        "again": "もう一度呼ぶ"
+      },
+      "people": {
+        "count_other": "{{count}} 人",
+        "search": "名前で探す",
+        "inCall": "通話中",
+        "invite": "招待できる人",
+        "call": "呼ぶ"
+      },
+      "tab": {
+        "transcript": "書き起こし",
+        "chat": "チャット",
+        "people": "参加者"
+      },
+      "transcription": {
+        "starting": "書き起こしの準備中",
+        "active": "書き起こし中",
+        "partial": "一部を書き起こし中",
+        "off": "書き起こし停止中",
+        "error": "書き起こしできません"
+      },
+      "transcript": {
+        "partialNote": "一部の人の声だけを書き起こしています",
+        "offNote": "書き起こしは止まっています。通話の声はそのまま届きます",
+        "errorNote": "書き起こしを始められませんでした。通話の声はそのまま届きます",
+        "startingNote": "書き起こしを準備しています",
+        "empty": "話すとここに書き起こしが出ます",
+        "speaking": "話し始めました",
+        "latest": "最新へ"
+      },
+      "chat": {
+        "thread": "通話のスレッド",
+        "openMain": "メインの窓で開く",
+        "empty": "まだ書き込みはありません",
+        "placeholder": "スレッドに返信",
+        "send": "送る"
+      },
+      "bot": {
+        "title": "bot を追加",
+        "greeting": "はい、{{name}}です。",
+        "replyFailed": "すみません、うまく返事ができませんでした。もう一度お願いします。",
+        "inCall": "通話中",
+        "unavailable": "いまは使えません",
+        "remove": "外す",
+        "add": "追加",
+        "none": "通話に参加できる bot がありません",
+        "reason": {
+          "noVoice": "bot の声を使うには、音声の設定で読み上げを使える状態にしてください",
+          "usage": "今日の使用量を確かめられません。少し待ってから開き直してください",
+          "daily": "今日の bot の声の上限に達しました。明日また使えます",
+          "call": "この通話の bot の声の上限に達しました。新しい通話でまた使えます"
+        },
+        "ownerAway": "追加した人が通話に戻ると、声が再開します",
+        "listening": "聞いています",
+        "fallback": "通話で bot が返事できません",
+        "noKey": "通話の返事に使うキーがありません",
+        "limit": "Plus の今月の上限です（{{date}} に戻ります）",
+        "hearing": "聞き取っています",
+        "speaking": "話しています",
+        "interrupted": "ここで読み上げを止めました",
+        "thinking": "考え中",
+        "error": "応答できません"
+      },
+      "task": {
+        "status": {
+          "accepted": "受け付けました",
+          "working": "作業中",
+          "done": "終わりました",
+          "failed": "渡せませんでした"
+        },
+        "openThread": "スレッドで開く",
+        "request": "【通話からの依頼】{{title}}\n\n直前の書き起こし:\n{{transcript}}\n\nこの依頼は通話から渡されました。",
+        "record": "作業: {{title}} · {{status}}",
+        "acceptedSpoken": "わかりました。やります。",
+        "resultPosted": "{{title}}の結果をスレッドに出しました。",
+        "resultDone": "「{{title}}」が終わりました。",
+        "handoffFailed": "スレッドに渡せませんでした。"
+      },
+      "tile": {
+        "muted": "マイク オフ"
+      },
+      "share": {
+        "yours": "あなたの画面",
+        "whose": "{{name}} の画面"
+      },
+      "incoming": {
+        "title": "{{name}} からの着信",
+        "started": "{{place}} で通話を始めました",
+        "startedPlain": "通話を始めました",
+        "decline": "拒否",
+        "accept": "参加"
+      }
+    }
+  }
+}

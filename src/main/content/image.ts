@@ -1,10 +1,12 @@
 // 窓に出す画像を読む（data: の URL・http(s)・PC のファイル）。持ち主：単位 E。
-// 画面の側は data: の URL だけを受ける（CSP の img-src と、書き込みの PNG を作るときの汚染を避けるため）。
+// 画面の側はバイト列を同じ origin の URL（pleiad-host.ts の api/raw）で受ける（書き込みの PNG を作るときに canvas を汚さないため）。
 import { net } from 'electron';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ContentImage } from '@shared/content';
+
+/** 窓に出す画像（バイト列・種類・px・名前） */
+export interface ContentImage { bytes: Buffer; mime: string; w: number; h: number; name: string }
 
 const MAX_BYTES = 20 * 1024 * 1024;
 const MIME: Record<string, string> = {
@@ -31,7 +33,7 @@ export function imageSize(buf: Buffer): { w: number; h: number } {
 function fromBuffer(buf: Buffer, mime: string, name: string): ContentImage {
   if (buf.length > MAX_BYTES) throw new Error('画像が大きすぎます（20 MB まで）');
   const { w, h } = imageSize(buf);
-  return { src: `data:${mime};base64,${buf.toString('base64')}`, w, h, name, bytes: buf.length };
+  return { bytes: buf, mime, w, h, name };
 }
 
 /** 道具に渡された画像（data: の URL・http(s) の URL・ファイルのパス）を読む */

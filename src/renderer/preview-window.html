@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: http://localhost:*; frame-src 'self'">
+<title>Albireo</title>
+</head>
+<body>
+<!-- Pleiad の web/preview-window.html の写しに当たる（Albireo の Vite が束ねる。中身は pleiad-adapter/window-entry.ts） -->
+<pleiad-preview-window class="pw-host"></pleiad-preview-window>
+<script type="module" src="./pleiad-adapter/window-entry.ts"></script>
+</body>
+</html>

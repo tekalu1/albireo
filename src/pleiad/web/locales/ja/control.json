@@ -1,0 +1,13 @@
+{
+  "humanOperating": "あなたが操作中",
+  "takeOver": "引き継ぐ",
+  "openScreen": "画面を開く",
+  "passwordNote": "パスワード管理・パスキーは、この端末からは使えません",
+  "keyboardInput": "ページに文字を入力",
+  "done": "完了",
+  "dialog": "ページからのメッセージ",
+  "select": "項目を選ぶ",
+  "file": "ファイルを選ぶ",
+  "fileLimit": "ファイルは合計 8 MB まで、10 個まで選べます。",
+  "failed": "操作できませんでした。もう一度お試しください。"
+}

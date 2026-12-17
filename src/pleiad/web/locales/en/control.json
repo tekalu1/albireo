@@ -1,0 +1,13 @@
+{
+  "humanOperating": "You are in control",
+  "takeOver": "Take over",
+  "openScreen": "Open screen",
+  "passwordNote": "Password managers and passkeys aren't available from this device",
+  "keyboardInput": "Type on the page",
+  "done": "Done",
+  "dialog": "Message from this page",
+  "select": "Choose an option",
+  "file": "Choose files",
+  "fileLimit": "Choose up to 10 files, 8 MB in total.",
+  "failed": "The action failed. Please try again."
+}

@@ -1,0 +1,107 @@
+// Pleiad の web/preview-confirm.mjs（fa5c77882）の写し
+import { t } from './i18n.mjs';
+import { externalOrigin, blockedOrigin, previewPolicy } from './browser-confirm-policy.mjs';
+
+let configuration = { getPrefs: () => ({}), openSettings: () => {}, mountNotice: null };
+const records = new WeakMap();
+const blocked = new Set();
+const listeners = new Set();
+export const blockedPreviewOrigins = () => [...blocked];
+export function onBlockedPreviewOrigins(listener) { listeners.add(listener); return () => listeners.delete(listener); }
+export function configurePreviewConfirmation(options) {
+  const previous = configuration;
+  configuration = options;
+  return () => {
+    if (configuration === options) configuration = previous;
+  };
+}
+export const openPreviewSettings = () => configuration.openSettings();
+const getPrefs = () => configuration.getPrefs();
+export const currentPreviewPolicy = () => previewPolicy(getPrefs());
+
+export function confirmedPreview(frame, render) {
+  const record = { render, once: new Set(), violations: new Map(), notice: null, policy: '', turn: 0 };
+  records.set(frame, record);
+  draw(frame, record);
+  return frame;
+}
+function removeNotice(record) {
+  const notice = record.notice;
+  if (!notice) return;
+  notice.element.remove();
+  record.notice = null;
+  // A conversation card can release its iframe during React's own cleanup.
+  queueMicrotask(() => notice.view.dispose());
+}
+
+export function releaseConfirmedPreview(frame) {
+  const record = records.get(frame);
+  if (!record) return;
+  records.delete(frame);
+  record.turn++;
+  removeNotice(record);
+}
+// render は文字列（srcdoc に入れる文書）か、{ src }（隔離の origin の URL。web/visualize-frame.mjs）か、そのどちらかの Promise を返す。
+// 2 つ目の引数は「一度だけ読み込む」で足した出どころ（隔離の origin は URL の ?once= の印にして渡す）
+function draw(frame, record) {
+  const policy = previewPolicy(getPrefs(), [...record.once]);
+  record.policy = JSON.stringify(policy);
+  record.violations.clear(); removeNotice(record);
+  const turn = ++record.turn;
+  const drawn = record.render(policy, [...record.once]);
+  if (typeof drawn === 'string') { frame.srcdoc = drawn; return; }
+  Promise.resolve(drawn).then(result => {
+    if (record.turn !== turn) return;
+    if (typeof result === 'string') { frame.srcdoc = result; return; }
+    if (typeof result?.src !== 'string') return;
+    frame.removeAttribute('srcdoc');
+    frame.src = result.src;
+  }, () => {});
+}
+export function refreshPreviewConfirmation() {
+  for (const frame of document.querySelectorAll('iframe.visualize-frame')) {
+    const record = records.get(frame);
+    if (record && record.policy !== JSON.stringify(previewPolicy(getPrefs(), [...record.once]))) draw(frame, record);
+  }
+}
+export function receivePreviewViolation(event) {
+  if (event.data?.type !== 'pleiad-preview-blocked' || getPrefs().confirmExternalLoads !== true) return false;
+  const origin = blockedOrigin(event.data.url);   // http も数える（許可に加えられるのは https だけ）
+  if (!origin) return false;
+  for (const frame of document.querySelectorAll('iframe.visualize-frame')) {
+    const record = records.get(frame);
+    if (!record || frame.contentWindow !== event.source) continue;
+    const allowed = previewPolicy(getPrefs(), [...record.once]).origins;
+    if (allowed.includes(origin)) return false;
+    const key = String(event.data.url).slice(0, 2048);
+    if (record.violations.has(key)) return true;
+    // The opaque frame may report arbitrary content. Bound memory and show text only.
+    if (record.violations.size >= 500) return false;
+    record.violations.set(key, origin);
+    if (externalOrigin(origin) && blocked.size < 500) blocked.add(origin);
+    paintBar(frame, record);
+    for (const listener of listeners) listener();
+    return true;
+  }
+  return false;
+}
+function paintBar(frame, record) {
+  const { mountNotice } = configuration;
+  if (!mountNotice) return;
+  const props = {
+    summary: t('settings.browser.confirm.blocked', { count: record.violations.size }),
+    loadLabel: t('settings.browser.confirm.load'),
+    settingsLabel: t('settings.browser.confirm.settings'),
+    canLoad: [...record.violations.values()].some(externalOrigin),
+    onLoad: () => {
+      for (const origin of record.violations.values()) if (externalOrigin(origin)) record.once.add(origin);
+      draw(frame, record);
+    },
+    onSettings: openPreviewSettings,
+  };
+  if (record.notice) { record.notice.view.update(props); return; }
+  const element = document.createElement('div'); element.className = 'preview-blocked';
+  frame.after(element);
+  record.notice = { element, view: mountNotice(element, props) };
+}
+if (typeof window !== 'undefined') window.addEventListener?.('message', receivePreviewViolation);

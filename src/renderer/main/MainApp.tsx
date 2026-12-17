@@ -2,6 +2,7 @@
 // 見た目と動きの正は mockups/main/desk.html（?layout=a）と main.html。React は形を 1 回描くだけで、
 // 動き・状態は controller.ts が DOM を直に動かす（モックと同じ書き方で、ばねと字幕をそのまま写すため）。
 import { useEffect, useRef } from 'react';
+import { MainNotes } from '../pleiad-adapter/MainNotes';
 import { startMain } from './controller';
 
 export function MainApp() {
@@ -36,6 +37,8 @@ export function MainApp() {
             </div>
           </div>
           <footer>
+            {/* プレビューで付けたコメントの束（Pleiad の CommentTray。入力欄の上） */}
+            <div className="p-comments"><MainNotes /></div>
             <form className="b-composer ui-shine" data-comp autoComplete="off">
               <button className="ui-btn mic" type="button" data-mic data-icon="mic" data-i18n-label="btn.mic" data-kbd="kbd.mic" data-tip
                 aria-pressed="false" data-toggle="danger" />
