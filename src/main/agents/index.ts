@@ -273,7 +273,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     });
     const desktop = tools.filter(t => t.name.startsWith('computer_'));
     let failure: AgentError | undefined;
-    for (const agent of order) {
+    for (let index = 0; index < order.length; index++) {
+      const agent = order[index];
       signal.throwIfAborted();
       agentId = agent.id;
       // 直前の候補と同じキーが上限を超えた場合にも再試行しない。
@@ -295,7 +296,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
               emit({ type: 'delta', turnId, text });
             },
           };
-        });
+        }, index < order.length - 1 ? 4000 : 12_000);
         if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', null);
         failure = undefined;
         break;
