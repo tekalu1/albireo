@@ -48,45 +48,79 @@ try {
     if (!read(state + '.text').includes('hello-e2e')) throw new Error(`入力欄: "${read(state + '.text')}" / 道具: ${q.tools.join(', ')} / 返事: ${q.text.slice(0, 100)}`);
     return `道具: ${q.tools.join(' → ')}`;
   });
-  // メモ帳：こちらで起こし、自分のタブだけを読む・書く（利用者のタブには触れない）。notepad.ps1 は件数と真偽だけを出す
-  const NP = join(ROOT, 'tests', 'e2e', 'notepad.ps1');
-  const PS = (args) => {
-    const r = spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', NP, ...args], { encoding: 'utf8', timeout: 45_000, windowsHide: true });
-    return (r.stdout || '').trim() || `PS_ERR:${String(r.error?.message ?? r.stderr ?? '').slice(0, 80)}`;
-  };
-  let npPid = 0;
+  // 窓の数え方・確かめ方は wins.ps1（窓のハンドル単位。Windows 11 のメモ帳は 1 つのプロセスに窓が複数あり、
+  // プロセス単位だと人の窓を掴むので、試験が起こした窓のハンドルだけを読む・書く・閉じる）。件数と真偽だけを出す
+  const WP = join(ROOT, 'tests', 'e2e', 'wins.ps1');
+  const WS = (args) => (spawnSync('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', WP, ...args], { encoding: 'utf8', timeout: 45_000, windowsHide: true }).stdout || '').trim();
+  const list = (cls) => new Set(WS(['-List']).split(/\r?\n/).filter((l) => l.split('|')[1] === cls).map((l) => l.split('|')[0]));
+  let npHwnd = '', others = [];
+  // 試験の窓 = 試験開始前から無かったメモ帳の窓（AI が computer_open で別に開いた窓も含む）。人の窓（others）は含めない
+  const mine = () => [...list('Notepad')].filter((h) => !others.includes(h));
+  const mineHas = (needle) => mine().some((h) => /HAS:Y/.test(WS(['-Has', '-Hwnd', h, '-Needle', needle])));
   const A = 'albireo-g-line-1', B = 'albireo-g-line-2';
-  await f.step('メモ帳（試験用に自分で起こす）と、自分のタブを用意する', async () => {
-    const sp = PS(['-Spawn']);
-    npPid = Number((sp.match(/PID:(\d+)/) ?? [])[1] ?? 0);
-    if (!npPid) throw new Error(`メモ帳を起こせない: ${sp}`);
-    PS(['-NewTab', '-ProcId', String(npPid)]);
-    await sleep(500);
+  await f.step('メモ帳（試験用に自分で起こす・窓のハンドルを控える）', async () => {
+    const before = list('Notepad');
+    spawn('C:\\Windows\\System32\\notepad.exe', [], { stdio: 'ignore', detached: true }).unref();
+    for (let i = 0; i < 40 && !npHwnd; i++) { await sleep(250); npHwnd = [...list('Notepad')].find((h) => !before.has(h)) ?? ''; }
+    if (!npHwnd) throw new Error('メモ帳の新しい窓が見つからない');
+    await sleep(800);
+    others = [...before];
+    return `人の窓 ${before.size} 枚は触らない／試験の窓を 1 枚控えた`;
   });
-  if (npPid) {
+  if (npHwnd) {
     await f.step(`メモ帳に「${A}」と入れさせる（1 行目）`, async () => {
       const q = await ask(main, `メモ帳に「${A}」とだけ入力してください。`, { timeout: 120_000 });
       await sleep(800);
       await f.shot(main, '41-notepad-line1');
-      const c = PS(['-Check', '-ProcId', String(npPid), '-Needle', A]);
-      if (!/has=Y/.test(c)) throw new Error(`1 行目が入らない: ${c} / 道具: ${q.tools.join(', ')} / 返事: ${(q.text ?? q.error ?? '').slice(0, 100)}`);
+      const c = `試験の窓 ${mine().length} 枚のうち入った=${mineHas(A) ? 'はい' : 'いいえ'}`;
+      if (!mineHas(A)) throw new Error(`1 行目が入らない: ${c} / 道具: ${q.tools.join(', ')} / 返事: ${(q.text ?? q.error ?? '').slice(0, 100)}`);
       return `入った（${c}）／道具: ${q.tools.join(' → ')}／${(q.ms / 1000).toFixed(1)} 秒`;
     });
     await f.step(`改行して 2 行目「${B}」を足させる（1 行目が残る）`, async () => {
       const q = await ask(main, `続けて、メモ帳の次の行（改行して）に「${B}」と入力してください。1 行目は消さないでください。`, { timeout: 120_000 });
       await sleep(800);
       await f.shot(main, '42-notepad-line2');
-      const cA = PS(['-Check', '-ProcId', String(npPid), '-Needle', A]);
-      const cB = PS(['-Check', '-ProcId', String(npPid), '-Needle', B]);
-      const kept = /has=Y/.test(cA), added = /has=Y/.test(cB);
+      const kept = mineHas(A), added = mineHas(B);
       if (!kept || !added) throw new Error(`1 行目=${kept ? '残る' : '消えた'}／2 行目=${added ? '入った' : '入らない'}／道具: ${q.tools.join(', ')}／返事: ${(q.text ?? q.error ?? '').slice(0, 100)}`);
       const said = (q.text ?? '').includes(B);
       return `1 行目=残る／2 行目=入った／返事が実際どおり=${said ? 'はい' : 'B を含まない'}／道具: ${q.tools.join(' → ')}／${(q.ms / 1000).toFixed(1)} 秒`;
     });
-    await f.step('後片付け：自分のタブを閉じる', async () => {
-      const out = [];
-      for (let i = 0; i < 2; i++) { out.push(/CLOSED:1/.test(PS(['-CloseTab', '-ProcId', String(npPid)])) ? '閉じた' : '閉じられず'); await sleep(600); }
-      return out.join('・');
+    await f.step('後片付け：試験の窓の文字を空にして、その窓だけを閉じる', async () => {
+      // 人の窓に試験の文字が入っていないこと（真偽だけ見る）
+      const polluted = others.filter((h) => /HAS:Y/.test(WS(['-Has', '-Hwnd', h, '-Needle', 'albireo-g-line'])));
+      if (polluted.length) throw new Error(`人の窓 ${polluted.length} 枚に試験の文字が入った`);
+      const ms = mine();
+      let cleared = 0;
+      for (const h of ms) cleared += Number((WS(['-Clear', '-Hwnd', h, '-Needle', 'albireo-g-line']).match(/CLEARED:(\d+)/) ?? [0, 0])[1]);
+      if (ms.length) WS(['-Close', '-Hwnds', ms.join(',')]);
+      await sleep(1500);
+      const left = mine().length;
+      if (left) throw new Error(`閉じられない窓が ${left} 枚（空にした ${cleared}）`);
+      return `試験の窓 ${ms.length} 枚（文字を空にした ${cleared}）を閉じた`;
+    });
+  }
+  // 普段のデスクトップ（窓が多い）のまま「開いて」と頼み、窓が実際に増えることまで見る。増えた窓だけを閉じる（人の窓には触れない）。
+  const opens = [
+    { cls: 'CabinetWClass', label: 'エクスプローラー', ask: 'エクスプローラーを開いてください。' },
+    { cls: 'Notepad', label: 'メモ帳', ask: 'メモ帳を開いてください。' },
+  ];
+  for (const o of opens) {
+    await f.step(`「${o.label}を開いて」で窓が実際に増える（普段のデスクトップのまま）`, async () => {
+      const before = list(o.cls);
+      const total0 = Number((WS(['-Total']).match(/\d+/) ?? [0])[0]);
+      const q = await ask(main, o.ask, { timeout: 120_000 });
+      await sleep(2500);
+      await f.shot(main, `43-open-${o.cls}`);
+      const after = list(o.cls);
+      const added = [...after].filter((h) => !before.has(h));
+      const total1 = Number((WS(['-Total']).match(/\d+/) ?? [0])[0]);
+      const closed = added.length ? (WS(['-Close', '-Hwnds', added.join(',')]).match(/CLOSED:(\d+)/) ?? [])[1] : '0';
+      await sleep(1500);
+      const remain = [...list(o.cls)].filter((h) => !before.has(h)).length;
+      const info = `${o.label}の窓 ${before.size}→${after.size}（増えた ${added.length}）／窓の総数 ${total0}→${total1}／閉じた ${closed}・残り ${remain}／道具: ${q.tools.join(' → ') || 'なし'}／${(q.ms / 1000).toFixed(1)} 秒`;
+      if (q.error) throw new Error(`error: ${q.error}（${info}）`);
+      if (added.length < 1) throw new Error(`窓が増えない: ${info}／返事: ${(q.text ?? '').slice(0, 100)}`);
+      return info;
     });
   }
 } catch (e) {
