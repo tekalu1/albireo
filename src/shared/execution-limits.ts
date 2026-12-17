@@ -46,6 +46,22 @@ export const JOB_TIMEOUT_MS = limit('JOB_TIMEOUT_MS', 24 * 60 * 60_000, {
   protects: '裏のジョブが終わらないまま残り続けないこと',
   shown: false, lastResort: true,
 });
+/**
+ * 起動してから最初の更新の確認まで。Pleiad の desktop/main.cjs の起動時の確認（setTimeout(auto, 15000)。名前は付いていない）に合わせた。
+ * 起動の直後は画面・声・AI の準備と重ならないよう少し置く
+ */
+export const STARTUP_CHECK_MS = limit('STARTUP_CHECK_MS', 15_000, {
+  protects: '起動の直後に、更新の確認とダウンロードが画面・声・AI の準備と重ならないこと',
+  shown: false, lastResort: false,
+});
+/**
+ * 起動中に更新を確かめ直す間隔。Pleiad の desktop/main.cjs の起動中の確認（setInterval(auto, 30 * 60 * 1000)。名前は付いていない）に合わせた。
+ * 見つけた版の案内中・ダウンロード中・再起動待ちの間は確かめ直さない（src/main/update/flow.ts の auto）
+ */
+export const UPDATE_CHECK_INTERVAL_MS = limit('UPDATE_CHECK_INTERVAL_MS', 30 * 60_000, {
+  protects: '開きっぱなしで使い続けると、起動時の 1 回の確認だけでは新しい版に何日も気付かないこと。短すぎると GitHub に確認を送り過ぎる',
+  shown: false, lastResort: false,
+});
 
 // ---- 大きさ --------------------------------------------------------------------------------
 

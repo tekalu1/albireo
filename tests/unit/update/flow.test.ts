@@ -136,6 +136,36 @@ describe('更新の流れ（createUpdateFlow）', () => {
     expect(u.checkForUpdates).toHaveBeenCalledTimes(1);
   });
 
+  it('裏の自動の確認（auto）は、見つけた版の案内中・ダウンロード中・再起動待ち・確かめている最中は確かめ直さない', async () => {
+    const { flow, u, emit } = makeFlow();
+    let finish = () => {};
+    u.checkForUpdates.mockImplementationOnce(() => new Promise<undefined>(resolve => { finish = () => resolve(undefined); }));
+    const first = flow.auto();
+    await flow.auto();
+    expect(u.checkForUpdates).toHaveBeenCalledTimes(1);
+    finish();
+    await first;
+    // 新しい版が無ければ、次の間隔でまた確かめる。失敗の後も確かめ直す
+    await flow.auto();
+    emit('error', new Error('offline'));
+    await flow.auto();
+    expect(u.checkForUpdates).toHaveBeenCalledTimes(3);
+    emit('update-available', { version: '0.5.0' });
+    await flow.auto();
+    emit('update-downloaded', { version: '0.5.0' });
+    await flow.auto();
+    expect(u.checkForUpdates).toHaveBeenCalledTimes(3);
+  });
+
+  it('page：見つけた版の案内中は、裏の自動の確認で確かめ直さない', async () => {
+    const fetchLatest = vi.fn(async () => 'v0.5.0');
+    const { flow } = makeFlow({ mode: 'page', updater: null, fetchLatest });
+    await flow.auto();
+    await flow.auto();
+    expect(fetchLatest).toHaveBeenCalledTimes(1);
+    expect(flow.state()).toMatchObject({ phase: 'available', version: '0.5.0' });
+  });
+
   it('無効（開発中）は何もしない', async () => {
     const { flow, u, emit } = makeFlow({ enabled: false, updater: null });
     await flow.check();

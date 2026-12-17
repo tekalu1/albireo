@@ -31,6 +31,9 @@ describe('実行の上限の台帳', () => {
     expect(ledger.SYNTHESIS_TIMEOUT_MS).toBe(30_000);
     expect(ledger.STALL_LIMIT_MS).toBe(60_000);
     expect(ledger.JOB_TIMEOUT_MS).toBe(24 * 60 * 60_000);
+    // Pleiad の desktop/main.cjs の更新の確認（起動の 15 秒後と、起動中の 30 分おき）
+    expect(ledger.STARTUP_CHECK_MS).toBe(15_000);
+    expect(ledger.UPDATE_CHECK_INTERVAL_MS).toBe(30 * 60_000);
     // Pleiad Agent の src/execution-limits.mjs
     expect(ledger.IMAGE_TOTAL_BYTES).toBe(4 * 1024 * 1024);
   });
@@ -41,6 +44,8 @@ describe('実行の上限の台帳', () => {
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
       IMAGE_TOTAL_BYTES: 'src/main/agents/pleiad.ts',
+      STARTUP_CHECK_MS: 'src/main/update/index.ts',
+      UPDATE_CHECK_INTERVAL_MS: 'src/main/update/index.ts',
     };
     for (const [key, file] of Object.entries(users)) {
       const source = readFileSync(resolve(process.cwd(), file), 'utf8');

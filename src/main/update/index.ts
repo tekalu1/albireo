@@ -1,6 +1,6 @@
 // 自動更新の本体側の入口。electron-updater の autoUpdater と、作業中か（app-ipc）・トレイのメニュー・
 // 更新後の字幕の覚え書き（store.ts）を flow.ts につなぐ。
-// - 起動したら裏で 1 回確かめる（新しい版があれば自動でダウンロードする。設定にしない・いつもオン）
+// - 起動したら裏で確かめ、起動中も一定の間隔で確かめ直す（新しい版があれば自動でダウンロードする。設定にしない・いつもオン）
 // - 画面（パネルの見出し・トレイ・設定の行）は update:state を見て、［再起動して更新］などを出す
 // - 署名のない Mac では electron-updater で入れられないので mode: 'page'：GitHub の最新リリースを見て、
 //   新しい版があればダウンロードのページを開く
@@ -13,6 +13,7 @@ import { autoUpdater } from 'electron-updater';
 import { getAppState, onAppStateChange } from '../app-ipc';
 import { broadcast, handle } from '../ipc/handle';
 import { setUpdateMenu } from '../windows/tray';
+import { STARTUP_CHECK_MS, UPDATE_CHECK_INTERVAL_MS } from '@shared/execution-limits';
 import type { UpdateState } from '@shared/update';
 import type { UpdaterLike } from './controller';
 import { createUpdateFlow, type UpdateFlow } from './flow';
@@ -23,8 +24,6 @@ import { readUpdateStore, resolveUpdated, writeUpdateStore } from './store';
 
 const BUSY = new Set(['thinking', 'operating', 'speaking']);
 const DEFAULT_REPO = { owner: 'tekalu1', repo: 'albireo' };
-// 起動してから最初の確認まで。Pleiad desktop/main.cjs の起動時の確認（15 秒後）に合わせた
-const STARTUP_CHECK_MS = 15_000;
 
 let flow: UpdateFlow | null = null;
 let releaseRepo = DEFAULT_REPO;
@@ -137,10 +136,12 @@ export function registerUpdate(): void {
   // 終了したときに入る（autoInstallOnAppQuit）ので、ready のまま閉じるときも次の起動で字幕を出せるように覚える
   app.on('before-quit', () => f.noteQuit());
 
-  // 起動したら裏で 1 回確かめる（新しい版は自動でダウンロードされる）
+  // 起動したら裏で確かめ、起動中も一定の間隔で確かめ直す（新しい版は自動でダウンロードされる）。
+  // 開きっぱなしで使うと、起動時の 1 回だけでは何日も新しい版に気付かない。再起動待ちなどの間は auto() が何もしない
   if (enabled && !quiet) {
-    const timer = setTimeout(() => { void f.check(); }, STARTUP_CHECK_MS);
-    timer.unref?.();
+    const auto = () => { void f.auto(); };
+    setTimeout(auto, STARTUP_CHECK_MS).unref?.();
+    setInterval(auto, UPDATE_CHECK_INTERVAL_MS).unref?.();
   }
 
   // 更新の画面写し（ALBIREO_UPDATE_SHOTS）：見えない窓で各状態を撮って終わる（モックと並べて比べるため）

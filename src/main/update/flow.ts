@@ -1,5 +1,6 @@
 // 更新の流れ（画面の知らせ・トレイ・設定の行が読む 1 つの状態をまとめる）。electron を読み込まないので単体で試験できる。
 // - 自動の確認とダウンロード：check() で新しい版が見つかったら、そのまま裏でダウンロードを始める（モック：いつもオン）
+// - 裏の自動の確認：auto() は起動の後と起動中の一定の間隔で呼ぶ。見つけた版の案内中・ダウンロード中・再起動待ちの間は確かめ直さない
 // - 1 クリックで入れて再起動：install() は ready のときだけ。AI が作業中なら waiting にして、作業が終わったら再起動する
 // - 待つのをやめる：cancel() で ready に戻る
 // - 終了したときに入る（controller の autoInstallOnAppQuit）：ready のまま終わるときは次の起動で字幕を出せるよう覚える
@@ -34,6 +35,11 @@ export interface UpdateFlowDeps {
 export interface UpdateFlow {
   state(): UpdateState;
   check(): Promise<UpdateState>;
+  /**
+   * 裏の自動の確認（起動の後と、起動中の一定の間隔。index.ts）。見つけた版の案内中（available）・ダウンロード中・
+   * 入れる準備ができた（再起動待ち）間と、確かめている最中は何もしない（Pleiad desktop/updates.cjs の auto に倣う）
+   */
+  auto(): Promise<UpdateState>;
   download(): Promise<UpdateState>;
   install(): void;
   cancel(): void;
@@ -60,6 +66,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   let controller: ReturnType<typeof createUpdateController> | null = null;
   let autoDownloading = false;
   let pageChecking = false;
+  let autoChecking = false;
   let disposed = false;
   let offBusy: (() => void) | null = null;
 
@@ -137,6 +144,11 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       if (!controller) return state;
       await controller.check();
       return state;
+    },
+    async auto() {
+      if (autoChecking || state.restarting || ['available', 'downloading', 'ready'].includes(state.phase)) return state;
+      autoChecking = true;
+      try { return await this.check(); } finally { autoChecking = false; }
     },
     async download() {
       if (!deps.enabled || deps.mode !== 'auto' || !controller) return state;

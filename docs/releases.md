@@ -7,15 +7,27 @@ Mac は Intel（x64）と Apple Silicon（arm64）の `.dmg` と `.zip`（`.zip`
 ## 版を上げる
 
 版はパッチを 1 つ上げる（`0.1.0` → `0.1.1`）。
-版を上げる道具は `scripts/release.mjs` の 1 本だけ。
+版を出す道具は `scripts/release.mjs` の 1 本だけ。
 
-1. main で `node scripts/release.mjs --dry-run` を流し、上がる版と作るタグ（`v0.1.1`）を確かめる。
-2. `node scripts/release.mjs` で `package.json` と `package-lock.json` の版を上げ、コミット（`R: 版を 0.1.1 にする`）と注釈付きタグ（`v0.1.1`）を作る。
-3. 人の指示で push する。手で送るなら `git push --atomic origin HEAD refs/tags/v0.1.1`（main とタグを一緒に送る）。
-   2 と 3 を一度に行うときは `node scripts/release.mjs --push`（版を上げてコミットとタグを作り、そのまま送る）。
+main はリポジトリの ruleset で、CI（`.github/workflows/ci.yml`）の `check` が通らないと入らない。
+GitHub の画面で入れる（Merge・Squash・Rebase）とコミッターに GitHub のプロフィール名が入るので、画面では入れない。
+CI が通った `release/<版>` の head を、そのまま main へ fast-forward で送る。
+コミットの作者・コミッター・タグを打つ人は git の設定（`user.name`・`user.email`）になる。公開のリポジトリなので GitHub の noreply のメールにしておく。
 
-作業ツリーに未コミットの変更があるとき、main 以外の枝のとき、同じタグがあるときは止まる。
-`--push` を付けなければ送らない。
+流れは 2 段に分かれる。CI を待つのは人（か依頼元）で、スクリプトは待ち続けない。
+
+1. 版のコミットと PR（`prepare`）
+   1. 版に入れる変更を origin/main の上に載せた枝（main そのものでもよい）で `node scripts/release.mjs prepare --dry-run` を流し、上がる版と作る枝（`release/0.1.1`）を確かめる。
+   2. `node scripts/release.mjs prepare` で `release/<版>` の枝を作り、`package.json` と `package-lock.json` の版を上げてコミット（`R: 版を 0.1.1 にする`）し、枝を origin へ送って main への PR を作る（`gh pr create`）。
+2. CI の `check` が PR で通るのを待つ（人か依頼元）。
+3. main へ入れてタグを打つ（`publish`）
+   1. `node scripts/release.mjs publish 0.1.1 --dry-run` で、送る head と CI の結果を確かめる（今の枝が `release/0.1.1` なら版は省ける）。
+   2. `node scripts/release.mjs publish 0.1.1` で、`origin/release/0.1.1` の head の CI の `check` が通ったことを 1 回だけ確かめ、
+      その head を main へ fast-forward で送り、注釈付きタグ（`v0.1.1`）を一緒に送る（`git push --atomic origin <head>:refs/heads/main refs/tags/v0.1.1`）。
+      PR は main がその head を含むので、GitHub が「マージ済み」にする。
+
+`prepare` は、作業ツリーに未コミットの変更があるとき・今の HEAD が origin/main を含まないとき・版がもう上がっているとき・同じ枝かタグがあるときは止まる。
+`publish` は、CI の `check` がまだ終わっていないか通っていないとき・main が `release/<版>` の外へ進んでいるとき（載せ直して送り、CI をやり直す）・同じタグがあるときは止まり、何も送らない。
 
 ## タグを push したあと
 
@@ -73,7 +85,8 @@ gh secret set APPLE_API_ISSUER
 
 ## 自動更新
 
-アプリ（本体）は `electron-updater` で更新を確かめ、見つかった版を裏でダウンロードする（設定にしない・いつもオン。起動の 3 秒後に 1 回確かめ、設定の［確認］で手でも確かめられる）。
+アプリ（本体）は `electron-updater` で更新を確かめ、見つかった版を裏でダウンロードする（設定にしない・いつもオン。起動の 15 秒後と、起動中は 30 分おきに確かめ、設定の［確認］で手でも確かめられる。間隔は `src/shared/execution-limits.ts` の `STARTUP_CHECK_MS`・`UPDATE_CHECK_INTERVAL_MS` で、Pleiad の PC 版と同じ）。
+見つけた版の案内中・ダウンロード中・入れる準備ができた（再起動待ち）間は、間隔が来ても確かめ直さない。
 画面はモック（`mockups/update`）と同じく 3 か所に出す。
 
 - パネルの見出し：準備できたときだけ［再起動して更新］（1 クリックで再起動して入れる）。AI が作業中に押すと［作業のあとで再起動 ×］に変わり、作業が終わってから自動で再起動する（× で取り消せる）。失敗したら［更新を再試行］。最新・ダウンロード中は何も出さない。
