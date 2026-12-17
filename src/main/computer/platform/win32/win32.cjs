@@ -6,27 +6,27 @@ const types = new WeakMap(); // koffi の型は名前がグローバルなので
 
 function defineTypes(koffi) {
   if (types.has(koffi)) return types.get(koffi);
-  const RECT = koffi.struct('CU_RECT', { left: 'int32_t', top: 'int32_t', right: 'int32_t', bottom: 'int32_t' });
-  const POINT = koffi.struct('CU_POINT', { x: 'int32_t', y: 'int32_t' });
-  const MOUSEINPUT = koffi.struct('CU_MOUSEINPUT', {
+  const RECT = koffi.struct('ALB_CU_RECT', { left: 'int32_t', top: 'int32_t', right: 'int32_t', bottom: 'int32_t' });
+  const POINT = koffi.struct('ALB_CU_POINT', { x: 'int32_t', y: 'int32_t' });
+  const MOUSEINPUT = koffi.struct('ALB_CU_MOUSEINPUT', {
     dx: 'int32_t', dy: 'int32_t', mouseData: 'uint32_t', dwFlags: 'uint32_t', time: 'uint32_t', dwExtraInfo: 'uintptr_t',
   });
-  const KEYBDINPUT = koffi.struct('CU_KEYBDINPUT', {
+  const KEYBDINPUT = koffi.struct('ALB_CU_KEYBDINPUT', {
     wVk: 'uint16_t', wScan: 'uint16_t', dwFlags: 'uint32_t', time: 'uint32_t', dwExtraInfo: 'uintptr_t',
   });
-  const HARDWAREINPUT = koffi.struct('CU_HARDWAREINPUT', { uMsg: 'uint32_t', wParamL: 'uint16_t', wParamH: 'uint16_t' });
-  const INPUT = koffi.struct('CU_INPUT', { type: 'uint32_t', u: koffi.union({ mi: MOUSEINPUT, ki: KEYBDINPUT, hi: HARDWAREINPUT }) });
+  const HARDWAREINPUT = koffi.struct('ALB_CU_HARDWAREINPUT', { uMsg: 'uint32_t', wParamL: 'uint16_t', wParamH: 'uint16_t' });
+  const INPUT = koffi.struct('ALB_CU_INPUT', { type: 'uint32_t', u: koffi.union({ mi: MOUSEINPUT, ki: KEYBDINPUT, hi: HARDWAREINPUT }) });
   // 最後に人が入力した時刻（GetLastInputInfo）
-  const LASTINPUTINFO = koffi.struct('PLY_LASTINPUTINFO', { cbSize: 'uint32_t', dwTime: 'uint32_t' });
-  const STARTUP = koffi.struct('CU_STARTUPINFOW', {
+  const LASTINPUTINFO = koffi.struct('ALB_PLY_LASTINPUTINFO', { cbSize: 'uint32_t', dwTime: 'uint32_t' });
+  const STARTUP = koffi.struct('ALB_CU_STARTUPINFOW', {
     cb: 'uint32_t', lpReserved: 'void *', lpDesktop: 'void *', lpTitle: 'void *',
     dwX: 'uint32_t', dwY: 'uint32_t', dwXSize: 'uint32_t', dwYSize: 'uint32_t',
     dwXCountChars: 'uint32_t', dwYCountChars: 'uint32_t', dwFillAttribute: 'uint32_t',
     dwFlags: 'uint32_t', wShowWindow: 'uint16_t', cbReserved2: 'uint16_t', lpReserved2: 'void *',
     hStdInput: 'intptr_t', hStdOutput: 'intptr_t', hStdError: 'intptr_t',
   });
-  koffi.struct('CU_PROCESS_INFORMATION', { process: 'intptr_t', thread: 'intptr_t', pid: 'uint32_t', tid: 'uint32_t' });
-  const SHELLEXECUTEINFO = koffi.struct('CU_SHELLEXECUTEINFOW', {
+  koffi.struct('ALB_CU_PROCESS_INFORMATION', { process: 'intptr_t', thread: 'intptr_t', pid: 'uint32_t', tid: 'uint32_t' });
+  const SHELLEXECUTEINFO = koffi.struct('ALB_CU_SHELLEXECUTEINFOW', {
     cbSize: 'uint32_t', fMask: 'uint32_t', hwnd: 'intptr_t',
     lpVerb: 'str16', lpFile: 'str16', lpParameters: 'str16', lpDirectory: 'str16',
     nShow: 'int32_t', hInstApp: 'intptr_t', lpIDList: 'void *', lpClass: 'str16',
@@ -51,8 +51,8 @@ function createWin32(koffi) {
   const f = {
     GetSystemMetrics: user32.func('int __stdcall GetSystemMetrics(int index)'),
     GetAsyncKeyState: user32.func('int16_t __stdcall GetAsyncKeyState(int key)'),
-    GetCursorPos: user32.func('bool __stdcall GetCursorPos(_Out_ CU_POINT *pt)'),
-    WindowFromPoint: user32.func('intptr_t __stdcall WindowFromPoint(CU_POINT pt)'),
+    GetCursorPos: user32.func('bool __stdcall GetCursorPos(_Out_ ALB_CU_POINT *pt)'),
+    WindowFromPoint: user32.func('intptr_t __stdcall WindowFromPoint(ALB_CU_POINT pt)'),
     GetAncestor: user32.func('intptr_t __stdcall GetAncestor(intptr_t hwnd, uint32_t flags)'),
     GetForegroundWindow: user32.func('intptr_t __stdcall GetForegroundWindow()'),
     GetWindowThreadProcessId: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t hwnd, _Out_ uint32_t *pid)'),
@@ -62,13 +62,13 @@ function createWin32(koffi) {
     IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(intptr_t hwnd)'),
     IsIconic: user32.func('bool __stdcall IsIconic(intptr_t hwnd)'),
     IsHungAppWindow: user32.func('bool __stdcall IsHungAppWindow(intptr_t hwnd)'),
-    GetWindowRect: user32.func('bool __stdcall GetWindowRect(intptr_t hwnd, _Out_ CU_RECT *rc)'),
+    GetWindowRect: user32.func('bool __stdcall GetWindowRect(intptr_t hwnd, _Out_ ALB_CU_RECT *rc)'),
     GetTopWindow: user32.func('intptr_t __stdcall GetTopWindow(intptr_t hwnd)'),
     GetWindow: user32.func('intptr_t __stdcall GetWindow(intptr_t hwnd, uint32_t cmd)'),
     GetDC: user32.func('intptr_t __stdcall GetDC(intptr_t hwnd)'),
     ReleaseDC: user32.func('int __stdcall ReleaseDC(intptr_t hwnd, intptr_t hdc)'),
-    SendInput: user32.func('uint32_t __stdcall SendInput(uint32_t n, CU_INPUT *inputs, int size)'),
-    GetLastInputInfo: user32.func('bool __stdcall GetLastInputInfo(_Inout_ PLY_LASTINPUTINFO *info)'),
+    SendInput: user32.func('uint32_t __stdcall SendInput(uint32_t n, ALB_CU_INPUT *inputs, int size)'),
+    GetLastInputInfo: user32.func('bool __stdcall GetLastInputInfo(_Inout_ ALB_PLY_LASTINPUTINFO *info)'),
     GetTickCount: kernel32.func('uint32_t __stdcall GetTickCount()'),
     GetCurrentThreadId: kernel32.func('uint32_t __stdcall GetCurrentThreadId()'),
     CreateCompatibleDC: gdi32.func('intptr_t __stdcall CreateCompatibleDC(intptr_t hdc)'),
@@ -78,13 +78,13 @@ function createWin32(koffi) {
     DeleteDC: gdi32.func('bool __stdcall DeleteDC(intptr_t hdc)'),
     GetDIBits: gdi32.func('int __stdcall GetDIBits(intptr_t hdc, intptr_t bmp, uint32_t start, uint32_t lines, _Out_ uint8_t *bits, _Inout_ uint8_t *bmi, uint32_t usage)'),
     DwmGetWindowAttribute: dwmapi.func('int32_t __stdcall DwmGetWindowAttribute(intptr_t hwnd, uint32_t attr, _Out_ uint32_t *value, uint32_t size)'),
-    CreateProcessW: kernel32.func('int __stdcall CreateProcessW(str16, void *, void *, void *, int, uint32_t, void *, str16, CU_STARTUPINFOW *, _Out_ CU_PROCESS_INFORMATION *)'),
+    CreateProcessW: kernel32.func('int __stdcall CreateProcessW(str16, void *, void *, void *, int, uint32_t, void *, str16, ALB_CU_STARTUPINFOW *, _Out_ ALB_CU_PROCESS_INFORMATION *)'),
     OpenProcess: kernel32.func('intptr_t __stdcall OpenProcess(uint32_t access, bool inherit, uint32_t pid)'),
     CloseHandle: kernel32.func('bool __stdcall CloseHandle(intptr_t h)'),
     QueryFullProcessImageNameW: kernel32.func('bool __stdcall QueryFullProcessImageNameW(intptr_t h, uint32_t flags, _Out_ uint8_t *buf, _Inout_ uint32_t *len)'),
     GetLastError: kernel32.func('uint32_t __stdcall GetLastError()'),
     PrintWindow: user32.func('bool __stdcall PrintWindow(intptr_t hwnd,intptr_t hdc,uint32_t flags)'),
-    ShellExecuteExW: shell32.func('bool __stdcall ShellExecuteExW(_Inout_ CU_SHELLEXECUTEINFOW *info)'),
+    ShellExecuteExW: shell32.func('bool __stdcall ShellExecuteExW(_Inout_ ALB_CU_SHELLEXECUTEINFOW *info)'),
   };
 
   const callAsync = (fn, ...args) => new Promise((resolve, reject) => fn.async(...args, (err, res) => (err ? reject(err) : resolve(res))));
