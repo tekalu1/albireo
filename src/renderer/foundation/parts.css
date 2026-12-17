@@ -190,14 +190,17 @@ input, textarea { font: inherit; color: inherit; }
 /* Wave：音の線（キャラの後ろ。話す＝トパーズ、聞く＝サファイア） */
 .b-wave { position: absolute; left: 0; right: 0; height: var(--sz-wave-h); width: 100%; pointer-events: none; }
 
-/* Orb：常駐の小さな星（中のキャラは大きめに描いてはみ出させる） */
+/* Orb：常駐の小さな星（中のキャラは大きめに描いてはみ出させる）。
+   面は持たず透過（押せる円と焦点の輪だけ残す）。キャラの絵の形に沿って薄い影を付ける */
 .b-orb {
   --h: 0; --f: 0; position: relative; width: var(--sz-orb); height: var(--sz-orb); border-radius: var(--r-pill);
-  background: var(--c-glass); box-shadow: var(--sh-orb), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
-  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+  background: transparent; box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
   outline: none; cursor: pointer;
 }
-.b-orb canvas { position: absolute; left: 50%; top: 50%; width: 200%; height: 200%; transform: translate(-50%, -50%); pointer-events: none; }
+.b-orb canvas {
+  position: absolute; left: 50%; top: 50%; width: 200%; height: 200%; transform: translate(-50%, -50%); pointer-events: none;
+  filter: var(--sh-orb-art);
+}
 
 /* OpHighlight：AI が操作している場所の光の枠・名札・AI のカーソル */
 .b-ophl {
