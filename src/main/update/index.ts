@@ -23,7 +23,8 @@ import { readUpdateStore, resolveUpdated, writeUpdateStore } from './store';
 
 const BUSY = new Set(['thinking', 'operating', 'speaking']);
 const DEFAULT_REPO = { owner: 'tekalu1', repo: 'albireo' };
-const STARTUP_CHECK_MS = 3000;
+// 起動してから最初の確認まで。Pleiad desktop/main.cjs の起動時の確認（15 秒後）に合わせた
+const STARTUP_CHECK_MS = 15_000;
 
 let flow: UpdateFlow | null = null;
 let releaseRepo = DEFAULT_REPO;

@@ -1,15 +1,13 @@
-// PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use と agent-browser（src/main/pleiad/）で、
+// PC 操作とブラウザー（単位 C）。中身は Pleiad の computer use と agent-browser（src/pleiad/ の写し。読むのは pleiad-host.ts だけ）で、
 // albireo_computer の HTTP の MCP サーバー（server.ts）で、どのエージェントにも同じ道具を出す。
-// Albireo が足すのは: 要素で直接押す道具（elements.ts）・シェルの run・止めるキー・3 秒の予告と人の入力での停止（host.ts）。
+// Albireo が足すのは: 要素で直接押す道具（elements.ts）・シェルの run・止めるキー・3 秒の予告と人の入力での停止（pleiad-host.ts）。
 import { app, globalShortcut } from 'electron';
 import type { ToolDef, ToolResult } from '@shared/tools';
-import { computerInstructions } from '../pleiad/core/computer-bridge.mjs';
-import { createBrowserBridge } from '../pleiad/core/browser-bridge.mjs';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { handle } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-import { AGENT, createComputerHost, type ComputerHost, type Turn } from './host';
+import { AGENT, computerInstructions, createBrowserBridge, createComputerHost, type ComputerHost, type Turn } from './pleiad-host';
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
 import { elementTools, shellTool, type LocalTool } from './elements';
@@ -17,6 +15,9 @@ import { Overlay } from './overlay';
 import { win32 } from './platform/win32';
 
 export { SERVER_NAME };
+
+/** 止めるキーを登録できなかったときに、キーの状態を見る間隔（押した瞬間を取りこぼさない短さ） */
+const STOP_KEY_POLL_MS = 20;
 
 /** 常時の停止キー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
 export const stopShortcut = (platform = process.platform) => platform === 'darwin' ? 'Control+Alt+Backspace' : 'Control+Alt+Escape';
@@ -30,23 +31,20 @@ let browser: BrowserHost | undefined;
 let server: ComputerServer | undefined;
 let current: Turn | undefined;
 let shellEnv: NodeJS.ProcessEnv | null = null;
-let watch: NodeJS.Timeout | undefined;
 
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };
   elements?.reset();
   shellEnv = await browser?.environment().catch(error => { console.warn('[browser]', error); return null; }) ?? null;
-  // ダウンロードの知らせを受けるため、agent-browser が Chrome を起こしたらすぐ CDP につなぐ
-  clearInterval(watch);
-  watch = setInterval(() => { void browser?.connect(); }, 1000);
+  browser?.watchProfile();
 }
 
 /** 会話のターンの終わり（agents が呼ぶ） */
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) current = undefined;
-  clearInterval(watch);
+  browser?.unwatchProfile();
 }
 
 /** エージェントのシェルに足す環境（agent-browser の接続先と PATH）。ターンの初めに作る */
@@ -131,30 +129,25 @@ export function registerComputer(): void {
   // 星・キャラと停止キーはここで同じ停止処理に合流する。
   handle('computer:stop', stopAll);
   const shortcut = stopShortcut();
-  let retry: NodeJS.Timeout | undefined;
   let fallback: NodeJS.Timeout | undefined;
+  // Pleiad の computer-overlay の Esc と同じく、登録は 1 回だけ（登録し直しを繰り返さない）。
+  // 止めるキーは依頼で必ず効かせるものなので、ほかのアプリに取られて登録できないときだけ、キーの状態を見て止める。
   function registerStop() {
-    if (globalShortcut.register(shortcut, stopAll)) {
-      clearInterval(fallback);
-      return;
-    }
-    if (!retry) console.warn('computer.shortcutUnavailable');
+    if (globalShortcut.register(shortcut, stopAll)) return;
+    console.warn('computer.shortcutUnavailable');
     if (process.platform === 'win32' && !fallback) {
       let pressed = false;
       fallback = setInterval(() => {
         const down = win32().stopPressed();
         if (down && !pressed) stopAll();
         pressed = down;
-      }, 20);
+      }, STOP_KEY_POLL_MS);
     }
-    retry = setTimeout(registerStop, 5000);
   }
   registerStop();
   app.once('before-quit', () => {
     stop();
-    clearTimeout(retry);
     clearInterval(fallback);
-    clearInterval(watch);
     if (globalShortcut.isRegistered(shortcut)) globalShortcut.unregister(shortcut);
     elements?.close();
     browser?.dispose();

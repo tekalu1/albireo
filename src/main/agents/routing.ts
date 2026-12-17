@@ -21,6 +21,9 @@ export function difficulty(scores: Scores): Level {
   return 1;
 }
 
+/** 難しさの判定 1 回の期限。過ぎたら軽い段として続ける。Pleiad の core/delegation-judges.mjs の JUDGE_TIMEOUT_MS と同じ */
+const JUDGE_TIMEOUT_MS = 3000;
+
 export async function judgeLevel(text: string, key: string | undefined, signal: AbortSignal,
   model = 'perplexity/pplx-decider-v1.2'): Promise<Level> {
   if (!key || model === 'none') return 1;
@@ -28,7 +31,7 @@ export async function judgeLevel(text: string, key: string | undefined, signal: 
     const response = await fetch('https://openrouter.ai/api/alpha/decisions', {
       method: 'POST', redirect: 'error',
       headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(JUDGE_TIMEOUT_MS)]),
       body: JSON.stringify({
         model,
         state: {

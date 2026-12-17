@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ws: http://localhost:*; frame-src http://albireo-html.localhost; worker-src 'self' blob:">
+<title>Albireo</title>
+</head>
+<!-- Pleiad の web/pages/index.html に当たる（プレビューの窓のタブの中のページ。中身は pleiad-adapter/page-entry.tsx） -->
+<body><main id="content" aria-live="polite" aria-busy="true"></main>
+<script type="module" src="./pleiad-adapter/page-entry.tsx"></script>
+</body>
+</html>

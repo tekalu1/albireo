@@ -7,6 +7,9 @@ import { getOrbBounds } from '../windows/main-window';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import type { Element } from './platform/types';
 
+/** 光の枠を最後の操作から消すまでの時間。Pleiad の desktop/computer-overlay.cjs の TIMING.idleMs と同じ */
+const MARK_IDLE_MS = 6000;
+
 export class Overlay {
   private highlight?: BrowserWindow;
   private ready?: Promise<void>;
@@ -45,7 +48,7 @@ export class Overlay {
       const rect = {x:r.x-bounds.x, y:r.y-bounds.y, w:r.width, h:r.height};
       sendTo(win,'computer:mark',{...mark,rect});
       win.showInactive();
-      this.hide = setTimeout(() => win.destroy(),3200);
+      this.hide = setTimeout(() => win.destroy(), MARK_IDLE_MS);
     }).catch(() => win.destroy());
   }
 

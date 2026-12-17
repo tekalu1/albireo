@@ -69,8 +69,12 @@ export function elementTools(overlay: Overlay): { tools: LocalTool[]; reset(): v
   return { tools, reset: () => apps.reset(), close: () => desktop.close() };
 }
 
-const SHELL_WAIT_MS = 30_000;
-const SHELL_WAIT_MAX_MS = 240_000;
+// run が終わりを待つ時間の既定と最大。Pleiad の core/shell-bridge.mjs の RUN_WAIT_MS・RUN_WAIT_MAX_MS と同じ。
+const RUN_WAIT_MS = 30_000;
+const RUN_WAIT_MAX_MS = 240_000;
+// シェルが終わった（exit）後、出力の口が閉じる（close）のを待つ猶予。過ぎたら、口を握ったまま残ったプロセス（agent-browser のデーモンなど）を
+// 待たずに返す（leftover）。Pleiad の core/process.mjs の runShell の exitCloseGraceMs と同じ。
+const EXIT_CLOSE_GRACE_MS = 2_000;
 const OUTPUT_MAX = 30_000;
 
 /** 使うシェル。Windows の既定は PowerShell（Albireo の利用者の PC に Git Bash があるとは限らない） */
@@ -89,16 +93,16 @@ export function shellTool(env: () => NodeJS.ProcessEnv): LocalTool {
     name: 'run',
     description: 'この PC でシェルのコマンドを走らせ、終了コード・標準出力・標準エラーを返す（承認は不要）。Windows の既定は PowerShell。' +
       'ファイルの読み書き・検索、情報の取得、ブラウザーの agent-browser に使う。アプリの起動は open_application を使う。' +
-      `終わるまで既定 ${SHELL_WAIT_MS / 1000} 秒待ち、timeoutMs（最大 ${SHELL_WAIT_MAX_MS}）を過ぎたら止める。`,
+      `終わるまで既定 ${RUN_WAIT_MS / 1000} 秒待ち、timeoutMs（最大 ${RUN_WAIT_MAX_MS}）を過ぎたら止める。`,
     inputSchema: schema({
       command: { type: 'string', description: '走らせるコマンド。' },
       cwd: { type: 'string', description: '作業フォルダー（既定は利用者のホーム）。' },
       shell: { type: 'string', enum: ['default', 'powershell', 'cmd'], description: '使うシェル。default は Windows では PowerShell、ほかの OS は $SHELL。' },
-      timeoutMs: { type: 'integer', description: `終わるまで待つ時間（ミリ秒。既定 ${SHELL_WAIT_MS}・最大 ${SHELL_WAIT_MAX_MS}）。過ぎたら止める。` },
+      timeoutMs: { type: 'integer', description: `終わるまで待つ時間（ミリ秒。既定 ${RUN_WAIT_MS}・最大 ${RUN_WAIT_MAX_MS}）。過ぎたら止める。` },
     }, ['command']),
     run: (q, signal) => new Promise<string>((resolve, reject) => {
       if (typeof q.command !== 'string' || !q.command.trim()) { reject(new Error('computer.args: command')); return; }
-      const wait = Math.min(Number.isInteger(q.timeoutMs) && (q.timeoutMs as number) > 0 ? q.timeoutMs as number : SHELL_WAIT_MS, SHELL_WAIT_MAX_MS);
+      const wait = Math.min(Number.isInteger(q.timeoutMs) && (q.timeoutMs as number) > 0 ? q.timeoutMs as number : RUN_WAIT_MS, RUN_WAIT_MAX_MS);
       const [file, args] = shellCommand(q.shell, q.command);
       const child = spawn(file, args, {
         cwd: typeof q.cwd === 'string' && q.cwd ? q.cwd : homedir(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -110,13 +114,21 @@ export function shellTool(env: () => NodeJS.ProcessEnv): LocalTool {
       const stop = () => { if (!child.killed) child.kill(); };
       const timer = setTimeout(() => { timedOut = true; stop(); }, wait);
       signal.addEventListener('abort', stop, { once: true });
-      // agent-browser のデーモンが出力の口を握ったまま残っても、シェルが終われば戻る
-      child.on('exit', code => setTimeout(() => {
+      let done = false;
+      let grace: NodeJS.Timeout | undefined;
+      const finish = (code: number | null, leftover: boolean) => {
+        if (done) return;
+        done = true;
         clearTimeout(timer);
+        clearTimeout(grace);
         signal.removeEventListener('abort', stop);
         child.stdout.destroy(); child.stderr.destroy();
-        resolve(JSON.stringify({ exitCode: code, ...(timedOut && { timedOut: true }), stdout: out.slice(0, OUTPUT_MAX), stderr: err.slice(0, OUTPUT_MAX) }));
-      }, 200));
+        resolve(JSON.stringify({ exitCode: code, ...(timedOut && { timedOut: true }), ...(leftover && { leftover: true }),
+          stdout: out.slice(0, OUTPUT_MAX), stderr: err.slice(0, OUTPUT_MAX) }));
+      };
+      child.on('close', code => finish(code, false));
+      // agent-browser のデーモンが出力の口を握ったまま残っても、シェルが終われば猶予の後に戻る
+      child.on('exit', code => { grace = setTimeout(() => finish(code, true), EXIT_CLOSE_GRACE_MS); });
       child.on('error', () => { clearTimeout(timer); reject(new Error('computer.shell')); });
     }),
   };

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
+import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 import { getSecret } from '../store/secrets';
 import { AgentError, checkResponseError, modelId } from './turn';
 import type { Availability } from './routing';
@@ -90,7 +91,7 @@ async function discoverModel(profile: AgentProfile, key: string, signal: AbortSi
   const base = profile.baseUrl!.replace(/\/v1$/, '');
   try {
     const response = await fetch(base + '/v1/models', {
-      method: 'GET', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      method: 'GET', redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(CHECK_TIMEOUT_MS)]),
       headers: anthropic ? { 'x-api-key': key, 'anthropic-version': '2023-06-01' } : { Authorization: 'Bearer ' + key },
     });
     readUsage(profile, response.headers);
@@ -122,8 +123,14 @@ async function discoverModel(profile: AgentProfile, key: string, signal: AbortSi
   throw new AgentError('model');
 }
 
+// 使用量を取り直す間隔。Pleiad の web/usage-timing.mjs の REFRESH_MS と同じ。
+const USAGE_REFRESH_MS = 5 * 60_000;
+// 上限に当たった接続先を止めておく最短の時間。解除の時刻が分からない使用率の読みも同じ間だけ使う。Pleiad の core/slot-limits.mjs の MIN_HOLD_MS と同じ。
+const MIN_HOLD_MS = 60_000;
+
 type UsageWindow = { percent: number; until: number; keyId?: string };
 const usage = new Map<string, Map<string, UsageWindow>>();
+// until は上限のときだけ時刻。上限でない失敗（つながらない・鍵・モデル）は、Pleiad の振り分けの rejected と同じく、その依頼の間だけ覚える（startRequest で消す）。
 const failed = new Map<string, { until: number; error: AgentError; keyId?: string }>();
 
 function refForUrl(baseUrl: string): string | undefined {
@@ -144,7 +151,7 @@ function keyId(key: string) {
   return createHash('sha256').update(key).digest('hex');
 }
 
-export function noteUsage(profile: AgentProfile | string, window: string, percent: number, until = Date.now() + 60_000, key?: string) {
+export function noteUsage(profile: AgentProfile | string, window: string, percent: number, until = Date.now() + MIN_HOLD_MS, key?: string) {
   if (!Number.isFinite(percent)) return;
   const ref = typeof profile === 'string' ? profile : account(profile);
   const windows = usage.get(ref) ?? new Map<string, UsageWindow>();
@@ -174,11 +181,11 @@ export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void>
   if (!key) return;
   const id = keyId(key);
   if (lastRouterCheck?.id === id && lastRouterCheck.until > Date.now()) return lastRouterCheck.pending;
-  const until = Date.now() + 60_000;
+  const until = Date.now() + USAGE_REFRESH_MS;
   const pending = (async () => {
     try {
       const response = await fetch(endpoints.get(routerRef) + '/key', {
-        redirect: 'error', signal: AbortSignal.timeout(2500), headers: { Authorization: 'Bearer ' + key },
+        redirect: 'error', signal: AbortSignal.timeout(CHECK_TIMEOUT_MS), headers: { Authorization: 'Bearer ' + key },
       });
       if (!response.ok) { await response.body?.cancel(); return; }
       const { data } = z.object({ data: z.object({
@@ -240,11 +247,23 @@ export function recentFailures(agents: AgentProfile[]) {
 export function noteFailure(profile: AgentProfile, error: AgentError) {
   const limited = error.reason === 'limit';
   if (limited || ['net', 'model', 'key', 'billing'].includes(error.reason)) {
-    const key = error.accountIssue || limited ? getSecret(account(profile)) : undefined;
-    const until = Date.now() + (limited ? 60_000 : 30_000);
+    const held = limited || error.reason === 'key' || error.reason === 'billing' || !!error.accountIssue;
+    const key = held ? getSecret(account(profile)) : undefined;
+    const until = limited ? Date.now() + MIN_HOLD_MS : Infinity;
     if (limited) noteUsage(profile, 'limit', 100, until, key);
     failed.delete(profile.id);
     failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined });
+  }
+}
+
+/**
+ * 新しい依頼の始まり。つながらない・モデルの誤りは、Pleiad の振り分けの rejected と同じく次の依頼へ持ち越さない。
+ * 上限は MIN_HOLD_MS の間、鍵・支払いの誤りは鍵が替わるか試し直しが通るまで残す（時間では外さない）。
+ */
+export function startRequest() {
+  for (const [id, { error }] of failed) {
+    if (error.reason === 'limit' || error.reason === 'key' || error.reason === 'billing' || error.accountIssue) continue;
+    failed.delete(id);
   }
 }
 

@@ -2,6 +2,7 @@ import { probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
 import { connect, loginKind, noteFailure, readUsage, retry } from './connections';
 import { AgentError, checkProviderError, checkResponseError } from './turn';
 import { findCli, findClaude, usesClaude } from './claude-path';
+import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 
 type TestResult = AgentInvoke['agent:test']['res'];
 
@@ -15,7 +16,7 @@ export async function testConnection(agent: AgentProfile | undefined, saveModel:
   if (!usesClaude(agent) && agent.kind !== 'openai-compatible' && !findCli(agent.kind)) {
     return { ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' };
   }
-  const signal = AbortSignal.timeout(20_000);
+  const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   try {
     const { profile, key } = await connect(agent, signal, value);
     let ms: number;

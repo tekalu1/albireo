@@ -24,6 +24,10 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 ROOT = REPO / "src" / "renderer"
 SKIP_DIRS = {"dist", "_t", "research", "tools", "node_modules", "shots", ".git"}
+# src/pleiad は Pleiad（OzEngineJP/pleiad）の画面の写し。中身を Pleiad のまま保つ決まり（src/pleiad/README.md）なので、
+# この検査に合わせて書き換えない。Pleiad の色と動きは Pleiad の決まり（packages/design-tokens/tokens.css・tests/lint-design.mjs・lint-motion.mjs）で
+# 検査済み。引数で渡されても見ない。Albireo につなぐ所（src/renderer/pleiad-adapter）はこの検査の対象のまま。
+PLEIAD_COPY = REPO / "src" / "pleiad"
 EXTS = {".css", ".js", ".html", ".htm", ".ts", ".tsx"}
 
 ACCENT = r"--c-(?:human|ai|danger|ok|warn)(?:-hi)?"
@@ -214,12 +218,15 @@ def collect(args: list[str]) -> list[Path]:
     files: list[Path] = []
     for t in targets:
         if t.is_file():
-            files.append(t)
+            if not t.resolve().is_relative_to(PLEIAD_COPY):
+                files.append(t)
             continue
         for p in sorted(t.rglob("*")):
             if p.suffix.lower() not in EXTS or not p.is_file():
                 continue
             if any(part in SKIP_DIRS for part in p.relative_to(REPO).parts[:-1]):
+                continue
+            if p.is_relative_to(PLEIAD_COPY):
                 continue
             files.append(p)
     return files

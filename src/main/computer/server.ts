@@ -5,9 +5,7 @@
 // - Albireo の要素の道具（computer_windows など）とシェルの run は、ここで呼ぶ
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { COMPUTER_TOOL_NAMES, computerTools } from '../pleiad/core/computer-use/tools.mjs';
-import { browserTools, downloadTools, fillSecretTool } from '../pleiad/core/browser-bridge.mjs';
-import { claimToken } from '../pleiad/core/mcp-token.mjs';
+import { browserTools, claimToken, COMPUTER_TOOL_NAMES, computerTools, downloadTools, fillSecretTool } from './pleiad-host';
 import type { LocalTool } from './elements';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */

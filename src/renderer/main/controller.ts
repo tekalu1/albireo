@@ -8,6 +8,7 @@ import type { Settings } from '@shared/settings';
 import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
+import { hasPreviewNotes } from '../pleiad-adapter/MainNotes';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
@@ -427,7 +428,8 @@ export function startMain(root: HTMLElement): () => void {
   comp.addEventListener('submit', (e) => {
     e.preventDefault();
     const text = inp.value.trim();
-    if (!text || S.off) return; // 空の Enter は何もしない
+    // 空の Enter は何もしない。プレビューのコメントがあればコメントだけでも送る（Pleiad の送り方と同じ）
+    if ((!text && !hasPreviewNotes()) || S.off) return;
     // 作業中なら、今の作業を止めて新しい頼みとして送る（読み上げ・操作・借りているマウスを止める。
     // エージェントは agent:send が前の頼みを止めてから始める）。前の頼みの終わりの知らせは字幕に出さない
     if (busy() || S.borrow) {
@@ -440,7 +442,8 @@ export function startMain(root: HTMLElement): () => void {
     showCap(text, 'human');
     slotForInput();
     S.sending++;
-    bridge.invoke('agent:send', { text, via: 'text' }).catch(() => undefined).finally(() => { S.sending--; });
+    // content:send は agent:send と同じ。プレビューのコメントと書き込みを足して送る（src/main/content/pleiad-host.ts）
+    bridge.invoke('content:send', { text, via: 'text' }).catch(() => undefined).finally(() => { S.sending--; });
   });
   const onKey = (e: KeyboardEvent) => {
     if (e.ctrlKey && !e.altKey && e.key.toLowerCase() === 'm') { e.preventDefault(); if (!S.off) setMuted(!S.muted); return; }

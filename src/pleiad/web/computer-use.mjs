@@ -1,0 +1,250 @@
+// Pleiad の web/computer-use.mjs（fa5c77882）の写し
+// コンピューターの操作（docs/specs/desktop.md）の会話の中の表示。
+// イベントの形（tool.start / tool.result の `images`・`computer`、`computer.state`、permission の `computerApp`）を読んで、
+// 履歴の React 部品へ表示データを渡し、撮った画面の拡大と、別の会話を待つ行を扱う。
+import { el } from "./dom.mjs";
+import { t } from "./i18n.mjs";
+import { loadReactEntry } from "./react-entry.mjs";
+
+export const COMPUTER_PREFIX = "mcp__pleiad_computer__";
+const LEGACY_COMPUTER_PREFIX = "mcp__ply_computer__"; // legacy-name-ok
+/** pleiad_computer のツールか（Claude・Codex・agy のどれも、正規化でこの名前にそろう。古い履歴の旧名も受ける） */
+export const isComputerTool = (name) => {
+  const s = String(name ?? "");
+  return s.startsWith(COMPUTER_PREFIX) || s.startsWith(LEGACY_COMPUTER_PREFIX);
+};
+export const computerToolName = (name) => {
+  const s = String(name ?? "");
+  if (s.startsWith(COMPUTER_PREFIX)) return s.slice(COMPUTER_PREFIX.length);
+  if (s.startsWith(LEGACY_COMPUTER_PREFIX)) return s.slice(LEGACY_COMPUTER_PREFIX.length);
+  return s;
+};
+
+// ---------------------------------------------------------------- 数え方（DOM に触れない）
+
+// ツール名 -> 行の動詞。モックの「撮る・押す・入力・キー・許可・開く・ドラッグ・待つ」
+const VERB = {
+  screenshot: "shot", zoom: "zoom", switch_display: "display", cursor_position: "cursor", mouse_move: "move",
+  left_click: "click", right_click: "click", middle_click: "click", double_click: "click", triple_click: "click",
+  left_click_drag: "drag", left_mouse_down: "down", left_mouse_up: "up", scroll: "scroll",
+  type: "type", key: "key", hold_key: "key", wait: "wait", wait_until: "wait", open_application: "open",
+  request_access: "access", list_granted_applications: "list", computer_batch: "batch",
+};
+
+/** 行の動詞（左端）。知らないツールは名前のまま */
+export function computerVerb(name) {
+  const key = VERB[computerToolName(name)];
+  // i18n-dynamic: timeline.computer.verb.
+  return key ? t(`timeline.computer.verb.${key}`) : computerToolName(name).slice(0, 24);
+}
+
+const STATES = new Set(["ok", "failed", "stopped", "waiting"]);
+const REASONS = new Set(["escape", "stop", "update", "locked", "forbidden", "denied", "busy"]);
+
+/**
+ * 結果から表示に使う情報を読む。`computer`（印の行から橋が作ったもの）が無ければ isError だけで決める。
+ * stopped（止めた・断った・拒否・ロック・待ちの打ち切り）は失敗に数えない
+ */
+export function computerInfo(result) {
+  const c = result?.computer && typeof result.computer === "object" ? result.computer : null;
+  const known = c && STATES.has(c.state);
+  const text = (v) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  return {
+    unverified: known ? unverifiedOf(c.wait) : null,
+    state: known ? c.state : (result?.isError ?? result?.is_error) ? "failed" : "ok",
+    reason: known ? text(c.reason) : null,
+    title: known ? text(c.title) : null,
+    app: known ? text(c.app) : null,
+    grant: known && (c.grant === "bypass" || c.grant === "all") ? c.grant : null,
+    actions: known && Array.isArray(c.actions) ? c.actions.filter((a) => a && typeof a === "object").slice(0, 20) : [],
+  };
+}
+
+/**
+ * wait_until の問いを確かめられなかったか（印の wait。docs/specs/desktop.md）。
+ * error と、unverified のうち理由が no_key（使わない）・protected_app（保護されたアプリ）でないものが対象。
+ * 失敗・止めたには数えない。戻り: { reason, via, resetAt, error } か null
+ */
+export function unverifiedOf(wait) {
+  if (!wait || typeof wait !== "object") return null;
+  const reason = typeof wait.reason === "string" ? wait.reason : "";
+  const error = wait.status === "error";
+  if (!error && !(wait.status === "unverified" && reason && reason !== "no_key" && reason !== "protected_app")) return null;
+  return { reason, via: wait.via === "plus" ? "plus" : null, resetAt: typeof wait.reset_at === "string" ? wait.reset_at : "", error };
+}
+
+/** 確かめられなかった理由の 1 文。date は「{date} に戻ります」の日付（無ければ日付なしの文） */
+export function unverifiedText(u, date = "") {
+  // i18n-dynamic: timeline.computer.unverified.reason.
+  const k = (key, p) => t(`timeline.computer.unverified.reason.${key}`, p);
+  if (u.via === "plus") {
+    if (u.error) {
+      if (u.reason === "credit_exhausted" || u.reason === "rate_limited") return u.reason === "credit_exhausted" ? (date ? k("creditError", { date }) : k("creditErrorNoDate")) : k("plusError");
+      if (u.reason === "not_plus" || u.reason === "account_disabled") return k("notPlusError");
+      return k("plusError");
+    }
+    if (u.reason === "plus_credit") return date ? k("credit", { date }) : k("creditNoDate");
+    if (u.reason === "plus_logged_out") return k("loggedOut");
+    if (u.reason === "plus_not_plus") return k("notPlus");
+    if (u.reason === "plus_maintenance") return k("maintenance");
+    return k("plusError");
+  }
+  if (u.error && (u.reason === "http_401" || u.reason === "http_403")) return k("keyRejected");
+  return k("other");
+}
+
+/** 止めた理由の短い字（右端・見出し） */
+export function reasonShort(reason) {
+  // i18n-dynamic: timeline.computer.reasonShort.
+  return t(`timeline.computer.reasonShort.${REASONS.has(reason) ? reason : "other"}`);
+}
+
+/** 止めた理由の 1 文（行の下）。知らない理由は null（呼び出し側が結果の本文を使う） */
+export function reasonLong(reason, app) {
+  // i18n-dynamic: timeline.computer.reason.
+  return REASONS.has(reason) ? t(`timeline.computer.reason.${reason}`, { app: app ?? t("timeline.computer.thisApp") }) : null;
+}
+
+const SHOWN_MAX = 3;
+const SPECIAL_MAX = 2;   // 失敗・止めたもので埋めるのは 2 行まで（最後の画面か最後の行を必ず残す）
+
+/**
+ * 終わった塊で見せる行（最大 3 行）を選ぶ。優先は 失敗・止めた → 最後に撮った画面 → 最後の行 → 新しいもの。
+ * @param {{failed?:boolean, stopped?:boolean, shot?:boolean, running?:boolean}[]} items 呼び出しの順
+ * @returns {Set<number>} 見せる行の添字
+ */
+export function pickRows(items) {
+  const n = items.length;
+  if (n <= SHOWN_MAX) return new Set(items.map((_, i) => i));
+  const order = [];
+  let special = 0;
+  for (let i = n - 1; i >= 0 && special < SPECIAL_MAX; i--) if ((items[i].failed || items[i].stopped) && !items[i].running) { order.push(i); special++; }
+  for (let i = n - 1; i >= 0; i--) if (items[i].shot) { order.push(i); break; }
+  order.push(n - 1);
+  for (let i = n - 1; i >= 0; i--) order.push(i);
+  const picked = new Set();
+  for (const i of order) { if (picked.size >= SHOWN_MAX) break; picked.add(i); }
+  return picked;
+}
+
+/** 塊の見出しの右端に出す内訳。失敗の数と、止めた理由（最後に止めたもの）。どちらも走り終えた呼び出しだけ */
+export function computerSummary(items) {
+  const done = items.filter((x) => !x.running);
+  const stopped = done.filter((x) => x.stopped).at(-1);
+  return { failed: done.filter((x) => x.failed).length, stopped: stopped ? (stopped.reason ?? "other") : null, unverified: done.filter((x) => x.unverified).length };
+}
+
+// ---------------------------------------------------------------- 承認の内容
+
+const hasText = (v) => typeof v === "string" && v.trim();
+
+/** 承認の payload（computerApp）を表示に使える形へ。アプリが 1 つも無ければ null */
+export function approvalApps(computerApp) {
+  const apps = (Array.isArray(computerApp?.apps) ? computerApp.apps : [])
+    .filter((a) => a && typeof a === "object" && hasText(a.name))
+    .map((a) => ({ id: String(a.id ?? ""), name: String(a.name).trim(), risk: a.risk === "high" ? "high" : "normal", where: appWhere(a.id) }));
+  if (!apps.length) return null;
+  return {
+    agent: hasText(computerApp?.agent?.label) ? String(computerApp.agent.label).trim() : t("chat.computerApproval.agent"),
+    apps, first: computerApp?.first === true, reason: hasText(computerApp?.reason) ? String(computerApp.reason).trim() : "",
+    high: apps.some((a) => a.risk === "high"),
+  };
+}
+
+/** アプリの id から、所在の 1 行。`exe:c:/windows/system32/notepad.exe` はパス、`aumid:…` は AUMID のまま */
+export function appWhere(id) {
+  const s = String(id ?? "");
+  if (s.startsWith("exe:")) return s.slice(4);
+  if (s.startsWith("aumid:")) return s.slice(6);
+  if (s.startsWith("bundle:")) return s.slice(7); // macOS のバンドル ID
+  return "";
+}
+
+/** 「メモ帳」「メモ帳 ほか 1 件」の形の見出し・通知用の語。名前のあとに件数を続ける */
+export function approvalHeading(approval, { agent = approval?.agent ?? "" } = {}) {
+  const n = approval.apps.length;
+  return n > 1
+    ? t("chat.computerApproval.questionMore", { agent, app: approval.apps[0].name, count: n - 1 })
+    : t("chat.computerApproval.question", { agent, app: approval.apps[0].name });
+}
+
+/** 通知の本文用の語（「メモ帳」ほか 1 件） */
+export function approvalNotice(approval) {
+  const n = approval.apps.length;
+  return n > 1
+    ? t("notify.computerApprovalMore", { agent: approval.agent, app: approval.apps[0].name, count: n - 1 })
+    : t("notify.computerApproval", { agent: approval.agent, app: approval.apps[0].name });
+}
+
+/**
+ * 委譲の子から中継された承認の見出し（「委譲先「経費の入力」 / {元の題}」の前半）。core が中継先の題をこの形で作る（core/server.mjs の askPermission）。
+ * 直接の承認の題は見出しの文そのものなので、「 / 」が無ければ空（繰り返さない）
+ */
+export function relayLabel(title) {
+  const s = String(title ?? "");
+  const i = s.indexOf(" / ");
+  return i > 0 ? s.slice(0, i) : "";
+}
+
+/** 決着の補足（行の補足・単独のカードの 1 行） */
+export function approvalSaid(scope, ok, approval) {
+  if (!ok) return t("chat.approval.denied");
+  return scope === "always" ? t("chat.approval.allowedAlways") : t("chat.computerApproval.allowedSession");
+}
+
+const SHOT_URL = /^\/computer-shot\/[0-9a-f]{32}\.jpg$/;
+
+/** 配信の URL（/computer-shot/<id>.jpg）だけを通す。ほかの URL・data: は出さない */
+export function shotUrl(u) {
+  const raw = String(u ?? "").trim();
+  return SHOT_URL.test(raw) ? raw : null;
+}
+
+/** 結果の images から、表示に使える撮った画面を読む */
+export function shotsOf(result) {
+  return (Array.isArray(result?.images) ? result.images : []).map((img) => {
+    const url = shotUrl(img?.url);
+    return url ? { url, width: Number(img.width) || 0, height: Number(img.height) || 0 } : null;
+  }).filter(Boolean);
+}
+
+export function openShotFrom(button) {
+  const root = button.closest?.(".bundle") ?? button.closest?.(".m") ?? document.body;
+  const list = [...root.querySelectorAll(".tc-shot")].filter((x) => x.shot && !x.shot.gone);
+  openShots(list.map((x) => x.shot), Math.max(0, list.indexOf(button)), button);
+}
+
+let closeCapture = null;
+let captureRequest = 0;
+
+/** Open the selected capture and the other captures in its conversation group. */
+export async function openShots(captures, index = 0, opener = document.activeElement) {
+  if (!captures.length) return;
+  const request = ++captureRequest;
+  const { mountComputerCaptureDialog } = await loadReactEntry();
+  if (request !== captureRequest) return;
+  closeCapture?.();
+  const close = () => {
+    view.dispose();
+    closeCapture = null;
+  };
+  const view = mountComputerCaptureDialog({ captures, initialIndex: index, opener, close });
+  closeCapture = close;
+}
+
+// ---------------------------------------------------------------- 別の会話が操作中（ロックの待ち）
+
+/**
+ * 走っている行の場所に出す「別の会話（{題}）が操作中です。終わったら続けます」と「その会話へ移る」。
+ * holder は { sessionId, title }。since は待ち始めた時刻（ms）。go(sessionId) でその会話を開く
+ */
+export function lockWaitBox(holder, since, go, present) {
+  const box = el("div", "tc-lockwait");
+  box.setAttribute("role", "status");
+  present(box, {
+    since: Number.isFinite(since) ? since : Date.now(),
+    title: holder?.title ? String(holder.title) : "",
+    open: holder?.sessionId ? () => go(holder.sessionId) : undefined,
+  });
+  return box;
+}

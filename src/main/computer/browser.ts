@@ -2,13 +2,11 @@
 // Pleiad は PC の Chrome へ中継（CDP）でつなぐ。Albireo には中継が無いので、agent-browser が専用のプロファイル（<userData>/chrome）で
 // 窓のある Chrome を自分で起こす（設定ファイルに headed・profile・executablePath を書く）。人が見たいときは、その窓をそのまま前に出す。
 // albireo_computer の close_browser_window・list_downloads・fill_secret（core/browser-bridge.mjs）の中身は、その Chrome に CDP でつないで行う。
-import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync, watch as watchDir, type FSWatcher } from 'node:fs';
 import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
-import { browserConfigFile, browserEnvironment, browserInstruction, stopBrowserDaemon } from '../pleiad/core/agent-browser.mjs';
-import { createChromeDownloads } from '../pleiad/core/chrome/downloads.mjs';
-import { agentT } from '../pleiad/core/i18n.mjs';
+import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, stopBrowserDaemon } from './pleiad-host';
 import { getSecret, listSecrets } from '../store/secrets';
 import { browserExecutable } from './helper';
 
@@ -60,9 +58,10 @@ class Cdp {
     });
   }
   static open(url: string) {
+    // 開く手前で止まった WebSocket を待ち続けない。Pleiad の core/remote/device-link.mjs の openRelaySocket の openTimeoutMs と同じ
     return new Promise<Cdp>((resolve, reject) => {
       const ws = new WebSocket(url);
-      const timer = setTimeout(() => { ws.close(); reject(new Error('cdp timeout')); }, 5000);
+      const timer = setTimeout(() => { ws.close(); reject(new Error('cdp timeout')); }, CDP_OPEN_TIMEOUT_MS);
       ws.addEventListener('open', () => { clearTimeout(timer); resolve(new Cdp(ws)); }, { once: true });
       ws.addEventListener('error', () => { clearTimeout(timer); reject(new Error('cdp error')); }, { once: true });
     });
@@ -94,6 +93,9 @@ const FILL = `(function (selector, value) {
   el.dispatchEvent(new Event('change', { bubbles: true }));
   return { code: 'ok', origin: location.origin };
 })`;
+
+/** CDP の WebSocket を開くのを待つ上限。Pleiad の core/remote/device-link.mjs の openTimeoutMs（10_000）と同じ */
+const CDP_OPEN_TIMEOUT_MS = 10_000;
 
 export function createBrowser({ userData, locale }: { userData: string; locale: () => string }) {
   const profile = join(userData, 'chrome');
@@ -190,6 +192,22 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
     } finally { await c.send('Target.detachFromTarget', { sessionId }).catch(() => {}); }
   }
 
+  /** ダウンロードの知らせを受けるため、agent-browser が Chrome を起こして DevToolsActivePort を書いたらすぐ CDP につなぐ（フォルダーの変化の知らせで動く） */
+  let watcher: FSWatcher | undefined;
+  function watchProfile() {
+    if (watcher) return;
+    try {
+      mkdirSync(profile, { recursive: true });
+      watcher = watchDir(profile, (_event, name) => { if (!name || String(name) === 'DevToolsActivePort') void connect(); });
+      watcher.on('error', () => unwatchProfile());
+    } catch { watcher = undefined; }
+    void connect();
+  }
+  function unwatchProfile() {
+    watcher?.close();
+    watcher = undefined;
+  }
+
   /** 専用の窓を閉じる: agent-browser のデーモンを止めると、デーモンが起こした Chrome も閉じる */
   async function closeWindow() {
     const state = await stopBrowserDaemon(dirname(browserConfigFile(userData, SESSION)));
@@ -202,6 +220,8 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
   return {
     environment,
     connect,
+    watchProfile,
+    unwatchProfile,
     fillSecret,
     closeWindow,
     downloads: {
@@ -212,7 +232,7 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
       },
     },
     instruction: (env: NodeJS.ProcessEnv | null) => browserInstruction(env, locale(), agentT),
-    dispose: () => { cdp?.close(); },
+    dispose: () => { unwatchProfile(); cdp?.close(); },
   };
 }
 

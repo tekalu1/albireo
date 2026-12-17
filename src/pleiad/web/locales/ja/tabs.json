@@ -1,0 +1,99 @@
+{
+  "display": {
+    "page": "ページ",
+    "chrome": "Chrome の映像",
+    "updated": "ファイルが更新されました",
+    "update": "更新を表示",
+    "discard": "入力を破棄して再読み込みしますか？",
+    "resume": "AI に戻す",
+    "copyTitle": "タイトルをコピー",
+    "openOriginal": "元のファイルを開く",
+    "openSaved": "会話に保存した版を開く"
+  },
+  "tree": {
+    "close": "ツリーを閉じる",
+    "width": "ツリーの幅",
+    "new": "新しいタブで開く"
+  },
+  "strip": {
+    "label": "ブラウザーのタブ",
+    "new": "新しいタブ",
+    "close": "{{title}} を閉じる",
+    "closeTab": "タブを閉じる",
+    "closeList": "タブ一覧を閉じる",
+    "all": "すべてのタブ",
+    "search": "タブを検索",
+    "noMatch": "一致するタブはありません",
+    "open_other": "ブラウザーを開く（{{count}} 個のタブ）"
+  },
+  "downloads": {
+    "title": "ダウンロード",
+    "running_other": "ダウンロード（{{count}} 件が進行中）",
+    "stop": "ダウンロードを止める",
+    "actions": "{{name}} の操作",
+    "failed": "ダウンロードできませんでした",
+    "stopped": "止めました",
+    "close": "閉じる",
+    "line": {
+      "completed": "{{name}} をダウンロードしました · {{size}}",
+      "failed": "{{name}} をダウンロードできませんでした",
+      "canceled": "{{name}} のダウンロードを止めました"
+    }
+  },
+  "address": {
+    "openTabs_other": "タブ一覧を開く（{{count}} 個）",
+    "back": "戻る",
+    "forward": "進む",
+    "reload": "再読み込み",
+    "conversation": "会話へ戻る",
+    "tree": "フォルダーツリー",
+    "edit": "URL・パス・検索語を入力",
+    "view": "ファイルの表示",
+    "preview": "プレビュー",
+    "source": "原文",
+    "savedVersion": "保存した版",
+    "showSource": "原文を表示",
+    "locations": {
+      "viz": "可視化",
+      "html": "HTML",
+      "git": "変更",
+      "plugins": "プラグイン",
+      "attachment": "添付",
+      "new": "URL・パスを入力、または検索"
+    },
+    "more": "その他",
+    "openWindow": "窓で開く",
+    "openWindowRemote": "つなぎ先の画面では、窓で開けません。右パネルで使ってください。",
+    "openWindowVideo": "AI のブラウザーのタブは、窓に出せません。右パネルのままにしました。",
+    "openWindowFailed": "窓を開けませんでした。右パネルのままにしました。",
+    "intoPanel": "右パネルに入れる",
+    "pinWindow": "前に固定する",
+    "unpinWindow": "前の固定を外す",
+    "windowTitle": "Pleiad — プレビュー",
+    "windowAddress": "アドレス",
+    "popupBlocked": "ポップアップが許可されていないので、右パネルのままにしました。窓で開くには、このサイトのポップアップを許可してください。",
+    "closeTab": "タブを閉じる",
+    "closeWindow": "窓を閉じる",
+    "closePanel": "パネルを閉じる",
+    "openPanel": "ブラウザーを開く",
+    "openPagePanel": "パネルを開く",
+    "failed": "開けませんでした。入力したアドレスを確認してください。",
+    "reasons": {
+      "empty-input": "URL・パス・検索語を入力してください。",
+      "invalid-path": "絶対パスか、./ で始まるパスを入力してください。",
+      "network-path": "ネットワーク上のパスは開けません。",
+      "different-host": "この PC のパスを入力してください。",
+      "cwd-unknown": "この会話の作業場所が分からないため、絶対パスを入力してください。",
+      "invalid-url": "この URL は開けません。",
+      "not-found": "ファイルまたはフォルダーが見つかりません。",
+      "ENOENT": "ファイルまたはフォルダーが見つかりません。",
+      "forbidden": "この場所のファイルは開けません。",
+      "access-denied": "この場所のファイルを読む権限がありません。",
+      "protected-data": "Pleiad のデータフォルダーは開けません。",
+      "not-file": "ファイルまたはフォルダーを指定してください。",
+      "NO_WINDOW": "このタブは閉じられました。別のタブを選んでください。",
+      "UNSUPPORTED": "Chrome に接続してから開いてください。",
+      "INVALID": "この会話からは開けませんでした。開き直してからもう一度試してください。"
+    }
+  }
+}

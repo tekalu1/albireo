@@ -11,8 +11,9 @@ import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn } from '../computer';
+import { isBackchannelOnly } from '../voice/backchannel';
 import { findClaude, usesClaude } from './claude-path';
-import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, weeklyUsage } from './connections';
+import { availability, connect, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
 import { appendMessage, readHistory } from './history';
 import { attempt } from './attempt';
@@ -49,6 +50,7 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
 }
 
 async function select({ agents, routing, lang }: Settings, text: string, signal: AbortSignal) {
+  startRequest();
   if (agents.some(a => a.enabled && usesClaude(a)) && !findClaude()) {
     // 登録済みの直結があればその順を守る。初期設定が Claude Code だけでも同じ鍵とモデルで話せる。
     const routed = routing.tiers && new Set(Object.values(routing.tiers).flat());
@@ -139,6 +141,11 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
   signal.addEventListener('abort', () => finish({ type: 'end', turnId, text: reply }), { once: true });
   setAppState({ state: 'thinking', where: null });
+  // 相づち・笑い声だけの発話には返事をしない（AI に送らない）。
+  if (isBackchannelOnly(req.text)) {
+    finish({ type: 'end', turnId, text: '' });
+    return;
+  }
 
   function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {

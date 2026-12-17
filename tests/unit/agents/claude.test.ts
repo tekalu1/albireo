@@ -102,7 +102,7 @@ it.each(['voice', 'text'] as const)('先行起動したプロセスで %s の履
   expect(warm.query).toHaveBeenCalledOnce();
 });
 
-it('準備後に鍵や道具が変わったら流用せず、使われなかったプロセスを期限で閉じる', async () => {
+it('準備後に鍵や道具が変わったら流用しない。使われなかったプロセスは時間では閉じず、破棄したときに閉じる', async () => {
   vi.useFakeTimers();
   const warm = { query: vi.fn(), close: vi.fn() };
   startup.mockResolvedValueOnce(warm);
@@ -113,7 +113,9 @@ it('準備後に鍵や道具が変わったら流用せず、使われなかっ�
   }
   expect(warm.query).not.toHaveBeenCalled();
   expect(query).toHaveBeenCalledTimes(2);
-  vi.advanceTimersByTime(120_000);
+  vi.advanceTimersByTime(60 * 60_000);
+  expect(warm.close).not.toHaveBeenCalled();
+  discardVoice();
   expect(warm.close).toHaveBeenCalledOnce();
 });
 

@@ -174,11 +174,12 @@ it.each([[412, 'billing'], [402, 'payment'], [403, 'plan']] as const)(
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
   });
 
-it('全候補の失敗時も、全候補を飛ばす再送時も、最後の通信失敗を主にして Fireworks の停止を添える', async () => {
+it('全候補の失敗時も、再送で通信の失敗した候補だけを試し直すときも、最後の通信失敗を主にして Fireworks の停止を添える', async () => {
   vi.stubEnv('OPENAI_API_KEY', 'test-only');
   // 登録順の逆に試す（段 1 の first → 段 2 の next）。
   handlers.get('agent:save')!([{ ...next, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }, first]);
   const mock = vi.fn().mockResolvedValueOnce(new Response(null, { status: 412 }))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(new Response(null, { status: 503 }));
   vi.stubGlobal('fetch', mock);
   for (const text of ['確認', '再送']) {
@@ -187,7 +188,8 @@ it('全候補の失敗時も、全候補を飛ばす再送時も、最後の通�
       type: 'error', turnId, message: 'agent.error.net', supplement: 'agent.error.billing',
     }));
   }
-  expect(mock).toHaveBeenCalledTimes(2);
+  // 支払いの停止（412）は鍵が替わるまで飛ばし、通信の失敗（503）は Pleiad と同じく次の依頼へ持ち越さない
+  expect(mock).toHaveBeenCalledTimes(3);
 });
 
 it('412 の後の画像処理失敗は本文に出し、エラーの生データを渡さず、次の文字の依頼を妨げない', async () => {
@@ -237,43 +239,45 @@ it('Nexus の利用上限は接続試験でも会話でも limit のまま伝え
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '復帰' }));
 });
 
-it('接続に失敗したら次の候補に移り、直後の依頼でも失敗した候補を飛ばす', async () => {
+it('接続に失敗したら次の候補に移り、次の依頼では失敗した候補も試し直す（通信の失敗は持ち越さない）', async () => {
   handlers.get('agent:save')!([first, next]);
   const fetchMock = vi.fn().mockRejectedValueOnce(new Error('test-only'))
     .mockResolvedValueOnce(stream({ content: '次の候補' }))
     .mockResolvedValueOnce(stream({ content: 'もう一度' }));
   vi.stubGlobal('fetch', fetchMock);
-  for (const text of ['次の候補', 'もう一度']) {
+  for (const [text, agentId] of [['次の候補', 'next'], ['もう一度', 'first']]) {
     events.length = 0;
     sendTurn({ text, via: 'voice' });
     await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text }));
     expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
-    expect(events[0]).toMatchObject({ agentId: 'next' });
+    expect(events[0]).toMatchObject({ agentId });
   }
   expect(fetchMock).toHaveBeenCalledTimes(3);
   expect(JSON.stringify(events)).not.toContain('test-only');
 });
 
-it('無応答なら 4 秒で次へ移り、中断に応じない接続先の結果を混ぜない', async () => {
+it('応答を待つ時間では打ち切らない。止めるのは人の停止だけで、止めた後に届いた結果は混ぜない', async () => {
   handlers.get('agent:save')!([first, next]);
   vi.useFakeTimers();
   let release!: (response: Response) => void;
-  const mock = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }))
-    .mockResolvedValueOnce(stream({ content: '次です' }));
+  const mock = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }));
   vi.stubGlobal('fetch', mock);
-  sendTurn({ text: '待たない', via: 'text' });
-  await vi.advanceTimersByTimeAsync(3999);
+  const { turnId } = sendTurn({ text: '待つ', via: 'text' });
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
   expect(mock).toHaveBeenCalledOnce();
+  expect(mock.mock.calls[0][1].signal.aborted).toBe(false);
+  expect(events.some(e => e.type === 'error' || e.type === 'end')).toBe(false);
+  handlers.get('agent:stop')!();
   await vi.advanceTimersByTimeAsync(1);
   expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(events[0]).toMatchObject({ type: 'start', agentId: next.id });
-  expect(events.at(-1)).toMatchObject({ type: 'end', text: '次です' });
+  expect(events.at(-1)).toMatchObject({ type: 'end', turnId, text: '' });
   release(stream({ content: '古い返事' }));
   await vi.advanceTimersByTimeAsync(1);
-  expect(events.map(e => e.type)).toEqual(['start', 'delta', 'end']);
+  expect(JSON.stringify(events)).not.toContain('古い返事');
+  expect(mock).toHaveBeenCalledOnce();
 });
 
-it('道具の実行時間は接続待ちに含めず、実行後に応答が途絶えても二重に実行しない', async () => {
+it('長い道具の後に応答が途絶えても打ち切らず、道具を二重に実行しない', async () => {
   handlers.get('agent:save')!([first, next]);
   vi.useFakeTimers();
   const run = vi.fn(() => new Promise<string>(resolve => setTimeout(() => resolve('完了'), 15_000)));
@@ -285,10 +289,11 @@ it('道具の実行時間は接続待ちに含めず、実行後に応答が途�
   sendTurn({ text: '保存', via: 'text' });
   await vi.advanceTimersByTimeAsync(15_001);
   expect(events.at(-1)).toMatchObject({ type: 'tool', phase: 'end' });
-  await vi.advanceTimersByTimeAsync(12_000);
-  expect(events.at(-1)).toMatchObject({ type: 'error', message: 'agent.error.net' });
+  await vi.advanceTimersByTimeAsync(60 * 60_000);
+  expect(events.at(-1)).toMatchObject({ type: 'tool', phase: 'end' });
   expect(mock).toHaveBeenCalledTimes(2);
   expect(run).toHaveBeenCalledOnce();
+  handlers.get('agent:stop')!();
 });
 
 it('道具が動いた後の通信切断では別の候補へやり直さない', async () => {
@@ -558,4 +563,12 @@ it('指示は成功時に黙り、必要なときだけ一言で話す方針を�
   expect(text).toContain('say nothing by default');
   expect(text).toContain('no preamble');
   expect(text).toContain('Do not narrate steps in progress');
+});
+
+it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {
+  const mock = vi.fn();
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text, via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '' }));
+  expect(mock).not.toHaveBeenCalled();
 });

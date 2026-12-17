@@ -76,7 +76,8 @@ export async function runCli(turn: Turn) {
     if (process.platform === 'darwin') env.PATH = searchDirs().join(delimiter);
   }
   const cwd = homedir();
-  const signal = AbortSignal.any([turn.signal, AbortSignal.timeout(90_000)]);
+  // Pleiad の core/backends（codex.mjs など）と同じく、回の全体に期限は置かない。止めるのは人の停止（turn.signal）だけ。
+  const signal = turn.signal;
   const customOpen = kind === 'opencode' && !!turn.profile.secretRef && turn.profile.secretRef !== 'OPENROUTER_API_KEY';
   try {
     if (kind === 'opencode') {

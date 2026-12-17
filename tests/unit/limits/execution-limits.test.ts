@@ -1,0 +1,47 @@
+// Pleiad の tests/unit/execution-limits.mjs（8310b603c）の写し。Albireo の vitest と台帳の項目に合わせた。
+// 実行の上限の台帳（src/shared/execution-limits.ts）。各項目に「何を守るか・本人に見せるか・最後の歯止めか」があり、
+// 台帳の名前と値が export と一致し、使う側が台帳から読んでいること。
+import { describe, expect, it } from 'vitest';
+import * as ledger from '../../../src/shared/execution-limits';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+describe('実行の上限の台帳', () => {
+  it('台帳に項目がある', () => {
+    expect(Object.keys(ledger.LEDGER).length).toBeGreaterThan(0);
+  });
+
+  it('各項目に値・何を守るか・見せるか・歯止めかがあり、名前と export が一致する', () => {
+    const bad = Object.entries(ledger.LEDGER)
+      .filter(([key, row]) => (ledger as unknown as Record<string, unknown>)[key] !== row.value
+        || !Number.isFinite(row.value) || row.value <= 0
+        || typeof row.protects !== 'string' || row.protects.trim().length < 5
+        || typeof row.shown !== 'boolean' || typeof row.lastResort !== 'boolean')
+      .map(([key]) => key);
+    expect(bad).toEqual([]);
+  });
+
+  it('台帳に載らない上限を export していない', () => {
+    const exported = Object.keys(ledger).filter((key) => key !== 'LEDGER' && !(key in ledger.LEDGER));
+    expect(exported).toEqual([]);
+  });
+
+  it('値が Pleiad の同じ役目の上限と同じ', () => {
+    expect(ledger.CHECK_TIMEOUT_MS).toBe(20_000);
+    expect(ledger.SYNTHESIS_TIMEOUT_MS).toBe(30_000);
+    expect(ledger.STALL_LIMIT_MS).toBe(60_000);
+  });
+
+  it('使う側が台帳の名前を自分で定義していない（import して使う）', () => {
+    const users: Record<string, string> = {
+      CHECK_TIMEOUT_MS: 'src/main/settings/keytest.ts',
+      SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
+      STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
+    };
+    for (const [key, file] of Object.entries(users)) {
+      const source = readFileSync(resolve(process.cwd(), file), 'utf8');
+      expect(source, file).toContain(key);
+      expect(source, file).toMatch(new RegExp(`import\\s*\\{[^}]*\\b${key}\\b[^}]*\\}\\s*from\\s*'@shared/execution-limits'`));
+    }
+  });
+});

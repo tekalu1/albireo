@@ -27,7 +27,11 @@ app.whenReady().then(async () => {
   registerUpdate();
   const main = createMainWindow();
   createTray();
-  if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
+  // 星の影の見比べ（tests/shots/orb-glow-shots.mjs）は煙試験と同じ見えない窓で撮る
+  if (process.env.ALBIREO_SMOKE_DIR && process.env.ALBIREO_ORB_SHOTS) {
+    const dir = process.env.ALBIREO_ORB_SHOTS;
+    void import('./orb-shots').then((m) => m.runOrbShots(main, dir, process.env.ALBIREO_ORB_PLAN ?? ''));
+  } else if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
 });
 

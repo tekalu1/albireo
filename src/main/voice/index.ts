@@ -1,6 +1,7 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
-import { sendTurn, subscribeStream } from '../agents';
+import { subscribeStream } from '../agents';
+import { sendWithNotes } from '../content/pleiad-host';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
@@ -50,7 +51,8 @@ export function registerVoice(): void {
     },
   });
 
-  const requests = voiceRequests(sendTurn, reply, on => sendTo(win, 'voice:play', { type: 'hold', on }));
+  // 声の頼みにも、プレビューのコメントと書き込みの下書きを足す（content/pleiad-host.ts。Pleiad の送り方と同じ）
+  const requests = voiceRequests(sendWithNotes, reply, on => sendTo(win, 'voice:play', { type: 'hold', on }));
 
   function resetInput() {
     requests.reset();
@@ -103,7 +105,7 @@ export function registerVoice(): void {
             broadcast('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
-            requests.submit(text);
+            if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
         });
         epoch++;

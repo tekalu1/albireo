@@ -1,0 +1,81 @@
+# src/pleiad — Pleiad の写し
+
+ここには Pleiad の写しが 2 組ある。どちらも Pleiad のパスのまま置き、Albireo につなぐ所（差し込み口）を組ごとに 1 か所にまとめる。
+
+| 組 | Pleiad の commit | 差し込み口 |
+| --- | --- | --- |
+| コンテンツの窓（プレビュー） | `fa5c77882` | `src/main/content/pleiad-host.ts`・`src/renderer/pleiad-adapter/` |
+| PC 操作（computer use）とブラウザー（agent-browser） | `8310b60` | `src/main/computer/pleiad-host.ts`（下の「PC 操作とブラウザーの写し」） |
+
+LICENSE（Apache-2.0 の全文）と NOTICE は 2 組で共有する。
+
+## コンテンツの窓（プレビュー）の写し
+
+Pleiad（[OzEngineJP/pleiad](https://github.com/OzEngineJP/pleiad)、Apache-2.0）の `fa5c77882`（origin/main、2026-12-17）から、
+コンテンツの窓に使うプレビュー（`web/ui/preview/`・`web/comment-text.mjs`・`desktop/preview-windows*.cjs`・`desktop/preview-window-preload.cjs`）と、
+それが import する部品・辞書・CSS（依存を辿った閉包）、関係する試験を、**Pleiad のパスのまま**写したもの。
+
+### 決まり
+
+- 中身は Pleiad のまま。書き換えない（各ファイルの 1 行目に「Pleiad の <パス>（fa5c77882）の写し」。JSON の辞書は注釈を書けないのでこの文書で示す）。
+- Albireo につなぐ所は次の 2 か所だけに置く。各ファイルに Albireo 用の分岐を散らさない。
+  - main: `src/main/content/pleiad-host.ts`（と origin を決める `origin.ts`）
+  - 画面: `src/renderer/pleiad-adapter/`（窓・ページの入口、主の窓のコメントの束、CSS 変数の対応表 `tokens.pleiad-map.css`）
+- 見た目と動きの検査（`tools/lint-ui.py` の design・motion）は、この写しを見ない（理由は lint-ui.py の PLEIAD_COPY の注釈）。
+- 型の検査は、Albireo のアダプターから import されるものだけが `tsconfig.web.json` の設定で検査される。
+- 試験: `src/pleiad/tests/browser/*.test.tsx` は vitest（jsdom）でそのまま流れる。`src/pleiad/tests/unit/*.mjs`（Pleiad の `t.ok` の形）は `tests/unit/content/pleiad.test.ts` が流す。
+- 更新するときは、Pleiad の新しい commit から同じ一覧を写し直し、1 行目の commit を替える。`desktop/*.cjs` と `web/preview-tab-rule.mjs`・`web/page-request.mjs` は
+  束ねずに `out/main/pleiad/` へ写す（`electron.vite.config.ts` の copyPleiadDesktop）。
+
+### 手を入れたファイル
+
+| ファイル | 手を入れた所と理由 |
+| --- | --- |
+| `tests/unit/comment-text.mjs` | 送った発言のカード（`web/user-message.mjs` の `userBodyHtml`）を確かめる行を外した。Albireo は会話の履歴を描かず、user-message.mjs（会話の描画の一式）を写さないため。外した所に理由を 1 行ずつ書いてある |
+
+ほかのファイルは 1 行目の注釈のほかは Pleiad と同じ（`cmp` で確かめた）。
+
+### 写したファイル（137）
+
+- `desktop`: panel-window.cjs・preview-window-preload.cjs・preview-windows-logic.cjs・preview-windows.cjs・window-trust.cjs
+- `tests/browser`: preview-keys.test.tsx・preview-kinds.test.tsx・preview.test.tsx・react-file-preview-markdown.test.tsx
+- `tests/unit`: comment-text.mjs・preview-windows-logic.mjs・preview-windows.mjs
+- `web/channels`: bot-icon.mjs
+- `web/controls`: base.css
+- `web/locales/en`: channels.json・control.json・pages.json・tabs.json・ui.json
+- `web/locales/ja`: channels.json・control.json・pages.json・tabs.json・ui.json
+- `web/pages`: bridge.mjs・content.css・media.mjs・pages.css
+- `web/remote`: browser-view.mjs・browser-wire.mjs
+- `web/ui/components`: Button.tsx・DelayedWait.tsx・Dialog.tsx・Glyph.tsx・Input.tsx・Menu.tsx・PlainMenu.tsx・Popover.tsx・RunningMark.tsx・Shown.tsx・Tabs.tsx・overlays.css・useOverlay.ts・useShownMotion.ts
+- `web/ui/data`: preview-window-mount.mjs
+- `web/ui/preview-window`: ChromeTab.tsx・PreviewWindow.tsx・index.tsx
+- `web/ui/preview`: CommentLayer.tsx・CommentTray.tsx・Head.tsx・Preview.tsx・bodies.tsx・comments.ts・icons.tsx・ink.ts・kind-bodies.tsx・kinds.ts・preview.css・snapshot.ts・stage.ts
+- `web/ui/read-only-pages`: Media.tsx・model.ts・page.css
+- `web/ui/side-tools`: BrowserControlBadge.tsx・FilePreviewContent.tsx・ImageLightbox.tsx・PhoneInputSheet.tsx・ToolIcon.tsx・VisualizationFrame.tsx・translations.ts
+- `web/ui`: shown-state.mjs
+- `web`: attach-upload.mjs・attachment-operations.mjs・browser-confirm-policy.mjs・browser-icon-paths.mjs・chat-annotations.mjs・chat-ref.mjs・chrome-control.mjs・chrome-profile-model.mjs・client-format.mjs・combo.mjs・comment-text.mjs・computer-use.mjs・delegate-result.mjs・delegation-routing-view.mjs・dismiss-popup.mjs・dom.mjs・file-actions.mjs・file-keys.mjs・file-preview-content.mjs・file-reference.mjs・folder-upload.mjs・frame-routes.mjs・git.css・host-media.mjs・host-ref.mjs・i18n-namespaces.mjs・i18n.mjs・icons.mjs・keyboard.mjs・link-menu.mjs・link-open.mjs・md-decorations.mjs・md-mermaid-browser.mjs・md-mermaid-sandbox.mjs・md-mermaid.mjs・md-render.mjs・md-structure.mjs・message-link.mjs・motion.mjs・operation-access.mjs・page-coords.mjs・page-request.mjs・phone-input.mjs・plus-key-row.mjs・preview-confirm.mjs・preview-tab-rule.mjs・preview-tab-state.mjs・preview-window.css・react-entry.mjs・render.mjs・run-arc-path.mjs・screencast-frame.mjs・search-terms.mjs・server-clock.mjs・shell-bridge.mjs・tab-drag.mjs・terminal.mjs・tokens.css・tool-bundle.mjs・tool-change.mjs・tool-input-lazy.mjs・url-detect.mjs・visualize-document.mjs・visualize-frame.mjs・visualize-reference.mjs
+
+## PC 操作とブラウザーの写し
+
+Pleiad の main（`8310b60`）から、PC 操作（computer use）とブラウザー（agent-browser）の部品を、同じ相対パスのまま写したもの。各ファイルの 1 行目に元のパスを書いている。
+Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-computer-use.md`。
+
+- 中身は変えない。変えたのは `core/agent-browser.mjs` の 2 か所だけ（中継の無い Albireo のため。コメントに「Albireo の変更」と書いた）。
+- 重い依存の代わりに、同じ名前の薄い代わりを置いた: `core/i18n.mjs`・`core/execution-budget.mjs`・`core/process.mjs`・`core/chrome/handoff.mjs`・`desktop/i18n.cjs`。
+- 文言は Pleiad の `web/locales/*/agent.json`・`desktop.json` から使う所だけを `locales/*.json` に抜き出し、Pleiad の名前を Albireo に替えた。ブラウザーの指示など、Albireo の形に合わない文だけ書き直した。
+- 窓の中身（computer-overlay の html・css・view・preload）はビルドに入れず `resources/pleiad/` に置いた。
+- Mac の部品（mac*.cjs）は、Albireo が先に写して AX の操作を足した `src/main/computer/platform/darwin/` のものを使う。
+- Albireo のほかの所は、この組を直接 import しない。読むのは `src/main/computer/pleiad-host.ts` だけで、Pleiad の core と main の 2 プロセスを 1 つの main でつなぐ所（EventEmitter の組）もここにある。
+- 試験（`tests/unit/computer-*.mjs`・`tests/lib/`）は Pleiad の形のまま写し、`tests/unit/pleiad/pleiad.test.ts` が vitest で回す。
+
+写したファイル（48。LICENSE は上の組と共有）:
+
+- `core`: agent-browser.mjs・atomic-file.mjs・browser-bridge.mjs・computer-bridge.mjs・execution-budget.mjs・i18n.mjs・mcp-token.mjs・modes.mjs・process.mjs・redact.mjs・win-system.mjs
+- `core/chrome`: downloads.mjs・handoff.mjs
+- `core/computer-use`: actions.mjs・apps.mjs・coords.mjs・decider.mjs・display.mjs・driver.mjs・lock.mjs・policy.mjs・settle.mjs・shots.mjs・tools.mjs
+- `desktop`: computer-overlay.cjs・i18n.cjs・process.cjs
+- `desktop/computer`: LICENSE-windows-computer-use.md・apps.cjs・capture.cjs・desktop-state.cjs・displays.cjs・errors.cjs・input.cjs・keymap.cjs・service.cjs・win32.cjs
+- `locales`: en.json・ja.json
+- `tests/lib`: computer-harness.mjs・fake-openrouter.mjs
+- `tests/unit`: computer-bridge.mjs・computer-driver.mjs・computer-lock.mjs・computer-policy.mjs・computer-wait-until.mjs
+- `web`: computer-prefs.mjs・mode-defaults.mjs

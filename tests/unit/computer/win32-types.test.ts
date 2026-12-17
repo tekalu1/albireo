@@ -9,7 +9,7 @@ describe.runIf(process.platform === 'win32')('win32 の koffi の型', () => {
   it('Albireo と Pleiad の表を両方作れる', () => {
     const koffi = require('koffi');
     const albireo = require('../../../src/main/computer/platform/win32/win32.cjs');
-    const pleiad = require('../../../src/main/pleiad/desktop/computer/win32.cjs');
+    const pleiad = require('../../../src/pleiad/desktop/computer/win32.cjs');
     expect(() => pleiad.createWin32(koffi)).not.toThrow();
     expect(() => albireo.createWin32(koffi)).not.toThrow();
   });

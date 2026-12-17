@@ -1,8 +1,8 @@
 import { request } from 'node:http';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { COMPUTER_TOOL_NAMES, computerTools } from '../../../src/main/pleiad/core/computer-use/tools.mjs';
-import { createBrowserBridge } from '../../../src/main/pleiad/core/browser-bridge.mjs';
+import { COMPUTER_TOOL_NAMES, computerTools } from '../../../src/pleiad/core/computer-use/tools.mjs';
+import { createBrowserBridge } from '../../../src/pleiad/core/browser-bridge.mjs';
 import { createComputerServer } from '../../../src/main/computer/server';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */

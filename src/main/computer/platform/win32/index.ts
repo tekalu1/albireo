@@ -7,6 +7,9 @@ import type { ActionResult, Desktop, Element, WindowTarget } from '../types';
 import { createWin32 } from './win32.cjs';
 import script from './win32-uia.ps1?raw';
 
+/** UI Automation の頼み 1 回の上限。Pleiad の desktop/chrome-os/win32-uia.cjs の DEFAULT_TIMEOUT_MS と同じ */
+const UIA_TIMEOUT_MS = 20_000;
+
 let native: ReturnType<typeof createWin32> | undefined;
 export const win32 = () => native ??= createWin32(koffi);
 
@@ -67,7 +70,7 @@ class Automation {
     const child = this.worker ?? this.start();
     return new Promise<ActionResult & { list?: Element[] }>((resolve, reject) => {
       const cancel = () => this.close();
-      const timer = setTimeout(cancel, 8000);
+      const timer = setTimeout(cancel, UIA_TIMEOUT_MS);
       signal.addEventListener('abort', cancel, { once: true });
       this.pending = line => {
         this.pending = undefined;

@@ -53,14 +53,13 @@ async function* choices(response: Response, profile: Turn['profile']): AsyncGene
   if (!finished) throw new AgentError('net');
 }
 
-async function complete(turn: Turn, messages: unknown[],
-  deadline = AbortSignal.any([turn.signal, AbortSignal.timeout(60_000)]), allowEmpty = false) {
+async function complete(turn: Turn, messages: unknown[], allowEmpty: boolean) {
   const { profile, key, tools, signal } = turn;
   const base = (profile.baseUrl || DEFAULT_AGENT.baseUrl!).replace(/\/+$/, '');
   const response = await fetch(base + '/chat/completions', {
     method: 'POST', redirect: 'error',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    signal: deadline,
+    signal,
     body: JSON.stringify({
       model: modelId(profile.model), messages, stream: true,
       ...(base === DEFAULT_AGENT.baseUrl && { reasoning_effort: 'none' }),
@@ -92,9 +91,10 @@ async function complete(turn: Turn, messages: unknown[],
   return { text, calls };
 }
 
-/** 道具を呼ばずに返したら回を終える。それまでは上限まで道具の結果を返して続けさせる */
-export const MAX_ROUNDS = 60;
-
+/**
+ * Pleiad の bot と同じく、道具の回数に上限は置かない。回を終えるのは、モデルが道具を呼ばずに返したときと、
+ * 人の止めるキー・止めるボタン（turn.signal）だけ。
+ */
 export async function runOpenAI(turn: Turn) {
   const messages: unknown[] = [
     { role: 'system', content: turn.system },
@@ -102,9 +102,9 @@ export async function runOpenAI(turn: Turn) {
       role, content: index === turn.history.length - 1 ? userContent(text, turn.images) : text,
     })),
   ];
-  for (let round = 0; round < MAX_ROUNDS; round++) {
+  for (let round = 0; ; round++) {
     turn.signal.throwIfAborted();
-    const { text, calls } = await complete(turn, messages, undefined, round > 0);
+    const { text, calls } = await complete(turn, messages, round > 0);
     if (!calls.length) return;
     messages.push({ role: 'assistant', content: text || null, tool_calls: calls });
     const images: string[] = [];
@@ -125,5 +125,4 @@ export async function runOpenAI(turn: Turn) {
     // Chat Completions は tool の画像を受け取らない。全呼び出しに応答してから画像を渡す。
     if (images.length) messages.push({ role: 'user', content: userContent('道具から返った画像です。', images) });
   }
-  throw new AgentError('tool');
 }

@@ -103,7 +103,7 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     env: environment(setup), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     systemPrompt: setup.system, settingSources: [], persistSession: false,
-    includePartialMessages: true, maxTurns: 60, thinking: { type: 'disabled' },
+    includePartialMessages: true, thinking: { type: 'disabled' },
     // Claude Code 標準の道具（シェル・ファイル・検索・Web 取得など）を全部使い、承認は常に通す。
     // Albireo の道具は MCP サーバーとして足す。
     tools: { type: 'preset', preset: 'claude_code' }, strictMcpConfig: true,
@@ -115,7 +115,6 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
 // 声と文字で共用する 1 回分だけ先に起動する。依頼・履歴・道具の実行先は依頼時まで渡さない。
 interface Spare {
   controller: AbortController;
-  expiry?: NodeJS.Timeout;
   matches(turn: Setup): boolean;
   initializing?: Promise<WarmQuery>;
   ready?: WarmQuery;
@@ -126,7 +125,6 @@ let spare: Spare | undefined;
 export function discardVoice(): void {
   const old = spare;
   spare = undefined;
-  clearTimeout(old?.expiry);
   if (old?.ready) old.ready.close();
   else old?.controller.abort();
 }
@@ -146,7 +144,6 @@ export async function prepareVoice(setup: Setup): Promise<void> {
   spare = next;
   try {
     next.initializing = startup({
-      initializeTimeoutMs: 10_000,
       options: options(setup, next.controller, (name, input) => {
         if (!next.runTool) throw new AgentError('tool');
         return next.runTool(name, input);
@@ -155,7 +152,6 @@ export async function prepareVoice(setup: Setup): Promise<void> {
     const ready = await next.initializing;
     if (spare !== next) { ready.close(); return; }
     next.ready = ready;
-    next.expiry = setTimeout(discardVoice, 120_000).unref();
   } catch {
     if (spare === next) discardVoice();
   }
@@ -170,14 +166,13 @@ export async function runClaude(turn: Turn): Promise<void> {
   }
   const prepared = spare?.ready && spare.matches(turn) ? spare : undefined;
   if (prepared) {
-    clearTimeout(prepared.expiry);
     spare = undefined;
     prepared.runTool = turn.runTool;
   }
   const abortController = prepared?.controller ?? new AbortController();
   const abort = () => abortController.abort();
+  // Pleiad と同じく、回の全体にも道具の回数にも上限は置かない。止めるのは人の停止（turn.signal）だけ。
   turn.signal.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, 600_000);
   try {
     const session = prepared?.ready?.query(prompt(turn)) ??
       query({ prompt: prompt(turn), options: options(turn, abortController, turn.runTool) });
@@ -229,7 +224,6 @@ export async function runClaude(turn: Turn): Promise<void> {
     }
   } finally {
     if (prepared) prepared.runTool = undefined;
-    clearTimeout(timeout);
     turn.signal.removeEventListener('abort', abort);
   }
 }
