@@ -18,6 +18,9 @@ concurrency:
 jobs:
   check:
     runs-on: windows-latest
+    env:
+      # 公開前の検査（lint-publish）の語の一覧。リポジトリには置かず、secret から渡す（無ければ CI では落ちる）
+      ALBIREO_PUBLISH_TERMS: ${{ secrets.PUBLISH_DENY_TERMS }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
