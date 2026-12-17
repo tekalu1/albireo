@@ -5,6 +5,9 @@
 #   空なら electron-builder は署名も公証も飛ばし、署名なしで通る。どちらで出たかは Release の本文に書く。
 # - Windows は署名なし。
 # - 先行版は、タグに '-' を含むと（v0.2.0-beta.1 など）prerelease として公開する。
+# - Release は Windows の成果物がそろった時点で作り、Mac の成果物は release-mac が後から足す。
+#   macOS arm64 の hosted runner は混むと割り当てまで長く待ち、割り当てられないまま取り消されることもあるので、Windows の公開を Mac に待たせない。
+#   Mac が取り消されたら `gh run rerun <run> --failed` で引き直す（package-mac と release-mac だけが流れ直す）。
 name: Release
 on:
   push:
@@ -42,20 +45,39 @@ jobs:
       - run: npm run lint
       - run: npx vitest run tests/unit
       - run: npm run build
-  package:
+  package-windows:
     needs: check
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: windows-latest
     env:
       ALBIREO_RELEASE_REPOSITORY: ${{ vars.ALBIREO_RELEASE_REPOSITORY || 'tekalu1/albireo' }}
-      # Mac の署名と公証。secrets が空なら空のまま渡す（Windows のジョブには渡さない）
-      CSC_LINK: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_LINK || '' }}
-      CSC_KEY_PASSWORD: ${{ matrix.os == 'macos-latest' && secrets.MAC_CSC_KEY_PASSWORD || '' }}
-      APPLE_API_KEY_ID: ${{ matrix.os == 'macos-latest' && secrets.APPLE_API_KEY_ID || '' }}
-      APPLE_API_ISSUER: ${{ matrix.os == 'macos-latest' && secrets.APPLE_API_ISSUER || '' }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run dist:win
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-Windows
+          if-no-files-found: error
+          path: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+  package-mac:
+    needs: check
+    runs-on: macos-latest
+    env:
+      ALBIREO_RELEASE_REPOSITORY: ${{ vars.ALBIREO_RELEASE_REPOSITORY || 'tekalu1/albireo' }}
+      # Mac の署名と公証。secrets が空なら空のまま渡す
+      CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+      CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+      APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+      APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -68,7 +90,6 @@ jobs:
       # macos-latest（Apple Silicon）1 台で x64 と arm64 を作るので、npm ci が入れない Intel Mac 用のネイティブ本体を足す。
       # --force は os / cpu の検査を外す（package.json と package-lock.json は変わらない）。
       - name: Add native binaries for Intel Mac
-        if: runner.os == 'macOS'
         run: |
           koffi="$(node -p "require('./node_modules/koffi/package.json').version")"
           sherpa="$(node -p "require('./node_modules/sherpa-onnx-node/package.json').version")"
@@ -79,7 +100,6 @@ jobs:
           done
       # .p8 はファイルのパスでしか渡せないので、秘密の中身を runner の一時ファイルに書いて APPLE_API_KEY にパスを渡す
       - name: Prepare the App Store Connect API key
-        if: runner.os == 'macOS'
         env:
           APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY }}
         run: |
@@ -90,57 +110,45 @@ jobs:
           fi
       # PC 操作の Swift ヘルパーは Mac でしか組み立てられないので、Mac のジョブで試験して作る（dist:mac も同じものを作る）
       - name: Test and build the macOS computer helper
-        if: runner.os == 'macOS'
         run: |
           swift test --package-path desktop/computer/mac
           node scripts/build-computer-mac.cjs
-      - name: Build (Windows)
-        if: runner.os == 'Windows'
-        run: npm run dist:win
-      - name: Build (macOS)
-        if: runner.os == 'macOS'
-        run: npm run dist:mac
+      - run: npm run dist:mac
       - name: Record signing status
-        shell: bash
         run: |
-          if [ "$RUNNER_OS" = "macOS" ]; then
-            signed=false
-            for app in release/mac/Albireo.app release/mac-arm64/Albireo.app; do
-              test -d "$app" || { echo "Missing $app"; exit 1; }
-              if codesign --verify --deep --strict "$app" 2>/dev/null && codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
-                signed=true
-              fi
-            done
-            # CSC_LINK を渡した（署名するつもりだった）のに署名が無ければ止める
-            if [ -n "$CSC_LINK" ] && [ "$signed" != "true" ]; then
-              echo "CSC_LINK はあるが Developer ID で署名されていない"
-              exit 1
+          signed=false
+          for app in release/mac/Albireo.app release/mac-arm64/Albireo.app; do
+            test -d "$app" || { echo "Missing $app"; exit 1; }
+            if codesign --verify --deep --strict "$app" 2>/dev/null && codesign -dv "$app" 2>&1 | grep -q '^Authority=Developer ID Application'; then
+              signed=true
             fi
-            notarized=false
-            if [ "$signed" = "true" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ]; then
-              notarized=true
-            fi
-            printf 'mac_signed=%s\nmac_notarized=%s\n' "$signed" "$notarized" > release/signing-mac.txt
-          else
-            printf 'win_signed=false\n' > release/signing-win.txt
+          done
+          # CSC_LINK を渡した（署名するつもりだった）のに署名が無ければ止める
+          if [ -n "$CSC_LINK" ] && [ "$signed" != "true" ]; then
+            echo "CSC_LINK はあるが Developer ID で署名されていない"
+            exit 1
           fi
+          notarized=false
+          if [ "$signed" = "true" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ] && [ -n "$APPLE_API_KEY" ]; then
+            notarized=true
+          fi
+          printf 'mac_signed=%s\nmac_notarized=%s\n' "$signed" "$notarized" > release/signing-mac.txt
       - name: Remove the App Store Connect API key
-        if: always() && runner.os == 'macOS'
+        if: always()
         run: rm -f "$RUNNER_TEMP/apple-api-key.p8"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: release-${{ runner.os }}
+          name: release-macOS
           if-no-files-found: error
           path: |
-            release/*.exe
             release/*.dmg
             release/*.zip
             release/*.blockmap
-            release/latest.yml
             release/latest-mac.yml
-            release/signing-*.txt
+            release/signing-mac.txt
+  # Windows の成果物で Release を作る。流し直しでもう Release があるときは、Windows の成果物だけ上書きする
   release:
-    needs: package
+    needs: package-windows
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -148,50 +156,65 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: release-*
-          merge-multiple: true
+          name: release-Windows
           path: assets
-      - name: Write the release notes
-        run: |
-          set -euo pipefail
-          signed="$(sed -n 's/^mac_signed=//p' assets/signing-mac.txt)"
-          notarized="$(sed -n 's/^mac_notarized=//p' assets/signing-mac.txt)"
-          if [ "$signed" = "true" ] && [ "$notarized" = "true" ]; then
-            mac="署名あり・公証あり"
-          elif [ "$signed" = "true" ]; then
-            mac="署名あり・公証なし"
-          else
-            mac="署名なし（Apple の証明書が未設定。初回の起動で確認が出ることがあります）"
-          fi
-          {
-            echo "## 署名"
-            echo ""
-            echo "- Windows: 署名なし"
-            echo "- macOS: $mac"
-            echo ""
-            echo "## 更新"
-            echo ""
-            echo "- 新しい版は、起動中に裏で確かめてダウンロードします。パネルの見出し・トレイ・設定の［再起動して更新］を押すと、再起動して入れ替わります（AI が作業中なら終わってから自動で再起動します）。押さなくても、次に Albireo を終了したときに入ります。"
-            if [ "$signed" != "true" ]; then
-              echo "- 署名のない Mac 版は自動で入れ替えられません。［ダウンロード］を押して GitHub のページから dmg を入れ直してください。"
-            fi
-          } > notes.md
       - name: Create the GitHub Release
         run: |
           set -euo pipefail
           tag="$GITHUB_REF_NAME"
-          files=()
-          for f in assets/*.exe assets/*.dmg assets/*.zip assets/*.blockmap assets/latest.yml assets/latest-mac.yml; do
-            [ -f "$f" ] && files+=("$f")
-          done
-          # exe・dmg 2・zip 2・latest.yml・latest-mac.yml で 7 つは要る
-          if [ "${#files[@]}" -lt 7 ]; then
-            echo "成果物が足りません"
+          shopt -s nullglob
+          exe=(assets/*.exe)
+          # exe と latest.yml は要る（blockmap は差分の更新に使うもので、あれば載せる）
+          if [ "${#exe[@]}" -lt 1 ] || [ ! -f assets/latest.yml ]; then
+            echo "Windows の成果物が足りません"
             ls -la assets
             exit 1
           fi
-          args=(release create "$tag" --verify-tag --title "Albireo ${tag#v}" --notes-file notes.md)
-          case "$tag" in *-*) args+=(--prerelease) ;; esac
-          gh "${args[@]}" "${files[@]}"
+          files=("${exe[@]}" assets/*.blockmap assets/latest.yml)
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" --clobber "${files[@]}"
+          else
+            bash .github/release-notes.sh > notes.md
+            args=(release create "$tag" --verify-tag --title "Albireo ${tag#v}" --notes-file notes.md)
+            case "$tag" in *-*) args+=(--prerelease) ;; esac
+            gh "${args[@]}" "${files[@]}"
+          fi
+  # Mac の成果物を、release が作った Release に足し、本文の Mac の行を署名の状態に書き換える
+  release-mac:
+    needs: [release, package-mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-macOS
+          path: assets
+      - name: Add the Mac files to the GitHub Release
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          shopt -s nullglob
+          dmg=(assets/*.dmg)
+          zip=(assets/*.zip)
+          # x64 と arm64 の dmg・zip、latest-mac.yml、署名の状態は要る（blockmap はあれば載せる）
+          if [ "${#dmg[@]}" -lt 2 ] || [ "${#zip[@]}" -lt 2 ] || [ ! -f assets/latest-mac.yml ] || [ ! -f assets/signing-mac.txt ]; then
+            echo "Mac の成果物が足りません"
+            ls -la assets
+            exit 1
+          fi
+          files=("${dmg[@]}" "${zip[@]}" assets/*.blockmap assets/latest-mac.yml)
+          gh release upload "$tag" --clobber "${files[@]}"
+          bash .github/release-notes.sh assets/signing-mac.txt > notes.md
+          gh release edit "$tag" --notes-file notes.md
