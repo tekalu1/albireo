@@ -1,0 +1,17 @@
+{"id":"ja-issue-clean","lang":"ja","condition":"clean","text":"イシュー13に対応したい","file":"ja-issue-clean.wav"}
+{"id":"ja-albireo-clean","lang":"ja","condition":"clean","text":"アルビレオを起動して","file":"ja-albireo-clean.wav"}
+{"id":"ja-sashite-clean","lang":"ja","condition":"clean","text":"マイクを指して","file":"ja-sashite-clean.wav"}
+{"id":"ja-gijiroku-clean","lang":"ja","condition":"clean","text":"議事録を取っておいて","file":"ja-gijiroku-clean.wav"}
+{"id":"ja-github-clean","lang":"ja","condition":"clean","text":"GitHubのイシュー13を見せて","file":"ja-github-clean.wav"}
+{"id":"ja-worktree-clean","lang":"ja","condition":"clean","text":"ワークツリーを作って、mainブランチの変更をレビューしてほしい","file":"ja-worktree-clean.wav"}
+{"id":"ja-issue-noise","lang":"ja","condition":"noise","text":"イシュー13に対応したい","file":"ja-issue-noise.wav"}
+{"id":"ja-albireo-noise","lang":"ja","condition":"noise","text":"アルビレオを起動して","file":"ja-albireo-noise.wav"}
+{"id":"ja-github-noise","lang":"ja","condition":"noise","text":"GitHubのイシュー13を見せて","file":"ja-github-noise.wav"}
+{"id":"ja-issue-quiet","lang":"ja","condition":"quiet","text":"イシュー13に対応したい","file":"ja-issue-quiet.wav"}
+{"id":"ja-albireo-quiet","lang":"ja","condition":"quiet","text":"アルビレオを起動して","file":"ja-albireo-quiet.wav"}
+{"id":"ja-issue-fast","lang":"ja","condition":"fast","text":"イシュー13に対応したい","file":"ja-issue-fast.wav"}
+{"id":"ja-github-fast","lang":"ja","condition":"fast","text":"GitHubのイシュー13を見せて","file":"ja-github-fast.wav"}
+{"id":"en-issue-clean","lang":"en","condition":"clean","text":"Open issue thirteen on GitHub","file":"en-issue-clean.wav"}
+{"id":"en-notes-clean","lang":"en","condition":"clean","text":"Take meeting notes and summarize the action items for the team","file":"en-notes-clean.wav"}
+{"id":"en-issue-noise","lang":"en","condition":"noise","text":"Open issue thirteen on GitHub","file":"en-issue-noise.wav"}
+{"id":"en-issue-fast","lang":"en","condition":"fast","text":"Open issue thirteen on GitHub","file":"en-issue-fast.wav"}

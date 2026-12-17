@@ -19,6 +19,7 @@
     "lint:publish": "python -X utf8 tools/lint-publish.py",
     "lint:magic": "node tools/lint-magic-numbers.mjs",
     "test": "vitest run",
+    "bench:voice": "node tests/bench/voice/run.mjs",
     "test:smoke": "node tests/smoke/launch.mjs",
     "e2e": "node tests/e2e/run-all.mjs",
     "dist:win": "npm run build && electron-builder --config scripts/release-config.cjs --win --publish never",

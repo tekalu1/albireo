@@ -1036,7 +1036,7 @@ async function boot() {
   applyLook(settings);
   readCustom(settings);
   S.os = env.platform === "darwin" ? "mac" : "win";
-  S.gpu = env.gpu ? "nvidia" : "none";
+  S.gpu = env.gpu ? "nvidia" : env.sttGpu ? "metal" : "none";
   S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
   if (secrets) readSecrets(secrets);
   // CLI の有無とログインは CLI を起こして確かめるので、最初の表示を待たせない（届いたら描き直す。読めなければ「確かめられませんでした」）

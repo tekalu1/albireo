@@ -130,11 +130,17 @@ function connect(child, device, { loadMs, requestMs, exitMs }, onFailure) {
   return { ready: ready.promise, request, stop };
 }
 
-export async function openGpu(executable, model) {
-  const { stdout } = await promisify(execFile)(executable, ['devices', '--json'], { ...childOptions(), timeout: 5000 });
-  const best = JSON.parse(stdout).devices
+// GPU の装置を選ぶ。Windows は Vulkan の NVIDIA（空きメモリーの多い順）、Mac は Metal（MTL0）。
+export function pickDevice(devices, platform = process.platform) {
+  if (platform === 'darwin') return devices.find(d => d.kind === 'gpu' && /^MTL\d+$/.test(d.name));
+  return devices
     .filter(d => d.kind === 'gpu' && /^Vulkan[0-9]+$/.test(d.name) && /NVIDIA/i.test(d.description))
     .sort((a, b) => (b.memory_free ?? 0) - (a.memory_free ?? 0))[0];
+}
+
+export async function openGpu(executable, model) {
+  const { stdout } = await promisify(execFile)(executable, ['devices', '--json'], { ...childOptions(), timeout: 5000 });
+  const best = pickDevice(JSON.parse(stdout).devices);
   if (!best) throw failure('no-gpu');
   const child = spawn(executable, ['worker', model, '--device', best.name, '--no-warmup'],
     { ...childOptions(), stdio: ['pipe', 'pipe', 'ignore'] });

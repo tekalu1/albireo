@@ -13,17 +13,27 @@ export const nano = STT_MODEL;
 export const gpu = { ...STT_2B_MODEL, dirName: join(STT_2B_MODEL.dirName, STT_2B_MODEL.files[0].sha256) };
 export const tts = { dirName: 'supertonic-3-int8', files: TTS_FILES };
 
-// Pleiad scripts/pack-speech.cjs と同じ Windows x64 Vulkan 版。実行前に展開後の値も確かめる。
-const archive = {
-  file: 'speech-0.17.0-windows-x64-vulkan.zip', bytes: 30189743,
-  url: 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.17.0/speech-0.17.0-windows-x64-vulkan.zip',
-  sha256: 'eafa1bbf43f8d5476fc0c3c11a2d5d1eae0ffb845ca691fc76d449e6df050dda',
-};
-const speech = {
-  bytes: 47804928, sha256: 'e10422efdad5817119dc0038415478c7be38072e60b0d812a939206582875ebb',
-};
+// speech.cpp 0.17.0 の配布物。Windows x64 は Vulkan（NVIDIA）版、Mac は Apple Silicon（arm64）の Metal 版。
+// Pleiad scripts/pack-speech.cjs と同じ。実行前に展開後の値も確かめる。
+const mac = process.platform === 'darwin';
+const archive = mac
+  ? {
+      file: 'speech-0.17.0-macos-arm64-metal.zip', bytes: 6790212,
+      url: 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.17.0/speech-0.17.0-macos-arm64-metal.zip',
+      sha256: '7e64b316f0ffbf4fe28b2f07a99fc429649df46031c0cfac9957b9f33faec4c1',
+    }
+  : {
+      file: 'speech-0.17.0-windows-x64-vulkan.zip', bytes: 30189743,
+      url: 'https://github.com/nyosegawa/speech.cpp/releases/download/v0.17.0/speech-0.17.0-windows-x64-vulkan.zip',
+      sha256: 'eafa1bbf43f8d5476fc0c3c11a2d5d1eae0ffb845ca691fc76d449e6df050dda',
+    };
+const speech = mac
+  ? { file: 'speech', bytes: 12478440, sha256: 'b7adbd6d4c6a8abce706464b5a6f9d974e5fdd030152465ca1ba505cb5d7157d' }
+  : { file: 'speech.exe', bytes: 47804928, sha256: 'e10422efdad5817119dc0038415478c7be38072e60b0d812a939206582875ebb' };
 const root = () => join(app.getPath('userData'), 'models');
-const gpuSupported = process.platform === 'win32' && process.arch === 'x64';
+// Cohere Transcribe 2.0（2B）を GPU で動かせる PC。Windows は Vulkan の NVIDIA、Mac は Apple Silicon の Metal。
+const gpuSupported = (process.platform === 'win32' && process.arch === 'x64') ||
+  (process.platform === 'darwin' && process.arch === 'arm64');
 const system = (exe: string) => {
   const dir = process.env.SystemRoot;
   if (process.platform !== 'win32' || !dir) throw new Error('voice.platform');
@@ -40,8 +50,8 @@ export const modelPath = (spec: Model) => locate([
 
 export async function speechPath(): Promise<string | undefined> {
   const local = process.env.LOCALAPPDATA;
-  const candidates = [join(bin(), 'speech.exe'), join(app.getAppPath(), 'bin', 'speech.exe')];
-  if (local) candidates.push(join(local, 'Programs', 'Pleiad', 'resources', 'app', 'bin', 'speech.exe'));
+  const candidates = [join(bin(), speech.file), join(app.getAppPath(), 'bin', speech.file)];
+  if (process.platform === 'win32' && local) candidates.push(join(local, 'Programs', 'Pleiad', 'resources', 'app', 'bin', speech.file));
   for (const exe of candidates) if (await valid(exe, speech)) return exe;
 }
 
@@ -63,7 +73,9 @@ function hasNvidia(): boolean {
 export function recognitionModel() {
   if (!gpuSupported) return nano;
   const choice = loadSettings().call.stt;
-  return choice === 'cohere-gpu' || (choice === 'auto' && hasNvidia()) ? gpu : nano;
+  // Mac は Apple Silicon なら Metal で 2B を使う（自動）。Windows は NVIDIA があるときだけ。
+  const auto = process.platform === 'darwin' || hasNvidia();
+  return choice === 'cohere-gpu' || (choice === 'auto' && auto) ? gpu : nano;
 }
 
 function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0); }
@@ -103,10 +115,11 @@ async function install(model: Model, report: (n: number) => void) {
   const zip = await download(dir, archive, n => report(done + n));
   const staging = join(dir, 'extract');
   await mkdir(staging, { recursive: true });
-  await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, 'speech.exe'], { windowsHide: true });
-  const exe = join(staging, 'speech.exe');
+  if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
+  else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, speech.file], { windowsHide: true });
+  const exe = join(staging, speech.file);
   if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
-  await rename(exe, join(dir, 'speech.exe'));
+  await rename(exe, join(dir, speech.file));
 }
 
 type Listener = (progress: DownloadProgress) => void;
