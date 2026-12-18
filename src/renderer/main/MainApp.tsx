@@ -95,6 +95,8 @@ export function MainApp() {
             <span className="mark" data-i18n="app.name" />
             {/* 更新の知らせ（モック mockups/update の .up-slot）。準備できたときだけ［再起動して更新］が入る */}
             <span className="up-slot" data-up />
+            {/* 議事録（Issue #12）のノートの窓を開く。録音していないときも、ここから一覧と過去のノートへ行ける */}
+            <button className="ui-btn" type="button" data-notes data-icon="doc" data-i18n-label="btn.notes" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-settings data-icon="settings" data-i18n-label="btn.settings" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-min data-icon="chev-d" data-i18n-label="orb.close" data-tip data-tip-side="bottom" />
           </header>

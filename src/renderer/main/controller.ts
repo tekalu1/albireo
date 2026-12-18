@@ -854,6 +854,7 @@ export function startMain(root: HTMLElement): () => void {
   bubble.addEventListener('mouseenter', cancelClear);
   bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && (S.cap || S.stopped)) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
+  $('[data-notes]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('notes:open', {})); });
   mic.addEventListener('click', () => setMuted(!S.muted));
   slotBtns.stop.addEventListener('click', stopAll);
   bslotBtns.stop.addEventListener('click', stopAll);

@@ -1,8 +1,9 @@
-// 議事録の AI の道具。始める・止めるは、人が自分の言葉で頼んだときだけ。一覧と読むのは閲覧だけ（ノートを変えない）。
+// 議事録の AI の道具。始める・止めるは、人が自分の言葉で頼んだときだけ。一覧・読む・開くは閲覧だけ（ノートを変えない）。
 // notes_read の返す文字起こし・要約は、接続先の AI に送られる。
 import { registerTool } from '../tools/registry';
 import { clock, toMarkdown } from './record';
 import { getNote, listNotes, notesState, startNotes, stopNotes } from './index';
+import { openNotesWindow } from './window';
 
 /** AI へ返す文字の上限（長い会議は末尾を切り、切ったことを書く） */
 const READ_LIMIT_CHARS = 200_000;
@@ -46,6 +47,18 @@ export function registerNotesTools(): void {
       if (!list.length) return '議事録はありません。';
       return list.slice(0, 50).map(n => `- ${n.id} · ${n.title} · ${new Date(n.startedAt).toLocaleString()} · ${clock(n.durationMs)}` +
         `${n.recording ? ' · 録音中' : ''}${n.hasSummary ? ' · 要約あり' : ''}`).join('\n');
+    },
+  });
+  registerTool({
+    name: 'notes_open',
+    description: 'ノートの窓を開いて、議事録を人の画面に見せる（「さっきの議事録を開いて」など）。閲覧だけで、ノートは変えない。' +
+      'id は notes_list で調べる。id を省くと、録音中のノートか、録音していなければ一覧を開く。',
+    inputSchema: { type: 'object', properties: { id: { type: 'string', description: '開く議事録の id（省くと録音中のノートか一覧）' } } },
+    async run(input: { id?: string }) {
+      const id = typeof input?.id === 'string' && input.id ? input.id : null;
+      if (id && !getNote(id)) return 'その id の議事録はありません。notes_list で調べてください。';
+      openNotesWindow(id ?? notesState().noteId ?? null);
+      return id ? `ノートの窓で議事録（id: ${id}）を開きました。` : 'ノートの窓を開きました。';
     },
   });
   registerTool({
