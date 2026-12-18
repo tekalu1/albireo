@@ -650,11 +650,13 @@ it('日本語の利用者には日本語の静かに話す指示を渡し、英�
   expect(instructions(character, 'text', undefined, 'en')).toContain(QUIET_EN);
 });
 
-it('声のときだけ、頼みでない発話には [[no-reply]] だけを返す指示を足し、言い直しは最新の言い方を採る', () => {
+it('声のときだけ、頼みでない発話には [[no-reply]] だけを返す指示を足す。作業や画面の指摘（「絵の大きさが違うみたい」の類）は黙らず直す頼みと書く', () => {
   const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
-  expect(instructions(character, 'voice')).toContain('reply with only [[no-reply]]');
+  const voice = instructions(character, 'voice');
+  expect(voice).toContain('reply with only [[no-reply]]');
+  expect(voice).toContain('is a request to fix it');
+  expect(voice).toContain('the picture size looks wrong');
   expect(instructions(character, 'text')).not.toContain('[[no-reply]]');
-  expect(instructions(character, 'text')).toContain('follow the latest wording');
 });
 
 it('[[no-reply]] だけの返事は、字幕にも読み上げにも出さず、細切れでも同じ', async () => {

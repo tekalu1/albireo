@@ -33,3 +33,10 @@ it('指示は印を示し、日本語の指示も同じ印を使う', () => {
   expect(SILENT_EN).toContain(SILENT_MARK);
   expect(SILENT_JA).toContain(SILENT_MARK);
 });
+
+it('作業や画面の指摘（絵の大きさが違うみたい）は、黙らず直す頼みだと指示に書いてある', () => {
+  expect(SILENT_EN).toContain('the picture size looks wrong');
+  expect(SILENT_EN).toContain('do not stay silent');
+  expect(SILENT_JA).toContain('絵の大きさが違うみたい');
+  expect(SILENT_JA).toContain('黙らず直す');
+});

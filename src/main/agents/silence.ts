@@ -8,8 +8,10 @@ export const SILENT_MARK = '[[no-reply]]';
  * Albireo に向けた頼み・問いでない発話（独り言・ほかの人への言葉・雑音・考えながらの言いかけ）に答えない指示。
  * Pleiad の通話の指示（call-turn.mjs の「If no answer is needed, return only [[no-reply]]」）と guide.bot.silent を 1 文にしたもの
  */
-export const SILENT_EN = `If the latest message is not a request or question for you (muttering, words to someone else, noise, a half-finished thought), reply with only ${SILENT_MARK}: nothing is shown or spoken.`;
-export const SILENT_JA = `最新の発話があなたへの頼み・問いでない（独り言・ほかの人への言葉・雑音・考えながらの言いかけ）ときは、${SILENT_MARK} だけを返す（字幕にも読み上げにも出ない）。`;
+export const SILENT_EN = `If the latest message is not a request or question for you (muttering, words to someone else, noise, a half-finished thought), reply with only ${SILENT_MARK}: nothing is shown or spoken. ` +
+  'A remark about the work or the screen in front of you ("the picture size looks wrong", "that is too dark") is a request to fix it: act on it, do not stay silent.';
+export const SILENT_JA = `最新の発話があなたへの頼み・問いでない（独り言・ほかの人への言葉・雑音・考えながらの言いかけ）ときは、${SILENT_MARK} だけを返す（字幕にも読み上げにも出ない）。` +
+  '作業や画面の様子の指摘（「絵の大きさが違うみたい」「暗すぎる」）は直してほしいという頼み。黙らず直す。';
 
 export function createSilence(out: (text: string) => void) {
   let mode: 'open' | 'speak' | 'silent' = 'open';

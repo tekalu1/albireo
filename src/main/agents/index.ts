@@ -230,8 +230,6 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     computerGuide(),
     // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
     quietFor(lang),
-    // 言い直し・言い足し。前の言い方は AI の会話に残るので、最新の言い方を採らせる
-    'If the user restates or corrects an earlier request, follow the latest wording and drop the earlier one.',
     via === 'voice' && SILENT_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
