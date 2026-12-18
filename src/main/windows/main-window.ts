@@ -14,6 +14,7 @@ import {
   snapRect, tabRect, toPlace, within, type DisplayLike, type OpenDir, type Rect, type SavedPlace,
 } from './main-geom';
 import { blurAction } from './main-blur';
+import { MAIN_PARTS_ASK_MS } from '@shared/execution-limits';
 import { isAiActing, isAiCalling, onAiCalling } from './ai-acting';
 
 /**
@@ -448,20 +449,37 @@ export function reportOrbRect(r: Electron.Rectangle | null): void {
   orbMoved();
 }
 
-/** 画面（renderer）が測った、窓の中の見えている部品（吹き出し・知らせ・書き込みの印・添付・端のタブなど）の四角 */
-let parts: Electron.Rectangle[] = [];
-export function reportMainParts(rects: Electron.Rectangle[]): void {
-  parts = Array.isArray(rects) ? rects : [];
+/** 画面（renderer）への、見えている部品の四角の問い合わせ（答え待ちの id → 受け取る関数）。問い合わせるのは判定のときだけ */
+const partsAsks = new Map<number, (rects: Electron.Rectangle[] | null) => void>();
+let partsAskId = 0;
+
+/** 画面の答え（win:parts）を受ける。app-ipc が呼ぶ。待ちが無い（遅れて届いた）答えは捨てる */
+export function answerMainParts(id: number, rects: Electron.Rectangle[]): void {
+  partsAsks.get(id)?.(Array.isArray(rects) ? rects : []);
+}
+
+/** 画面に、窓の中の見えている部品（吹き出し・知らせ・書き込みの印・添付・端のタブなど）の四角を聞く。答えが無ければ null */
+function askParts(): Promise<Electron.Rectangle[] | null> {
+  if (!win || win.isDestroyed() || !win.isVisible()) return Promise.resolve(null);
+  const id = ++partsAskId;
+  return new Promise((resolve) => {
+    const done = (rects: Electron.Rectangle[] | null) => { clearTimeout(timer); partsAsks.delete(id); resolve(rects); };
+    const timer = setTimeout(() => done(null), MAIN_PARTS_ASK_MS);
+    partsAsks.set(id, done);
+    win!.webContents.send('win:partsAsk', { id });
+  });
 }
 
 /**
- * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・開いた画面・画面が知らせた部品。
- * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）
+ * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・開いた画面・画面に聞いた部品。
+ * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）。
+ * 画面が答えないときは、星と開いたパネルの四角だけ
  */
-export function getMainSurfaces(): Electron.Rectangle[] {
+export async function getMainSurfaces(): Promise<Electron.Rectangle[]> {
   const rects: Electron.Rectangle[] = [getOrbBounds()];
   if (mode === 'panel' && !hidden) rects.push(getPanelBounds());
-  if (win && !win.isDestroyed() && win.isVisible()) {
+  const parts = await askParts();
+  if (parts && win && !win.isDestroyed()) {
     const b = win.getBounds();
     for (const r of parts) rects.push({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
   }
@@ -504,5 +522,6 @@ export const getMainMode = (): MainWindowMode => mode;
 /** 試験用：置き場とピン・書きかけを最初に戻す */
 export function resetMainPlace(): void {
   orb = null; saved = undefined; displayId = 0; hidden = false; pinned = false; draft = false; behind = false; drag = null;
-  agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb'; parts = [];
+  agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb';
+  for (const answer of [...partsAsks.values()]) answer(null);
 }

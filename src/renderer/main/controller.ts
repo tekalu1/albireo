@@ -1143,37 +1143,18 @@ export function startMain(root: HTMLElement): () => void {
   addEventListener('mousemove', onMove);
   document.documentElement.addEventListener('mouseleave', onLeave);
 
-  // いま見えている部品（HIT）の四角を本体へ知らせる。本体は、AI の座標操作が Albireo 自身の見えている UI の上の点なら断る
-  // （computer/self-guard.ts）。DOM の変化・窓の大きさの変化・動きの終わりのたびに、次の描画の前に 1 回だけ測る
-  let partsKey = '';
-  let partsQueued = false;
-  function reportParts() {
+  // いま見えている部品（HIT）の四角は、本体が聞いてきたときにだけ測って答える（win:partsAsk → win:parts）。
+  // 本体は、AI の座標操作が Albireo 自身の見えている UI の上の点なら断る（computer/self-guard.ts）。
+  // 変化を見張って送り続けない（動きや字幕の描画ごとに測らない）
+  function answerParts(id: number) {
     const rects = [...document.querySelectorAll<HTMLElement>(HIT)].flatMap((el) => {
       const r = el.getBoundingClientRect();
       const css = getComputedStyle(el);
       if (r.width < 1 || r.height < 1 || css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0) return [];
       return [{ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }];
     });
-    const key = JSON.stringify(rects);
-    if (key === partsKey) return;
-    partsKey = key;
-    call(bridge.invoke('win:parts', rects));
+    call(bridge.invoke('win:parts', { id, rects }));
   }
-  function queueParts() {
-    if (partsQueued) return;
-    partsQueued = true;
-    requestAnimationFrame(() => {
-      partsQueued = false;
-      reportParts();
-      // 終わりのある動きは、終わったところの四角も測る（終わりの無い待機の動きは待たない）
-      for (const a of document.getAnimations()) {
-        if (a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity) a.finished.then(queueParts, () => {});
-      }
-    });
-  }
-  new MutationObserver(queueParts).observe(document.body, { subtree: true, childList: true, attributes: true });
-  addEventListener('resize', queueParts);
-  queueParts();
 
   // ---------- 本体からの知らせ ----------
   function showVoiceIssue(key: string, percent?: number) {
@@ -1295,6 +1276,7 @@ export function startMain(root: HTMLElement): () => void {
     }),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
     bridge.on('win:layout', (l) => applyLayout(l)),
+    bridge.on('win:partsAsk', ({ id }) => answerParts(id)),
     bridge.on('win:menuAction', ({ action }) => { if (action === 'mic' && !S.off) setMuted(!S.muted); }),
     // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
     bridge.on('win:contentFx', ({ kind, left }) => {

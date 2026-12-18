@@ -80,6 +80,15 @@ export const DEBOUNCE_MS = limit('DEBOUNCE_MS', 250, {
   shown: false, lastResort: false,
 });
 
+/**
+ * 本体が AI の座標操作を断るか決めるときに、メインの画面（renderer）へ見えている部品の四角を聞く、その答えを待つ上限。
+ * 答えが無い（画面が止まっている・読み込み中）ときは、星と開いたパネルの四角だけで判定する。Pleiad の同じ役目の上限は無い（Albireo 独自の問い合わせ）
+ */
+export const MAIN_PARTS_ASK_MS = limit('MAIN_PARTS_ASK_MS', 300, {
+  protects: '画面が答えないまま、AI の座標操作の判定（Albireo 自身の窓を操作しない）が止まらないこと',
+  shown: false, lastResort: true,
+});
+
 // ---- 大きさ --------------------------------------------------------------------------------
 
 /** プレビューの窓に出したファイルの変化の見張りで、fs.watch を張るフォルダーの数の上限（超えたら古いものから外す）。Pleiad の core/page-watch.mjs の MAX_WATCHED_DIRS（150）と同じ */

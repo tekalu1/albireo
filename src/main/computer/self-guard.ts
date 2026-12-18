@@ -51,7 +51,7 @@ export function pointsOf(op: string, args: { x?: number; y?: number; actions?: A
 
 export interface SelfGuardDeps {
   /** Albireo の見えている UI の四角（画面の座標・DIP）。星・開いたパネル・部品・見えている窓。クリックを通す窓は含めない */
-  surfaces: () => Rect[];
+  surfaces: () => Rect[] | Promise<Rect[]>;
   /** 物理画素の点 → DIP（Windows の拡大率。Mac の座標は point で、そのまま） */
   toDip: (p: Point) => Point;
   /** いまのカーソルの位置（物理画素） */
@@ -62,17 +62,18 @@ export interface SelfGuardDeps {
 
 /** 操作を送る前の検査。Albireo 自身に入る操作なら ComputerError で断る */
 export function createSelfGuard(deps: SelfGuardDeps) {
-  const onSurface = (p: Point) => {
-    const dip = deps.toDip(p);
-    return deps.surfaces().some(r => inside(dip, r));
-  };
   return {
     async check(op: string, args: Parameters<typeof pointsOf>[1]): Promise<void> {
       const { points, atCursor, keyboard } = pointsOf(op, args);
-      if (points.some(onSurface)) throw refuse('point');
-      if (atCursor) {
-        const at = await deps.cursor();
-        if (at && onSurface(at)) throw refuse('point');
+      // 四角を聞くのは、点（またはカーソルで見る動作）があるときだけ。キーボードだけ・ほかの問い合わせでは聞かない
+      if (points.length || atCursor) {
+        const rects = await deps.surfaces();
+        const onSurface = (p: Point) => { const dip = deps.toDip(p); return rects.some(r => inside(dip, r)); };
+        if (points.some(onSurface)) throw refuse('point');
+        if (atCursor) {
+          const at = await deps.cursor();
+          if (at && onSurface(at)) throw refuse('point');
+        }
       }
       if (keyboard && await deps.foregroundIsSelf()) throw refuse('keyboard');
     },

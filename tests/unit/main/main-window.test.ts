@@ -2,6 +2,7 @@
 // 承認済み 2026-12-18：引いて動かす・吸い付く・置き場を覚える・隠す・ほかのアプリを押したら畳む
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { cornerBounds, drift, within } from '../../../src/main/windows/main-geom';
+import { MAIN_PARTS_ASK_MS } from '../../../src/shared/execution-limits';
 
 vi.useFakeTimers();
 
@@ -171,19 +172,47 @@ it('AI の操作の呼び出しの間は、ポインターがパネルの上で�
   setMainHit(false);
 });
 
-it('メインの窓の見えている UI の四角は、星・開いた画面・画面が知らせた部品（窓の透明な所は含めない）', () => {
+const asks = (w: FakeWindow) => w.webContents.send.mock.calls.filter((c) => c[0] === 'win:partsAsk');
+
+it('メインの窓の見えている UI の四角は、星・開いた画面・画面に聞いた部品（窓の透明な所は含めない）', async () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds();
-  expect(mw.getMainSurfaces()).toEqual([o]);
+  // 画面が答えない間は、星と開いたパネルの四角だけ
+  const quiet = mw.getMainSurfaces();
+  vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
+  expect(await quiet).toEqual([o]);
   setMainMode('panel');
   const p = getPanelBounds();
-  expect(mw.getMainSurfaces()).toContainEqual(p);
-  // 窓の中の座標で知らせた吹き出しは、画面の座標にして返る
   const b = win.getBounds();
-  mw.reportMainParts([{ x: 10, y: 20, width: 300, height: 80 }]);
-  expect(mw.getMainSurfaces()).toContainEqual({ x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
+  // 窓の中の座標で答えた吹き出しは、画面の座標にして返る
+  const asked = mw.getMainSurfaces();
+  const { id } = asks(win).at(-1)![1] as { id: number };
+  mw.answerMainParts(id, [{ x: 10, y: 20, width: 300, height: 80 }]);
+  const got = await asked;
+  expect(got).toContainEqual(p);
+  expect(got).toContainEqual({ x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
   setMainMode('orb');
-  expect(mw.getMainSurfaces()).not.toContainEqual(p);
+  const again = mw.getMainSurfaces();
+  vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
+  expect(await again).not.toContainEqual(p);
+});
+
+it('画面へ聞くのは判定のときだけ。待機中（時間が経っても・ポインターが動いても）は何も聞かない・測らない', async () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  setMainMode('panel');
+  fake.cursor = { x: 10, y: 10 };
+  vi.advanceTimersByTime(60_000); // 待機中の 1 分
+  fake.cursor = { x: 900, y: 500 };
+  vi.advanceTimersByTime(60_000);
+  expect(asks(win)).toHaveLength(0);
+  // 遅れて届いた答え（待ちが無い）は捨てる
+  mw.answerMainParts(999, [{ x: 0, y: 0, width: 1, height: 1 }]);
+  const asked = mw.getMainSurfaces();
+  expect(asks(win)).toHaveLength(1);
+  vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
+  await asked;
+  // 判定が終われば、待ちは残らない（タイマーも残さない）
+  expect(vi.getTimerCount()).toBeLessThanOrEqual(1); // ポインターを見る間隔だけ
 });
 
 it('星の形のときは星の上で受け、開いた・閉じたその場で受ける所を合わせる', () => {

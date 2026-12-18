@@ -11,9 +11,9 @@ const SETTINGS: Rect = { x: 200, y: 100, width: 560, height: 720 };
 function guard({ surfaces = [PANEL, BUBBLE, SETTINGS], scale = 1, cursor = null, foregroundSelf = false }: {
   surfaces?: Rect[]; scale?: number; cursor?: Point | null; foregroundSelf?: boolean;
 } = {}) {
-  const calls = { cursor: 0, foreground: 0 };
+  const calls = { cursor: 0, foreground: 0, surfaces: 0 };
   const g = createSelfGuard({
-    surfaces: () => surfaces,
+    surfaces: async () => { calls.surfaces++; return surfaces; },
     toDip: p => ({ x: p.x / scale, y: p.y / scale }),
     cursor: async () => { calls.cursor++; return cursor; },
     foregroundIsSelf: async () => { calls.foreground++; return foregroundSelf; },
@@ -103,13 +103,19 @@ describe('キーボードの入力', () => {
     await expect(g.check('input', click(900, 500))).resolves.toBeUndefined();
     expect(calls.foreground).toBe(0);
   });
+
+  test('キーボードだけの動作では、見えている UI の四角を聞かない（画面へ問い合わせない）', async () => {
+    const { g, calls } = guard();
+    await expect(g.check('input', { actions: [{ type: 'text', text: 'a' }] })).resolves.toBeUndefined();
+    expect(calls.surfaces).toBe(0);
+  });
 });
 
 describe('対象外の問い合わせ', () => {
   test('foreground・screenshot などは何も検査しない（wait_until が前面を見るだけで落ちない）', async () => {
     const { g, calls } = guard({ foregroundSelf: true });
     for (const op of ['foreground', 'screenshot', 'cursor', 'findApp', 'launch', 'displays']) await expect(g.check(op, {})).resolves.toBeUndefined();
-    expect(calls).toEqual({ cursor: 0, foreground: 0 });
+    expect(calls).toEqual({ cursor: 0, foreground: 0, surfaces: 0 });
   });
 
   test('pointsOf：点・カーソル・キーボードを分けて取り出す', () => {
