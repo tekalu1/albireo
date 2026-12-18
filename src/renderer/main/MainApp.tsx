@@ -95,6 +95,8 @@ export function MainApp() {
             <span className="mark" data-i18n="app.name" />
             {/* 更新の知らせ（モック mockups/update の .up-slot）。準備できたときだけ［再起動して更新］が入る */}
             <span className="up-slot" data-up />
+            {/* ピン留め（承認済み 2026-12-18。ノートの窓のピンと同じ形）。押している間は、ほかのアプリを押しても畳まない */}
+            <button className="ui-btn" type="button" data-pin data-act="pin" data-icon="pin" aria-pressed="false" data-i18n-label="btn.pin" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-settings data-icon="settings" data-i18n-label="btn.settings" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-min data-icon="chev-d" data-i18n-label="orb.close" data-tip data-tip-side="bottom" />
           </header>
@@ -145,6 +147,8 @@ export function MainApp() {
         {/* 知らせの ■ は Esc でも止まる（借りる知らせが出ている間だけ、本体が Esc を受ける） */}
         <button className="ui-btn" type="button" data-toast-stop data-variant="ai" data-size="sm" data-icon="stop" data-i18n-label="btn.stop" data-kbd="kbd.esc" data-tip data-tip-side="top" />
       </div>
+      {/* 一時的に隠したときに画面の端に残すタブ（承認済み 2026-12-18 の .etab）。押すと星が戻る */}
+      <button className="etab" type="button" data-etab data-i18n-label="orb.show" data-tip data-tip-side="left" hidden><span data-icon="sparkle" /></button>
       <p className="sr" data-live aria-live="polite" />
     </div>
   );

@@ -1,6 +1,8 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
 const fake = vi.hoisted(() => ({
+  dir: { x: 'left', y: 'up' } as { x: 'left' | 'right'; y: 'up' | 'down' },
+  panel: { x: 1500, y: 500, width: 380, height: 520 },
   wins: [] as FakeWindow[],
   dock: { show: vi.fn(async () => {}), hide: vi.fn() },
 }));
@@ -32,10 +34,14 @@ vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => 
 vi.mock('../../../src/main/windows/main-window', () => ({
   getMainWindow: () => null,
   TOP_LEVEL: 'screen-saver',
-  getPanelBounds: () => ({ x: 1500, y: 500, width: 380, height: 520 }),
+  getPanelBounds: () => fake.panel,
+  getMainWorkArea: () => ({ x: 0, y: 0, width: 1920, height: 1080 }),
+  getOpenDir: () => fake.dir,
+  onPlaceChange: () => () => {},
+  setSheetProbe: vi.fn(),
 }));
 
-const { ensurePageWindow, closePageWindow } = await import('../../../src/main/settings/windows');
+const { ensurePageWindow, closePageWindow, sheetBounds } = await import('../../../src/main/settings/windows');
 
 const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value, configurable: true });
@@ -68,4 +74,24 @@ it('Windows ではオンボーディングの窓でも Dock を触らない', ()
   closePageWindow('onboarding');
   expect(fake.dock.show).not.toHaveBeenCalled();
   expect(fake.dock.hide).not.toHaveBeenCalled();
+});
+
+it('設定の板は開いた画面の開く向きの側に並べ、付け根の辺をそろえて作業領域に収める（承認済み 2026-12-18）', () => {
+  fake.dir = { x: 'left', y: 'up' };
+  fake.panel = { x: 1500, y: 500, width: 380, height: 520 };
+  const a = sheetBounds();
+  const pad = 24, gap = 12; // 窓の影の余白・パネルとの隙間（見える板の端で測る）
+  expect(a.x + a.width - pad).toBe(1500 - gap); // パネルの左
+  expect(a.y + a.height).toBeGreaterThanOrEqual(1020 - 1); // 下の辺をそろえる
+  expect(a.y).toBeGreaterThanOrEqual(0);
+  fake.dir = { x: 'right', y: 'down' };
+  fake.panel = { x: 32, y: 24, width: 380, height: 520 };
+  const b = sheetBounds();
+  expect(b.x + pad).toBe(412 + gap); // パネルの右
+  expect(b.y).toBeLessThanOrEqual(24); // 上の辺をそろえる
+  expect(b.y).toBeGreaterThanOrEqual(0);
+  expect(b.x + b.width).toBeLessThanOrEqual(1920);
+  expect(b.y + b.height).toBeLessThanOrEqual(1080);
+  fake.dir = { x: 'left', y: 'up' };
+  fake.panel = { x: 1500, y: 500, width: 380, height: 520 };
 });

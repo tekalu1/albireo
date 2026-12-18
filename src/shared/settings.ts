@@ -95,6 +95,11 @@ export interface Settings {
     /** 星の大きさ */
     size: 's' | 'm' | 'l';
   };
+  /**
+   * 星を置いた場所（承認済み 2026-12-18。最後の 1 つだけ）。display は画面の id、corner は近い角、dx・dy はその角から星までの距離（DIP）。
+   * 無ければ主の画面の右下の定位置
+   */
+  place?: { display: number; corner: 'tl' | 'tr' | 'bl' | 'br'; dx: number; dy: number };
 }
 
 /** 秘密の名前。値は src/main/store/secrets.ts が safeStorage で暗号化して持つ。レンダラーには値を返さない */

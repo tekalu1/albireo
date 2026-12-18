@@ -209,3 +209,48 @@ html, body { background: transparent; overflow: hidden; }
 }
 .shell[data-mode="panel"] .rec-badge { display: none; }
 .b-composer .mic[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }
+
+/* ---------- 星を動かす・開く向きの反転・隠す（承認済み 2026-12-18。mockups/albireo-movable-ux.html の ToBe-A） ----------
+   本体（main-window.ts の win:layout）が、窓の付け根の辺から星・開いた画面までの距離を変数で渡す（controller の applyLayout）。
+   --orb-x・--orb-y：星まで。--pan-dx・--pan-dy：開いた画面の付け根の辺の、星からのずれ（作業領域の端で押し戻された分）。
+   --pan-x・--pan-y：開いた画面まで。data-ox="right"（右へ開く）は左右を、data-oy="down"（下へ開く）は上下を入れ替える */
+.res-a { right: var(--orb-x, var(--sp-6)); bottom: var(--orb-y, var(--sp-5)); }
+.shell[data-ox="right"] .res-a { right: auto; left: var(--orb-x, var(--sp-6)); }
+.shell[data-oy="down"] .res-a { bottom: auto; top: var(--orb-y, var(--sp-5)); }
+.shell[data-ox="right"] .res-a .bubble { right: auto; left: calc(var(--sz-orb) + var(--sp-3)); }
+.shell[data-oy="down"] .res-a .bubble { bottom: auto; top: 0; }
+.panel { right: var(--pan-dx, 0); bottom: var(--pan-dy, 0); }
+.shell[data-ox="right"] .panel { right: auto; left: var(--pan-dx, 0); transform-origin: 0 100%; }
+.shell[data-oy="down"] .panel { bottom: auto; top: var(--pan-dy, 0); transform-origin: 100% 0; }
+.shell[data-ox="right"][data-oy="down"] .panel { transform-origin: 0 0; }
+.shell[data-ox="right"] .rec-badge { right: auto; left: 0; }
+.shell[data-oy="down"] .rec-badge { bottom: auto; top: calc(var(--sz-orb) + var(--sp-1)); }
+/* 借りる知らせ：星（開いた画面）の開く側に出す。開いた画面の上（下）に入らないとき（data-toast-flip）は、窓の端の内側に重ねて出し、切らない */
+.shell > .b-toast { right: var(--orb-x, var(--sp-6)); bottom: calc(var(--orb-y, var(--sp-5)) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
+.shell[data-ox="right"] > .b-toast { right: auto; left: var(--orb-x, var(--sp-6)); }
+.shell[data-oy="down"] > .b-toast { bottom: auto; top: calc(var(--orb-y, var(--sp-5)) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
+.shell[data-mode="panel"] > .b-toast { right: var(--pan-x, var(--sp-6)); bottom: calc(var(--pan-y, var(--sp-5)) + var(--sz-panel-h) + var(--sp-3)); }
+.shell[data-mode="panel"][data-ox="right"] > .b-toast { right: auto; left: var(--pan-x, var(--sp-6)); }
+.shell[data-mode="panel"][data-oy="down"] > .b-toast { bottom: auto; top: calc(var(--pan-y, var(--sp-5)) + var(--sz-panel-h) + var(--sp-3)); }
+.shell[data-mode="panel"][data-toast-flip] > .b-toast { bottom: auto; top: var(--sp-3); }
+.shell[data-mode="panel"][data-oy="down"][data-toast-flip] > .b-toast { top: auto; bottom: var(--sp-3); }
+/* 引いている間（掴む手の形）。開いた画面の見出しは掴める（ボタンを除く） */
+.res-a .b-orb[data-drag] { cursor: grabbing; }
+.panel > header { cursor: grab; }
+.panel > header button { cursor: pointer; }
+.panel > header[data-drag] { cursor: grabbing; }
+/* ピン留め（ノートの窓の .ui-btn[data-act="pin"] と同じ。押している間は人の色） */
+.panel > header .ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); }
+/* 隠している間：星・吹き出し・開いた画面を出さず、端のタブだけ */
+.shell[data-hidden] .res-a { visibility: hidden; }
+.etab {
+  --h: 0; --p: 0; --f: 0;
+  position: absolute; z-index: 60; top: var(--tab-y, 0); right: 0;
+  width: calc(var(--sz-etab-w) + (var(--sz-etab-w-hover) - var(--sz-etab-w)) * var(--h)); height: var(--sz-etab-h);
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-etab) 0 0 var(--r-etab); cursor: pointer; outline: none;
+  color: var(--c-ai); background: var(--c-glass-read);
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
+}
+.etab[data-side="left"] { right: auto; left: 0; border-radius: 0 var(--r-etab) var(--r-etab) 0; }
+.etab .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }

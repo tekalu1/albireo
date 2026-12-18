@@ -2,7 +2,9 @@
 import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
-import { getMainWindow, reportOrbRect, setMainHit, setMainMode } from './windows/main-window';
+import {
+  dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode, setPinned,
+} from './windows/main-window';
 import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
 import { APP_ORIGIN } from './content/origin';
@@ -24,6 +26,8 @@ export function setAppState(next: { state?: CharacterState; where?: OperatingWhe
   where = next.where === undefined ? where : next.where;
   // title は覚えない（その知らせのときだけ渡す。札の文を残すのは描く側）
   broadcast('app:state', off ? { state: 'off', where: null } : { state, where, ...(next.title ? { title: next.title } : {}) });
+  // Mac の全画面のアプリの上に出すか・AI の操作中か（承認済み 2026-12-18）
+  setAgentState(off ? 'off' : state);
   for (const fn of stateListeners) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
 }
 
@@ -67,6 +71,16 @@ export function registerApp(): void {
   handle('win:orbRect', (r) => reportOrbRect(r));
   handle('win:menu', () => popupMenu(getMainWindow()));
   handle('win:menuState', (s) => setMenuState(s));
+  // 星を動かす・隠す・ピン留め（承認済み 2026-12-18）
+  handle('win:drag', ({ phase, kind, x, y }) => dragMain(phase, kind, x, y));
+  handle('win:nudge', ({ dx, dy }) => nudgeMain(dx, dy));
+  handle('win:place', ({ action }) => {
+    if (action === 'home') goHome();
+    else setHidden(action === 'hide');
+  });
+  handle('win:pin', ({ on }) => setPinned(on));
+  handle('win:draft', ({ on }) => setDraft(on));
+  handle('win:layout', () => getMainLayout());
   handle('app:setOff', ({ off: o }) => {
     off = o;
     if (!o) { state = 'on'; where = null; }

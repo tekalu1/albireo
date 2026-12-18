@@ -7,7 +7,7 @@
 //   止めた後は途中までの字幕を薄く残し、札を「止めました」と止まった時間に替え、［続ける］を出す。
 //   作業中に足した頼み（打っても話しても）は止めずに次の区切りで AI に渡す（Pleiad の途中送信）。
 //   経過時間は作業の始めから札の横に出す。
-import type { CharacterState, OperatingWhere } from '@shared/app';
+import type { CharacterState, MainLayout, OperatingWhere } from '@shared/app';
 import type { ComputerAsk } from '@shared/computer';
 import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
@@ -59,7 +59,15 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .rec-badge, .bubble, .panel, .b-toast, .att-list';
+const HIT = '.b-orb, .rec-badge, .bubble, .panel, .b-toast, .att-list, .etab';
+/** 星を押してから、引いて動かすとみなすまでの距離（CSS px。承認済み 2026-12-18。これより短ければクリック） */
+const DRAG_PX = 6;
+/** 開いた画面の見出しを掴んでから、引くとみなすまでの距離（CSS px。見出しはクリックで何も起きないので短く） */
+const HEAD_DRAG_PX = 3;
+/** 矢印キーで星を動かす幅（CSS px）。Shift を押していれば大きく */
+const NUDGE = 16;
+const NUDGE_BIG = 64;
+const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 
 export function startMain(root: HTMLElement): () => void {
   const A = Albireo(), ui = A.ui, t = (k: string) => A.i18n.t(k);
@@ -104,6 +112,9 @@ export function startMain(root: HTMLElement): () => void {
       'composer.ph.stopped': '指示を変えて続ける',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
       'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
+      'btn.pin': '最前面に置く',
+      'btn.unpin': '最前面をやめる',
+      'orb.show': 'Albireo を表示',
     },
     en: {
       'kbd.stop': 'Ctrl Alt Esc',
@@ -141,6 +152,9 @@ export function startMain(root: HTMLElement): () => void {
       'composer.ph.stopped': 'Change the instruction and continue',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
+      'btn.pin': 'Keep on top',
+      'btn.unpin': 'Stop keeping on top',
+      'orb.show': 'Show Albireo',
     },
   });
   ui.mount(root);
@@ -157,6 +171,7 @@ export function startMain(root: HTMLElement): () => void {
   const slotBtns: Record<string, HTMLElement> = { done: $('[data-done]'), stop: $('[data-stop]'), send: $('[data-send]'), go: $('[data-go]') };
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
+  const pinBtn = $('[data-pin]'), etab = $('[data-etab]'), head = $('.panel > header'), recBadge = $('[data-recbadge]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
     A.createCharacter($<HTMLCanvasElement>('[data-cv-p]'), { state: 'on', pointerTarget: panel }),
@@ -193,6 +208,68 @@ export function startMain(root: HTMLElement): () => void {
   const busy = () => BUSY.has(S.view);
   const say = (k: string) => { live.textContent = t(k); };
 
+  // ---------- 置き場（承認済み 2026-12-18。本体の main-window.ts が win:layout で渡す） ----------
+  /** いまの置き場（開く向き・星と開いた画面の位置・隠しているか・ピン留め） */
+  let lay: MainLayout | null = null;
+  /** 星を引いて動かした直後（その後の click で開かない） */
+  let dragged = false;
+  /** 本体へ知らせた「書きかけがあるか」 */
+  let draftOn = false;
+  const px = (n: number) => `${Math.round(n)}px`;
+  function applyLayout(l: MainLayout) {
+    const was = lay;
+    lay = l;
+    shell.style.setProperty('--orb-x', px(l.orb.x));
+    shell.style.setProperty('--orb-y', px(l.orb.y));
+    shell.style.setProperty('--pan-x', px(l.panel.x));
+    shell.style.setProperty('--pan-y', px(l.panel.y));
+    shell.style.setProperty('--pan-dx', px(l.panel.x - l.orb.x));
+    shell.style.setProperty('--pan-dy', px(l.panel.y - l.orb.y));
+    shell.dataset.ox = l.dir.x;
+    shell.dataset.oy = l.dir.y;
+    shell.toggleAttribute('data-toast-flip', l.toastFlip);
+    // 札（ツールチップ）は開く側に出す
+    const side = l.dir.x === 'left' ? 'left' : 'right';
+    orb.dataset.tipSide = side;
+    recBadge.dataset.tipSide = side;
+    // ピン留め
+    pinBtn.setAttribute('aria-pressed', String(l.pinned));
+    const pinKey = l.pinned ? 'btn.unpin' : 'btn.pin';
+    if (pinBtn.dataset.i18nLabel !== pinKey) { pinBtn.dataset.i18nLabel = pinKey; A.i18n.apply(head); }
+    // 隠す・戻す（隠すときは吹き出しと知らせも下げる。端のタブは星のあった側）
+    const hid = !!l.hidden;
+    shell.toggleAttribute('data-hidden', hid);
+    if (l.hidden) {
+      etab.dataset.side = l.hidden.side;
+      etab.dataset.tipSide = l.hidden.side === 'right' ? 'left' : 'right';
+      shell.style.setProperty('--tab-y', px(l.hidden.tabY));
+    }
+    if (hid && !was?.hidden) {
+      if (!bubble.hidden) { shown.set(bubble, false); bubble.hidden = true; }
+      if (!toast.hidden) ui.hide(toast, { y: ui.num('--sz-rise') });
+      etab.hidden = false;
+      ui.fade(etab, { opacity: [0, 1] }, '--dur-base');
+    } else if (!hid && was?.hidden) {
+      etab.hidden = true;
+      ui.animate(orb, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.6 }, { duration: 0 });
+      ui.move(orb, { opacity: 1, scale: 1 }, 'pop');
+      sync();
+    } else etab.hidden = !hid;
+    if (!hid) requestAnimationFrame(reportHome);
+  }
+  /** 隠していた星を戻す */
+  function unhide() {
+    if (!lay?.hidden) return;
+    call(bridge.invoke('win:place', { action: 'show' }));
+  }
+  /** 入力欄（頼み・ログインの欄）に書きかけがあるかを本体へ知らせる（ほかのアプリを押したとき、畳まずに後ろへ回す） */
+  function syncDraft() {
+    const on = !!inp.value.trim() || forms.some((f) => [...f.querySelectorAll('input')].some((i) => !!(i as HTMLInputElement).value));
+    if (on === draftOn) return;
+    draftOn = on;
+    call(bridge.invoke('win:draft', { on }));
+  }
+
   // ---------- 出し入れ（モックの presence。消える途中でまた出ても、消し終わりで隠さない） ----------
   const shown = new WeakMap<HTMLElement, boolean>();
   function presence(el: HTMLElement, on: boolean, instant = false) {
@@ -217,7 +294,10 @@ export function startMain(root: HTMLElement): () => void {
     bubble.classList.toggle('has-row', row);
     bubble.classList.toggle('no-text', !text && !steer);
     brow.hidden = !(chip || row);
-    presence(bubble, !S.hidBub && (text || chip || row || steer || !!S.ask), instant);
+    const on = !S.hidBub && (text || chip || row || steer || !!S.ask);
+    // 隠している間に吹き出しを出すときは、星を戻す（モックの setBubble）
+    if (on && lay?.hidden) unhide();
+    presence(bubble, on, instant);
   }
 
   // ---------- 場所の札と経過時間（モックの chipHTML・setTm） ----------
@@ -488,8 +568,10 @@ export function startMain(root: HTMLElement): () => void {
     ui.mount(el);
     // 押した数の上に出し（入らなければ下）、右端をパネル・吹き出しの右端に揃える（モックの .mbg.ls）。左右は窓の中に収める
     const r = anchor.getBoundingClientRect(), gap = ui.num('--sp-2');
-    const edge = (anchor.closest('.panel, .bubble') ?? anchor).getBoundingClientRect().right;
-    const left = Math.max(gap, Math.min(edge - el.offsetWidth, innerWidth - el.offsetWidth - gap));
+    // 右へ開いているときは左端をそろえる（承認済み 2026-12-18 の開く向きの反転）
+    const box = (anchor.closest('.panel, .bubble') ?? anchor).getBoundingClientRect();
+    const edge = lay?.dir.x === 'right' ? box.left : box.right - el.offsetWidth;
+    const left = Math.max(gap, Math.min(edge, innerWidth - el.offsetWidth - gap));
     const top = r.top - gap - el.offsetHeight >= gap ? r.top - gap - el.offsetHeight : r.bottom + gap;
     el.style.left = `${left}px`; el.style.top = `${top}px`; // design-ignore: 押した所から測った位置
     ui.animate(el, ui.reduce ? { opacity: 0 } : { opacity: 0, scale: 0.96 }, { duration: 0 });
@@ -600,6 +682,7 @@ export function startMain(root: HTMLElement): () => void {
     return typed ? ['send'] : [];
   }
   function slotForInput(instant = false) {
+    syncDraft();
     setBtns(slot, slotKinds(), slotBtns, instant);
     const ph = S.view === 'listening' ? 'composer.ph.listening' : S.stopped ? 'composer.ph.stopped' : 'composer.ph';
     if (inp.dataset.i18nPh !== ph) { inp.dataset.i18nPh = ph; A.i18n.apply(comp); }
@@ -812,6 +895,7 @@ export function startMain(root: HTMLElement): () => void {
   }
   /** 知らせを出す。出ている間に中身が替わるときは小さく弾ませる（モック 02 の setToast） */
   function presentToast() {
+    if (lay?.hidden) unhide();
     if (toast.hidden) ui.show(toast, { y: ui.num('--sz-rise') }); else ui.bulge(toast, 1.03);
   }
   /** phase が null なら知らせを消す（試験・撮影の後始末） */
@@ -842,7 +926,11 @@ export function startMain(root: HTMLElement): () => void {
 
   // ---------- 触ったとき ----------
   // 星は作業中でも開く（止めるのは吹き出しの ■。モック 04 の ToBe-A）
-  orb.addEventListener('click', () => void setPanel(true));
+  orb.addEventListener('click', () => {
+    // 引いて動かした後の click は開かない
+    if (dragged) { dragged = false; return; }
+    void setPanel(true);
+  });
   charEl.addEventListener('click', () => { if (busy()) stopAll(); else setOff(!S.off); });
   // 右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）。左クリックの動きは変えない
   const menu = (e: MouseEvent) => { e.preventDefault(); call(bridge.invoke('win:menu', undefined)); };
@@ -866,6 +954,7 @@ export function startMain(root: HTMLElement): () => void {
   const fields = (f: HTMLFormElement) => [f.querySelector<HTMLInputElement>('[data-lu]')!, f.querySelector<HTMLInputElement>('[data-lp]')!] as const;
   const filled = (f: HTMLFormElement) => { const [u, pw] = fields(f); return !!u.value.trim() && !!pw.value; };
   function syncForms(from?: HTMLFormElement) {
+    syncDraft();
     for (const f of forms) {
       if (from && f !== from) { const [u, pw] = fields(f), [fu, fpw] = fields(from); u.value = fu.value; pw.value = fpw.value; }
       f.querySelector('[data-lsave]')!.setAttribute('aria-disabled', String(!filled(f)));
@@ -966,6 +1055,63 @@ export function startMain(root: HTMLElement): () => void {
     }
   };
   addEventListener('keydown', onKey);
+
+  // ---------- 星・開いた画面を動かす（承認済み 2026-12-18 の ToBe-A） ----------
+  // 押してから DRAG_PX 動いたら引くとみなし、本体へ画面の座標を送る（窓ごと動かすのは本体。離すと端・四隅へ吸い付く）
+  let grab: null | { kind: 'orb' | 'panel'; el: HTMLElement; sx: number; sy: number; id: number; moved: boolean } = null;
+  function grabStart(e: PointerEvent, kind: 'orb' | 'panel', el: HTMLElement) {
+    if (e.button !== 0 || grab) return;
+    grab = { kind, el, sx: e.screenX, sy: e.screenY, id: e.pointerId, moved: false };
+    try { el.setPointerCapture(e.pointerId); } catch { /* 捕まえられなくても窓の中では動きが届く */ }
+  }
+  function grabMove(e: PointerEvent) {
+    const g = grab;
+    if (!g || e.pointerId !== g.id) return;
+    if (!g.moved) {
+      if (Math.hypot(e.screenX - g.sx, e.screenY - g.sy) < (g.kind === 'orb' ? DRAG_PX : HEAD_DRAG_PX)) return;
+      g.moved = true;
+      g.el.dataset.drag = '';
+      ui.hideTip();
+      call(bridge.invoke('win:drag', { phase: 'start', kind: g.kind, x: g.sx, y: g.sy }));
+    }
+    call(bridge.invoke('win:drag', { phase: 'move', kind: g.kind, x: e.screenX, y: e.screenY }));
+  }
+  function grabEnd(e: PointerEvent) {
+    const g = grab;
+    if (!g || e.pointerId !== g.id) return;
+    grab = null;
+    try { g.el.releasePointerCapture(e.pointerId); } catch { /* もう離れている */ }
+    if (!g.moved) return;
+    delete g.el.dataset.drag;
+    if (g.kind === 'orb') dragged = true;
+    call(bridge.invoke('win:drag', { phase: 'end', kind: g.kind, x: e.screenX, y: e.screenY }));
+  }
+  orb.addEventListener('pointerdown', (e) => grabStart(e, 'orb', orb));
+  head.addEventListener('pointerdown', (e) => { if (!(e.target as Element).closest('button')) grabStart(e, 'panel', head); });
+  for (const el of [orb, head]) {
+    el.addEventListener('pointermove', grabMove);
+    el.addEventListener('pointerup', grabEnd);
+    el.addEventListener('pointercancel', grabEnd);
+  }
+  // 焦点のある星を矢印キーで動かす（Shift で大きく）
+  orb.addEventListener('keydown', (e) => {
+    const m = ARROWS[e.key];
+    if (!m || S.panel) return;
+    e.preventDefault();
+    const step = e.shiftKey ? NUDGE_BIG : NUDGE;
+    call(bridge.invoke('win:nudge', { dx: m[0] * step, dy: m[1] * step }));
+  });
+  // ピン留め：押している間は、ほかのアプリを押しても畳まない（Albireo を終えるまで覚える）
+  pinBtn.addEventListener('click', () => {
+    const on = pinBtn.getAttribute('aria-pressed') !== 'true';
+    ui.sfx('tick');
+    pinBtn.setAttribute('aria-pressed', String(on));
+    call(bridge.invoke('win:pin', { on }));
+    if (pinBtn.matches(':hover')) requestAnimationFrame(() => ui.showTip(pinBtn, true));
+  });
+  // 端のタブ：押すと星が戻る。右クリックはいつものメニュー
+  etab.addEventListener('click', () => { ui.sfx('emerge'); unhide(); });
+  etab.addEventListener('contextmenu', menu);
 
   // 透明な所のクリックは下の窓へ通す（本体の setIgnoreMouseEvents。forward で動きだけは届く）
   let hit = false;
@@ -1079,6 +1225,7 @@ export function startMain(root: HTMLElement): () => void {
       paintSteer();
     }),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
+    bridge.on('win:layout', (l) => applyLayout(l)),
     bridge.on('win:menuAction', ({ action }) => { if (action === 'mic' && !S.off) setMuted(!S.muted); }),
     // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
     bridge.on('win:contentFx', ({ kind, left }) => {
@@ -1232,6 +1379,7 @@ export function startMain(root: HTMLElement): () => void {
   S.view = '' as CharacterState; // 最初の 1 回は必ず見た目を当てる
   render();
   requestAnimationFrame(reportHome);
+  bridge.invoke('win:layout', undefined).then((l) => applyLayout(l)).catch(() => undefined);
 
   // 試験の入口（smoke.ts が executeJavaScript で呼ぶ）。人の操作の代わりに状態を作って撮る
   (window as unknown as { __albireoMain: unknown }).__albireoMain = {
