@@ -3,6 +3,7 @@
 import { app, BrowserWindow } from 'electron';
 import { registerAgent } from './agents';
 import { registerApp } from './app-ipc';
+import { registerAttach } from './attach';
 import { registerComputer } from './computer';
 import { registerContent } from './content';
 import { enableSystemAudioFeatures, registerNotes } from './notes';
@@ -24,6 +25,7 @@ app.whenReady().then(async () => {
   registerApp();
   registerSettings();
   registerAgent();
+  registerAttach();
   registerComputer();
   registerVoice();
   registerContent();
@@ -43,6 +45,10 @@ app.whenReady().then(async () => {
     // 作業中の画面の直し（承認済みモック agent-ui）の画面写し（tests/shots/agent-ui-shots.mjs）
     const dir = process.env.ALBIREO_AGENT_UI_SHOTS, fixture = process.env.ALBIREO_AGENT_UI_FIXTURE ?? '';
     void import('./agent-ui-shots').then((m) => m.runAgentUiShots(main, dir, fixture));
+  } else if (process.env.ALBIREO_SMOKE_DIR && process.env.ALBIREO_STAR_DROP_SHOTS) {
+    // 星へドロップした添付（承認済み 2026-12-19）の画面写し（tests/shots/star-drop-shots.mjs）
+    const dir = process.env.ALBIREO_STAR_DROP_SHOTS, fixture = process.env.ALBIREO_STAR_DROP_FIXTURE ?? '';
+    void import('./star-drop-shots').then((m) => m.runStarDropShots(main, dir, fixture));
   } else if (process.env.ALBIREO_SMOKE_DIR) void runSmoke(main, process.env.ALBIREO_SMOKE_DIR);
   app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createMainWindow(); });
 });

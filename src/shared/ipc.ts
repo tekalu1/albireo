@@ -5,6 +5,7 @@
 // - preload は汎用の invoke / on だけを出す（src/preload/index.ts）。単位ごとに preload を直さなくてよい。
 import type { AgentEvents, AgentInvoke } from './agent';
 import type { AppEvents, AppInvoke } from './app';
+import type { AttachEvents, AttachInvoke } from './attach';
 import type { ComputerEvents, ComputerInvoke } from './computer';
 import type { ContentEvents, ContentInvoke } from './content';
 import type { NotesEvents, NotesInvoke } from './notes';
@@ -14,9 +15,9 @@ import type { UpdateEvents, UpdateInvoke } from './update';
 import type { VoiceEvents, VoiceInvoke } from './voice';
 
 /** レンダラー → 本体（ipcRenderer.invoke）。キーがチャンネル名、req が送るもの、res が返るもの */
-export type IpcInvokeMap = AppInvoke & AgentInvoke & ComputerInvoke & VoiceInvoke & ContentInvoke & SettingsInvoke & OnboardingInvoke & UpdateInvoke & NotesInvoke;
+export type IpcInvokeMap = AppInvoke & AgentInvoke & AttachInvoke & ComputerInvoke & VoiceInvoke & ContentInvoke & SettingsInvoke & OnboardingInvoke & UpdateInvoke & NotesInvoke;
 /** 本体 → レンダラー（webContents.send）。キーがチャンネル名、値が中身 */
-export type IpcEventMap = AppEvents & AgentEvents & ComputerEvents & VoiceEvents & ContentEvents & SettingsEvents & OnboardingEvents & UpdateEvents & NotesEvents;
+export type IpcEventMap = AppEvents & AgentEvents & AttachEvents & ComputerEvents & VoiceEvents & ContentEvents & SettingsEvents & OnboardingEvents & UpdateEvents & NotesEvents;
 
 export type InvokeChannel = keyof IpcInvokeMap & string;
 export type EventChannel = keyof IpcEventMap & string;
@@ -28,8 +29,10 @@ export interface AlbireoBridge {
   invoke<C extends InvokeChannel>(channel: C, req: InvokeReq<C>): Promise<InvokeRes<C>>;
   on<C extends EventChannel>(channel: C, cb: (payload: IpcEventMap[C]) => void): () => void;
   platform: 'win32' | 'darwin' | 'linux';
+  /** OS からドロップされたファイルの、PC の上のパス（Electron の webUtils.getPathForFile） */
+  pathForFile(file: File): string;
 }
 
 /** preload が通してよいチャンネルの頭。これ以外は通さない */
-export const IPC_PREFIXES = ['app:', 'agent:', 'computer:', 'voice:', 'content:', 'settings:', 'secrets:', 'onboarding:', 'win:', 'update:', 'notes:'] as const;
+export const IPC_PREFIXES = ['app:', 'agent:', 'attach:', 'computer:', 'voice:', 'content:', 'settings:', 'secrets:', 'onboarding:', 'win:', 'update:', 'notes:'] as const;
 export const isAllowedChannel = (ch: string): boolean => IPC_PREFIXES.some((p) => ch.startsWith(p));

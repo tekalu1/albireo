@@ -25,3 +25,21 @@
   隠したときに画面の端に残すタブ：18×56、ホバーで 24 まで出る。内側の角だけ 12 の丸み。
 */
 :root { --sz-etab-w: 18px; --sz-etab-w-hover: 24px; --sz-etab-h: 56px; --r-etab: 12px; }
+
+/*
+  星へドロップした添付（承認済み 2026-12-19。temporary/mockups/star-drop.html の ToBe-A）。
+  惑星は星の周りを傾いた楕円の軌道で回る（半径の比と傾きは orbit.ts の ORBIT と同じ値）。
+  1 周の時間は 1 件なら 12 秒、複数なら 15 秒（ゆっくり、邪魔をしない速さ）。
+*/
+:root {
+  --sz-orbit-rx: calc(var(--sz-orb) * 0.78);
+  --sz-orbit-ry: calc(var(--sz-orb) * 0.59);
+  --sz-orbit-item: 26px;
+  --sz-orbit-tilt: -24deg;
+  --sz-orbit-x: 16px;        /* 外す × の丸 */
+  --sz-orbit-x-ico: 10px;
+  --sz-orbit-glow: 18px;     /* 引いてきている間の軌道の輪の光 */
+  --sz-pend-name: 108px;     /* パネルの添付の行の名前の幅（超えたら …） */
+  --dur-orbit-one: 12000ms;
+  --dur-orbit-many: 15000ms;
+}

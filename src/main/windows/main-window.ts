@@ -6,7 +6,9 @@
 //   一時的に隠すと、近い左右の端にタブだけ残る。置き場（画面・近い角・角からの距離）は設定に覚え、次の起動で戻す。
 //   開いた画面のまま、ほかのアプリを押したら星へ畳む（ピン留め・設定の板・書きかけ・AI の操作のときは畳まない）。
 import { app, BrowserWindow, screen } from 'electron';
+import { ATTACH_DROP_RADIUS } from '@shared/attach';
 import type { CharacterState, MainLayout, MainWindowMode } from '@shared/app';
+import { sendTo } from '../ipc/handle';
 import { loadSettings, saveSettings } from '../store/settings';
 import { loadPage, secureWebPreferences } from './pages';
 import {
@@ -15,6 +17,7 @@ import {
 } from './main-geom';
 import { blurAction } from './main-blur';
 import { isAiActing } from './ai-acting';
+import { dragSessionActive, readDragPayload } from './pressed';
 
 /**
  * 最前面の段。Windows の 'floating' は Electron が「タスクバーの後ろ」に置く段で、タスクバーが最前面を外れた拍子に
@@ -251,6 +254,28 @@ export function createMainWindow(): BrowserWindow {
  * 画面（renderer）の win:hit だけに頼ると、forward で届く動きを待ってから切り替えるため、Windows では
  * 部品の上に来てすぐのクリックが下の窓（エクスプローラーなど）へ抜けていた（実機 で確かめた不具合）。
  */
+// ---------- ほかのアプリからのドラッグ＆ドロップ（macOS） ----------
+// クリックを通さない窓には OS がドラッグのイベントを届けない（実機で確かめた）。そこで、ドラッグの間は
+// ポインターとボタンを本体で見張り、落とせる場所の上で離されたら、ドラッグ用ペーストボードから中身を読んで添付にする。
+type DropHandler = (files: string[], texts: string[]) => void;
+let dropHandler: DropHandler | null = null;
+let dragWasActive = false;
+let dragHot: 'orb' | 'panel' | null = null;
+/** 本体が受けたドロップ（ファイルのパス・テキスト）の渡し先。src/main/attach が付ける */
+export function setDropHandler(fn: DropHandler): void { dropHandler = fn; }
+/** 落とせる場所の上か（星の形なら星の中心から ATTACH_DROP_RADIUS、パネルならパネルの中） */
+function dropHotAt(p: { x: number; y: number }): 'orb' | 'panel' | null {
+  if (hidden) return null;
+  if (mode === 'panel') return within(p, getPanelBounds()) ? 'panel' : null;
+  const r = getOrbBounds();
+  return Math.hypot(p.x - (r.x + r.width / 2), p.y - (r.y + r.height / 2)) <= ATTACH_DROP_RADIUS ? 'orb' : null;
+}
+function setDragHot(hot: 'orb' | 'panel' | null): void {
+  if (hot === dragHot) return;
+  dragHot = hot;
+  if (win && !win.isDestroyed()) sendTo(win, 'attach:drag', { hot });
+}
+
 let pollT: ReturnType<typeof setTimeout> | null = null;
 let inWindow = false;
 function pollPointer(): void {
@@ -262,7 +287,26 @@ function pollPointer(): void {
   // 開いた画面はほかのアプリの後ろへ回したままにする（押せば前へ戻る。承認済み 2026-12-18 の P1）
   if (now && !inWindow && mode !== 'panel') raise();
   inWindow = now;
-  nearHit = now && within(p, mode === 'panel' && !hidden ? getPanelBounds() : getOrbBounds(), APPROACH);
+  const dragging = dragSessionActive();
+  if (dragging) {
+    // 落とせる場所の上にいるときだけ窓を通す（下のアプリへ落ちないように）
+    const hot = win.isVisible() ? dropHotAt(p) : null;
+    setDragHot(hot);
+    dragWasActive = true;
+    nearHit = !!hot;
+  } else {
+    if (dragWasActive) {
+      dragWasActive = false;
+      const hot = win.isVisible() ? dropHotAt(p) : null;
+      setDragHot(null);
+      if (hot) {
+        const payload = readDragPayload();
+        if (payload.files.length || payload.texts.length) dropHandler?.(payload.files, payload.texts);
+      }
+    }
+    const target = mode === 'panel' && !hidden ? getPanelBounds() : getOrbBounds();
+    nearHit = now && within(p, target, APPROACH);
+  }
   applyHit();
   pollT = setTimeout(pollPointer, now ? POLL_NEAR : POLL_FAR);
 }

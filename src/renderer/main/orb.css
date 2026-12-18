@@ -254,3 +254,86 @@ html, body { background: transparent; overflow: hidden; }
 }
 .etab[data-side="left"] { right: auto; left: 0; border-radius: 0 var(--r-etab) var(--r-etab) 0; }
 .etab .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+/* ---------- 星へドロップした添付（承認済み 2026-12-19。temporary/mockups/star-drop.html の ToBe-A） ---------- */
+/* 星の周りを回る惑星（傾いた楕円の軌道。位置は controller が orbit.ts で毎フレーム決める）。
+   .res-a は星の四角。orbit はその中心に置き、パネルを開いている間は出さない */
+.res-a .orbit { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.shell[data-mode="panel"] .orbit { display: none; }
+.res-a .b-orb { position: relative; z-index: 3; }
+.res-a .bubble { z-index: 4; }
+.res-a .rec-badge { z-index: 5; }
+.orbit-ring {
+  position: absolute; left: 50%; top: 50%; width: calc(var(--sz-orbit-rx) * 2); height: calc(var(--sz-orbit-ry) * 2);
+  margin: calc(var(--sz-orbit-ry) * -1) 0 0 calc(var(--sz-orbit-rx) * -1); border-radius: var(--r-pill);
+  border: var(--sz-line) solid color-mix(in srgb, var(--c-ai) 28%, transparent);
+  transform: rotate(var(--sz-orbit-tilt)); opacity: 0; pointer-events: none;
+}
+.orbit.has-items .orbit-ring, .orbit.hot .orbit-ring { opacity: 1; }
+.orbit.hot .orbit-ring { border-color: color-mix(in srgb, var(--c-ai) 60%, transparent); box-shadow: 0 0 var(--sz-orbit-glow) color-mix(in srgb, var(--c-ai) 26%, transparent); }
+.orbit-items { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
+.orbit .planet {
+  position: absolute; left: 0; top: 0; width: var(--sz-orbit-item); height: var(--sz-orbit-item);
+  margin: calc(var(--sz-orbit-item) / -2) 0 0 calc(var(--sz-orbit-item) / -2);
+  padding: 0; border: 0; border-radius: var(--r-pill); background: none; cursor: pointer;
+  outline: none; pointer-events: auto; -webkit-tap-highlight-color: transparent;
+}
+.orbit .planet[data-used] { cursor: default; }
+.orbit .pbody { display: block; width: 100%; height: 100%; border-radius: var(--r-pill); box-shadow: var(--sh-pop); }
+.orbit .pface {
+  display: grid; place-items: center; width: 100%; height: 100%; border-radius: var(--r-pill); overflow: hidden;
+  background: var(--c-raised); color: var(--c-ai);
+  box-shadow: 0 0 0 var(--sz-line) color-mix(in srgb, var(--c-ink-3) 34%, transparent);
+}
+.orbit .planet[data-kind="text"] .pface { color: var(--c-human); }
+.orbit .pface img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.orbit .pface .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.orbit .planet:focus-visible .pbody { box-shadow: var(--sh-pop), 0 0 0 var(--sz-ring) var(--c-focus); }
+.orbit .px {
+  position: absolute; right: calc(var(--sp-1) * -1); top: calc(var(--sp-1) * -1);
+  display: none; place-items: center; width: var(--sz-orbit-x); height: var(--sz-orbit-x);
+  border-radius: var(--r-pill); background: var(--c-pri); color: var(--c-on-pri); box-shadow: var(--sh-pop);
+}
+.orbit .px .ico { width: var(--sz-orbit-x-ico); height: var(--sz-orbit-x-ico); }
+.orbit .planet:not([data-used]):hover .px, .orbit .planet:not([data-used]):focus-visible .px { display: grid; }
+.orbit .ptip {
+  position: absolute; bottom: calc(100% + var(--sp-1)); left: 50%; transform: translateX(-50%);
+  display: none; white-space: nowrap; padding: var(--sp-1) var(--sp-2); border-radius: var(--r-sm);
+  background: var(--c-pri); color: var(--c-on-pri); font-size: var(--fs-1); line-height: var(--lh-snug); font-weight: var(--fw-medium);
+  pointer-events: none; z-index: 5;
+}
+.orbit .planet:hover .ptip, .orbit .planet:focus-visible .ptip { display: block; }
+
+/* パネルの入力欄の上に並べる、まだ送っていない添付 */
+.panel > footer { gap: var(--sp-2); }
+.pend { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1); width: 100%; }
+.pend[hidden] { display: none; }
+.pchip {
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-chip); padding: 0 var(--sp-1);
+  border-radius: var(--r-pill); background: var(--c-btn); color: var(--c-ink); font-size: var(--fs-2); max-width: 100%;
+}
+.pchip .pf {
+  flex: none; display: grid; place-items: center; width: var(--sz-icon); height: var(--sz-icon); overflow: hidden;
+  border-radius: var(--r-pill); background: var(--c-raised-2); color: var(--c-ai);
+  box-shadow: 0 0 0 var(--sz-line) var(--c-app-line);
+}
+.pchip[data-kind="text"] .pf { color: var(--c-human); }
+.pchip .pf img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pchip .pf .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+.pchip .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: var(--sz-pend-name); }
+.pchip .px {
+  flex: none; display: grid; place-items: center; width: var(--sz-icon); height: var(--sz-icon); padding: 0; border: 0;
+  border-radius: var(--r-pill); background: none; color: var(--c-ink-3); cursor: pointer; outline: none;
+}
+.pchip .px:hover, .pchip .px:focus-visible { color: var(--c-ink); background: var(--c-hover); }
+.pchip .px .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+
+/* 送った添付の縮み絵（画像以外は種類のアイコンの札） */
+.att[data-kind="image"], .att[data-kind="file"] { color: var(--c-ai); }
+.att[data-kind="text"] { color: var(--c-human); }
+.att .ico { width: var(--sz-icon); height: var(--sz-icon); }
+.att:not(:has(> .pic)) { display: grid; place-items: center; width: var(--sz-an-thumb); }
+.att-list .row .att:not(:has(> .pic)) { width: var(--sz-an-thumb-s); }
+
+/* 星へ引いてきている間（パネルでは入力欄の縁を光らせる） */
+.shell[data-drop="panel"] .b-composer { outline: var(--sz-ring) solid var(--c-focus); outline-offset: var(--sp-0); }

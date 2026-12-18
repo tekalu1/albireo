@@ -20,12 +20,15 @@ import type { ContentKind, ContentMark, ContentNotes, SentPicture } from '@share
 import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
+import { takePending } from '../attach';
+import { withAttachPrelude } from '../attach/compose';
 import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
 import { APP_ORIGIN, HTML_ORIGIN } from './origin';
+import { sentDir } from './sent-dir';
 
-export { APP_ORIGIN };
+export { APP_ORIGIN, sentDir };
 
 const dev = process.env['ELECTRON_RENDERER_URL'];
 /** 会話の鍵。Albireo の会話は 1 つ */
@@ -325,27 +328,38 @@ let notes: ContentNotes | null = null;
 let lastUsed: { text: (body: string) => string; paths: string[]; sent: SentPicture[] } | null = null;
 type SendReq = AgentInvoke['agent:send']['req'];
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
-/** 送った絵を残す所。記録（thread.jsonl）が絵を指すので、tmp ではなく userData に置く（承認済みモック 05-annotation の 05-3） */
-export const sentDir = () => join(app.getPath('userData'), 'attachments');
 /** 主の窓へ、この頼みで送った絵を知らせる（頼みの行の縮み絵。無ければ空で、前の縮み絵を下げる。05-2） */
 function sentNotice(pictures: SentPicture[]) {
   const m = getMainWindow();
   if (m && !m.isDestroyed()) sendTo(m, 'content:sent', { pictures });
 }
-function withNotes(req: SendReq): { req: SendReq; after: () => void } {
+/**
+ * プレビューのコメントと書き込みの下書き、それに星へドロップした添付（src/main/attach）を足す。
+ * dropped は pending を used に移すので、確かめ（peekSend）は consume=false で呼ぶ
+ */
+function withNotes(req: SendReq, consume = true): { req: SendReq; after: () => void } {
   const n = notes;
+  const dropped = consume ? takePending() : null;
+  const prelude = dropped?.prelude ?? '';
+  const droppedSent = dropped?.sent ?? [];
+  const base: SendReq = { ...req, attachments: [...(req.attachments ?? []), ...(dropped?.images ?? [])] };
   if (!n || (!n.notes.length && !n.pictures.length)) {
     if (req.replaceLast && lastUsed) {
       const used = lastUsed;
-      return { req: { ...req, text: used.text(req.text), attachments: [...(req.attachments ?? []), ...used.paths] }, after: () => sentNotice(used.sent) };
+      const text = (body: string) => withAttachPrelude(used.text(body), prelude);
+      const sent = [...used.sent, ...droppedSent];
+      if (dropped) lastUsed = { text, paths: [...used.paths, ...dropped.images], sent };
+      return { req: { ...base, text: text(base.text), attachments: [...(base.attachments ?? []), ...used.paths] }, after: () => sentNotice(sent) };
     }
-    lastUsed = null;
-    return { req, after: () => sentNotice([]) };
+    if (!dropped) { lastUsed = null; return { req: base, after: () => sentNotice([]) }; }
+    const text = (body: string) => withAttachPrelude(body, prelude);
+    lastUsed = { text, paths: dropped.images, sent: droppedSent };
+    return { req: { ...base, text: text(base.text) }, after: () => sentNotice(droppedSent) };
   }
   const dir = sentDir();
   mkdirSync(dir, { recursive: true });
-  const sent: SentPicture[] = [];
-  let images = (req.attachments ?? []).filter((p) => IMAGE.test(p)).length;
+  const sent: SentPicture[] = [...droppedSent];
+  let images = (base.attachments ?? []).filter((p) => IMAGE.test(p)).length;
   const attached = new Map<string, number>();
   const paths: string[] = [];
   for (const pic of n.pictures) {
@@ -360,11 +374,11 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
     for (const id of pic.commentIds) attached.set(id, images);
   }
   const lang = loadSettings().lang;
-  const text = (body: string) => commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never) // comment-text.mjs の既定値 null から型が絞られるため;
-  lastUsed = { text, paths, sent };
+  const text = (body: string) => withAttachPrelude(commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never), prelude); // comment-text.mjs の既定値 null から型が絞られるため;
+  lastUsed = { text, paths: [...(dropped?.images ?? []), ...paths], sent };
   notes = null;
   return {
-    req: { ...req, text: text(req.text), attachments: [...(req.attachments ?? []), ...paths] },
+    req: { ...base, text: text(base.text), attachments: [...(base.attachments ?? []), ...paths] },
     after: () => { const m = getMainWindow(); if (m && !m.isDestroyed()) sendTo(m, 'content:notesSent', n.sent); sentNotice(sent); },
   };
 }
@@ -378,7 +392,7 @@ export function sendWithNotes(req: SendReq): AgentInvoke['agent:send']['res'] {
 /** 確かめ用（tests/e2e/flow-content.mjs）: 送るときに足すもの（本文と添付）を、送らず消さずに返す */
 export function peekSend(text: string): SendReq {
   const keep = notes, used = lastUsed;
-  const { req } = withNotes({ text, via: 'text' });
+  const { req } = withNotes({ text, via: 'text' }, false);
   notes = keep; lastUsed = used;
   return req;
 }

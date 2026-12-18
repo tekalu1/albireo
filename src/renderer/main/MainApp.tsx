@@ -86,6 +86,11 @@ export function MainApp() {
           <Ask attr="data-ask" />
           <Steer attr="data-bsteer" />
         </div>
+        {/* 星へドロップした添付の惑星（承認済み 2026-12-19）。星の周りを傾いた楕円の軌道で回る。中身は controller が作る */}
+        <div className="orbit" data-orbit hidden>
+          <span className="orbit-ring" data-orbit-ring />
+          <div className="orbit-items" data-orbit-items />
+        </div>
         <button className="b-orb" type="button" data-orb data-press data-press-scale="--press-orb" data-tip data-tip-side="left"
           data-i18n-label="orb.open"><canvas data-cv /></button>
         {/* 議事録の録音中の印（Issue #12）。押すとノートの窓を開く。中身は notes-bar.ts */}
@@ -126,6 +131,8 @@ export function MainApp() {
           <footer>
             {/* プレビューで付けたコメントの束（Pleiad の CommentTray。入力欄の上） */}
             <div className="p-comments"><MainNotes /></div>
+            {/* 星へドロップした添付（まだ送っていないもの）。× で外せる。中身は controller が作る */}
+            <div className="pend" data-pend hidden />
             <form className="b-composer ui-shine" data-comp autoComplete="off">
               <button className="ui-btn mic" type="button" data-mic data-icon="mic" data-i18n-label="btn.mic" data-kbd="kbd.mic" data-tip
                 aria-pressed="false" data-toggle="danger" />

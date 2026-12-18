@@ -51,14 +51,19 @@ export interface ContentNotes {
   sent: { token: number };
 }
 
-/** 頼みに付けて送った絵（頼みの行の縮み絵。押すとコンテンツの窓に出し直す） */
+/**
+ * 頼みに付けて送ったもの（頼みの行の縮み絵。押すとコンテンツの窓に出し直す）。
+ * annotation＝Pleiad のプレビューで描いた線とコメントの PNG、image・file・text＝星へドロップした添付
+ */
+export type SentKind = 'annotation' | 'image' | 'file' | 'text';
 export interface SentPicture {
-  /** userData に残した、線とコメントの番号を焼き込んだ PNG */
+  /** userData に残した写し（線とコメントの番号を焼き込んだ PNG、ドロップしたファイル、選択したテキストの .txt） */
   path: string;
   name: string;
-  /** 縮み絵（data: の URL） */
-  thumb: string;
-  /** その絵に付いたコメントの数（0 は線だけ） */
+  /** 縮み絵（data: の URL）。画像以外は無い（画面は種類のアイコンを出す） */
+  thumb?: string;
+  kind?: SentKind;
+  /** その絵に付いたコメントの数（0 は線だけ。annotation のときだけ使う） */
   comments: number;
 }
 

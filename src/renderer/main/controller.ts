@@ -8,6 +8,7 @@
 //   作業中に足した頼み（打っても話しても）は止めずに次の区切りで AI に渡す（Pleiad の途中送信）。
 //   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, MainLayout, OperatingWhere } from '@shared/app';
+import { ATTACH_DROP_RADIUS, ATTACH_FILE_BYTES, ATTACH_ITEM_LIMIT, type AttachAddReq, type AttachItem, type AttachRejection, type AttachState } from '@shared/attach';
 import type { ComputerAsk } from '@shared/computer';
 import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
@@ -16,6 +17,7 @@ import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { hasPreviewNotes } from '../pleiad-adapter/MainNotes';
 import { startNotesBar } from './notes-bar';
+import { ORBIT, orbitAngle, orbitPoint } from './orbit';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
@@ -59,7 +61,7 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .rec-badge, .bubble, .panel, .b-toast, .att-list, .etab';
+const HIT = '.b-orb, .orbit .planet, .rec-badge, .bubble, .panel, .b-toast, .att-list, .etab';
 /** 星を押してから、引いて動かすとみなすまでの距離（CSS px。承認済み 2026-12-18。これより短ければクリック） */
 const DRAG_PX = 6;
 /** 開いた画面の見出しを掴んでから、引くとみなすまでの距離（CSS px。見出しはクリックで何も起きないので短く） */
@@ -112,6 +114,14 @@ export function startMain(root: HTMLElement): () => void {
       'att.count': '添付 {n} 件',
       'att.comments': 'コメント {n} 件',
       'att.lines': '線だけ',
+      'att.kind.image': '画像',
+      'att.kind.file': 'ファイル',
+      'att.kind.text': 'テキスト',
+      'att.remove': '{name} を外す',
+      'att.added': '{name} を添付しました',
+      'att.error.tooMany': '添付できるのは 1 回に {n} 件までです。',
+      'att.error.tooLarge': '{name} は大きすぎて添付できません（1 ファイル {mb}MB まで）。',
+      'att.error.unreadable': '{name} を添付できませんでした。',
       'ask.login': '{site} のログイン情報を入れてください',
       'ask.loginFail': '{site} にログインできませんでした',
       'ask.user': 'ユーザー名',
@@ -161,6 +171,14 @@ export function startMain(root: HTMLElement): () => void {
       'att.count': '{n} attachments',
       'att.comments': '{n} comments',
       'att.lines': 'Lines only',
+      'att.kind.image': 'Image',
+      'att.kind.file': 'File',
+      'att.kind.text': 'Text',
+      'att.remove': 'Remove {name}',
+      'att.added': 'Attached {name}',
+      'att.error.tooMany': 'You can attach up to {n} items at a time.',
+      'att.error.tooLarge': '{name} is too large to attach (up to {mb}MB per file).',
+      'att.error.unreadable': "Couldn't attach {name}.",
       'ask.login': 'Enter your sign-in details for {site}',
       'ask.loginFail': "Couldn't sign in to {site}",
       'ask.user': 'Username',
@@ -190,6 +208,7 @@ export function startMain(root: HTMLElement): () => void {
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const pinBtn = $('[data-pin]'), etab = $('[data-etab]'), head = $('.panel > header'), recBadge = $('[data-recbadge]');
+  const orbit = $('[data-orbit]'), orbitItems = $('[data-orbit-items]'), pend = $('[data-pend]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
     A.createCharacter($<HTMLCanvasElement>('[data-cv-p]'), { state: 'on', pointerTarget: panel }),
@@ -503,12 +522,19 @@ export function startMain(root: HTMLElement): () => void {
   let sentPics: SentPicture[] = [];
   const ratt = $('[data-ratt]'), batt = $('[data-batt]'), patt = $('[data-patt]');
   const openSent = (p: SentPicture) => { ui.sfx('tick'); call(bridge.invoke('content:openSent', { path: p.path, name: p.name })); };
+  /** 縮み絵。画像以外（星へドロップしたファイル・選択したテキスト）は種類のアイコンの札 */
+  const sentKind = (p: SentPicture) => p.kind ?? 'annotation';
   function thumbEl(p: SentPicture, tag: 'button' | 'span') {
     const el = document.createElement(tag);
     el.className = 'att';
-    const img = new Image();
-    img.className = 'pic'; img.alt = ''; img.src = p.thumb;
-    el.append(img);
+    el.dataset.kind = sentKind(p);
+    if (p.thumb) {
+      const img = new Image();
+      img.className = 'pic'; img.alt = ''; img.src = p.thumb;
+      el.append(img);
+    } else {
+      el.innerHTML = ui.icon(p.kind === 'text' ? 'paste' : p.kind === 'image' ? 'image' : 'doc');
+    }
     if (el instanceof HTMLButtonElement) {
       el.type = 'button';
       el.setAttribute('aria-label', fill('att.open', { name: p.name }));
@@ -576,7 +602,11 @@ export function startMain(root: HTMLElement): () => void {
       row.setAttribute('aria-label', fill('att.open', { name: p.name }));
       const tx = document.createElement('span'); tx.className = 'tx';
       const nm = document.createElement('b'); nm.textContent = p.name;
-      const sub = document.createElement('span'); sub.textContent = p.comments ? fill('att.comments', { n: p.comments }) : t('att.lines');
+      const kind = sentKind(p);
+      const sub = document.createElement('span');
+      sub.textContent = kind === 'annotation'
+        ? (p.comments ? fill('att.comments', { n: p.comments }) : t('att.lines'))
+        : t(`att.kind.${kind}`);
       tx.append(nm, sub);
       row.append(thumbEl(p, 'span'), tx);
       row.addEventListener('click', () => { closeList(); openSent(p); });
@@ -599,6 +629,241 @@ export function startMain(root: HTMLElement): () => void {
   }
   const onListOut = (e: PointerEvent) => { if (list && !list.el.contains(e.target as Node) && !list.anchor.contains(e.target as Node)) closeList(); };
   addEventListener('pointerdown', onListOut, true);
+
+  // ---------- 星へドロップした添付（承認済み 2026-12-19。temporary/mockups/star-drop.html の ToBe-A） ----------
+  // 星へ落としたファイル・画像・選択したテキストは本体（src/main/attach）が持つ。送るまでは惑星として星の周りを回り、
+  // 送ると used に移って、頼みが終わったら（返事・停止・失敗）本体が空にするので星へ吸い込まれて消える。
+  let attState: AttachState = { pending: [], used: [] };
+  const attPreviews = new Map<string, string>(); // ドロップした画像の縮み絵（object URL。id → URL）
+  const orbitPlanets = new Map<string, HTMLElement>();
+  let orbitPhase = 0, orbitLast = 0, orbitPaused = false, orbitRaf = 0;
+  let dropHot: 'orb' | 'panel' | null = null;
+  let dragOn = false; // OS から引いてきている間（ウィンドウにクリックを受けさせる）
+  const newId = () => (typeof crypto.randomUUID === 'function' ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+  const isImageName = (name: string) => /\.(png|jpe?g|gif|webp)$/i.test(name);
+  const kindIcon = (kind: AttachItem['kind']) => (kind === 'text' ? 'paste' : kind === 'image' ? 'image' : 'doc');
+  const itemFace = (item: AttachItem): string => {
+    const src = item.kind === 'image' ? (attPreviews.get(item.id) ?? item.thumb) : undefined;
+    return src ? `<img alt="" src="${src}">` : ui.icon(kindIcon(item.kind));
+  };
+  const orbitList = (): { item: AttachItem; used: boolean }[] => [
+    ...attState.pending.map((item) => ({ item, used: false })),
+    ...attState.used.map((item) => ({ item, used: true })),
+  ];
+  function orbitPlace() {
+    const liveEls = [...orbitPlanets.values()].filter((el) => el.dataset.live !== '0');
+    if (!liveEls.length) return;
+    const rx = ui.num('--sz-orb') * ORBIT.rx, ry = ui.num('--sz-orb') * ORBIT.ry;
+    liveEls.forEach((el, i) => {
+      const p = orbitPoint(orbitAngle(i, liveEls.length, orbitPhase), rx, ry);
+      el.style.transform = `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) scale(${p.scale.toFixed(3)})`;
+      el.style.zIndex = String(Math.round(10 + p.depth * 10));
+      el.style.opacity = p.opacity.toFixed(3);
+    });
+  }
+  function orbitTick(now: number) {
+    orbitRaf = 0;
+    const liveEls = [...orbitPlanets.values()].filter((el) => el.dataset.live !== '0');
+    if (!liveEls.length) { orbitLast = 0; return; }
+    const dt = Math.min(0.05, (now - (orbitLast || now)) / 1000);
+    orbitLast = now;
+    if (!orbitPaused) orbitPhase += (dt * Math.PI * 2) / ui.sec(liveEls.length > 1 ? '--dur-orbit-many' : '--dur-orbit-one');
+    orbitPlace();
+    orbitRaf = requestAnimationFrame(orbitTick);
+  }
+  const orbitKick = () => { if (!orbitRaf) { orbitLast = 0; orbitRaf = requestAnimationFrame(orbitTick); } };
+  const removeAtt = (id: string) => { call(bridge.invoke('attach:remove', { id })); };
+  function makePlanet(item: AttachItem, used: boolean): HTMLElement {
+    const el = document.createElement('button');
+    el.type = 'button';
+    el.className = 'planet';
+    el.dataset.id = item.id;
+    el.dataset.kind = item.kind;
+    if (used) el.dataset.used = '';
+    el.setAttribute('aria-label', used ? item.name : fill('att.remove', { name: item.name }));
+    el.innerHTML = `<span class="pbody"><span class="pface">${itemFace(item)}</span></span><span class="px" aria-hidden="true">${ui.icon('close')}</span><span class="ptip"></span>`;
+    el.querySelector('.ptip')!.textContent = item.name;
+    /** 名前の札が窓の端（右）で切れないよう、はみ出す分だけ左へずらす */
+    const placeTip = () => {
+      const tip = el.querySelector<HTMLElement>('.ptip');
+      if (!tip) return;
+      const t = tip.getBoundingClientRect(), pad = ui.num('--sp-1');
+      let dx = 0;
+      if (t.right > innerWidth - pad) dx = innerWidth - pad - t.right;
+      if (t.left + dx < pad) dx = pad - t.left;
+      tip.style.marginLeft = dx ? `${dx}px` : '';
+    };
+    el.addEventListener('pointerenter', () => { orbitPaused = true; requestAnimationFrame(placeTip); });
+    el.addEventListener('pointerleave', () => { orbitPaused = false; });
+    el.addEventListener('focus', () => { orbitPaused = true; requestAnimationFrame(placeTip); });
+    el.addEventListener('blur', () => { orbitPaused = false; });
+    el.addEventListener('click', (e) => { e.stopPropagation(); if (!used) removeAtt(item.id); });
+    const body = el.querySelector<HTMLElement>('.pbody')!;
+    if (!ui.reduce) {
+      ui.animate(body, { opacity: 0, scale: 0.3 }, { duration: 0 });
+      ui.move(body, { opacity: 1, scale: 1 }, 'pop', '--dur-base');
+    }
+    return el;
+  }
+  function paintOrbit() {
+    const list = orbitList();
+    const ids = new Set(list.map((x) => x.item.id));
+    for (const [id, el] of [...orbitPlanets]) {
+      if (ids.has(id)) continue;
+      orbitPlanets.delete(id);
+      el.dataset.live = '0';
+      el.style.pointerEvents = 'none';
+      if (ui.reduce) { el.remove(); continue; }
+      // 星の中心へ吸い込まれて消える（外したときは小さく消える）
+      void ui.move(el, { opacity: 0, scale: 0.2, x: 0, y: 0 }, 'press', '--dur-base').then(() => {
+        el.remove();
+        if (!orbitPlanets.size && !orbitItems.childElementCount) orbit.hidden = true;
+      });
+    }
+    for (const { item, used } of list) {
+      const el = orbitPlanets.get(item.id);
+      if (el) {
+        if (used && !el.hasAttribute('data-used')) {
+          el.setAttribute('data-used', '');
+          el.setAttribute('aria-label', item.name);
+        }
+        continue;
+      }
+      const planet = makePlanet(item, used);
+      orbitPlanets.set(item.id, planet);
+      orbitItems.append(planet);
+    }
+    const any = orbitPlanets.size > 0;
+    orbit.classList.toggle('has-items', any);
+    if (any) { orbit.hidden = false; orbitKick(); orbitPlace(); }
+    else if (!orbitItems.childElementCount) orbit.hidden = true;
+  }
+  function paintPend() {
+    const items = attState.pending;
+    if (!items.length) {
+      pend.hidden = true;
+      if (pend.firstElementChild) pend.replaceChildren();
+      return;
+    }
+    pend.hidden = false;
+    pend.replaceChildren(...items.map((item) => {
+      const chip = document.createElement('span');
+      chip.className = 'pchip';
+      chip.dataset.kind = item.kind;
+      chip.innerHTML = `<span class="pf">${itemFace(item)}</span><span class="nm"></span><button type="button" class="px">${ui.icon('close')}</button>`;
+      chip.querySelector('.nm')!.textContent = item.name;
+      const x = chip.querySelector<HTMLButtonElement>('.px')!;
+      x.setAttribute('aria-label', fill('att.remove', { name: item.name }));
+      x.addEventListener('click', () => removeAtt(item.id));
+      return chip;
+    }));
+  }
+  function setAttState(next: AttachState) {
+    attState = next;
+    paintOrbit();
+    paintPend();
+  }
+  function showAttachRejected(list: AttachRejection[]) {
+    const first = list[0];
+    if (!first || S.off) return;
+    const mb = Math.round(ATTACH_FILE_BYTES / (1024 * 1024));
+    const msg = first.reason === 'tooMany' ? fill('att.error.tooMany', { n: ATTACH_ITEM_LIMIT })
+      : first.reason === 'tooLarge' ? fill('att.error.tooLarge', { name: first.name, mb })
+      : fill('att.error.unreadable', { name: first.name });
+    showCap(msg, 'ai');
+    clearLater();
+  }
+  async function addAttachments(req: AttachAddReq, previewIds: string[]) {
+    try {
+      const res = await bridge.invoke('attach:add', req);
+      if (res.rejected.length) showAttachRejected(res.rejected);
+      if (res.items.length === 1) live.textContent = fill('att.added', { name: res.items[0].name });
+      else if (res.items.length > 1) live.textContent = fill('att.count', { n: res.items.length });
+      for (const id of previewIds) {
+        if (res.items.some((it) => it.id === id)) continue;
+        const url = attPreviews.get(id);
+        if (url) { URL.revokeObjectURL(url); attPreviews.delete(id); }
+      }
+    } catch { /* 本体へ渡せなかった */ }
+  }
+  async function handleDrop(dt: DataTransfer | null) {
+    if (!dt) return;
+    const files = [...dt.files];
+    if (files.length) {
+      const req: AttachAddReq = { files: [], texts: [] };
+      const previewIds: string[] = [];
+      for (const f of files) {
+        const path = bridge.pathForFile(f);
+        if (!path) continue;
+        const id = newId();
+        req.files.push({ id, path });
+        if (isImageName(f.name)) { attPreviews.set(id, URL.createObjectURL(f)); previewIds.push(id); }
+      }
+      if (req.files.length) await addAttachments(req, previewIds);
+      return;
+    }
+    const text = dt.getData('text/plain');
+    if (text && text.trim()) await addAttachments({ files: [], texts: [{ id: newId(), text }] }, []);
+  }
+  /** 入力欄へ文字を落としたときは、星への添付にせず普通に打ち込む（ブラウザーの既定の動きに任せる） */
+  const isInputTextDrop = (e: DragEvent) => {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    const types = [...dt.types];
+    if (types.includes('Files') || !types.includes('text/plain')) return false;
+    return !!(e.target as Element | null)?.closest?.('[data-inp]');
+  };
+  function dropTarget(e: DragEvent): 'orb' | 'panel' | null {
+    const dt = e.dataTransfer;
+    if (!dt) return null;
+    const types = [...dt.types];
+    if (!types.includes('Files') && !types.includes('text/plain')) return null;
+    if (S.panel) {
+      const r = panel.getBoundingClientRect();
+      return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom ? 'panel' : null;
+    }
+    if (lay?.hidden) return null;
+    const r = orb.getBoundingClientRect();
+    return Math.hypot(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2)) <= ATTACH_DROP_RADIUS ? 'orb' : null;
+  }
+  function setDropHot(kind: 'orb' | 'panel' | null) {
+    if (kind === dropHot) return;
+    dropHot = kind;
+    orbit.classList.toggle('hot', kind === 'orb');
+    if (kind) shell.dataset.drop = kind; else delete shell.dataset.drop;
+    if (kind === 'orb') ui.bulge(orb, 1.06);
+  }
+  const onDragOver = (e: DragEvent) => {
+    if (isInputTextDrop(e)) { setDropHot(null); return; }
+    const tgt = dropTarget(e);
+    if (!tgt) { setDropHot(null); return; }
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+    if (!dragOn) { dragOn = true; setHit(true); }
+    setDropHot(tgt);
+  };
+  const onDragLeave = (e: DragEvent) => {
+    if (e.relatedTarget) return;
+    setDropHot(null);
+    if (dragOn) { dragOn = false; setHit(false); }
+  };
+  const onDrop = (e: DragEvent) => {
+    if (isInputTextDrop(e)) { setDropHot(null); return; }
+    e.preventDefault();
+    const tgt = dropTarget(e);
+    setDropHot(null);
+    if (dragOn) { dragOn = false; setHit(false); }
+    // macOS は本体がドラッグを見張ってドロップを受ける（ここで二重に添付しない）
+    if (tgt && bridge.platform !== 'darwin') void handleDrop(e.dataTransfer);
+  };
+  const onDragEnd = () => {
+    setDropHot(null);
+    if (dragOn) { dragOn = false; setHit(false); }
+  };
+  addEventListener('dragover', onDragOver);
+  addEventListener('dragleave', onDragLeave);
+  addEventListener('drop', onDrop);
+  addEventListener('dragend', onDragEnd);
 
   // ---------- 字幕 ----------
   // 直前の 1 往復（人の頼みと AI の返事の全文）。パネルでは次の頼みまで残し、星だけのときは読む時間の後に消す
@@ -1256,6 +1521,12 @@ export function startMain(root: HTMLElement): () => void {
       setAtts(ratt, reqEl.hidden ? [] : sentPics);
       paintBatt();
     }),
+    // 星へドロップした添付が変わった（ドロップ・外す・送った・頼みが終わった）。惑星とパネルの添付の行を合わせる
+    bridge.on('attach:changed', (st) => setAttState(st)),
+    // ほかのアプリから引いてきているものが落とせる場所の上にあるか（macOS は本体がドラッグを見張る）
+    bridge.on('attach:drag', ({ hot }) => setDropHot(hot)),
+    // 本体が受けたドロップで受け取れなかったもの（上限など）
+    bridge.on('attach:rejected', (list) => showAttachRejected(list)),
     // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
     bridge.on('agent:steer', ({ id, state }) => {
       if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);
@@ -1394,6 +1665,7 @@ export function startMain(root: HTMLElement): () => void {
   };
   addEventListener('albireo:lang', onLang);
   bridge.invoke('update:state', undefined).then((s) => applyUpdate(s)).catch(() => undefined);
+  bridge.invoke('attach:list', undefined).then((st) => setAttState(st)).catch(() => undefined);
 
   // ---------- 設定（音・言語・テーマ・見た目の色・名前・大きさ・マイクの既定） ----------
   const offSettings = liveSettings({
@@ -1422,6 +1694,8 @@ export function startMain(root: HTMLElement): () => void {
   (window as unknown as { __albireoMain: unknown }).__albireoMain = {
     S, setOff, setMuted, setPanel, stopAll, onBorrow, setAsk, resume, paint,
     theme: (t: 'dark' | 'light') => { document.documentElement.dataset.theme = t; },
+    attach: (st: AttachState) => setAttState(st),
+    attachPreview: (id: string, url: string) => { attPreviews.set(id, url); paintOrbit(); paintPend(); },
   };
 
   // 借りるときの知らせは、星と吹き出しの高いほうの上に出す（吹き出しが 2 行になっても重ねない）
@@ -1437,8 +1711,14 @@ export function startMain(root: HTMLElement): () => void {
     removeEventListener('albireo:lang', onLang);
     removeEventListener('keydown', onKey);
     removeEventListener('pointerdown', onListOut, true);
+    removeEventListener('dragover', onDragOver);
+    removeEventListener('dragleave', onDragLeave);
+    removeEventListener('drop', onDrop);
+    removeEventListener('dragend', onDragEnd);
     removeEventListener('mousemove', onMove);
     document.documentElement.removeEventListener('mouseleave', onLeave);
+    if (orbitRaf) cancelAnimationFrame(orbitRaf);
+    for (const url of attPreviews.values()) URL.revokeObjectURL(url);
     offSettings();
     chs.forEach((c) => c.destroy());
     cancelClear(); endBorrow(false); clearInterval(tick);

@@ -1,5 +1,5 @@
 // レンダラーへ出す口。汎用の invoke / on だけ（チャンネルの頭で絞る）。単位ごとに直さない。
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { isAllowedChannel, type AlbireoBridge } from '@shared/ipc';
 
 const bridge: AlbireoBridge = {
@@ -14,6 +14,10 @@ const bridge: AlbireoBridge = {
     return () => { ipcRenderer.off(channel, fn); };
   },
   platform: process.platform as AlbireoBridge['platform'],
+  // ドロップされた File のパス（Electron 32 で File.path が消えたため webUtils から取る）
+  pathForFile(file) {
+    try { return webUtils.getPathForFile(file); } catch { return ''; }
+  },
 };
 
 contextBridge.exposeInMainWorld('albireo', bridge);
