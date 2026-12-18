@@ -1,7 +1,7 @@
 // 非表示の通話窓。マイクと再生で同じ時計を使い、実際に鳴っている間だけ音量を測る。
 import { Albireo } from '../foundation';
 import { createCapture } from './capture.mjs';
-import { createNotesRecorder } from './notes-capture.mjs';
+import { createRecorder } from './notes-capture.mjs';
 import { createPlayer } from './player.mjs';
 import { speakerSelector } from './sink';
 import { createSendGate } from './send-gate.mjs';
@@ -124,7 +124,7 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
 });
 
 // ---- 議事録の録音（Issue #12）。本体が notes:capture で開け閉めする。録音中は会話のマイクを本体が止める ----
-let notes: ReturnType<typeof createNotesRecorder> | undefined;
+let notes: ReturnType<typeof createRecorder> | undefined;
 let notesEpoch = -1;
 let notesPaused = false;
 function stopNotes() {
@@ -137,7 +137,7 @@ bridge.on('notes:capture', ({ epoch, on, paused, micId, system }) => {
   notesEpoch = epoch;
   stopNotes();
   if (!on) return;
-  const rec = createNotesRecorder({
+  const rec = createRecorder({
     arm: () => bridge.invoke('notes:armSystem', undefined).catch(() => false),
     onFrame(mic: ArrayBuffer, sys: ArrayBuffer | null, level: number) {
       if (notes !== rec || notesPaused) return;

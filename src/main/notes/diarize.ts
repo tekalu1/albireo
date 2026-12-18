@@ -1,5 +1,5 @@
 // 議事録の「話者を分ける」: 行ごとの声の特徴（話者の埋め込み。音ではない）を話し手ごとの群にまとめ、行に話し手のキーを当てる。
-// 出どころは Pleiad（OzEngineJP/pleiad）の core/notetaker/diarize.mjs（Apache-2.0）。Albireo では録っている間に何度も当て直す（リアルタイム）ので、
+// 出どころは Pleiad（OzEngineJP/pleiad）の core/notetaker/diarize.mjs（Apache-2.0、commit fa5c77882）。Albireo では録っている間に何度も当て直す（リアルタイム）ので、
 // まとめ方を「時刻の順に 1 発言ずつ見る 2 段のしきい値＋重心の守り」に替えた（Pleiad の「声の合計 4 秒未満の群は寄せる」は使わない）。
 // - はっきり別の声（いちばん近い話者との類似度が NEW_SPEAKER_SIM 未満）: 短い相づちでなければ、その 1 発言目から新しい話者にする
 // - 迷う声（NEW_SPEAKER_SIM〜MATCH_SIM）と、ごく短い発言（SHORT_ROW_MS 未満）: いちばん近い話者へ仮に入れ、その話者の重心は動かさない

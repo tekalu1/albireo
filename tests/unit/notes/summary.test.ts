@@ -6,7 +6,6 @@ import { addRow, newNote } from '../../../src/main/notes/record';
 import { concatSummaries, mergeRequest, parseSummary, summaryRequest } from '../../../src/main/notes/summary-format';
 import { autoSummaryPlan, summarize, SummaryFail } from '../../../src/main/notes/summary';
 import { SUMMARY_CHUNK_CHARS } from '../../../src/main/notes/summary-format';
-import { transcriptChars } from '../../../src/shared/notes';
 import { AgentError } from '../../../src/main/agents/turn';
 
 const meeting = (): Note => {
@@ -32,11 +31,18 @@ describe('要約', () => {
     expect(parseSummary('{"decisions":"x"}', refs)).toBeNull();
   });
 
-  it('1 分未満・空のノートは呼ばずに断り、接続先が無ければ noAgent', async () => {
+  it('空のノートは呼ばずに断り、短い会議でも行があれば呼ぶ。接続先が無ければ noAgent', async () => {
     const call = vi.fn();
-    await expect(summarize({ ...meeting(), durationMs: 30_000 }, undefined, call)).rejects.toMatchObject({ reason: 'short' });
     await expect(summarize({ ...newNote('n', 'ja', 0), durationMs: 120_000 }, undefined, call)).rejects.toMatchObject({ reason: 'empty' });
+    // 文字の無い行だけのノートも空とみなす
+    const blank = addRow(newNote('n', 'ja', 0), { id: 'r1', at: 0, end: 500, source: 'mic', speaker: 'me', text: '  ' });
+    await expect(summarize(blank, undefined, call)).rejects.toMatchObject({ reason: 'empty' });
     expect(call).not.toHaveBeenCalled();
+    // 1 分に満たない会議（5 秒・1 行）でも要約を頼む
+    const quick = vi.fn().mockResolvedValue('{"decisions":[],"todos":[],"topics":[{"text":"挨拶","cites":["r1"]}]}');
+    const short = await summarize({ ...meeting(), durationMs: 5_000 }, undefined, quick);
+    expect(quick).toHaveBeenCalledTimes(1);
+    expect(short.topics).toEqual([{ text: '挨拶', cites: ['r7'] }]);
     await expect(summarize(meeting(), undefined, vi.fn().mockRejectedValue(new AgentError('model')))).rejects.toBeInstanceOf(SummaryFail);
     await expect(summarize(meeting(), undefined, vi.fn().mockRejectedValue(new AgentError('model')))).rejects.toMatchObject({ reason: 'noAgent' });
     await expect(summarize(meeting(), undefined, vi.fn().mockResolvedValue('形が違う'))).rejects.toMatchObject({ reason: 'failed' });
@@ -120,22 +126,18 @@ describe('要約', () => {
     return { ...note, durationMs: 7_200_000 };
   };
 
-  it('6 万字以下は止めたときに自動で要約し、6 万字を超えると自動では呼ばずに見送る', () => {
-    const at = sized(SUMMARY_CHUNK_CHARS), over = sized(SUMMARY_CHUNK_CHARS + 1);
-    expect(transcriptChars(at)).toBe(SUMMARY_CHUNK_CHARS);
-    expect(transcriptChars(over)).toBe(SUMMARY_CHUNK_CHARS + 1);
+  it('止めたときは、短い会議も長い会議も自動で要約し、空のときと設定で切っているときだけ作らない', () => {
     expect(autoSummaryPlan(meeting(), true)).toBe('run');
-    expect(autoSummaryPlan(at, true)).toBe('run');
-    expect(autoSummaryPlan(over, true)).toBe('skipped-long');
-    // 設定で切っている・作れない（1 分未満・空）ときは、長くても何もしない
-    expect(autoSummaryPlan(over, false)).toBe('none');
-    expect(autoSummaryPlan({ ...meeting(), durationMs: 30_000 }, true)).toBe('none');
+    expect(autoSummaryPlan({ ...meeting(), durationMs: 5_000 }, true)).toBe('run');
+    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS), true)).toBe('run');
+    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS * 2), true)).toBe('run');
     expect(autoSummaryPlan(newNote('n', 'ja', 0), true)).toBe('none');
+    expect(autoSummaryPlan(meeting(), false)).toBe('none');
+    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS * 2), false)).toBe('none');
   });
 
-  it('見送った長い文字起こしも、人が「要約を作る」を押せば分けて要約する', async () => {
+  it('6 万字を超える文字起こしは、既定の分け方で部分ごとに要約してから 1 つにまとめる', async () => {
     const note = sized(SUMMARY_CHUNK_CHARS * 2);
-    expect(autoSummaryPlan(note, true)).toBe('skipped-long');
     const calls: string[] = [];
     const call = vi.fn(async (system: string, text: string) => {
       if (system.startsWith('You merge')) { calls.push('merge'); return '{"decisions":[{"text":"全体","cites":["r1"]}],"todos":[],"topics":[]}'; }

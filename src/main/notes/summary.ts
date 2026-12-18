@@ -2,30 +2,26 @@
 // 呼ぶ先は Albireo の接続先（軽い仕事の並び。src/main/agents の oneShot）。文字起こしは接続先の AI に送られる。
 // 長い会議（文字起こしが 1 回に載せる大きさを超える）は、時刻の順に分けて部分ごとに要約し、最後に 1 つにまとめる。
 import { NOTES_SUMMARY_TIMEOUT_MS } from '@shared/execution-limits';
-import { transcriptChars, type Note, type NoteSummary, type NoteSummaryError } from '@shared/notes';
+import type { Note, NoteSummary, NoteSummaryError } from '@shared/notes';
 import { oneShot } from '../agents';
 import { AgentError } from '../agents/turn';
-import { MIN_SUMMARY_MS } from './record';
 import { concatSummaries, mergeRequest, parseSummary, SUMMARY_CHUNK_CHARS, summaryRequest } from './summary-format';
 
 export class SummaryFail extends Error {
   constructor(readonly reason: NoteSummaryError) { super(reason); }
 }
 
-/** 要約を作れるか（作れなければ理由） */
+/**
+ * 要約を作れるか（作れなければ理由）。文字の入った行が 1 つも無い（空の録音）ときだけ断る。
+ * 会議の長さや文字数では断らない（短ければ AI が短くまとめ、長ければ分けて要約する）
+ */
 export function summaryBlocker(note: Note): NoteSummaryError | null {
-  if (note.durationMs < MIN_SUMMARY_MS) return 'short';
-  if (!note.rows.some(r => r.text.trim())) return 'empty';
-  return null;
+  return note.rows.some(r => r.text.trim()) ? null : 'empty';
 }
 
-/**
- * 録音を止めたときに要約をどうするか。run＝自動で作る、skipped-long＝文字起こしが長い（SUMMARY_CHUNK_CHARS を超える）ので
- * 自動では呼ばず、人が「要約を作る」を押すのを待つ（分けて何度も呼ぶので、思わぬ課金を避ける）、none＝作らない（設定で切っている・作れない）
- */
-export function autoSummaryPlan(note: Note, enabled: boolean): 'run' | 'skipped-long' | 'none' {
-  if (!enabled || !note.rows.length || summaryBlocker(note)) return 'none';
-  return transcriptChars(note) > SUMMARY_CHUNK_CHARS ? 'skipped-long' : 'run';
+/** 録音を止めたときに自動で要約するか（設定で切っていなければ、文字の入った行が 1 つでもあれば作る。長い会議は分けて要約する） */
+export function autoSummaryPlan(note: Note, enabled: boolean): 'run' | 'none' {
+  return enabled && !summaryBlocker(note) ? 'run' : 'none';
 }
 
 type Call = (system: string, text: string, signal: AbortSignal) => Promise<string>;

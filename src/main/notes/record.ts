@@ -1,5 +1,5 @@
 // 議事録の記録の形と、記録だけを扱う純粋な部品（エコーの重複除去・話者の操作・Markdown・検索）。
-// Pleiad（OzEngineJP/pleiad）の core/notetaker/record.mjs（Apache-2.0）から移植し、Albireo のノート（src/shared/notes.ts）の形に合わせた。
+// Pleiad（OzEngineJP/pleiad）の core/notetaker/record.mjs（Apache-2.0、commit fa5c77882）から移植し、Albireo のノート（src/shared/notes.ts）の形に合わせた。
 // Node・Electron の部品は読まない（単体の試験が直に読む）。
 import type { Note, NoteBrief, NoteRow, NoteSpeaker, NoteSummaryItem, NotesSpeakerOp } from '@shared/notes';
 
@@ -17,8 +17,6 @@ export const NOTE_LIMITS = Object.freeze({
   /** 一覧の行の文 */
   preview: 120,
 });
-/** これより短い会議は要約しない（中身が足りず、作り話になりやすい） */
-export const MIN_SUMMARY_MS = 60_000;
 /** 自分の話者のキー（マイクの行の既定） */
 export const SELF_KEY = 'me';
 /** PC の音の行の既定の話者（相手 A） */
@@ -62,10 +60,10 @@ export function similarity(a: string, b: string): number {
   return total ? (2 * shared) / total : 0;
 }
 
-export const ECHO_SIMILARITY = 0.6;
-export const ECHO_SLACK_MS = 1500;
+const ECHO_SIMILARITY = 0.6;
+const ECHO_SLACK_MS = 1500;
 /** マイクの行が PC の音の行の拾い直し（スピーカーから出た相手の声をマイクが拾ったもの）か。時刻が重なり、文字がよく似ている */
-export const echoOf = (mic: Pick<NoteRow, 'at' | 'end' | 'text'>, system: Pick<NoteRow, 'at' | 'end' | 'text'>): boolean =>
+const echoOf = (mic: Pick<NoteRow, 'at' | 'end' | 'text'>, system: Pick<NoteRow, 'at' | 'end' | 'text'>): boolean =>
   mic.at <= system.end + ECHO_SLACK_MS && system.at <= mic.end + ECHO_SLACK_MS && similarity(mic.text, system.text) >= ECHO_SIMILARITY;
 
 function sorted(rows: NoteRow[], row: NoteRow): NoteRow[] {
@@ -182,7 +180,7 @@ export function matches(note: Note, q: string): boolean {
   if (!needle) return true;
   const words = WORDS[note.language];
   const parts = [note.title,
-    ...note.rows.map(r => `${r.source === 'memo' ? words.memo : speakerName(note, r.speaker, words)} ${r.text}`),
+    ...note.rows.map(r => `${r.source === 'memo' ? words.memo : speakerName(note, r.speaker, words)}: ${r.text}`),
     ...(note.summary ? [...note.summary.decisions, ...note.summary.todos, ...note.summary.topics].map(i => i.text) : [])];
   return parts.some(p => p.toLocaleLowerCase().includes(needle));
 }

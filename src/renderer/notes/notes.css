@@ -67,7 +67,7 @@ body { background: var(--c-bg); color: var(--c-ink); font-family: var(--font); f
 .n-spk .lb { font-size: var(--fs-2); color: var(--c-ink-3); margin-right: var(--sp-0); white-space: nowrap; }
 .spk { display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-chip); padding: 0 var(--sp-3) 0 var(--sp-2); border: 0; border-radius: var(--r-pill); background: var(--c-btn); color: var(--c-ink); font: inherit; font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap; flex: none; cursor: pointer; }
 .spk:hover { background: var(--c-btn-hi); }
-.spk .dot, .ln .sp .dot, .pop .mi .dot { width: var(--sz-n-dot); height: var(--sz-n-dot); border-radius: var(--r-pill); background: var(--spc); flex: none; }
+.spk .ico, .pop .mi[data-merge] .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--spc); }
 .spk .cnt { color: var(--c-ink-3); font-variant-numeric: tabular-nums; font-weight: var(--fw-regular); }
 
 /* 細めのときのタブ */
@@ -127,9 +127,8 @@ body { background: var(--c-bg); color: var(--c-ink); font-family: var(--font); f
 .sm-sec { padding: 0 var(--sp-2); }
 .sm-sec h4 { margin: var(--sp-4) 0 var(--sp-1); font-size: var(--fs-2); font-weight: var(--fw-bold); color: var(--c-ink-3); }
 .sm-sec:first-child h4 { margin-top: var(--sp-2); }
-.sm-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-0); }
+.sm-sec ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--sp-1); }
 .sm-sec li { display: flex; gap: var(--sp-2); align-items: flex-start; padding: var(--sp-0) 0; font-size: var(--fs-4); line-height: var(--lh-body); }
-.sm-sec .bul { width: var(--sp-1); height: var(--sp-1); border-radius: var(--r-pill); background: var(--c-ink-3); margin: var(--sp-2) var(--sp-1) 0; flex: none; }
 .lx { flex: 1; min-width: 0; }
 .ev { display: inline-flex; align-items: center; gap: var(--sp-0); margin-left: var(--sp-1); border: 0; background: var(--c-btn); color: var(--c-ink-2); font: inherit; font-size: var(--fs-1); height: var(--sz-icon); padding: 0 var(--sp-2) 0 var(--sp-1); border-radius: var(--r-pill); cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ev .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }

@@ -3,7 +3,7 @@
 // - 中身は本体から届く Note（notes:changed）と状態（notes:state）を描き直す。話している途中の文（notes:partial）は薄く出す。
 // - 広め（2 列）と細め（タブ）は窓の幅で切り替わる（@container）。切り替えのボタンは本体に窓の幅を頼む（notes:layout）。
 // - 要約と AI の参照では、文字起こしが接続先の AI に送られる（要約の欄の下に常に書く）。
-import { transcriptChars, type Note, type NoteBrief, type NoteRow, type NotesState, type NoteSummaryItem } from '@shared/notes';
+import type { Note, NoteBrief, NoteRow, NotesState, NoteSummaryItem } from '@shared/notes';
 import type { Settings } from '@shared/settings';
 import { Albireo } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
@@ -17,8 +17,6 @@ const SECOND = 1000;
 const FOLLOW_SLACK = 48;
 /** 一覧の 1 行の、最初の数行の文の長さ */
 const PREVIEW_CHARS = 80;
-/** 自動の要約を見送った知らせの文字数の丸めの単位（日本語は「約 6.4 万字」＝千の位まで、英語は千の位で丸める） */
-const THOUSAND = 1000;
 const SPEAKER_COLORS = ['--c-sp-a', '--c-sp-b', '--c-sp-c'];
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -201,14 +199,15 @@ export function startNotes(root: HTMLElement): void {
     box.hidden = !note || used.length === 0;
     if (box.hidden) { box.innerHTML = ''; return; }
     box.innerHTML = `<span class="lb">${esc(t('n.spk'))}</span>` + used.map(([k, n]) =>
-      `<button class="spk" type="button" data-spkkey="${esc(k)}" style="--spc:${speakerColor(k)}" aria-haspopup="menu"><span class="dot"></span><span>${esc(speakerName(k))}</span><span class="cnt">${n}</span></button>`).join('');
+      `<button class="spk" type="button" data-spkkey="${esc(k)}" style="--spc:${speakerColor(k)}" aria-haspopup="menu"><span data-icon="user"></span><span>${esc(speakerName(k))}</span><span class="cnt">${n}</span></button>`).join('');
+    ui.mount(box);
   }
 
   function rowHTML(r: NoteRow, extra = '') {
     if (r.source === 'memo') {
       return `<div class="ln memo${extra}" data-row="${esc(r.id)}"><span class="t">${clock(r.at)}</span><span class="sp" style="--spc:var(--c-human-hi)"><span data-icon="edit"></span>${esc(t('n.memo'))}</span><p>${esc(r.text)}</p></div>`;
     }
-    return `<div class="ln${extra}" data-row="${esc(r.id)}"><span class="t">${clock(r.at)}</span><button class="sp" type="button" data-spkkey="${esc(r.speaker)}" style="--spc:${speakerColor(r.speaker)}" aria-haspopup="menu"><span class="dot"></span>${esc(speakerName(r.speaker))}</button><p>${esc(r.text)}</p></div>`;
+    return `<div class="ln${extra}" data-row="${esc(r.id)}"><span class="t">${clock(r.at)}</span><button class="sp" type="button" data-spkkey="${esc(r.speaker)}" style="--spc:${speakerColor(r.speaker)}" aria-haspopup="menu">${esc(speakerName(r.speaker))}</button><p>${esc(r.text)}</p></div>`;
   }
 
   function renderTranscript() {
@@ -218,7 +217,7 @@ export function startNotes(root: HTMLElement): void {
     let tail = '';
     if (partial && isRecordingThis() && partial.text) {
       const key = partial.source === 'mic' ? note.me : (Object.keys(note.speakers).find((k) => note!.speakers[k].source === 'system') ?? '');
-      tail = `<div class="ln partial"><span class="t">${clock(elapsed())}</span><span class="sp" style="--spc:${speakerColor(key)}"><span class="dot"></span>${esc(key ? speakerName(key) : t('n.them'))}</span><p>${esc(partial.text)}</p></div>`;
+      tail = `<div class="ln partial"><span class="t">${clock(elapsed())}</span><span class="sp" style="--spc:${speakerColor(key)}">${esc(key ? speakerName(key) : t('n.them'))}</span><p>${esc(partial.text)}</p></div>`;
     }
     tr.innerHTML = rows + tail || `<div class="n-empty"><span data-icon="${isRecordingThis() ? 'mic' : 'doc'}"></span><span>${esc(t(isRecordingThis() ? 'n.empty.rec' : 'n.empty.tr'))}</span></div>`;
     ui.mount(tr);
@@ -240,14 +239,12 @@ export function startNotes(root: HTMLElement): void {
       box.innerHTML = `<div class="gen"><div class="gen-h"><span data-icon="u-spin"></span><span>${esc(t('n.sum.making'))}</span></div><div class="skel"></div><div class="skel s"></div><div class="skel"></div><div class="skel s"></div></div>`;
     } else if (sm) {
       const sec = (k: 'decisions' | 'todos' | 'topics', items: NoteSummaryItem[]) => items.length
-        ? `<div class="sm-sec"><h4>${esc(t(`n.sum.${k}`))}</h4><ul>${items.map((it) => `<li><span class="bul"></span><span class="lx">${esc(it.text)}${citeHTML(it.cites)}</span></li>`).join('')}</ul></div>` : '';
+        ? `<div class="sm-sec"><h4>${esc(t(`n.sum.${k}`))}</h4><ul>${items.map((it) => `<li><span class="lx">${esc(it.text)}${citeHTML(it.cites)}</span></li>`).join('')}</ul></div>` : '';
       box.innerHTML = sec('decisions', sm.decisions) + sec('todos', sm.todos) + sec('topics', sm.topics) || `<p class="nl-none">${esc(t('n.sum.none'))}</p>`;
     } else {
       const err = note.summaryError;
       box.innerHTML = err
         ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(t(`n.sum.err.${err}`))}</span></p>`
-        : note.summarySkipped === 'long'
-        ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(f('n.sum.skipLong', { n: charsText(transcriptChars(note)) }))}<br>${esc(t('n.sum.skipLong.sub'))}</span></p>`
         : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(isRecordingThis() && settingsSummary() ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
     }
     const at = sm && !making ? `<span class="sum-note">${esc(f('n.sum.at', { when: new Intl.DateTimeFormat(A.i18n.lang, { hour: '2-digit', minute: '2-digit' }).format(new Date(sm.at)) }))}</span>` : '';
@@ -256,10 +253,6 @@ export function startNotes(root: HTMLElement): void {
     ui.mount(box); ui.mount(foot);
   }
   const settingsSummary = () => settings?.call?.notes?.summary !== false;
-  /** 文字数の書き方（日本語は万の位で小数 1 桁、英語は千の位で丸めて区切る） */
-  const charsText = (n: number) => A.i18n.lang === 'ja'
-    ? String(Math.round(n / THOUSAND) / 10)
-    : new Intl.NumberFormat(A.i18n.lang).format(Math.round(n / THOUSAND) * THOUSAND);
 
   // ---------- 文字起こしと要約の幅（広めの 2 列だけ。掴みを引くか矢印キーで替え、ダブルクリックか Enter で初めに戻す） ----------
   const grip = $('[data-grip]')!;
@@ -378,7 +371,7 @@ export function startNotes(root: HTMLElement): void {
     const isMe = key === note.me;
     openPop(from, `<div class="ph">${esc(t('n.spk.rename'))}</div>
       <form data-rename="${esc(key)}"><input value="${esc(note.speakers[key]?.name ?? '')}" placeholder="${esc(speakerName(key))}" aria-label="${esc(t('n.spk.rename'))}" maxlength="40"><button class="nb pri" type="submit" data-press data-press-scale="--press-chip">${esc(t('n.spk.save'))}</button></form>
-      ${others.length ? `<div class="sep"></div><div class="ph">${esc(t('n.spk.merge'))}</div>${others.map((k) => `<button class="mi" type="button" role="menuitem" data-merge="${esc(k)}" data-from="${esc(key)}" style="--spc:${speakerColor(k)}"><span class="dot"></span>${esc(speakerName(k))}</button>`).join('')}` : ''}
+      ${others.length ? `<div class="sep"></div><div class="ph">${esc(t('n.spk.merge'))}</div>${others.map((k) => `<button class="mi" type="button" role="menuitem" data-merge="${esc(k)}" data-from="${esc(key)}" style="--spc:${speakerColor(k)}"><span data-icon="user"></span>${esc(speakerName(k))}</button>`).join('')}` : ''}
       ${isMe ? '' : `<div class="sep"></div><button class="mi" type="button" role="menuitem" data-tome="${esc(key)}"><span data-icon="hand"></span>${esc(t('n.spk.toMe'))}</button>`}`);
   }
   function exportPop(from: HTMLElement) {

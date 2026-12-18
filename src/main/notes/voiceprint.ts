@@ -1,6 +1,6 @@
 /// <reference types="electron-vite/node" />
 // 声の特徴（話者の埋め込み）を、この PC の中で取る。議事録の「話者を分ける」（src/main/notes/diarize.ts がまとめる）。
-// Pleiad（OzEngineJP/pleiad）の core/voice/voiceprint.mjs（Apache-2.0）から移植。子プロセスは Albireo の声と同じ utilityProcess にした。
+// Pleiad（OzEngineJP/pleiad）の core/voice/voiceprint.mjs（Apache-2.0、commit fa5c77882）から移植。子プロセスは Albireo の声と同じ utilityProcess にした。
 // 中身は sherpa-onnx-node（Apache-2.0）と 3D-Speaker の CAM++（192 個の数）。音は外へ出さない。
 // モデル（約 28 MB）はリポジトリに入れず、初めて使うときに決まった出どころから取り、sha256 を確かめてからデータの場所に置く。
 // 使えないとき（取れない・確かめが合わない・部品を読めない・遅い）は unavailable（分けずに、行は 自分・相手 A のまま）。

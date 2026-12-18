@@ -45,7 +45,7 @@ window.Albireo.i18n.add({
     "st.notes.mic.def": "通話と同じマイク",
     "st.notes.scr": "画面収録（PC の音に使います）",
     "st.notes.summary": "止めたら要約を作る",
-    "st.notes.summary.sub": "1 分未満のノートは作りません。要約のとき、文字起こしが接続先の AI に送られます",
+    "st.notes.summary.sub": "要約のとき、文字起こしが接続先の AI に送られます",
     "st.notes.split": "話者を分ける",
     "st.notes.split.sub": "マイク（自分・現地 A…）と PC の音（相手 A…）の両方を分けます。声の特徴を見るモデルは、この PC の中で動きます（初回だけモデルを取ってきます）",
 
@@ -206,7 +206,7 @@ window.Albireo.i18n.add({
     "st.notes.mic.def": "Same as the call",
     "st.notes.scr": "Screen Recording (used for PC audio)",
     "st.notes.summary": "Summarize when stopped",
-    "st.notes.summary.sub": "Notes under one minute are skipped. Summarizing sends the transcript to the connected AI",
+    "st.notes.summary.sub": "Summarizing sends the transcript to the connected AI",
     "st.notes.split": "Separate speakers",
     "st.notes.split.sub": "Separates both the mic (Me, Local A…) and PC audio (Remote A…). The voice model runs on this PC (downloaded once the first time)",
 
