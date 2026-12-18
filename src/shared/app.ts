@@ -94,6 +94,8 @@ export type AppEvents = {
   'win:greet': { again: boolean };
   /** トレイ・星のメニューで選ばれた、画面が持つ操作（マイクを切る・入れる） */
   'win:menuAction': { action: 'mic' };
+  /** 声の「休んで」などで休ませる（画面が setOff(true) を行う。待機中のときだけ本体が流す） */
+  'app:sleep': { from: 'voice' };
   /** メインの窓の中の置き場が変わった（動かした・向きが替わった・隠した） */
   'win:layout': MainLayout;
   /** 本体が AI の座標操作を断るか決める前に、いま見えている部品の四角を聞く（答えは invoke の win:parts。id で対応づける） */

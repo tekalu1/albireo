@@ -1266,6 +1266,8 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('win:layout', (l) => applyLayout(l)),
     bridge.on('win:partsAsk', ({ id }) => answerParts(id)),
     bridge.on('win:menuAction', ({ action }) => { if (action === 'mic' && !S.off) setMuted(!S.muted); }),
+    // 声の「休んで」など（本体が待機中と確かめてから流す）。キャラを押したときと同じ休ませ方
+    bridge.on('app:sleep', () => { if (!S.off) setOff(true); }),
     // コンテンツの窓が星から出る・星へ戻る（モックの desk.html：出るときは見上げて少し膨らみ、戻るときは受け止めて正面へ）
     bridge.on('win:contentFx', ({ kind, left }) => {
       const home = S.panel ? charEl : orb;
