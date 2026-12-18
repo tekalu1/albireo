@@ -31,7 +31,12 @@ const system = (exe: string) => {
 };
 const bin = () => join(root(), 'speech-0.17.0');
 
-export const modelPath = (spec: Model) => locate([root(), join(app.getPath('home'), '.agent-host', 'voice-models')], spec);
+// Pleiad のモデルは読むだけ。今の置き場（.pleiad）と、名前を替える前の置き場（.agent-host）の両方を見る。
+export const modelPath = (spec: Model) => locate([
+  root(),
+  join(app.getPath('home'), '.pleiad', 'voice-models'),
+  join(app.getPath('home'), '.agent-host', 'voice-models'),
+], spec);
 
 export async function speechPath(): Promise<string | undefined> {
   const local = process.env.LOCALAPPDATA;

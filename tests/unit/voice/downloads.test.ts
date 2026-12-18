@@ -1,14 +1,33 @@
+import { createHash } from 'node:crypto';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { afterEach, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-vi.mock('electron', () => ({ app: { getPath: () => tmpdir(), getAppPath: () => tmpdir() } }));
+const paths = vi.hoisted(() => ({ userData: '', home: '' }));
+vi.mock('electron', () => ({
+  app: {
+    getPath: (name: string) => name === 'home' ? paths.home : paths.userData,
+    getAppPath: () => paths.userData,
+  },
+}));
 let choice: 'auto' | 'nano' | 'cohere-gpu' = 'cohere-gpu';
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({ call: { stt: choice } }) }));
 
 const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
-afterEach(() => {
+let base = '';
+beforeEach(async () => {
+  base = await mkdtemp(join(tmpdir(), 'albireo-voice-downloads-'));
+  paths.userData = join(base, 'userData');
+  paths.home = join(base, 'home');
+  await mkdir(paths.userData, { recursive: true });
+  await mkdir(paths.home, { recursive: true });
+});
+afterEach(async () => {
   Object.defineProperty(process, 'platform', original);
   vi.resetModules();
+  if (base) await rm(base, { recursive: true, force: true });
+  base = '';
 });
 
 it('Mac では GPU の文字起こしを出さず、Nano だけを使う', async () => {
@@ -32,4 +51,28 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64')('Windows x64 �
   expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 30189743);
   choice = 'nano';
   expect(m.recognitionModel()).toBe(m.nano);
+});
+
+const asset = {
+  file: 'voice.bin', url: 'https://example.invalid/voice', bytes: 6,
+  sha256: createHash('sha256').update('abcdef').digest('hex'),
+};
+const spec = { dirName: 'model', files: [asset] };
+async function putModel(dirName: '.pleiad' | '.agent-host') {
+  const dir = join(paths.home, dirName, 'voice-models', spec.dirName);
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, asset.file), 'abcdef');
+  return dir;
+}
+
+it('Pleiad の今のデータ置き場にある音声モデルを使う', async () => {
+  const dir = await putModel('.pleiad');
+  const m = await import('../../../src/main/voice/downloads');
+  expect(await m.modelPath(spec)).toBe(dir);
+});
+
+it('Pleiad の前のデータ置き場にある音声モデルも使う', async () => {
+  const dir = await putModel('.agent-host');
+  const m = await import('../../../src/main/voice/downloads');
+  expect(await m.modelPath(spec)).toBe(dir);
 });
