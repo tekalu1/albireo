@@ -37,7 +37,7 @@
     "koffi": "3.3.3",
     "motion": "15.0.3",
     "pdfjs-dist": "6.5.438",
-    "pleiad-agent": "github:OzEngineJP/pleiad-agent#07d95c4695db8a956ac1215247c7290edb70a1a1",
+    "pleiad-agent": "github:OzEngineJP/pleiad-agent#e1ef027856bcc16000767a6c112a1ee93853c14c",
     "sherpa-onnx-node": "2.0.4",
     "smol-toml": "1.9.1",
     "ws": "8.23.3",
