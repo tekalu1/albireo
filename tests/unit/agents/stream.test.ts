@@ -9,6 +9,7 @@ import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { instructions, registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
 import { QUIET_EN, QUIET_JA } from '../../../src/main/agents/speech';
+import { SILENT_EN, SILENT_JA } from '../../../src/main/agents/silence';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -657,6 +658,15 @@ it('声のときだけ、頼みでない発話には [[no-reply]] だけを返�
   expect(voice).toContain('is a request to fix it');
   expect(voice).toContain('the picture size looks wrong');
   expect(instructions(character, 'text')).not.toContain('[[no-reply]]');
+});
+
+it('日本語の利用者には、日本語の静かに話す指示と日本語の黙る指示がそろって渡る', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const ja = instructions(character, 'voice', undefined, 'ja');
+  expect(ja).toContain(QUIET_JA);
+  expect(ja).toContain(SILENT_JA);
+  expect(ja).not.toContain(SILENT_EN);
+  expect(instructions(character, 'voice', undefined, 'en')).toContain(SILENT_EN);
 });
 
 it('[[no-reply]] だけの返事は、字幕にも読み上げにも出さず、細切れでも同じ', async () => {

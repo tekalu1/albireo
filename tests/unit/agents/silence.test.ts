@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { createSilence, SILENT_EN, SILENT_JA, SILENT_MARK } from '../../../src/main/agents/silence';
+import { createSilence, SILENT_EN, SILENT_JA, SILENT_MARK, silentFor } from '../../../src/main/agents/silence';
 
 function run(...steps: (string | 'reset' | 'flush')[]) {
   const out: string[] = [];
@@ -32,6 +32,11 @@ it('道具の呼び出しで区切り、次の区切りを判定し直す', () =
 it('指示は印を示し、日本語の指示も同じ印を使う', () => {
   expect(SILENT_EN).toContain(SILENT_MARK);
   expect(SILENT_JA).toContain(SILENT_MARK);
+});
+
+it('黙る指示は言語で選ぶ', () => {
+  expect(silentFor('ja')).toBe(SILENT_JA);
+  expect(silentFor('en')).toBe(SILENT_EN);
 });
 
 it('作業や画面の指摘（絵の大きさが違うみたい）は、黙らず直す頼みだと指示に書いてある', () => {

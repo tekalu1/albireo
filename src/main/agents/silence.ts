@@ -13,6 +13,8 @@ export const SILENT_EN = `If the latest message is not a request or question for
 export const SILENT_JA = `最新の発話があなたへの頼み・問いでない（独り言・ほかの人への言葉・雑音・考えながらの言いかけ）ときは、${SILENT_MARK} だけを返す（字幕にも読み上げにも出ない）。` +
   '作業や画面の様子の指摘（「絵の大きさが違うみたい」「暗すぎる」）は直してほしいという頼み。黙らず直す。';
 
+export const silentFor = (lang: 'ja' | 'en') => (lang === 'ja' ? SILENT_JA : SILENT_EN);
+
 export function createSilence(out: (text: string) => void) {
   let mode: 'open' | 'speak' | 'silent' = 'open';
   let held = '';

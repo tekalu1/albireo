@@ -19,7 +19,7 @@ import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
 import { quietFor } from './speech';
-import { createSilence, SILENT_EN } from './silence';
+import { createSilence, silentFor } from './silence';
 import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
@@ -230,7 +230,7 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     computerGuide(),
     // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
     quietFor(lang),
-    via === 'voice' && SILENT_EN,
+    via === 'voice' && silentFor(lang),
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
     // 声のとき。話すかどうかは上の黙る方針（quietFor）に従い、ここでは話すときの形だけを決める（上書きしない）
