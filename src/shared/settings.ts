@@ -160,7 +160,7 @@ export interface NotesSettings {
   system: boolean;
   /** 議事録に使うマイク（空なら通話のマイク） */
   micId?: string;
-  /** 止めたら要約を作る（1 分未満は作らない） */
+  /** 止めたら要約を作る（文字の入った行が 1 つも無いときだけ作らない） */
   summary: boolean;
   /** 話者を分ける（声紋のモデルはこの PC の中で動く） */
   split: boolean;

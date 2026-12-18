@@ -1,4 +1,4 @@
-// 議事録の録音の 1 回。Pleiad（OzEngineJP/pleiad）の core/voice/notes-session.mjs（Apache-2.0）から移植し、
+// 議事録の録音の 1 回。Pleiad（OzEngineJP/pleiad）の core/voice/notes-session.mjs（Apache-2.0、commit fa5c77882）から移植し、
 // Albireo の窓の構成（録音は声の隠れ窓、文字起こしは声と同じ部品、ノートはこの PC のファイル）に合わせた。
 // - マイクと PC の音を別々に文字起こしする（2 本の読み直しは共有のモデルで直列に処理される）
 // - 確定した行はノートに足し（マイクが PC の音を拾い直した行は落とす）、話している途中の文は notes:partial で流す
@@ -19,7 +19,7 @@ export const NOTES_CUT = Object.freeze({ ...DEFAULT_CUT, endSilenceMs: 900 });
 /** 特徴取りを待つ音の合計の上限（約 19 MB）。越えたら、この録音では分けるのをやめて待ちを捨てる（Pleiad の VOICE_QUEUE_MAX_MS） */
 const VOICE_QUEUE_LIMIT_MS = 10 * 60_000;
 /** 録り終えたあと、確定と特徴取りの終わりを待つ上限（Pleiad の VOICE_DRAIN_MS） */
-const DRAIN_MS = 10_000;
+const VOICE_DRAIN_MS = 10_000;
 /** 話者を分け直すのを、特徴が届いてから少しまとめて待つ */
 const REPLAN_MS = 1500;
 /** 16 kHz・s16le の 1 ms のバイト数 */
@@ -96,7 +96,10 @@ export function createSession(o: SessionOptions) {
     if (!ev.pcm?.length) return;
     queue.push({ vid, pcm: ev.pcm, d: Number.isFinite(ev.voicedMs) ? ev.voicedMs! : Math.max(0, ev.endMs - ev.startMs) });
     queuedMs += ev.pcm.length / BYTES_PER_MS;
-    if (queuedMs > VOICE_QUEUE_LIMIT_MS) { split = 'failed'; queue.length = 0; queuedMs = 0; return; }
+    if (queuedMs > VOICE_QUEUE_LIMIT_MS) {
+      o.hooks.log?.('notes.voice_failed', { code: 'backlog', pending: queue.length });
+      split = 'failed'; queue.length = 0; queuedMs = 0; return;
+    }
     pump();
   }
   function replan() {
@@ -191,9 +194,9 @@ export function createSession(o: SessionOptions) {
       stopped = true;
       level = 0;
       mic.finish(); sys?.finish();
-      await Promise.race([Promise.all([mic.drain(), sys?.drain()]), sleep(DRAIN_MS)]);
+      await Promise.race([Promise.all([mic.drain(), sys?.drain()]), sleep(VOICE_DRAIN_MS)]);
       mic.close(); sys?.close();
-      await Promise.race([(async () => { if (await ready) while (pumping) await pumping; })(), sleep(DRAIN_MS)]);
+      await Promise.race([(async () => { if (await ready) while (pumping) await pumping; })(), sleep(VOICE_DRAIN_MS)]);
       clearTimeout(replanTimer);
       queue.length = 0;
       replan();

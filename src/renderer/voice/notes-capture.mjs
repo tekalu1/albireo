@@ -1,4 +1,4 @@
-// Pleiad（OzEngineJP/pleiad）の web/ui/workspace-pages/notetaker/recorder.mjs（Apache-2.0）から移植。
+// Pleiad（OzEngineJP/pleiad）の web/ui/workspace-pages/notetaker/recorder.mjs（Apache-2.0、commit fa5c77882）から移植。
 // 議事録の録音: マイク（自分）と PC の音（相手）を別の 2 本のまま、16kHz s16le のフレームにする。
 // 2 本を同じ刻みで送る（片方が黙っていれば無音で埋める）ので、本体の区切りが 2 本で揃う。
 // Albireo では声の隠れ窓（voice.html）がこれを持つ。ノートの窓を閉じても録音は続く。
@@ -10,7 +10,7 @@ const FRAME_SAMPLES = 4096;   // 48kHz で約 85ms（通話と同じ）
 const RETRY_MS = 400;          // 使用中・不明のときに 1 回だけやり直すまで（通話と同じ）
 const RECOVERY_WINDOW_MS = 30_000;
 const MAX_RECOVERIES = 2; // wait: 機器が抜けた・止まったときの開き直しを 30 秒に 2 回までにし、壊れた機器で開き直し続けないこと
-const RESUME_TIMEOUT_MS = 5000; // resume() が返らない場合も止める
+const RESUME_TIMEOUT_MS = 5000; // resume() が許可待ちのまま返らない場合も止める
 
 const WORKLET_SOURCE = `
 class NotesCapture extends AudioWorkletProcessor {
@@ -67,6 +67,7 @@ async function openSystem(arm) {
   try {
     if (!navigator.mediaDevices?.getDisplayMedia) return { stream: null, state: 'unsupported' };
     if (!(await arm())) return { stream: null, state: 'unsupported' };
+    // 自分の音を除く指定は Windows で音声サービスごと落ちるため、通知音を含む PC 全体の音を取る。
     const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
     for (const track of stream.getVideoTracks()) { track.stop(); stream.removeTrack(track); }
     const audio = stream.getAudioTracks()[0];
@@ -88,7 +89,7 @@ async function openSystem(arm) {
  *   arm: () => Promise<boolean>,
  * }} o
  */
-export function createNotesRecorder({ onFrame, onSystem, onFailure, arm }) {
+export function createRecorder({ onFrame, onSystem, onFailure, arm }) {
   let context = null, mic = null, system = null, node = null, sink = null, moduleUrl = null, sources = [];
   let stopped = false, recoveries = [], options = { micId: '', system: false };
 
@@ -132,6 +133,7 @@ export function createNotesRecorder({ onFrame, onSystem, onFailure, arm }) {
       context = new AudioContext();
       try {
         mic = await openMic(options.micId);
+        // 許可を待つ間に停止されたら、遅れて届いたトラックも catch で解放する。
         if (stopped) throw new CaptureError('unavailable');
         const opened = options.system ? await openSystem(arm) : { stream: null, state: 'off' };
         system = opened.stream;

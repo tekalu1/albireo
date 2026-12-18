@@ -1,12 +1,14 @@
 # src/pleiad — Pleiad の写し
 
-ここには Pleiad の写しが 2 組ある。どちらも Pleiad のパスのまま置き、Albireo につなぐ所（差し込み口）を組ごとに 1 か所にまとめる。
+ここには Pleiad の写しが 3 組ある。どれも Pleiad のパスのまま置き、Albireo につなぐ所（差し込み口）を組ごとに 1 か所にまとめる。
+議事録（ノートテイカー）は写しではなく移植で、ここには置かず `src/main/notes/` などにある。由来は下の「議事録（ノートテイカー）の移植」にまとめる。
 
 | 組 | Pleiad の commit | 差し込み口 |
 | --- | --- | --- |
 | コンテンツの窓（プレビュー） | `fa5c77882` | `src/main/content/pleiad-host.ts`・`src/renderer/pleiad-adapter/` |
 | PC 操作（computer use）とブラウザー（agent-browser） | `8310b60` | `src/main/computer/pleiad-host.ts`（下の「PC 操作とブラウザーの写し」） |
 | AI の会話の引き継ぎと、離れた後の圧縮の予約 | `473b14700` | `src/main/agents/native.ts`・`src/main/agents/compaction.ts`（下の「会話の引き継ぎと圧縮の写し」） |
+| 議事録（ノートテイカー）※移植 | `fa5c77882` | `src/main/notes/index.ts`（下の「議事録（ノートテイカー）の移植」） |
 
 LICENSE（Apache-2.0 の全文）と NOTICE は各組で共有する。
 
@@ -111,3 +113,47 @@ Pleiad の main（`473b14700`）から、AI の会話を回をまたいで続け
 
 圧縮の数（`COMPACTION_MIN_TOKENS` 15 万）は Pleiad の `core/execution-limits.mjs` と同じ名前と値で、待ち（Claude Code 50 分・Pleiad Agent 25 分）は Pleiad の `core/backends/agents.mjs` の `idleCompaction` と同じ値で、Albireo の台帳（`src/shared/execution-limits.ts`）に置いた。
 Pleiad は Pleiad Agent の会話の離れた後の圧縮を既定で切っているが、Albireo は Pleiad Agent の会話を回をまたいで続けるので入れている。
+
+## 議事録（ノートテイカー）の移植
+
+Pleiad（[OzEngineJP/pleiad](https://github.com/OzEngineJP/pleiad)、Apache-2.0）の `fa5c77882`（origin/main、2026-12-17）を基準に、議事録の録音・話者分け・要約の部品を TypeScript に移植したもの。
+ほかの組と違い、**中身をそのまま写してはいない**。Pleiad の議事録はワークスペースのページのブロック（attrs）と WebSocket のサーバーの上で動くが、Albireo はこの PC の独立した窓とファイルで動くため、記録の形と呼び出しの口を Albireo に合わせて書き直した。
+そのうえで、ロジック（エコーの除去・区切り・声の特徴の取り方・要約の頼み方と読み取り・PC の音の取り方）は Pleiad に揃え、変えた所は下の表に理由を書いた。
+各ファイルの 1 行目か 2 行目に「Pleiad の <パス>（Apache-2.0、commit fa5c77882）から移植」と書いてある。NOTICE にも項がある。
+
+### 移植したファイル
+
+基準の `fa5c77882` は、下の「Pleiad で最後に変わった commit」と中身が同じ（2026-12-18 の Pleiad の HEAD `7a7fc7f20` とも同じ）。
+
+| Albireo のファイル | Pleiad の元 | Pleiad で最後に変わった commit |
+| --- | --- | --- |
+| `src/main/notes/record.ts` | `core/notetaker/record.mjs` | `c78e68da4`（2026-12-13） |
+| `src/main/notes/summary-format.ts`・`summary.ts` | `core/notetaker/summary.mjs` | `ff5c875a6`（2026-12-16） |
+| `src/main/notes/diarize.ts` | `core/notetaker/diarize.mjs` | `5949bf3dd`（2026-12-11） |
+| `src/main/notes/session.ts` | `core/voice/notes-session.mjs` | `f8ebd63a5`（2026-12-12） |
+| `src/main/notes/voiceprint.ts` | `core/voice/voiceprint.mjs` | `986511240`（2026-12-12） |
+| `src/main/notes/voiceprint-worker.mjs` | `core/voice/voiceprint-runner.mjs` | `f6a34d954`（2026-12-11） |
+| `src/main/notes/system-audio.ts` | `desktop/system-audio.cjs`・`desktop/display-media.cjs` | `4a485dfde`（2026-12-15）・`f8dadb985`（2026-12-11） |
+| `src/renderer/voice/notes-capture.mjs` | `web/ui/workspace-pages/notetaker/recorder.mjs` | `d522c850d`（2026-12-15） |
+
+次は Pleiad 由来ではなく、Albireo で新しく作った（窓の見た目はモック albireo-notetaker-ux とデザインシステムに合わせた）。
+`src/main/notes/index.ts`・`store.ts`・`silence.ts`・`window.ts`・`tools.ts`・`split.ts`、`src/renderer/notes/`、`src/renderer/main/notes-bar.ts`、`src/shared/notes.ts`（記録の形）。
+
+### 変えた所と理由
+
+| ファイル | Pleiad から変えた所 | 理由 |
+| --- | --- | --- |
+| `record.ts` | ブロックの attrs と transcript をやめ、Albireo の `Note` 型にした（`newNote`・`briefOf` などを足し、通話・同期用の `addPost`・`setSelf` などは移植しない）。行の上限を 8000 から 20000 にした | Albireo のノートはこの PC のファイルで、通話や同期が無い。録音の長さに上限を置かないため |
+| `record.ts` | 話者の鍵を `m1`/`p1` から `me`・`a`・`la` などにし、手で直した印（`fixed`）と話者の操作（名前・まとめる・自分にする）を足した | マイク側（同じ部屋の人）も話者を分けるため。録っている間に何度も当て直しても、手で直した分を守るため |
+| `record.ts` | `toMarkdown`・`matches` を足した | Pleiad の Markdown の書き出しはページの側にあり、Albireo には無いため。行のつなぎ方（`名前: 本文`）は Pleiad の `notetakerText` に揃えた |
+| `record.ts` | `MIN_SUMMARY_MS`（1 分未満は要約しない）を移植しない | レビューで撤廃（短い会議でも要約する。断るのは文字の入った行が 1 つも無いときだけ） |
+| `summary-format.ts`・`summary.ts` | 長い文字起こしを `MAX_INPUT_CHARS`（40 万字）で古い行から落とすのをやめ、6 万字ごとに分けて要約してから 1 つにまとめる。呼ぶ先を Albireo の `oneShot` にした。メモは `m` 番号ではなく `r` 番号の行として渡す。形式（format）は持たない | 長い会議の前半を落とさないため。Albireo の AI の接続先の仕組みに合わせたため。Albireo ではメモも行の 1 つのため |
+| `summary-format.ts` | ToDo の担当（owner）と済み（done）を持たない | Albireo の要約の項目は文と根拠の行だけにしたため |
+| `diarize.ts` | 録り終えてから平均連結で群を作るのをやめ、録っている間に行ごとに当てる方式（2 段のしきい値と重心の守り）に替えた。マイクの群のうち声の大きい群を自分にする（`selfFirst`）のはやめ、群はそれまでの行に多く付いていた鍵（自分の鍵 `me` を含む）を引き継ぐ | リアルタイムで話者を出すため。マイク側も複数の話者に分けるため |
+| `session.ts` | WebSocket の口をやめ、声の隠れ窓から IPC で受ける。1 回 180 分・1 日 360 分の上限をやめ、無音の見張り（15・20・25 分で知らせ、30 分で止める）に替えた。随時の当て直し（1.5 秒まとめる）を足した | Albireo の窓の構成に合わせたため。会議の長さで止めず、消し忘れだけを止めるため |
+| `session.ts` | `VOICE_QUEUE_MAX_MS` を `VOICE_QUEUE_LIMIT_MS` にした | `lint:magic` が名前の `max` を上限の数として数えるため。値（10 分）は同じ |
+| `voiceprint.ts`・`voiceprint-worker.mjs` | 子プロセスを Albireo の声と同じ `utilityProcess` にし、待つ上限を台帳（`src/shared/execution-limits.ts`）に移した。モデルの取り込みの打ち切りを固定の 180 秒から「データが届かない時間」に替えた | Albireo の声（`sherpa-worker.mjs`）と同じ口にするため。回線が遅くても届いている間は待つため |
+| `system-audio.ts` | `display-media.cjs` のまとめ役（通話の画面共有と分け合う）をやめ、`defaultSession` に直接つないだ。求めの確かめ（映像と音の両方を求め、声の隠れ窓の本体から来たか）は Pleiad の `accepts` と同じ | Albireo には通話の画面共有が無く、分け合う相手がいないため |
+| `notes-capture.mjs` | ブリッジ（`desktopBridge`）の代わりに `arm` を受け、機器を選ぶ（`deviceId`）・選んだ機器が無ければ既定に戻る・PC の音が取れない理由（`denied`・`lost`・`unsupported`）を足した。2 本を 1 つの `onFrame` で渡す | Albireo の IPC の形と、設定の「マイクを選ぶ」に合わせたため。画面収録の許可が無いときに案内を出すため |
+
+話者の言葉（Pleiad の「同席」「ToDo」に対して Albireo は「現地」「やること」）は、Albireo の UI の文言に合わせた。

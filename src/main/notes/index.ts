@@ -194,8 +194,6 @@ export async function stopNotes(): Promise<NotesState> {
   emitState();
   const plan = note.rows.length ? autoSummaryPlan(note, notesSettings(loadSettings()).summary) : 'none';
   if (plan === 'run') void runSummary(note.id);
-  // 長い文字起こしは自動で呼ばない（分けて何度も呼ぶので課金が大きい）。ノートの窓に「要約を作る」を出して人に任せる
-  else if (plan === 'skipped-long') edit(note.id, n => ({ ...n, summarySkipped: 'long' }));
   return notesState();
 }
 
@@ -222,11 +220,11 @@ async function runSummary(id: string): Promise<{ ok: true } | { ok: false; reaso
   emitState();
   try {
     const summary = await summarize(note);
-    edit(id, n => { const { summaryError: _e, summarySkipped: _s, ...rest } = n; return { ...rest, summary }; });
+    edit(id, n => { const { summaryError: _e, ...rest } = n; return { ...rest, summary }; });
     return { ok: true };
   } catch (error) {
     const reason = error instanceof SummaryFail ? error.reason : 'failed';
-    edit(id, n => { const { summarySkipped: _s, ...rest } = n; return { ...rest, summaryError: reason }; });
+    edit(id, n => ({ ...n, summaryError: reason }));
     return { ok: false, reason };
   } finally {
     summarizing = null;
@@ -248,7 +246,10 @@ const fileName = (title: string) => (title.replace(/[\\/:*?"<>|\n\r\t]+/g, ' ').
 
 export function registerNotes(): void {
   store = createNoteStore(join(app.getPath('userData'), 'notes'));
-  registerSystemAudio();
+  registerSystemAudio(frame => {
+    const main = voiceWindow()?.webContents.mainFrame;
+    return !!main && !!frame && frame.processId === main.processId && frame.routingId === main.routingId;
+  });
   registerNotesTools();
   const fromVoice = (e: Electron.IpcMainInvokeEvent) => { const win = voiceWindow(); return !!win && e.sender === win.webContents; };
 

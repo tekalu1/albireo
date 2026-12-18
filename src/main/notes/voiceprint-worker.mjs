@@ -1,5 +1,5 @@
 // 声の特徴（話者の埋め込み）を取る子プロセス（utilityProcess）。sherpa-onnx-node の CAM++ をここでだけ読む。
-// Pleiad（OzEngineJP/pleiad）の core/voice/voiceprint-runner.mjs（Apache-2.0）から移植し、Albireo の sherpa-worker.mjs と同じ parentPort の口にした。
+// Pleiad（OzEngineJP/pleiad）の core/voice/voiceprint-runner.mjs（Apache-2.0、commit fa5c77882）から移植し、Albireo の sherpa-worker.mjs と同じ parentPort の口にした。
 // 部品の中で落ちても、この子が死ぬだけで本体は落ちない。音も特徴もログに残さない。
 // 上り: { id, t: 'probe' } 部品を読む / { id, t: 'open', file } モデルを読む / { id, t: 'embed', pcm } 1 行の音（16kHz s16le）の特徴
 // 下り: { id, dim? , e? } / { id, error: true }
