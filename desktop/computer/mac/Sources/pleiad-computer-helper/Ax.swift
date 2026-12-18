@@ -172,6 +172,27 @@ enum Ax {
         return ["windows": out]
     }
 
+    /** { pid, x, y, width, height }。アプリの最初の窓を、大きさを保ったまま指定ディスプレイの中央へ動かす。幅・高さは 1 未満にしない */
+    static func moveWindowToDisplay(_ args: [String: Any]) throws -> [String: Any] {
+        try Permissions.requireAccessibility()
+        guard let pidRaw = intValue(args["pid"]), let x = doubleValue(args["x"]), let y = doubleValue(args["y"]),
+              let dw = doubleValue(args["width"]), let dh = doubleValue(args["height"]), dw > 0, dh > 0 else {
+            throw HelperError(.failed, "pid and display bounds are required")
+        }
+        let app = AXUIElementCreateApplication(pid_t(pidRaw))
+        guard let win = children(app, kAXWindowsAttribute as String).first else { throw HelperError(.notFound, "no window") }
+        let current = frame(win) ?? CGRect(x: x, y: y, width: dw, height: dh)
+        let width = min(max(1, Double(current.size.width)), dw)
+        let height = min(max(1, Double(current.size.height)), dh)
+        let nx = x + max(0, (dw - width) / 2), ny = y + max(0, (dh - height) / 2)
+        var sz = CGSize(width: width, height: height)
+        if let sv = AXValueCreate(.cgSize, &sz) { AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sv) }
+        var pt = CGPoint(x: nx, y: ny)
+        guard let pv = AXValueCreate(.cgPoint, &pt) else { throw HelperError(.failed, "position value") }
+        guard AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, pv) == .success else { throw HelperError(.failed, "move failed") }
+        return ["moved": true, "x": nx, "y": ny, "width": width, "height": height]
+    }
+
     /** 窓の今の位置と大きさ（撮影と静止の比較に使う）。画面に無い・最小化・別のプロセスなら notFound */
     static func windowRect(_ args: [String: Any]) throws -> [String: Any] {
         guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {

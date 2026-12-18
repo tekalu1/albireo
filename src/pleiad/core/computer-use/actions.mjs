@@ -291,6 +291,12 @@ export function createActions({ driver, shots, access, askPermission, translate,
         image: r, display: d.index, w: r.width, h: r.height };
     },
 
+    async list_displays(ctx) {
+      const displays = displaysOf();
+      if (!displays.length) fail('failed', { message: 'no display' });
+      return { text: displays.map(d => L(ctx, d.primary ? 'displayLinePrimary' : 'displayLine', { n: d.index, x: d.bounds.x, y: d.bounds.y, w: d.bounds.width, h: d.bounds.height, scale: d.scale })).join('\n') };
+    },
+
     async zoom(ctx, args) {
       const shot = currentShot(ctx);
       const physical = regionToPhysical(shot, args.region);
@@ -309,6 +315,9 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const d = displays.find(x => x.index === args.display);
       if (!d) fail('invalid');
       ctx.binding.display = d.index;
+      // 座標は常に直前の撮影の画像基準。対象を替えたのに前のディスプレイの撮影を残すと、
+      // 切り替えたつもりのクリックが主ディスプレイの座標で送られる。
+      ctx.binding.shot = null;
       activity(ctx, { display: d });
       return { text: L(ctx, 'switched', { n: d.index, count: displays.length }), display: d.index };
     },
@@ -440,11 +449,19 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const app = apps?.[0];
       if (!app) fail('not_found', { app: args.app.trim() });
       const { grant } = await authorize(ctx, app);
+      let display;
+      if (args.display !== undefined) {
+        if (!Number.isInteger(args.display)) fail('invalid');
+        display = displaysOf().find(x => x.index === args.display);
+        if (!display) fail('invalid');
+      }
       let r;
-      try { r = await call(ctx, 'launch', { app }); }
+      try { r = await call(ctx, 'launch', { app, ...(display ? { display: display.index } : {}) }); }
       catch (e) { if (e instanceof ToolFail && e.reason === 'not_found') fail('not_found', { app: nameOf(app) }); throw e; }
-      activity(ctx);
-      return { text: L(ctx, r.alreadyRunning ? 'alreadyRunning' : 'launched', { app: nameOf(r.app ?? app) }), app: nameOf(r.app ?? app) || undefined, grant };
+      if (display) ctx.binding.display = display.index;
+      activity(ctx, { display });
+      const key = r.alreadyRunning ? (display ? 'presentedOnDisplay' : 'alreadyRunning') : (display ? 'launchedOnDisplay' : 'launched');
+      return { text: L(ctx, key, { app: nameOf(r.app ?? app), n: display?.index }), app: nameOf(r.app ?? app) || undefined, grant };
     },
 
     async computer_batch(ctx, args) {

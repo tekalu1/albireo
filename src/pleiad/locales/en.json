@@ -20,6 +20,7 @@
     "request_access": "Ask the user for permission to operate apps. Put display names or exe names in apps and the reason in reason. Apps that need a question are asked in one card. An app cannot be operated until it is allowed.",
     "list_granted_applications": "Return the apps that can be operated in this conversation.",
     "screenshot": "Take a screenshot. Pick a display with display (from 1). Later coordinates are pixels of this image.",
+    "list_displays": "Return each display's number, position, size, and scale.",
     "zoom": "Cut out the area region: [x0, y0, x1, y1] (in coordinates of the last screenshot) at a higher resolution. The coordinate basis does not change. scale (above 0, up to 1) lowers the resolution.",
     "switch_display": "Switch the display used for later screenshots and operations (from 1).",
     "cursor_position": "Return the cursor position in the coordinates of the last screenshot.",
@@ -38,13 +39,14 @@
     "hold_key": "Hold the key (text) for duration seconds (at most 10).",
     "wait": "Wait for duration seconds (at most 10).",
     "wait_until": "Wait until the screen changes and then stays still (if nothing changes in the first second, it returns as already still). Give until a question whose yes answer means done (e.g. \"Has the download finished?\"): each time the screen goes still, a decision model looks at it and answers; it returns on yes. While the screen keeps changing, it also asks every 2 seconds. On no, it waits for the next change and stillness and asks again. timeout is in seconds (default 15, at most 30). No image is returned; take a screenshot afterwards if you need to see. The question is used only when the user has chosen Pleiad Plus or an OpenRouter key in Settings. The result is in wait on the [albireo_computer] line as fixed English words: status is success (with until, the decision model answered yes; without, the screen went still), timeout (no yes before the deadline, or the screen never went still), unverified (the screen went still but the question was not checked; reason: protected_app, no_key, plus_credit, plus_logged_out, plus_not_plus or plus_maintenance; the plus_ ones mean Pleiad Plus is chosen but unusable), or error (the decision model could not be asked; via is plus when it went through Pleiad Plus). Anything other than success has not confirmed that it is done.",
-    "open_application": "Launch an app (display name or exe name). If it is already running, this says so. The app's permission is checked before launching.",
+    "open_application": "Launch an app (display name or exe name). If it is already running, this says so. With display, move it to the center of that display and bring it forward. The app's permission is checked before launching.",
     "computer_batch": "Run up to 20 actions in order. Each element of actions is { action, ...that tool's arguments }. All arguments are checked first, and nothing runs if any is wrong. It stops at the first failure or stop. If it includes screenshots, only the last image is returned. request_access, list_granted_applications, wait_until and computer_batch cannot be included."
    },
    "autoTitle": {
     "request_access": "Ask for app permission",
     "list_granted_applications": "Check allowed apps",
     "screenshot": "Check display {{n}}",
+    "list_displays": "Check displays",
     "screenshotNoPoint": "Check the screen",
     "zoom": "Zoom in to check",
     "switch_display": "Switch to display {{n}}",
@@ -141,6 +143,8 @@
    "screenshotScaled": "Display {{n}} / {{count}} · {{w}}×{{h}} (scaled down from {{rw}}×{{rh}})",
    "zoom": "Zoomed into ({{x0}}, {{y0}})–({{x1}}, {{y1}}) ({{w}}×{{h}}). The coordinate basis is still the last screenshot.",
    "switched": "Switched to display {{n}} / {{count}}. Take a screenshot to see it.",
+   "displayLine": "Display {{n}}: position ({{x}}, {{y}}), size {{w}}×{{h}}, scale {{scale}}",
+   "displayLinePrimary": "Display {{n}} (primary): position ({{x}}, {{y}}), size {{w}}×{{h}}, scale {{scale}}",
    "cursorAt": "The cursor is at ({{x}}, {{y}}).",
    "cursorOther": "The cursor is on another display ({{n}}).",
    "cursorOutside": "The cursor is outside the screen.",
@@ -204,6 +208,8 @@
     }
    },
    "launched": "Launched {{app}}",
+   "launchedOnDisplay": "Launched {{app}} on display {{n}}",
+   "presentedOnDisplay": "Brought {{app}} forward on display {{n}}",
    "alreadyRunning": "{{app}} is already running",
    "access": {
     "allowed": "{{app}}: allowed",
