@@ -51,7 +51,7 @@ function blank() {
     perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null, secEdit: null,
-    prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold" },
+    prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold", reduceMotion: false },
   };
 }
 // 画面写しの見本（モック agent-settings の例のデータと同じ値）
@@ -488,7 +488,8 @@ function vChar() {
       + `<div class="st-play">${tb(t(S.speech ? "pt.voice.stop" : "pt.voice.play"), 'data-act="vplay"', "")}</div>`)
     + sec(t("st.persona"), group(`<div class="st-persona">${seg("persona", [["polite", t("st.persona.polite")], ["casual", t("st.persona.casual")], ["short", t("st.persona.short")]], p.persona)}<textarea class="ui-field st-area" data-note aria-label="${esc(t("st.persona"))}" placeholder="${esc(t("st.persona.ph"))}">${esc(p.note)}</textarea></div>`))
     + sec(t("pt.look"), group(item(t("st.look.color"), looks(p.look, { label: t("st.look.color") }))
-      + item(t("st.size"), seg("size", [["s", t("st.size.s")], ["m", t("st.size.m")], ["l", t("st.size.l")]], p.size))));
+      + item(t("st.size"), seg("size", [["s", t("st.size.s")], ["m", t("st.size.m")], ["l", t("st.size.l")]], p.size))
+      + item(t("st.reduce"), sw("reduce", p.reduceMotion, t("st.reduce")), esc(t("st.reduce.sub")))));
 }
 const VIEWS = { root: vRoot, call: vCall, agents: vAgents, perm: vPerm, secret: vSecret, char: vChar };
 
@@ -560,6 +561,7 @@ function wire(v, el) {
     if (s.dataset.sw === "nsplit") saveNotes({ split: on });
     if (s.dataset.sw === "split") setSplit(on);
     if (s.dataset.sw === "mouse") { S.perm.mouse = on; save({ permissions: { ...base?.permissions, borrowMouse: on } }); }
+    if (s.dataset.sw === "reduce") { S.prof.reduceMotion = on; saveChar(); prevCh?.setReduce?.(on); }
   }));
   if (v === "call") {
     startMeter(q(".mic-meter", el));
@@ -1292,7 +1294,7 @@ function wireChar(el) {
   q("[data-note]", el).addEventListener("input", (e) => { S.prof.note = e.target.value; saveChar(); });
   q('[data-act="vplay"]', el).addEventListener("click", () => (S.speech ? stopSample() : sample()));
   wireLooks(q(".st-looks", el), (v) => setLook(v));
-  prevCh = A.createCharacter(q("[data-prev]", el), { state: "on", interactive: false });
+  prevCh = A.createCharacter(q("[data-prev]", el), { state: "on", interactive: false, reduce: S.prof.reduceMotion });
 }
 // ---------- 名前・声・見た目 ----------
 const live = $("live");
@@ -1454,7 +1456,7 @@ function readSettings(s) {
   S.perm.mouse = s.permissions?.borrowMouse !== false;
   S.perm.contextSource = s.contextSource === "codex" ? "codex" : "claude";
   const ch = s.character || {};
-  S.prof = { name: ch.name || "Albireo", voice: ch.voice || "soft", persona: ch.persona || "polite", note: ch.note || "", size: ch.size || "m", look: ch.look || "gold" };
+  S.prof = { name: ch.name || "Albireo", voice: ch.voice || "soft", persona: ch.persona || "polite", note: ch.note || "", size: ch.size || "m", look: ch.look || "gold", reduceMotion: ch.reduceMotion === true };
 }
 // 保存してあるキー（名前だけ。値も末尾も画面に来ない）
 function readSecrets(list) {

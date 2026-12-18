@@ -21,6 +21,8 @@ export type CharacterHandle = {
   setLook(x: number, y: number): void;
   /** 色（--art-*）を読み直す。data-theme 以外（body の data-look など）で色が変わったときに呼ぶ */
   refreshTheme(): void;
+  /** 動きを減らす（設定の character.reduceMotion。OS の視差効果を減らす設定とも合わせて効く） */
+  setReduce(on: boolean): void;
   destroy(): void;
 };
 
@@ -45,7 +47,7 @@ export interface AlbireoUi {
 export interface AlbireoGlobal {
   ui: AlbireoUi;
   i18n: { t(k: string): string; apply(scope?: ParentNode): void; setLang(l: 'ja' | 'en'): void; add(d: Record<string, Record<string, string>>): void; lang: string };
-  createCharacter(canvas: HTMLCanvasElement, opts?: { state?: string; pointerTarget?: Element }): CharacterHandle;
+  createCharacter(canvas: HTMLCanvasElement, opts?: { state?: string; pointerTarget?: Element; interactive?: boolean; reduce?: boolean }): CharacterHandle;
   STATES: string[];
 }
 

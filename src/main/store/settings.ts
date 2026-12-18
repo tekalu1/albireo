@@ -17,7 +17,7 @@ export const DEFAULT_SETTINGS: Settings = {
   routing: { skipAt: 85 },
   contextSource: 'claude',
   permissions: { borrowMouse: true },
-  character: { name: 'Albireo', look: 'gold', voice: 'soft', persona: 'polite', note: '', size: 'm' },
+  character: { name: 'Albireo', look: 'gold', voice: 'soft', persona: 'polite', note: '', size: 'm', reduceMotion: false },
 };
 
 export const settingsPath = (): string => join(app.getPath('userData'), 'settings.json');
