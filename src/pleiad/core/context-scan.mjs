@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { scanPlan } from './context-settings.mjs';
 
 export const SCAN_MAX_FILE = 256 * 1024;
 export const SCAN_MAX_TOTAL = 4 * 1024 * 1024;
@@ -92,7 +93,7 @@ export function userInstructionPaths({ home = os.homedir(), claudeHome = process
 export async function scanContext(settings, { home = os.homedir(), claudeHome = process.env.CLAUDE_CONFIG_DIR ?? path.join(home, '.claude'),
   codexHome = process.env.CODEX_HOME ?? path.join(home, '.codex') } = {}) {
   const cwd = path.resolve(settings.cwd);
-  const source = settings.contextSource === 'codex' ? 'codex' : 'claude';
+  const source = scanPlan(settings).sources[0];
   const userInstructions = userInstructionPaths({ home, claudeHome, codexHome });
   const entries = [], diagnostics = [], searched = [], cache = new Map();
   let bytes = 0, operations = 0, limited = false;
