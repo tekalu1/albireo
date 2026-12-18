@@ -60,6 +60,12 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
       await js(`window.__albireoMain.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       setMainMode('orb');
       await sleep(SETTLE);
+      // 添付の無いパネル（モックの星の絵を、実装のキャラに合わせて切り出すための画面写し）
+      setMainMode('panel');
+      await sleep(SETTLE);
+      await shot(`${theme}-panel-empty`);
+      setMainMode('orb');
+      await sleep(SETTLE);
       // 星へ文字を引いてきている間（hot）と、落としたとき（選択したテキストの惑星）
       await js(`(() => {
         const r = document.querySelector('[data-orb]').getBoundingClientRect();
@@ -107,6 +113,10 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
       await sleep(SETTLE);
       log.push(`${theme}-panel-orbit=${JSON.stringify(await js(`(() => { const o = document.querySelector('[data-charwrap] [data-orbit]'); return { moved: !!o, planets: o ? o.querySelectorAll('.planet').length : 0, ring: o ? getComputedStyle(o.querySelector('.orbit-ring')).opacity : null }; })()`))}`);
       await shot(`${theme}-panel-pending`);
+      // モックの星の絵を実装のキャラに合わせるための切り出し用（惑星だけ隠したパネル）
+      await js(`document.querySelector('[data-orbit]').style.visibility = 'hidden'`);
+      await shot(`${theme}-panel-pending-clean`);
+      await js(`document.querySelector('[data-orbit]').style.visibility = ''`);
       // 送る：本体が添付を頼みに足し、content:sent に載せる。AI は呼ばれない設定なので失敗するが、返事を片付けるまで used の惑星は残る
       await js(`(() => { const i = document.querySelector('[data-inp]'); i.value = 'これについて教えて'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(BEAT);
@@ -122,6 +132,9 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
       })()`);
       log.push(`${theme}-send=${JSON.stringify(sent)}`);
       await shot(`${theme}-panel-sent`);
+      await js(`document.querySelector('[data-orbit]').style.visibility = 'hidden'`);
+      await shot(`${theme}-panel-sent-clean`);
+      await js(`document.querySelector('[data-orbit]').style.visibility = ''`);
       // 返事を片付けた（字幕が消えた）：used の惑星を星へ戻す
       await js(`window.albireo.invoke('attach:release', undefined)`);
       await sleep(ABSORB_WAIT);
