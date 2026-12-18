@@ -11,7 +11,7 @@ import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { setNotesBusy, voiceEngine, voiceWindow } from '../voice';
 import { registerNotesTools } from './tools';
-import { applySpeakerOp, briefOf, nextRowId, addRow, NOTE_LIMITS, toMarkdown } from './record';
+import { applySpeakerOp, briefOf, speakerOpOf, nextRowId, addRow, NOTE_LIMITS, toMarkdown } from './record';
 import { createSession, type NotesSession } from './session';
 import { silenceStep } from './silence';
 import { createNoteStore } from './store';
@@ -269,7 +269,10 @@ export function registerNotes(): void {
     if (session?.note.id === id) emitState();
     return note;
   });
-  handle('notes:speaker', ({ id, ...op }) => edit(id, note => applySpeakerOp(note, op)));
+  handle('notes:speaker', ({ id, ...raw }) => {
+    const op = speakerOpOf(raw);
+    return op ? edit(id, note => applySpeakerOp(note, op)) : getNote(id);
+  });
   handle('notes:memo', ({ id, text }) => addMemo(id, text));
   handle('notes:summarize', ({ id }) => runSummary(id));
   handle('notes:markdown', ({ id }) => { const note = getNote(id); return note ? toMarkdown(note) : ''; });

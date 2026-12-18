@@ -1,7 +1,7 @@
 // 議事録の記録の純粋な部品（src/main/notes/record.ts）。エコーの重複除去・話者の操作・Markdown・検索
 import { describe, expect, it } from 'vitest';
 import type { Note, NoteRow } from '../../../src/shared/notes';
-import { addRow, applySpeakerOp, briefOf, clock, matches, newNote, nextRowId, similarity, speakerName, toMarkdown } from '../../../src/main/notes/record';
+import { addRow, applySpeakerOp, briefOf, clock, matches, newNote, nextRowId, similarity, speakerName, speakerOpOf, toMarkdown } from '../../../src/main/notes/record';
 
 const row = (id: string, source: NoteRow['source'], at: number, text: string, speaker = source === 'mic' ? 'me' : 'a'): NoteRow =>
   ({ id, source, at, end: at + 2000, speaker, text });
@@ -79,5 +79,51 @@ describe('議事録の記録', () => {
     expect(matches(note, '請求書')).toBe(false);
     expect(briefOf(note, true)).toMatchObject({ id: 'n1', recording: true, hasSummary: false, preview: '契約の更新について' });
     expect(clock(3_725_000)).toBe('1:02:05');
+  });
+});
+
+describe('話者をまとめる（自分・現地 A・現地 B・相手 A・相手 B のどの組み合わせでも）', () => {
+  const KEYS = ['me', 'la', 'lb', 'a', 'b'] as const;
+  const five = (): Note => {
+    let note = base();
+    KEYS.forEach((key, i) => { note = addRow(note, row(`r${i + 1}`, key === 'a' || key === 'b' ? 'system' : 'mic', i * 10_000, `${key} の発言`, key)); });
+    return note;
+  };
+  it('5 人の話者がそろい、出し方は 自分・現地 A・現地 B・相手 A・相手 B', () => {
+    const note = five();
+    expect(KEYS.map(k => speakerName(note, k))).toEqual(['自分', '現地 A', '現地 B', '相手 A', '相手 B']);
+  });
+  for (const key of KEYS) {
+    for (const into of KEYS) {
+      if (key === into) continue;
+      it(`${key} を ${into} へまとめる`, () => {
+        const note = applySpeakerOp(five(), { op: 'merge', key, into });
+        expect(note.speakers[key]).toBeUndefined();
+        expect(note.speakers[into]).toMatchObject({ manual: true });
+        expect(note.rows.filter(r => r.speaker === into)).toHaveLength(2);
+        expect(note.rows.every(r => r.speaker !== key)).toBe(true);
+        // 自分をまとめたら、まとめた先が自分になる
+        expect(note.me).toBe(key === 'me' ? into : 'me');
+        // ほかの話者はそのまま残る
+        for (const other of KEYS) if (other !== key) expect(note.speakers[other]).toBeDefined();
+      });
+    }
+  }
+  it('行だけに残り話者の表に無いキーへもまとめられる（表に戻す）', () => {
+    const note = five();
+    const { lb: _gone, ...speakers } = note.speakers;
+    const merged = applySpeakerOp({ ...note, speakers }, { op: 'merge', key: 'la', into: 'lb' });
+    expect(merged.speakers.lb).toMatchObject({ label: 'B', source: 'mic', manual: true });
+    expect(merged.rows.filter(r => r.speaker === 'lb')).toHaveLength(2);
+  });
+  it('窓から届いた操作を確かめる（形の違うものは通さない）', () => {
+    expect(speakerOpOf({ op: 'merge', key: 'la', into: 'lb' })).toEqual({ op: 'merge', key: 'la', into: 'lb' });
+    expect(speakerOpOf({ op: 'merge', key: 's27', into: 'l27' })).toEqual({ op: 'merge', key: 's27', into: 'l27' });
+    expect(speakerOpOf({ op: 'rename', key: 'a', name: 3 })).toEqual({ op: 'rename', key: 'a', name: '' });
+    expect(speakerOpOf({ op: 'me', key: 'la' })).toEqual({ op: 'me', key: 'la' });
+    expect(speakerOpOf({ op: 'merge', key: 'la' })).toBeNull();
+    expect(speakerOpOf({ op: 'merge', key: '__proto__', into: 'a' })).toBeNull();
+    expect(speakerOpOf({ op: 'drop', key: 'a' })).toBeNull();
+    expect(speakerOpOf(null)).toBeNull();
   });
 });

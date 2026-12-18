@@ -122,6 +122,25 @@ export function speakerName(note: Pick<Note, 'speakers' | 'me'>, key: string, wo
   return s?.label ? `${kind} ${s.label}` : kind;
 }
 
+/** 行にだけ残っている話者のキーから、話者を作り直す（行の出どころで現地か相手かを決める）。行が無ければ null */
+function speakerFromRows(note: Pick<Note, 'rows'>, key: string): NoteSpeaker | null {
+  const row = key ? note.rows.find(r => r.speaker === key && r.source !== 'memo') : undefined;
+  return row ? { label: keyLabel(key), source: row.source === 'mic' ? 'mic' : 'system' } : null;
+}
+
+const SPEAKER_KEY = /^[a-z0-9]{1,16}$/;
+/** 窓から届いた話者の操作を確かめる（形の違うもの・キーの形でないものは null） */
+export function speakerOpOf(raw: unknown): NotesSpeakerOp | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const key = typeof r.key === 'string' && SPEAKER_KEY.test(r.key) ? r.key : null;
+  if (!key) return null;
+  if (r.op === 'rename') return { op: 'rename', key, name: typeof r.name === 'string' ? r.name : '' };
+  if (r.op === 'merge') return typeof r.into === 'string' && SPEAKER_KEY.test(r.into) ? { op: 'merge', key, into: r.into } : null;
+  if (r.op === 'me') return { op: 'me', key };
+  return null;
+}
+
 /** その話者の今の行を、手で確かめた行にする（自動の話者分けで動かさず、その話者の声の土台にする。後から届く行は分け続ける） */
 const pin = (rows: NoteRow[], keys: string[]) => rows.map(row => keys.includes(row.speaker) && row.source !== 'memo' && !row.fixed ? { ...row, fixed: true } : row);
 
@@ -140,8 +159,10 @@ export function applySpeakerOp(note: Note, op: NotesSpeakerOp): Note {
     return { ...note, speakers: { ...note.speakers, [op.key]: next }, rows: pin(note.rows, [op.key]) };
   }
   if (op.op === 'merge') {
-    if (op.into === op.key || !note.speakers[op.into]) return note;
-    const speakers = { ...note.speakers, [op.into]: { ...note.speakers[op.into], manual: true } };
+    // まとめる先は、自分・現地（マイク）・相手（PC の音）のどれでもよい。行だけに残っていて話者の表に無いキーも、表に戻してまとめる
+    const into = note.speakers[op.into] ?? speakerFromRows(note, op.into);
+    if (op.into === op.key || !into) return note;
+    const speakers = { ...note.speakers, [op.into]: { ...into, manual: true } };
     delete speakers[op.key];
     const rows = pin(note.rows, [op.key, op.into]).map(row => row.speaker === op.key ? { ...row, speaker: op.into } : row);
     const me = note.me === op.key ? op.into : note.me;

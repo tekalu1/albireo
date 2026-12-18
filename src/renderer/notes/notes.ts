@@ -345,34 +345,61 @@ export function startNotes(root: HTMLElement): void {
   // ---------- 吹き出し（話者・書き出し） ----------
   let pop: HTMLElement | null = null;
   let popFrom: HTMLElement | null = null;
+  /** 話者の吹き出しを開いている話者のキー（書き出しの吹き出しなら null） */
+  let popKey: string | null = null;
   function closePop() {
-    pop?.remove(); pop = null;
+    pop?.remove(); pop = null; popKey = null;
     const back = popFrom; popFrom = null;
-    back?.focus({ preventScroll: true });
+    if (back?.isConnected) back.focus({ preventScroll: true });
   }
+  /** 吹き出しを、出した元の下に置く（窓からはみ出すときは上・左へ寄せる） */
+  function placePop(el: HTMLElement, from: DOMRect) {
+    const box = root.getBoundingClientRect();
+    const pad = ui.num('--sp-2');
+    el.style.top = `${Math.max(pad, Math.min(from.bottom + ui.num('--sp-1'), box.height - el.offsetHeight - pad))}px`;
+    el.style.left = `${Math.max(pad, Math.min(from.left, box.width - el.offsetWidth - pad))}px`;
+  }
+  let popAt: DOMRect | null = null;
   function openPop(from: HTMLElement, html: string) {
     closePop();
     const el = document.createElement('div');
     el.className = 'pop'; el.setAttribute('role', 'menu');
     el.innerHTML = html;
     root.append(el);
-    const r = from.getBoundingClientRect(), box = root.getBoundingClientRect();
-    const pad = ui.num('--sp-2');
-    el.style.top = `${Math.min(r.bottom + ui.num('--sp-1'), box.height - el.offsetHeight - pad)}px`;
-    el.style.left = `${Math.max(pad, Math.min(r.left, box.width - el.offsetWidth - pad))}px`;
     ui.mount(el);
+    popAt = from.getBoundingClientRect();
+    placePop(el, popAt);
     pop = el; popFrom = from;
     if (!ui.reduce) void ui.move(el, { opacity: [0, 1], scale: [0.96, 1] }, 'pop');
     (el.querySelector('input, button') as HTMLElement | null)?.focus({ preventScroll: true });
   }
+  /** まとめる先の選択肢（今のノートで行のある、ほかの話者すべて。自分・現地・相手の別を問わない） */
+  function mergeHTML(key: string) {
+    const others = usedSpeakers().map(([k]) => k).filter((k) => k !== key);
+    if (!others.length) return '';
+    return `<div class="sep"></div><div class="ph">${esc(t('n.spk.merge'))}</div>${others.map((k) => `<button class="mi" type="button" role="menuitem" data-merge="${esc(k)}" data-from="${esc(key)}" style="--spc:${speakerColor(k)}"><span data-icon="user"></span>${esc(speakerName(k))}</button>`).join('')}`;
+  }
+  const toMeHTML = (key: string) => !note || key === note.me ? '' : `<div class="sep"></div><button class="mi" type="button" role="menuitem" data-tome="${esc(key)}"><span data-icon="hand"></span>${esc(t('n.spk.toMe'))}</button>`;
   function speakerPop(from: HTMLElement, key: string) {
     if (!note) return;
-    const others = usedSpeakers().map(([k]) => k).filter((k) => k !== key);
-    const isMe = key === note.me;
     openPop(from, `<div class="ph">${esc(t('n.spk.rename'))}</div>
       <form data-rename="${esc(key)}"><input value="${esc(note.speakers[key]?.name ?? '')}" placeholder="${esc(speakerName(key))}" aria-label="${esc(t('n.spk.rename'))}" maxlength="40"><button class="nb pri" type="submit" data-press data-press-scale="--press-chip">${esc(t('n.spk.save'))}</button></form>
-      ${others.length ? `<div class="sep"></div><div class="ph">${esc(t('n.spk.merge'))}</div>${others.map((k) => `<button class="mi" type="button" role="menuitem" data-merge="${esc(k)}" data-from="${esc(key)}" style="--spc:${speakerColor(k)}"><span data-icon="user"></span>${esc(speakerName(k))}</button>`).join('')}` : ''}
-      ${isMe ? '' : `<div class="sep"></div><button class="mi" type="button" role="menuitem" data-tome="${esc(key)}"><span data-icon="hand"></span>${esc(t('n.spk.toMe'))}</button>`}`);
+      <div data-merges>${mergeHTML(key)}</div><div data-tome-slot>${toMeHTML(key)}</div>`);
+    popKey = key;
+  }
+  /**
+   * 録音中はノートが届くたびに話者が増え・分け直される（最初は自分だけだったマイクの声が、後から「現地 A」「現地 B」に分かれる）。
+   * 開いたままの話者の吹き出しの選択肢を今のノートに合わせ直す。開いた話者が消えた（分け直しで別のキーに移った・まとめられた）ら閉じる
+   */
+  function refreshSpeakerPop() {
+    if (!pop || popKey === null || !note) return;
+    if (!usedSpeakers().some(([k]) => k === popKey)) { closePop(); return; }
+    const merges = pop.querySelector<HTMLElement>('[data-merges]'), tome = pop.querySelector<HTMLElement>('[data-tome-slot]');
+    const focusedMerge = (document.activeElement as HTMLElement | null)?.dataset?.merge;
+    if (merges) { merges.innerHTML = mergeHTML(popKey); ui.mount(merges); }
+    if (tome) { tome.innerHTML = toMeHTML(popKey); ui.mount(tome); }
+    if (focusedMerge) pop.querySelector<HTMLElement>(`[data-merge="${CSS.escape(focusedMerge)}"]`)?.focus({ preventScroll: true });
+    if (popAt) placePop(pop, popAt);
   }
   function exportPop(from: HTMLElement) {
     openPop(from, `<button class="mi" type="button" role="menuitem" data-md="view"><span data-icon="eye"></span>${esc(t('n.md.view'))}</button>
@@ -427,13 +454,15 @@ export function startNotes(root: HTMLElement): void {
   root.addEventListener('click', (e) => {
     const el = (e.target as HTMLElement).closest<HTMLElement>('button, [data-open]');
     if (!el) { if (pop && !(e.target as HTMLElement).closest('.pop')) closePop(); return; }
-    if (pop && !el.closest('.pop') && el !== popFrom) closePop();
+    // 録音中は話者のチップ・行が描き直されて元の要素が替わるので、同じ話者のチップは話者のキーで見分ける（もう一度押すと閉じる）
+    const samePop = !!pop && (el === popFrom || (popKey !== null && el.dataset.spkkey === popKey));
+    if (pop && !el.closest('.pop') && !samePop) closePop();
     const act = el.dataset.act;
     if (act === 'close') call(bridge.invoke('notes:close', undefined));
     else if (act === 'pin') call(bridge.invoke('notes:pin', { on: !pinned }).then((v) => { pinned = v; renderChrome(); }));
     else if (act === 'layout') { wide = !wide; localStorage.setItem('albireo.notes.wide', wide ? '1' : '0'); call(bridge.invoke('notes:layout', { wide })); renderChrome(); }
     else if (act === 'list') setList(!listOpen);
-    else if (act === 'export') { if (pop && popFrom === el) closePop(); else exportPop(el); }
+    else if (act === 'export') { if (samePop) closePop(); else exportPop(el); }
     else if (act === 'back') { if (state?.noteId) void show(state.noteId); }
     else if (act === 'pause') call(bridge.invoke('notes:pause', undefined).then(onState));
     else if (act === 'resume') call(bridge.invoke('notes:resume', undefined).then(onState));
@@ -447,7 +476,7 @@ export function startNotes(root: HTMLElement): void {
       call(bridge.invoke('notes:summarize', { id }).then((r) => { if (!r.ok && note?.id === id) { note = { ...note, summaryError: r.reason }; renderSummary(); } }));
     }
     else if (el.dataset.tab) setTab(el.dataset.tab as 'tr' | 'sum');
-    else if (el.dataset.spkkey !== undefined && el.dataset.spkkey) { if (pop && popFrom === el) closePop(); else speakerPop(el, el.dataset.spkkey); }
+    else if (el.dataset.spkkey !== undefined && el.dataset.spkkey) { if (samePop) closePop(); else speakerPop(el, el.dataset.spkkey); }
     else if (el.dataset.merge && note) { const id = note.id, key = el.dataset.from!, into = el.dataset.merge; closePop(); call(bridge.invoke('notes:speaker', { id, op: 'merge', key, into }).then(onNote)); }
     else if (el.dataset.tome && note) { const id = note.id, key = el.dataset.tome; closePop(); call(bridge.invoke('notes:speaker', { id, op: 'me', key }).then(onNote)); }
     else if (el.dataset.md) void markdown(el.dataset.md);
@@ -503,6 +532,7 @@ export function startNotes(root: HTMLElement): void {
     if (!n || n.id !== note?.id) return;
     note = n;
     renderHead(); renderSpeakers(); renderTranscript(); renderSummary();
+    refreshSpeakerPop();
   }
   function onState(s: NotesState) {
     const prev = state;
