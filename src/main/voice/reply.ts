@@ -19,6 +19,12 @@ interface Output {
 /** 合成中と再生中を区別する。口・字幕は再生側の時計で動かす。 */
 export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Settings, output: Output) {
   const texts = new Map<number, string>();
+  // say() で頼んだひとことの待ち手。鳴り終わった・失敗したら true、止められたら false で返す
+  const said = new Map<number, (done: boolean) => void>();
+  function resolveSay(id: number, done: boolean) {
+    const resolve = said.get(id);
+    if (resolve) { said.delete(id); resolve(done); }
+  }
   let turn: string | undefined;
   let current = 0;
   let received = false;
@@ -50,6 +56,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       end(id: number) { output.play({ type: 'end', id }); },
       fail(id: number) {
         texts.delete(id);
+        resolveSay(id, true);
         settle();
         output.play({ type: 'fail', id });
         output.error();
@@ -64,6 +71,8 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   /** 今鳴っている音と合成待ちだけを止める。回と読み取り手は触らない */
   function silence() {
     speaker.cancel();
+    for (const resolve of said.values()) resolve(false);
+    said.clear();
     output.play({ type: 'cancel' });
     if (current) {
       output.level(0);
@@ -99,8 +108,15 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     get pending() { return playing || held || texts.size > 0; },
     stop,
     interrupt,
-    /** 決まった一文を読む（人にログイン情報を頼む文。返事の流れの外） */
-    say(text: string) { speaker.speak(text); },
+    /**
+     * 決まった一文を読む（人にログイン情報を頼む文・休む前のひとこと。返事の流れの外）。
+     * 鳴り終わった・鳴らせなかったら true、途中で止められた（割り込み・停止）ら false で返る
+     */
+    say(text: string): Promise<boolean> {
+      const id = speaker.speak(text);
+      if (id == null) return Promise.resolve(true);
+      return new Promise(resolve => said.set(id, resolve));
+    },
     stream(event: AgentStreamEvent) {
       if (event.type === 'start') {
         stop();
@@ -136,6 +152,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       if (!text) return;
       if (done) {
         texts.delete(id);
+        resolveSay(id, true);
         if (current !== id) return;
         current = 0;
         output.level(0);

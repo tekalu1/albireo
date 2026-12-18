@@ -3,6 +3,9 @@
 
 import type { Settings, VoiceKind } from './settings';
 
+/** 声で休ませるときの種類（rest＝休む・寝る、bye＝別れ・切り上げ）。休む前に返すひとことが変わる */
+export type SleepKind = 'rest' | 'bye';
+
 export interface VoicePreview {
   text: string;
   voice: VoiceKind;

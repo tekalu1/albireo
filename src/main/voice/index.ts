@@ -1,5 +1,6 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
+import type { SleepKind } from '@shared/voice';
 import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
@@ -16,8 +17,11 @@ import { registerPreviews } from './preview';
 import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
 import { voiceRequests } from './requests';
-import { isSleepCommand } from './sleep-command.mjs';
+import { sleepFarewell, sleepKind } from './sleep-command.mjs';
 import { STT_IDLE_MS } from './stt-model.mjs';
+
+/** 休む前のひとことを読み上げる待ちの上限（終わりの知らせが来なくても休む） */
+const FAREWELL_WAIT_MS = 8000;
 
 /** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
 let notesBusy = false;
@@ -42,6 +46,7 @@ export function registerVoice(): void {
   // working：本体の頼みが走っている（agent:stream の start から end・error まで）。operating：その中で道具が走っている
   let off = false, operating = false, working = false;
   let connected = false, capturing = false, listening = false;
+  let sleeping = false;
   let epoch = 0;
   let input: ReturnType<typeof listen> | undefined;
   let idle: NodeJS.Timeout | undefined;
@@ -72,6 +77,22 @@ export function registerVoice(): void {
 
   // 声の頼みにも、プレビューのコメントと書き込みの下書きを足す（content/pleiad-host.ts。Pleiad の送り方と同じ）
   const requests = voiceRequests(sendWithNotes, reply, on => sendTo(win, 'voice:play', { type: 'hold', on }));
+
+  /** ひとこと言ってから休む。言い終われば休み、割り込まれて止められたときは休まない */
+  async function sleepAfterFarewell(kind: SleepKind) {
+    if (sleeping) return;
+    sleeping = true;
+    try {
+      const text = sleepFarewell(kind, loadSettings().lang);
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), FAREWELL_WAIT_MS); timer.unref?.(); });
+      const done = await Promise.race([reply.say(text), timeout]);
+      clearTimeout(timer);
+      if (done && !working && !operating && !reply.pending) broadcast('app:sleep', { from: 'voice' });
+    } finally {
+      sleeping = false;
+    }
+  }
 
   function resetInput() {
     requests.reset();
@@ -130,9 +151,10 @@ export function registerVoice(): void {
             listening = false;
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
             if (answerHandoffByVoice(text)) return;
-            // 待機中の「休んで」などは AI に送らず、アプリを休ませる（作業中・読み上げ中はこれまで通り指示として送る）
-            if (isSleepCommand(suffix) && !working && !operating && !reply.pending) {
-              broadcast('app:sleep', { from: 'voice' });
+            // 待機中の「休んで」などは AI に送らず、ひとこと言ってから休ませる（作業中・読み上げ中はこれまで通り指示として送る）
+            const kind = sleepKind(suffix);
+            if (kind && !working && !operating && !reply.pending) {
+              void sleepAfterFarewell(kind);
               return;
             }
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
