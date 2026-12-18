@@ -2,21 +2,26 @@ import type { DownloadProgress } from '@shared/onboarding';
 
 type Start = (onProgress: (p: DownloadProgress) => void) => Promise<void>;
 type Notify = (key: string, percent?: number) => void;
+type Unavailable = 'voice.stt.unavailable' | 'voice.tts.unavailable';
 
 export const isModelMissing = (error: unknown, key: string) => error instanceof Error && error.message === key;
 
 export function createVoiceRecovery(start: Start, notify: Notify) {
-  let state: 'idle' | 'downloading' | 'failed' = 'idle';
+  let state: 'idle' | 'downloading' | 'failed' | 'done' = 'idle';
   let failure: string | undefined;
   let percent = -1;
 
-  function missing() {
+  function missing(unavailable: Unavailable) {
     if (state === 'downloading') {
       notify('voice.models.downloading', percent >= 0 ? percent : undefined);
       return;
     }
     if (state === 'failed') {
       notify(failure ?? 'voice.download.network');
+      return;
+    }
+    if (state === 'done') {
+      notify(unavailable);
       return;
     }
     state = 'downloading';
@@ -39,7 +44,7 @@ export function createVoiceRecovery(start: Start, notify: Notify) {
         failure = error;
         notify(error);
       } else {
-        state = 'idle';
+        state = 'done';
         notify('voice.models.ready');
       }
     }, () => {
@@ -52,6 +57,6 @@ export function createVoiceRecovery(start: Start, notify: Notify) {
 
   return {
     missing,
-    retry() { if (state === 'failed') state = 'idle'; },
+    retry() { if (state === 'failed' || state === 'done') state = 'idle'; },
   };
 }

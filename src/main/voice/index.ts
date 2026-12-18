@@ -99,7 +99,7 @@ export function registerVoice(): void {
     send();
     if (!active()) { reply.stop(); return; }
     void engine.openTts().catch(error => {
-      if (isModelMissing(error, 'voice.tts.missing')) recovery.missing();
+      if (isModelMissing(error, 'voice.tts.missing')) recovery.missing('voice.tts.unavailable');
       else issue('voice.tts.unavailable');
     });
     if (!micOn) return;
@@ -137,7 +137,7 @@ export function registerVoice(): void {
         send();
       }).catch(error => {
         if (epoch !== start) return;
-        if (isModelMissing(error, 'voice.nano.missing')) recovery.missing();
+        if (isModelMissing(error, 'voice.nano.missing')) recovery.missing('voice.stt.unavailable');
         else issue('voice.stt.unavailable');
       });
     };

@@ -15,8 +15,8 @@ it('不足を知ったら 1 本だけ取り直し、進み具合と完了を知�
   const start = vi.fn<Start>(() => run.promise);
   const notify = vi.fn();
   const recovery = createVoiceRecovery(start, notify);
-  recovery.missing();
-  recovery.missing();
+  recovery.missing('voice.stt.unavailable');
+  recovery.missing('voice.stt.unavailable');
   expect(start).toHaveBeenCalledTimes(1);
   expect(notify).toHaveBeenLastCalledWith('voice.models.downloading', 0);
   const progress = start.mock.calls[0][0];
@@ -36,17 +36,38 @@ it('失敗後は自動で繰り返さず、人のやり直しでだけもう一�
   const start = vi.fn<Start>(() => runs[calls++].promise);
   const notify = vi.fn();
   const recovery = createVoiceRecovery(start, notify);
-  recovery.missing();
+  recovery.missing('voice.stt.unavailable');
   const progress = start.mock.calls[0][0];
   progress({ id: 'stt', received: 0, total: 100, done: false, error: 'voice.download.network' });
   runs[0].resolve();
   await runs[0].promise;
   await new Promise(r => setTimeout(r, 0));
   expect(notify).toHaveBeenLastCalledWith('voice.download.network');
-  recovery.missing();
+  recovery.missing('voice.stt.unavailable');
   expect(start).toHaveBeenCalledTimes(1);
   recovery.retry();
-  recovery.missing();
+  recovery.missing('voice.stt.unavailable');
+  expect(start).toHaveBeenCalledTimes(2);
+});
+
+it('取り直しが成功した後は、人のやり直しまで自動で繰り返さない', async () => {
+  const runs = [deferred<void>(), deferred<void>()];
+  let calls = 0;
+  const start = vi.fn<Start>(() => runs[calls++].promise);
+  const notify = vi.fn();
+  const recovery = createVoiceRecovery(start, notify);
+  recovery.missing('voice.stt.unavailable');
+  runs[0].resolve();
+  await runs[0].promise;
+  await new Promise(r => setTimeout(r, 0));
+  expect(notify).toHaveBeenLastCalledWith('voice.models.ready');
+  recovery.missing('voice.stt.unavailable');
+  expect(start).toHaveBeenCalledTimes(1);
+  expect(notify).toHaveBeenLastCalledWith('voice.stt.unavailable');
+  recovery.missing('voice.tts.unavailable');
+  expect(notify).toHaveBeenLastCalledWith('voice.tts.unavailable');
+  recovery.retry();
+  recovery.missing('voice.stt.unavailable');
   expect(start).toHaveBeenCalledTimes(2);
 });
 
