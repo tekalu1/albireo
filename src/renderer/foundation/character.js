@@ -36,7 +36,7 @@ const LOOK = {
 const IDLE_STATES = new Set(["on", "muted"]);
 const BUSY_STATES = new Set(["thinking", "operating", "speaking"]);
 const BLINK_STATES = new Set(["on", "speaking", "listening", "muted"]);
-// 待機中の小さな暮らし（承認済み 2026-12-19。docs/ui-rules.md）。間隔は秒で、乱数でばらつかせる
+// 待機中のひととき（承認済み 2026-12-19。docs/ui-rules.md）。間隔は秒で、乱数でばらつかせる
 const IDLE = {
   gazeGap: [12, 25], gazeHold: [2, 4], gazeX: .32, gazeY: .22,
   yawnGap: [35, 80], yawnDur: 2.1,
