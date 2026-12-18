@@ -38,6 +38,37 @@ export type AppInvoke = {
   'win:menu': { req: void; res: void };
   /** メニューの文言のために、マイクと ON/OFF の今を本体へ知らせる */
   'win:menuState': { req: { muted: boolean; off: boolean }; res: void };
+  /**
+   * 星・開いた画面の見出しを引いて動かす（承認済み 2026-12-18）。x・y は画面の座標（DIP。PointerEvent の screenX・screenY）。
+   * start で掴み、move で窓ごと動かし、end で端・四隅へ吸い付けて置き場を覚える。cancel は掴む前に戻す
+   */
+  'win:drag': { req: { phase: 'start' | 'move' | 'end' | 'cancel'; kind: 'orb' | 'panel'; x: number; y: number }; res: void };
+  /** 焦点のある星を矢印キーで動かす（dx・dy は DIP） */
+  'win:nudge': { req: { dx: number; dy: number }; res: void };
+  /** 置き場の操作：home＝元の位置に戻す・hide＝一時的に隠す・show＝隠したのを戻す */
+  'win:place': { req: { action: 'home' | 'hide' | 'show' }; res: void };
+  /** 開いた画面のピン留め（最前面に置く）。Albireo を終えるまで覚える（保存しない） */
+  'win:pin': { req: { on: boolean }; res: void };
+  /** 入力欄に書きかけがあるか（ほかのアプリを押したとき、畳まずに後ろへ回す） */
+  'win:draft': { req: { on: boolean }; res: void };
+  /** いまの置き場（画面の最初の 1 回。以降は win:layout で届く） */
+  'win:layout': { req: void; res: MainLayout };
+};
+
+/**
+ * メインの窓の中の置き場（承認済み 2026-12-18）。x・y は開く向き：left なら窓の右の辺から、right なら左の辺から測る。
+ * orb・panel は付け根の辺から星・開いた画面までの距離（CSS px）。toastFlip：開いた画面の反対の側へ知らせを出す。
+ * hidden：隠している（端のタブだけ。side はタブの側、tabY は窓の上からの位置）
+ */
+export type MainLayout = {
+  dir: { x: 'left' | 'right'; y: 'up' | 'down' };
+  orb: { x: number; y: number };
+  panel: { x: number; y: number };
+  toastFlip: boolean;
+  hidden: null | { side: 'left' | 'right'; tabY: number };
+  pinned: boolean;
+  /** 引いている途中（吸い付く前） */
+  dragging: boolean;
 };
 
 export type AppEvents = {
@@ -57,4 +88,6 @@ export type AppEvents = {
   'win:greet': { again: boolean };
   /** トレイ・星のメニューで選ばれた、画面が持つ操作（マイクを切る・入れる） */
   'win:menuAction': { action: 'mic' };
+  /** メインの窓の中の置き場が変わった（動かした・向きが替わった・隠した） */
+  'win:layout': MainLayout;
 };

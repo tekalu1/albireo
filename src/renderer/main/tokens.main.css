@@ -19,3 +19,9 @@
   --sz-an-thumb-s: var(--sz-btn-sm);  /* 添付の一覧の縮み絵の高さ（28） */
   --sz-an-list-w: var(--sz-card-w);   /* 添付の一覧の幅（300） */
 }
+
+/*
+  星を動かす・隠す（承認済み 2026-12-18。mockups/albireo-movable-ux.html の .etab）。
+  隠したときに画面の端に残すタブ：18×56、ホバーで 24 まで出る。内側の角だけ 12 の丸み。
+*/
+:root { --sz-etab-w: 18px; --sz-etab-w-hover: 24px; --sz-etab-h: 56px; --r-etab: 12px; }

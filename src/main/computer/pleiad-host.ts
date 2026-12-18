@@ -27,6 +27,7 @@ export { agentT } from '../../pleiad/core/i18n.mjs';
 export { createShellBridge, shellTools, SHELL_TOOL_NAMES } from '../../pleiad/core/shell-bridge.mjs';
 export { redactForPeer } from '../../pleiad/core/redact.mjs';
 import { broadcast } from '../ipc/handle';
+import { beginAiAct } from '../windows/ai-acting';
 import { getSecret } from '../store/secrets';
 import { macBackend } from './platform/darwin';
 
@@ -178,12 +179,16 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
       if (op === 'launch' && BROWSER.test(`${args?.app?.path ?? ''} ${args?.app?.id ?? ''} ${args?.app?.name ?? ''}`)) {
         throw new ComputerError('failed', BROWSER_HINT);
       }
-      if (op !== 'input') return driver.call(owner, op, args);
-      const turn = current();
-      await notice(owner, turn?.signal);
-      busy++;
-      try { return await driver.call(owner, op, args); }
-      finally { busy--; settled(); }
+      // AI の操作の間は印を付ける（メインの窓の焦点が外れても、人がほかのアプリを押したのと分ける。windows/ai-acting.ts）
+      const end = beginAiAct();
+      try {
+        if (op !== 'input') return await driver.call(owner, op, args);
+        const turn = current();
+        await notice(owner, turn?.signal);
+        busy++;
+        try { return await driver.call(owner, op, args); }
+        finally { busy--; settled(); }
+      } finally { end(); }
     },
   };
 

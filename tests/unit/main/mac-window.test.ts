@@ -8,6 +8,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 class FakeWindow {
+  static getFocusedWindow() { return null; }
   calls: Record<string, unknown[][]> = {};
   webContents = { send: vi.fn() };
   constructor(_opts: unknown) { fake.wins.push(this); }
@@ -28,23 +29,29 @@ class FakeWindow {
 }
 
 vi.mock('electron', () => ({
-  app: { focus: fake.focus },
-  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), on: vi.fn(), getCursorScreenPoint: () => ({ x: 0, y: 0 }) },
+  app: { focus: fake.focus, on: vi.fn() },
+  screen: {
+    getPrimaryDisplay: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
+    getAllDisplays: () => [{ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }],
+    on: vi.fn(),
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+  },
   BrowserWindow: FakeWindow,
 }));
+vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({}), saveSettings: vi.fn() }));
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 
-const { createMainWindow, setMainMode } = await import('../../../src/main/windows/main-window');
+const { createMainWindow, setMainMode, setAgentState, resetMainPlace } = await import('../../../src/main/windows/main-window');
 
 const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value, configurable: true });
-afterEach(() => { Object.defineProperty(process, 'platform', original); vi.clearAllMocks(); });
+afterEach(() => { Object.defineProperty(process, 'platform', original); vi.clearAllMocks(); setMainMode('orb'); resetMainPlace(); });
 
-it('Mac では全画面の Space の上に出し、Dock を隠していてもパネルを開くとアプリを前面にする', () => {
+it('Mac では全画面の Space の上に出せる形で作り（Dock を隠す）、パネルを開くとアプリを前面にする', () => {
   setPlatform('darwin');
   const win = createMainWindow() as unknown as FakeWindow;
   expect(win.calls.setAlwaysOnTop[0]).toEqual([true, 'screen-saver']);
-  expect(win.calls.setVisibleOnAllWorkspaces).toEqual([[true, { visibleOnFullScreen: true }]]);
+  expect(win.calls.setVisibleOnAllWorkspaces[0]).toEqual([true, { visibleOnFullScreen: true }]);
   setMainMode('panel');
   expect(fake.focus).toHaveBeenCalledWith({ steal: true });
   expect(win.calls.focus).toHaveLength(1);
@@ -59,4 +66,19 @@ it('Windows では全画面の Space もアプリの前面化もしない。最�
   setMainMode('panel');
   expect(fake.focus).not.toHaveBeenCalled();
   expect(win.calls.focus).toHaveLength(1);
+});
+
+it('Mac の全画面のアプリの上には、考える・話す・聞く・操作するの間だけ出す（待機では出さない。Dock は触らない）', () => {
+  setPlatform('darwin');
+  const win = createMainWindow() as unknown as FakeWindow;
+  const opts = () => win.calls.setVisibleOnAllWorkspaces.slice(1).map((c) => c[1]);
+  expect(opts()).toEqual([{ visibleOnFullScreen: false, skipTransformProcessType: true }]);
+  setAgentState('thinking');
+  setAgentState('speaking'); // 出したままなら呼び直さない
+  setAgentState('on');
+  expect(opts()).toEqual([
+    { visibleOnFullScreen: false, skipTransformProcessType: true },
+    { visibleOnFullScreen: true, skipTransformProcessType: true },
+    { visibleOnFullScreen: false, skipTransformProcessType: true },
+  ]);
 });
