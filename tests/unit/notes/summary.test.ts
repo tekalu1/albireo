@@ -4,7 +4,9 @@ vi.mock('../../../src/main/agents', () => ({ oneShot: vi.fn() }));
 import type { Note } from '../../../src/shared/notes';
 import { addRow, newNote } from '../../../src/main/notes/record';
 import { concatSummaries, mergeRequest, parseSummary, summaryRequest } from '../../../src/main/notes/summary-format';
-import { summarize, SummaryFail } from '../../../src/main/notes/summary';
+import { autoSummaryPlan, summarize, SummaryFail } from '../../../src/main/notes/summary';
+import { SUMMARY_CHUNK_CHARS } from '../../../src/main/notes/summary-format';
+import { transcriptChars } from '../../../src/shared/notes';
 import { AgentError } from '../../../src/main/agents/turn';
 
 const meeting = (): Note => {
@@ -107,5 +109,44 @@ describe('要約', () => {
     expect(system).toContain('language with code "ja"');
     expect(text).toContain('"cites":["r2"]');
     expect(concatSummaries([partial, partial], 1).decisions).toEqual([{ text: 'A', cites: ['r9'] }]);
+  });
+
+  // 文字起こしがちょうど chars 字のノート（1 行 100 字。端数は最後の行で合わせる。マイクの行は PC の音の行の響きとして落ちるので、PC の音の 2 人で作る）
+  const sized = (chars: number): Note => {
+    let note = newNote('n', 'ja', 0, '長さ');
+    for (let i = 0, left = chars; left > 0; i++, left -= 100) {
+      note = addRow(note, { id: 'r' + (i + 1), at: i * 5000, end: i * 5000 + 4000, source: 'system', speaker: i % 2 ? 'a' : 'b', text: 'あ'.repeat(Math.min(100, left)) });
+    }
+    return { ...note, durationMs: 7_200_000 };
+  };
+
+  it('6 万字以下は止めたときに自動で要約し、6 万字を超えると自動では呼ばずに見送る', () => {
+    const at = sized(SUMMARY_CHUNK_CHARS), over = sized(SUMMARY_CHUNK_CHARS + 1);
+    expect(transcriptChars(at)).toBe(SUMMARY_CHUNK_CHARS);
+    expect(transcriptChars(over)).toBe(SUMMARY_CHUNK_CHARS + 1);
+    expect(autoSummaryPlan(meeting(), true)).toBe('run');
+    expect(autoSummaryPlan(at, true)).toBe('run');
+    expect(autoSummaryPlan(over, true)).toBe('skipped-long');
+    // 設定で切っている・作れない（1 分未満・空）ときは、長くても何もしない
+    expect(autoSummaryPlan(over, false)).toBe('none');
+    expect(autoSummaryPlan({ ...meeting(), durationMs: 30_000 }, true)).toBe('none');
+    expect(autoSummaryPlan(newNote('n', 'ja', 0), true)).toBe('none');
+  });
+
+  it('見送った長い文字起こしも、人が「要約を作る」を押せば分けて要約する', async () => {
+    const note = sized(SUMMARY_CHUNK_CHARS * 2);
+    expect(autoSummaryPlan(note, true)).toBe('skipped-long');
+    const calls: string[] = [];
+    const call = vi.fn(async (system: string, text: string) => {
+      if (system.startsWith('You merge')) { calls.push('merge'); return '{"decisions":[{"text":"全体","cites":["r1"]}],"todos":[],"topics":[]}'; }
+      calls.push('part');
+      expect(text.length).toBeLessThan(SUMMARY_CHUNK_CHARS * 1.5);
+      return '{"decisions":[],"todos":[],"topics":[]}';
+    });
+    // 既定の分け方（SUMMARY_CHUNK_CHARS）のまま呼ぶ
+    const summary = await summarize(note, undefined, call);
+    expect(calls.filter(c => c === 'part').length).toBeGreaterThan(1);
+    expect(calls[calls.length - 1]).toBe('merge');
+    expect(summary.decisions).toEqual([{ text: '全体', cites: ['r1'] }]);
   });
 });

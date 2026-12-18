@@ -15,7 +15,7 @@ import { applySpeakerOp, briefOf, nextRowId, addRow, NOTE_LIMITS, toMarkdown } f
 import { createSession, type NotesSession } from './session';
 import { silenceStep } from './silence';
 import { createNoteStore } from './store';
-import { summarize, summaryBlocker, SummaryFail } from './summary';
+import { autoSummaryPlan, summarize, summaryBlocker, SummaryFail } from './summary';
 import { armSystemAudio, registerSystemAudio, systemAudioSupported } from './system-audio';
 import { createVoiceprint, type Voiceprint } from './voiceprint';
 import { closeNotesWindow, layoutNotesWindow, notesWindow, openNotesWindow, pinNotesWindow } from './window';
@@ -192,7 +192,10 @@ export async function stopNotes(): Promise<NotesState> {
     broadcast('notes:changed', { id: note.id, note: null });
   } else changed(note, true);
   emitState();
-  if (note.rows.length && notesSettings(loadSettings()).summary && !summaryBlocker(note)) void runSummary(note.id);
+  const plan = note.rows.length ? autoSummaryPlan(note, notesSettings(loadSettings()).summary) : 'none';
+  if (plan === 'run') void runSummary(note.id);
+  // 長い文字起こしは自動で呼ばない（分けて何度も呼ぶので課金が大きい）。ノートの窓に「要約を作る」を出して人に任せる
+  else if (plan === 'skipped-long') edit(note.id, n => ({ ...n, summarySkipped: 'long' }));
   return notesState();
 }
 
@@ -219,11 +222,11 @@ async function runSummary(id: string): Promise<{ ok: true } | { ok: false; reaso
   emitState();
   try {
     const summary = await summarize(note);
-    edit(id, n => { const { summaryError: _e, ...rest } = n; return { ...rest, summary }; });
+    edit(id, n => { const { summaryError: _e, summarySkipped: _s, ...rest } = n; return { ...rest, summary }; });
     return { ok: true };
   } catch (error) {
     const reason = error instanceof SummaryFail ? error.reason : 'failed';
-    edit(id, n => ({ ...n, summaryError: reason }));
+    edit(id, n => { const { summarySkipped: _s, ...rest } = n; return { ...rest, summaryError: reason }; });
     return { ok: false, reason };
   } finally {
     summarizing = null;

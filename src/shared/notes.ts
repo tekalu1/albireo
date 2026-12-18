@@ -64,7 +64,15 @@ export interface Note {
   summary?: NoteSummary;
   /** 要約に失敗した理由（作り直すまで残す） */
   summaryError?: NoteSummaryError;
+  /**
+   * 録音を止めたときの自動の要約を見送った理由（人が「要約を作る」を押すまで残す）。
+   * long＝文字起こしが 1 回に載せる大きさ（SUMMARY_CHUNK_CHARS）を超えた。分けて何度も呼ぶので、思わぬ課金を避けて人に確かめる
+   */
+  summarySkipped?: 'long';
 }
+
+/** 文字起こしの文字数（メモを含む。要約に送る本文のおおよその大きさ。自動の要約を見送るかの判断と、その知らせに使う） */
+export const transcriptChars = (note: Pick<Note, 'rows'>): number => note.rows.reduce((n, r) => n + r.text.trim().length, 0);
 
 export type NoteSummaryError = 'short' | 'empty' | 'noAgent' | 'failed' | 'limit';
 
