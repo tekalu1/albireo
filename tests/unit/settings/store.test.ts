@@ -46,7 +46,15 @@ describe('設定の保存', () => {
     const s = loadSettings(p);
     expect(s.character.name).toBe('X');
     expect(s.character.look).toBe('gold');
+    expect(s.character.reduceMotion).toBe(false);
     expect(s.routing.skipAt).toBe(85);
+  });
+  it('動きを減らす設定を保存して読み直せる', () => {
+    const p = join(dir, 'settings.json');
+    expect(loadSettings(p).character.reduceMotion).toBe(false);
+    saveSettings({ character: { ...DEFAULT_SETTINGS.character, reduceMotion: true } }, p);
+    resetSettingsCache();
+    expect(loadSettings(p).character.reduceMotion).toBe(true);
   });
   it('既定の名前は Albireo（「（仮）」を付けない）', () => {
     expect(DEFAULT_SETTINGS.character.name).toBe('Albireo');

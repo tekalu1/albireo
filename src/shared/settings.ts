@@ -99,6 +99,8 @@ export interface Settings {
     note: string;
     /** 星の大きさ */
     size: 's' | 'm' | 'l';
+    /** 動きを減らす（待機中の小さな動きと瞬きを控える。OS の「視差効果を減らす」も同じ扱い） */
+    reduceMotion: boolean;
   };
   /**
    * 星を置いた場所（承認済み 2026-12-18。最後の 1 つだけ）。display は画面の id、corner は近い角、dx・dy はその角から星までの距離（DIP）。

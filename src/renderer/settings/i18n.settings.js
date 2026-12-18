@@ -165,6 +165,8 @@ window.Albireo.i18n.add({
     "st.size.s": "小",
     "st.size.m": "中",
     "st.size.l": "大",
+    "st.reduce": "動きを減らす",
+    "st.reduce.sub": "待機中の動きと瞬きを控える",
   },
   en: {
     "st.back": "Back",
@@ -330,5 +332,7 @@ window.Albireo.i18n.add({
     "st.size.s": "S",
     "st.size.m": "M",
     "st.size.l": "L",
+    "st.reduce": "Reduce motion",
+    "st.reduce.sub": "Less movement and blinking while idle",
   },
 });

@@ -33,6 +33,34 @@ const LOOK = {
   muted:     { ringTilt: 0, ringLevel: .22, comp: .2, eyeW: .085, eyeH: .036, eyeCurve: 2.5, mouthCurve: .9, mouthW: .11, scan: .3 },
 };
 
+const IDLE_STATES = new Set(["on", "muted"]);
+const BUSY_STATES = new Set(["thinking", "operating", "speaking"]);
+const BLINK_STATES = new Set(["on", "speaking", "listening", "muted"]);
+// 待機中の小さな暮らし（承認済み 2026-12-19。docs/ui-rules.md）。間隔は秒で、乱数でばらつかせる
+const IDLE = {
+  gazeGap: [12, 25], gazeHold: [2, 4], gazeX: .32, gazeY: .22,
+  yawnGap: [35, 80], yawnDur: 2.1,
+  meteorGap: [45, 120], meteorDur: .9, meteorN: 14,
+  calmPeriod: 14, calmFloor: .2,
+  startleDur: .45, burstDur: .65,
+  retry: 2, lowFps: 30, blinkGap: [2.4, 5.6],
+};
+const IDLE_FRAME_MS = 1000 / IDLE.lowFps;
+const rand = (a, b) => a + Math.random() * (b - a);
+const smooth = (t, a, b) => { const x = Math.max(0, Math.min(1, (t - a) / (b - a))); return x * x * (3 - 2 * x); };
+/** あくびの時間（秒）：口の開きと目の細り */
+function yawnEnv(t) {
+  return { open: smooth(t, .2, .8) * (1 - smooth(t, 1.25, 2.0)), squint: smooth(t, 0, .35) * (1 - smooth(t, 1.35, 2.1)) };
+}
+/** 作業終わりの「はっ」：目を見開く・小さく跳ねる・口を少し開ける */
+function startleEnv(t) {
+  return {
+    wide: smooth(t, 0, .06) * (1 - smooth(t, .1, .4)),
+    pop: smooth(t, 0, .08) * (1 - smooth(t, .1, .36)),
+    mouth: smooth(t, 0, .05) * (1 - smooth(t, .08, .3)),
+  };
+}
+
 const VS_POINTS = `#version 300 es
 precision highp float;
 layout(location=0) in vec3 aPos;
@@ -40,7 +68,8 @@ layout(location=1) in vec4 aSeed;
 layout(location=2) in float aType;
 uniform float uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
 uniform float uRingTilt, uRingLevel, uPx, uMode, uPhRot, uPhSwirl, uPhOrbit, uPhComp;
-uniform vec2 uLook;
+uniform float uMeteorP, uBurstP;
+uniform vec2 uMeteorA, uMeteorB, uBurstDir, uLook;
 uniform vec3 uTopaz, uSapph, uWhite, uOff;
 out vec4 vCol;
 out float vBlur;
@@ -103,7 +132,7 @@ void main(){
     col = mix(uSapph, uWhite, .35 * aSeed.z);
     baseSize = 1.1 + aSeed.y * .8;
     alpha *= .95;
-  } else {
+  } else if (aType < 3.5) {
     vec3 q = aPos;
     q.x += sin(t * .07 + aSeed.x * 6.28) * .25;
     q.y += cos(t * .05 + aSeed.y * 6.28) * .25;
@@ -112,6 +141,26 @@ void main(){
     col = aSeed.z > .72 ? uSapph : uTopaz;
     alpha *= (uMode > .5 ? .16 : .34) * (1. - uCollapse * .7);
     baseSize = 1.4;
+  } else if (aType < 4.5) {
+    // 流星：一粒の頭と細い尾。uMeteorP が 0〜1 の間だけ見える
+    float vis = step(0., uMeteorP) * (1. - step(1., uMeteorP));
+    vec2 dir = normalize(uMeteorB - uMeteorA);
+    vec2 head = mix(uMeteorA, uMeteorB, uMeteorP);
+    vec2 mp = head - dir * aPos.x * .22;
+    p = vec3(mp / .53, .8);
+    float life = smoothstep(0., .12, uMeteorP) * (1. - smoothstep(.7, 1., uMeteorP));
+    alpha = vis * life * (1. - aPos.x) * (1. - aPos.x);
+    col = mix(uWhite, uTopaz, .25 + aPos.x * .6);
+    baseSize = mix(3.2, 1.2, aPos.x);
+  } else {
+    // 作業終わりの星が一粒はじける（uBurstP が 0〜1 の間だけ）
+    float vis = step(0., uBurstP) * (1. - step(1., uBurstP));
+    float e = 1. - (1. - uBurstP) * (1. - uBurstP);
+    p = vec3(uBurstDir * (1.05 + .8 * e), 1.0);
+    float life = 1. - smoothstep(.2, 1., uBurstP);
+    alpha = vis * life;
+    col = mix(uWhite, uTopaz, .3);
+    baseSize = 2.4 + 1.0 * (1. - uBurstP);
   }
   p *= uScale;
   // 周回する輪と惑星は、星の球の後ろに回ったら隠す（カメラは z=4.2、球は原点で半径 R）。
@@ -387,9 +436,16 @@ function buildPoints() {
     pos.push((r() * 2 - 1) * 3.2, (r() * 2 - 1) * 3.2, -3.6 + r() * 5.2);
     seed.push(r(), r(), r(), r()); type.push(3);
   }
+  const dustCount = type.length - dustStart;
+  // 流星（aPos.x が 0 で頭、1 で尾の先）と、作業終わりに一粒はじける星
+  const meteorStart = type.length;
+  for (let i = 0; i < IDLE.meteorN; i++) { pos.push(i / (IDLE.meteorN - 1), 0, 0); seed.push(r(), r(), r(), r()); type.push(4); }
+  const burstStart = type.length;
+  pos.push(0, 0, 0); seed.push(r(), r(), r(), r()); type.push(5);
   return {
     pos: new Float32Array(pos), seed: new Float32Array(seed), type: new Float32Array(type), count: type.length,
-    sphereCount: NS, orbitStart, orbitCount: dustStart - orbitStart, dustStart, dustCount: type.length - dustStart,
+    sphereCount: NS, orbitStart, orbitCount: dustStart - orbitStart, dustStart, dustCount,
+    meteorStart, meteorCount: IDLE.meteorN, burstStart, burstCount: type.length - burstStart,
   };
 }
 
@@ -407,7 +463,9 @@ function readArt(el) {
 function createCharacter(canvas, opts = {}) {
   const gl = canvas.getContext("webgl2", { premultipliedAlpha: true, alpha: true, antialias: true, preserveDrawingBuffer: true });
   if (!gl) throw new Error("WebGL2 が使えません");
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mq = matchMedia("(prefers-reduced-motion: reduce)");
+  let osReduce = mq.matches, appReduce = !!opts.reduce;
+  const isReduce = () => osReduce || appReduce;
   const pts = program(gl, VS_POINTS, FS_POINTS);
   const face = program(gl, VS_QUAD, FS_FACE);
   const data = buildPoints();
@@ -432,8 +490,15 @@ function createCharacter(canvas, opts = {}) {
   let look = { x: P.lookX, y: P.lookY }, lookOverride = null;
   let pointer = { x: 0, y: 0, in: false };
   const ph = { rot: 0, swirl: 0, orbit: 0, comp: 1.2 };
-  let anim = null, raf = 0, last = performance.now(), t0 = last, visible = true, dead = false;
-  const speed = reduce ? .25 : 1;
+  // 待機中の小さな暮らしの上書き（P は setState が動かすので、別に持って足す）
+  const fx = {
+    gaze: { x: 0, y: 0, tx: 0, ty: 0, hold: 0 },
+    yawn: -1, startle: -1, burst: -1, burstDx: 1, burstDy: 0,
+    meteor: -1, meteorAx: 0, meteorAy: 0, meteorBx: 0, meteorBy: 0,
+    nextGaze: 0, nextYawn: 0, nextMeteor: 0, blinkIn: 0,
+    calm: 1, calmT: 0,
+  };
+  let anim = null, blinkAnim = null, raf = 0, lastDraw = 0, last = performance.now(), t0 = last, visible = true, dead = false;
 
   function resize() {
     const dpr = Math.min(devicePixelRatio || 1, 2);
@@ -441,7 +506,25 @@ function createCharacter(canvas, opts = {}) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   }
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
-  const io = new IntersectionObserver((es) => { visible = es[0].isIntersecting; if (visible && !raf && !dead) loop(); });
+  function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
+  function tick(now) {
+    raf = 0;
+    if (dead) return;
+    // 待機中は 30fps に落とす（電池にやさしい）。描かないフレームは時刻を見るだけにして、描画を減らす。
+    // ポインタが乗っている間と、動いている間は毎フレーム描く（タイマーと違い、窓が隠れても止まらず遅れない）
+    if (IDLE_STATES.has(state) && !pointer.in && now - lastDraw < IDLE_FRAME_MS - 1) {
+      if (visible) raf = requestAnimationFrame(tick);
+      return;
+    }
+    lastDraw = now;
+    frame(now);
+    if (visible) raf = requestAnimationFrame(tick);
+  }
+  const io = new IntersectionObserver((es) => {
+    visible = es[0].isIntersecting;
+    if (!visible) stopLoop();
+    else if (!raf && !dead) raf = requestAnimationFrame(tick);
+  });
   io.observe(canvas);
   const mo = new MutationObserver(() => { art = readArt(canvas); });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
@@ -459,39 +542,150 @@ function createCharacter(canvas, opts = {}) {
     pt.addEventListener("pointerleave", onLeave);
   }
 
-  let blinkTimer = 0;
-  function scheduleBlink() {
-    blinkTimer = setTimeout(() => {
-      if (!reduce && (state === "on" || state === "speaking" || state === "listening" || state === "muted")) {
-        animate(P, { blink: [0, 1, 0] }, { duration: art.blink * 2, ease: "easeInOut" });
-      }
-      scheduleBlink();
-    }, 2400 + Math.random() * 3200); // motion-ignore: まばたきの間隔は乱数で決める
+  // ---------- 待機中の小さな暮らし ----------
+  function armIdle() {
+    fx.nextGaze = rand(IDLE.gazeGap[0], IDLE.gazeGap[1]);
+    fx.nextYawn = rand(IDLE.yawnGap[0], IDLE.yawnGap[1]);
+    fx.nextMeteor = rand(IDLE.meteorGap[0], IDLE.meteorGap[1]);
   }
-  scheduleBlink();
+  function resetGaze() { fx.gaze.tx = 0; fx.gaze.ty = 0; fx.gaze.hold = 0; }
+  function startGaze() {
+    const a = Math.random() * Math.PI * 2, r = rand(.55, 1);
+    fx.gaze.tx = Math.cos(a) * IDLE.gazeX * r;
+    fx.gaze.ty = Math.sin(a) * IDLE.gazeY * r;
+    fx.gaze.hold = rand(IDLE.gazeHold[0], IDLE.gazeHold[1]);
+  }
+  function startMeteor() {
+    const side = Math.random() < .5 ? -1 : 1;
+    // 画面上の座標（NDC）。星の上側を通って、星の後ろに隠れる
+    fx.meteorAx = side * rand(.3, .45); fx.meteorAy = rand(.48, .56);
+    fx.meteorBx = -side * rand(.05, .25); fx.meteorBy = fx.meteorAy - rand(.5, .7);
+    fx.meteor = 0;
+  }
+  /** 作業が終わって待機に戻った瞬間の「はっ」と、星が一粒はじける */
+  function startle() {
+    fx.startle = 0;
+    fx.burst = 0;
+    const a = Math.random() * Math.PI * 2;
+    fx.burstDx = Math.cos(a); fx.burstDy = Math.sin(a);
+    armIdle();
+  }
+  function clearReduceFx() {
+    resetGaze();
+    fx.yawn = -1; fx.meteor = -1; fx.burst = -1; fx.startle = -1;
+    fx.calm = 1; fx.calmT = 0;
+    blinkAnim?.stop?.(); blinkAnim = null; P.blink = 0;
+  }
+  function onReduceChange() {
+    osReduce = mq.matches;
+    if (isReduce()) clearReduceFx();
+    else if (IDLE_STATES.has(state)) armIdle();
+  }
+  mq.addEventListener("change", onReduceChange);
 
   function setState(s) {
     if (!LOOK[s]) return;
+    const prev = state;
     state = s;
     const target = { ...BASE, ...LOOK[s] };
     if (s === "operating" && lookOverride) { target.lookX = lookOverride.x; target.lookY = lookOverride.y; }
     delete target.blink;
     anim?.stop?.();
-    const tr = reduce ? { duration: art.spr.duration * .6, ease: "easeOut" } : { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce };
+    const tr = isReduce() ? { duration: art.spr.duration * .6, ease: "easeOut" } : { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce };
     anim = animate(P, target, tr);
+    const wasIdle = IDLE_STATES.has(prev), nowIdle = IDLE_STATES.has(s);
+    if (nowIdle && !wasIdle) {
+      armIdle(); fx.calmT = 0;
+      if (BUSY_STATES.has(prev) && !isReduce()) startle();
+    } else if (!nowIdle && wasIdle) {
+      resetGaze(); fx.yawn = -1; fx.meteor = -1; fx.startle = -1; fx.burst = -1;
+    }
+  }
+  if (IDLE_STATES.has(state)) armIdle();
+  fx.blinkIn = rand(IDLE.blinkGap[0], IDLE.blinkGap[1]);
+
+  function updateFx(dt) {
+    const reduce = isReduce();
+    const idleNow = IDLE_STATES.has(state) && !reduce;
+    // まばたき（待機と会話の状態で。間隔は frame の時間で数え、画面が見えない間は進めない）
+    if (!reduce && BLINK_STATES.has(state)) {
+      fx.blinkIn -= dt;
+      if (fx.blinkIn <= 0) {
+        fx.blinkIn = rand(IDLE.blinkGap[0], IDLE.blinkGap[1]);
+        blinkAnim = animate(P, { blink: [0, 1, 0] }, { duration: art.blink * 2, ease: "easeInOut" });
+      }
+    }
+    // 視線の泳ぎ：ポインタが乗っている間は引っ込む
+    if (pointer.in) resetGaze();
+    else if (idleNow) {
+      fx.nextGaze -= dt;
+      if (fx.nextGaze <= 0) {
+        fx.nextGaze = rand(IDLE.gazeGap[0], IDLE.gazeGap[1]);
+        if (fx.yawn < 0 && fx.meteor < 0 && fx.gaze.hold <= 0) startGaze();
+      }
+    }
+    if (fx.gaze.hold > 0) { fx.gaze.hold -= dt; if (fx.gaze.hold <= 0) { fx.gaze.tx = 0; fx.gaze.ty = 0; } }
+    const gk = 1 - Math.exp(-dt * 4);
+    fx.gaze.x += (fx.gaze.tx - fx.gaze.x) * gk; fx.gaze.y += (fx.gaze.ty - fx.gaze.y) * gk;
+
+    // あくび
+    if (fx.yawn >= 0) {
+      fx.yawn += dt;
+      if (fx.yawn >= IDLE.yawnDur || !idleNow) fx.yawn = -1;
+    } else if (idleNow) {
+      fx.nextYawn -= dt;
+      if (fx.nextYawn <= 0) {
+        if (fx.meteor < 0 && fx.burst < 0 && fx.gaze.hold <= 0) { fx.yawn = 0; fx.nextYawn = rand(IDLE.yawnGap[0], IDLE.yawnGap[1]); }
+        else fx.nextYawn = IDLE.retry;
+      }
+    }
+    // 流星
+    if (fx.meteor >= 0) {
+      fx.meteor += dt;
+      if (fx.meteor >= IDLE.meteorDur || !idleNow) fx.meteor = -1;
+    } else if (idleNow) {
+      fx.nextMeteor -= dt;
+      if (fx.nextMeteor <= 0) {
+        if (fx.yawn < 0 && fx.burst < 0) { startMeteor(); fx.nextMeteor = rand(IDLE.meteorGap[0], IDLE.meteorGap[1]); }
+        else fx.nextMeteor = IDLE.retry;
+      }
+    }
+    // 作業終わりの「はっ」とはじける粒
+    if (fx.startle >= 0) { fx.startle += dt; if (fx.startle >= IDLE.startleDur) fx.startle = -1; }
+    if (fx.burst >= 0) { fx.burst += dt; if (fx.burst >= IDLE.burstDur) fx.burst = -1; }
+    // 輪と惑星の「呼吸」：待機中はゆっくり 20% まで落ち、また戻る
+    let calmT = 1;
+    if (idleNow) {
+      fx.calmT += dt;
+      const p = (fx.calmT % IDLE.calmPeriod) / IDLE.calmPeriod;
+      calmT = 1 - (1 - IDLE.calmFloor) * (.5 - .5 * Math.cos(p * Math.PI * 2));
+    }
+    fx.calm += (calmT - fx.calm) * (1 - Math.exp(-dt * 1.5));
   }
 
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const t = (now - t0) / 1000;
+    const reduce = isReduce();
+    const speed = reduce ? .25 : 1;
     level += (levelT - level) * (levelT > level ? .55 : .2);
     mic += (micT - mic) * (micT > mic ? .5 : .15);
-    ph.rot += dt * P.rot * speed; ph.swirl += dt * P.swirl * speed; ph.orbit += dt * P.orbit * speed; ph.comp += dt * P.comp * speed;
+    updateFx(dt);
+    ph.rot += dt * P.rot * speed; ph.swirl += dt * P.swirl * speed;
+    ph.orbit += dt * P.orbit * speed * fx.calm; ph.comp += dt * P.comp * speed * fx.calm;
     const lens = pointer.in && state !== "off" ? 1 : 0;
     P.lens += (lens - P.lens) * .12;
-    const tx = pointer.in ? P.lookX * .4 + pointer.x * .5 : P.lookX;
-    const ty = pointer.in ? P.lookY * .4 + pointer.y * .45 : P.lookY;
-    look.x += (tx - look.x) * .1; look.y += (ty - look.y) * .1;
+    const tx = pointer.in ? P.lookX * .4 + pointer.x * .5 : P.lookX + fx.gaze.x;
+    const ty = pointer.in ? P.lookY * .4 + pointer.y * .45 : P.lookY + fx.gaze.y;
+    const lk = 1 - Math.exp(-dt * 6);
+    look.x += (tx - look.x) * lk; look.y += (ty - look.y) * lk;
+
+    const yv = fx.yawn >= 0 ? yawnEnv(fx.yawn) : { open: 0, squint: 0 };
+    const sv = fx.startle >= 0 ? startleEnv(fx.startle) : { wide: 0, pop: 0, mouth: 0 };
+    const eyeH = P.eyeH * (1 - .62 * yv.squint) * (1 + .35 * sv.wide);
+    const eyeCurve = P.eyeCurve + 2.6 * yv.squint;
+    const mouthOpen = Math.max(0, P.mouthOpen + .95 * yv.open + .3 * sv.mouth);
+    const scale = P.scale * (1 + .03 * yv.open + .055 * sv.pop);
 
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);
@@ -500,7 +694,7 @@ function createCharacter(canvas, opts = {}) {
     if (art.mode > .5) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); else gl.blendFunc(gl.ONE, gl.ONE);
     const common = (u) => {
       gl.uniform1f(u.uTime, t);
-      gl.uniform1f(u.uScale, P.scale);
+      gl.uniform1f(u.uScale, scale);
       gl.uniform1f(u.uCollapse, P.collapse);
       gl.uniform1f(u.uLevel, level);
       gl.uniform1f(u.uMic, mic);
@@ -521,10 +715,15 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform1f(u.uRingTilt, P.ringTilt); gl.uniform1f(u.uRingLevel, P.ringLevel);
     gl.uniform1f(u.uPx, (canvas.width / 380));
     gl.uniform1f(u.uPhSwirl, ph.swirl); gl.uniform1f(u.uPhOrbit, ph.orbit); gl.uniform1f(u.uPhComp, ph.comp);
-    // 奥から順に：背景の粒 → 星の球 → 顔 → 周回する輪と惑星。
+    gl.uniform1f(u.uMeteorP, fx.meteor >= 0 ? fx.meteor / IDLE.meteorDur : -1);
+    gl.uniform2f(u.uMeteorA, fx.meteorAx, fx.meteorAy); gl.uniform2f(u.uMeteorB, fx.meteorBx, fx.meteorBy);
+    gl.uniform1f(u.uBurstP, fx.burst >= 0 ? fx.burst / IDLE.burstDur : -1);
+    gl.uniform2f(u.uBurstDir, fx.burstDx, fx.burstDy);
+    // 奥から順に：背景の粒と流星 → 星の球 → 顔 → 周回する輪と惑星 → はじける星。
     // 輪と惑星は球の後ろではシェーダーで消えるので、手前にあるときだけ顔の上に出る。
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.POINTS, data.dustStart, data.dustCount);
+    if (fx.meteor >= 0) gl.drawArrays(gl.POINTS, data.meteorStart, data.meteorCount);
     gl.drawArrays(gl.POINTS, 0, data.sphereCount);
 
     gl.useProgram(face.p);
@@ -533,9 +732,9 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform2f(f.uRes, canvas.width, canvas.height);
     gl.uniform2f(f.uPointer, pointer.x, pointer.y);
     gl.uniform1f(f.uGoo, P.goo); gl.uniform1f(f.uScan, P.scan);
-    gl.uniform1f(f.uEyeW, P.eyeW); gl.uniform1f(f.uEyeH, P.eyeH); gl.uniform1f(f.uEyeCurve, P.eyeCurve); gl.uniform1f(f.uEyeVis, P.eyeVis);
+    gl.uniform1f(f.uEyeW, P.eyeW); gl.uniform1f(f.uEyeH, eyeH); gl.uniform1f(f.uEyeCurve, eyeCurve); gl.uniform1f(f.uEyeVis, P.eyeVis);
     gl.uniform1f(f.uBlink, P.blink);
-    gl.uniform1f(f.uMouthW, P.mouthW); gl.uniform1f(f.uMouthCurve, P.mouthCurve); gl.uniform1f(f.uMouthOpen, P.mouthOpen); gl.uniform1f(f.uMouthVis, P.mouthVis);
+    gl.uniform1f(f.uMouthW, P.mouthW); gl.uniform1f(f.uMouthCurve, P.mouthCurve); gl.uniform1f(f.uMouthOpen, mouthOpen); gl.uniform1f(f.uMouthVis, P.mouthVis);
     gl.uniform1f(f.uThink, P.think); gl.uniform1f(f.uListen, P.listen); gl.uniform1f(f.uSpeak, P.speak); gl.uniform1f(f.uOp, P.op);
     gl.uniform1f(f.uLens, P.lens);
     gl.bindVertexArray(quadVao);
@@ -544,11 +743,9 @@ function createCharacter(canvas, opts = {}) {
     gl.useProgram(pts.p);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.POINTS, data.orbitStart, data.orbitCount);
+    if (fx.burst >= 0) gl.drawArrays(gl.POINTS, data.burstStart, data.burstCount);
   }
-  function loop() {
-    raf = requestAnimationFrame((now) => { raf = 0; if (dead) return; frame(now); if (visible) loop(); });
-  }
-  loop();
+  if (visible) raf = requestAnimationFrame(tick);
 
   return {
     get state() { return state; },
@@ -559,9 +756,18 @@ function createCharacter(canvas, opts = {}) {
       lookOverride = { x, y };
       if (state === "operating") { anim?.stop?.(); animate(P, { lookX: x, lookY: y }, { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce }); }
     },
+    setReduce(v) {
+      const on = !!v;
+      if (appReduce === on) return;
+      appReduce = on;
+      if (isReduce()) clearReduceFx();
+      else if (IDLE_STATES.has(state)) armIdle();
+    },
     refreshTheme() { art = readArt(canvas); },
-    destroy() { dead = true; cancelAnimationFrame(raf); clearTimeout(blinkTimer); ro.disconnect(); io.disconnect(); mo.disconnect();
-      pt.removeEventListener("pointermove", onMove); pt.removeEventListener("pointerleave", onLeave); },
+    destroy() {
+      dead = true; stopLoop(); ro.disconnect(); io.disconnect(); mo.disconnect(); mq.removeEventListener("change", onReduceChange);
+      pt.removeEventListener("pointermove", onMove); pt.removeEventListener("pointerleave", onLeave);
+    },
   };
 }
 

@@ -1418,6 +1418,8 @@ export function startMain(root: HTMLElement): () => void {
         document.documentElement.dataset.size = size;
         requestAnimationFrame(reportHome); // 星の大きさが変わったら、本体へ場所を知らせ直す
       }
+      const reduce = s.character?.reduceMotion === true;
+      chs.forEach((c) => c.setReduce(reduce));
     },
     onLook: () => chs.forEach((c) => c.refreshTheme()),
   });
