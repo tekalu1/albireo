@@ -99,7 +99,8 @@ export function startNotes(root: HTMLElement): void {
     if (!note) return '';
     if (key === note.me) return note.speakers[key]?.name || t('n.me');
     const sp = note.speakers[key];
-    return sp?.name || `${t('n.them')}${sp?.label ? ` ${sp.label}` : ''}`;
+    // マイクの 2 人目からは「現地 A」、PC の音は「相手 A」（同じ部屋の人とオンラインの相手を分けて見せる）
+    return sp?.name || `${t(sp?.source === 'mic' ? 'n.local' : 'n.them')}${sp?.label ? ` ${sp.label}` : ''}`;
   };
   const speakerColor = (key: string) => {
     if (!note) return 'var(--c-ink-2)';
@@ -170,6 +171,15 @@ export function startNotes(root: HTMLElement): void {
 
   function renderBanner(on: boolean) {
     const box = $('[data-ban]')!;
+    // 無音が続いている知らせ（15 分から 5 分ごと。30 分で自動で止まる）。PC の音の知らせより先に出す
+    if (on && state!.silence > 0) {
+      box.innerHTML = `<div class="n-ban" role="alert"><span data-icon="alert"></span><b>${esc(f('n.ban.silence', { m: String(state!.silence) }))}</b>
+        <p>${esc(t('n.ban.silence.sub'))}</p>
+        <div class="acts"><button class="nb stop" type="button" data-act="stop" data-press data-press-scale="--press-chip"><span data-icon="stop"></span><span>${esc(t('n.ban.silence.stop'))}</span></button>
+        <button class="nb" type="button" data-act="keep" data-press data-press-scale="--press-chip"><span data-icon="play"></span><span>${esc(t('n.ban.silence.keep'))}</span></button></div></div>`;
+      ui.mount(box);
+      return;
+    }
     const sys = state?.system;
     if (!on || (sys !== 'denied' && sys !== 'lost')) { box.innerHTML = ''; return; }
     const denied = sys === 'denied';
@@ -385,6 +395,7 @@ export function startNotes(root: HTMLElement): void {
     else if (act === 'pause') call(bridge.invoke('notes:pause', undefined).then(onState));
     else if (act === 'resume') call(bridge.invoke('notes:resume', undefined).then(onState));
     else if (act === 'stop') call(bridge.invoke('notes:stop', undefined).then(onState));
+    else if (act === 'keep') call(bridge.invoke('notes:keep', undefined).then(onState));
     else if (act === 'openScr') call(bridge.invoke('settings:openMacPerm', { k: 'scr' }));
     // 許可した後・途切れた後は、一時停止 → 再開で録音の入口を開き直す（本体が PC の音をもう一度取りにいく）
     else if (act === 'retrySys') call(bridge.invoke('notes:pause', undefined).then(() => bridge.invoke('notes:resume', undefined)).then(onState));
@@ -453,7 +464,7 @@ export function startNotes(root: HTMLElement): void {
   function onState(s: NotesState) {
     const prev = state;
     state = s;
-    const same = prev && prev.recording === s.recording && prev.paused === s.paused && prev.noteId === s.noteId && prev.system === s.system && prev.split === s.split && prev.summarizing === s.summarizing;
+    const same = prev && prev.recording === s.recording && prev.paused === s.paused && prev.noteId === s.noteId && prev.system === s.system && prev.split === s.split && prev.summarizing === s.summarizing && prev.silence === s.silence;
     if (same) { meterSet?.(s.paused ? 0 : s.level); return; }
     if (prev?.recording && !s.recording) partial = null;
     renderChrome(); renderHead(); renderRec(); renderSummary();
@@ -472,6 +483,7 @@ export function startNotes(root: HTMLElement): void {
     renderTranscript();
   });
   bridge.on('notes:show', ({ id }) => { void show(id); });
+  bridge.on('notes:notice', ({ minutes }) => { toast(f('n.silenceStopped', { m: String(minutes) })); });
 
   // 経過時間を刻む（録音中で止めていないときだけ）
   window.setInterval(() => {

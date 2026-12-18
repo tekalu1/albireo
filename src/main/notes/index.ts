@@ -3,8 +3,8 @@
 // ノートはこの PC の中だけに置く（共有・同期はしない）。要約と、AI が notes_read で読むときだけ、文字起こしが接続先の AI に送られる。
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { app, dialog, systemPreferences } from 'electron';
-import { NOTES_DAILY_MS, NOTES_SESSION_MS, NOTES_SUMMARY_PER_NOTE } from '@shared/execution-limits';
+import { app, dialog, Notification, systemPreferences } from 'electron';
+import { NOTES_SILENCE_STOP_MS, NOTES_SUMMARY_PER_NOTE } from '@shared/execution-limits';
 import type { Note, NotesStartResult, NotesState, NoteSummaryError } from '@shared/notes';
 import { notesSettings } from '@shared/settings';
 import { broadcast, handle, sendTo } from '../ipc/handle';
@@ -13,6 +13,7 @@ import { setNotesBusy, voiceEngine, voiceWindow } from '../voice';
 import { registerNotesTools } from './tools';
 import { applySpeakerOp, briefOf, nextRowId, addRow, NOTE_LIMITS, toMarkdown } from './record';
 import { createSession, type NotesSession } from './session';
+import { silenceStep } from './silence';
 import { createNoteStore } from './store';
 import { summarize, summaryBlocker, SummaryFail } from './summary';
 import { armSystemAudio, registerSystemAudio, systemAudioSupported } from './system-audio';
@@ -23,6 +24,7 @@ export { enableSystemAudioFeatures } from './system-audio';
 
 /** 録音中の状態（経過時間・音の大きさ）を流す間隔（表示の刻み。待ちではない） */
 const STATE_TICK_MS = 250;
+const MINUTE = 60_000;
 /** 録音中のノートをファイルに書くのをまとめる間 */
 const SAVE_MS = 1000;
 
@@ -35,17 +37,35 @@ let voiceprint: Voiceprint | null = null;
 let ticker: NodeJS.Timeout | undefined;
 let saveTimer: NodeJS.Timeout | undefined;
 const summaryCount = new Map<string, number>();
+/** 無音の知らせを出した段（0＝出していない。1＝15 分、2＝20 分 …）と、そのときの分 */
+let silenceShown = 0, silenceMinutes = 0;
 
-const idleState = (): NotesState => ({ recording: false, paused: false, noteId: null, title: '', elapsedMs: 0, at: Date.now(), level: 0, system: 'off', split: 'off', summarizing });
-export const notesState = (): NotesState => (session ? { ...session.state(), summarizing } : idleState());
+const idleState = (): NotesState => ({ recording: false, paused: false, noteId: null, title: '', elapsedMs: 0, at: Date.now(), level: 0, system: 'off', split: 'off', summarizing, silence: 0 });
+export const notesState = (): NotesState => (session ? { ...session.state(), summarizing, silence: silenceMinutes } : idleState());
 const emitState = () => broadcast('notes:state', notesState());
 
-function sameDay(a: number, b: number) {
-  const x = new Date(a), y = new Date(b);
-  return x.getFullYear() === y.getFullYear() && x.getMonth() === y.getMonth() && x.getDate() === y.getDate();
+/** OS の通知の言葉（ノートの窓の中の知らせは src/renderer/notes/i18n.notes.ts） */
+const NOTICE = {
+  ja: {
+    warnTitle: '議事録：無音が続いています',
+    warn: (m: number, left: number) => `${m} 分間、声が聞こえていません。録音を止めますか？（あと ${left} 分無音が続くと自動で止めます）`,
+    stopTitle: '議事録の録音を止めました',
+    stop: (m: number) => `${m} 分間、声が聞こえなかったため止めました。ノートは保存してあります。`,
+  },
+  en: {
+    warnTitle: 'Meeting notes: no one is speaking',
+    warn: (m: number, left: number) => `No voice for ${m} minutes. Stop recording? (It stops automatically after ${left} more silent minutes.)`,
+    stopTitle: 'Meeting notes stopped',
+    stop: (m: number) => `Stopped after ${m} minutes without voice. The note has been saved.`,
+  },
+} as const;
+
+function notify(title: string, body: string) {
+  if (!Notification.isSupported()) return;
+  const n = new Notification({ title, body, silent: false });
+  n.on('click', () => openNotesWindow(session?.note.id ?? null));
+  n.show();
 }
-/** 今日（この PC の日付）録った長さ。録音中の分は含めない */
-const usedToday = () => store.list().filter(n => sameDay(n.startedAt, Date.now()) && n.id !== session?.note.id).reduce((s, n) => s + n.durationMs, 0);
 
 /** ノート（録音中ならいまの中身） */
 export function getNote(id: string): Note | null {
@@ -91,7 +111,6 @@ async function micAllowed(): Promise<boolean> {
 
 export async function startNotes(title?: string): Promise<NotesStartResult> {
   if (session || starting) return { ok: false, reason: 'busy' };
-  if (usedToday() >= NOTES_DAILY_MS) return { ok: false, reason: 'limit' };
   const engine = voiceEngine();
   if (!engine || !voiceWindow()) return { ok: false, reason: 'stt' };
   starting = true;
@@ -111,6 +130,7 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
       },
     });
     session = made;
+    silenceShown = 0; silenceMinutes = 0;
     if (ns.system && !systemAudioSupported()) made.setSystem('unsupported');
     setNotesBusy(true);
     epoch++;
@@ -123,16 +143,42 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
   } finally { starting = false; }
 }
 
+/** 録音の長さには上限を置かない。声が届かない時間だけを見て、知らせる・止める（./silence.ts） */
 function tick() {
   if (!session) return;
-  if (session.recordedMs >= NOTES_SESSION_MS || usedToday() + session.recordedMs >= NOTES_DAILY_MS) { void stopNotes(); return; }
+  const silent = session.silentMs;
+  const step = silenceStep(silent, silenceShown);
+  if (step.kind === 'stop') {
+    const id = session.note.id, words = NOTICE[session.note.language];
+    void stopNotes().then(() => {
+      notify(words.stopTitle, words.stop(step.minutes));
+      broadcast('notes:notice', { id, kind: 'silenceStop', minutes: step.minutes });
+    });
+    return;
+  }
+  if (step.kind === 'warn') {
+    silenceShown = step.step;
+    silenceMinutes = step.minutes;
+    const words = NOTICE[session.note.language];
+    notify(words.warnTitle, words.warn(step.minutes, Math.max(0, Math.ceil((NOTES_SILENCE_STOP_MS - silent) / MINUTE))));
+  } else if (silenceShown && silenceStep(silent, 0).kind === 'none') {
+    // 声が戻った（または「続ける」と答えた）。知らせを下げて数え直す
+    silenceShown = 0; silenceMinutes = 0;
+  }
   emitState();
+}
+
+/** 無音の知らせに「続ける」と答えた */
+export function keepNotes(): NotesState {
+  if (session) { session.keepGoing(); silenceShown = 0; silenceMinutes = 0; emitState(); }
+  return notesState();
 }
 
 export async function stopNotes(): Promise<NotesState> {
   const s = session;
   if (!s) return notesState();
   session = null;
+  silenceShown = 0; silenceMinutes = 0;
   epoch++;
   capture(false);
   clearInterval(ticker);
@@ -210,6 +256,7 @@ export function registerNotes(): void {
   handle('notes:pause', () => pauseNotes());
   handle('notes:resume', () => resumeNotes());
   handle('notes:stop', () => stopNotes());
+  handle('notes:keep', () => keepNotes());
   handle('notes:open', req => { openNotesWindow(req?.id ?? session?.note.id ?? null); });
   handle('notes:rename', ({ id, title }) => {
     const next = title.trim().slice(0, NOTE_LIMITS.title);

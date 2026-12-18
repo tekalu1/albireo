@@ -7,8 +7,8 @@ export const NOTE_LIMITS = Object.freeze({
   title: 200,
   /** 1 行・1 項目の文字 */
   text: 4000,
-  /** 3 時間でおよそ 2,000 行 */
-  rows: 8000,
+  /** 3 時間でおよそ 2,000 行。録音の長さに上限は無いので、丸 1 日を超える会議でも行を落とさない大きさにする */
+  rows: 20000,
   speakers: 32,
   speakerName: 60,
   /** 要約の 1 つの節の項目 */
@@ -23,11 +23,13 @@ export const MIN_SUMMARY_MS = 60_000;
 export const SELF_KEY = 'me';
 /** PC の音の行の既定の話者（相手 A） */
 export const THEM_KEY = 'a';
+/** マイクの 2 人目からの話者のキーの頭（la＝現地 A、lb＝現地 B …） */
+const LOCAL_PREFIX = 'l';
 
 /** 言葉（画面の辞書とは別に、Markdown と AI へ渡す文で使う） */
 export const WORDS = {
-  ja: { me: '自分', them: '相手', memo: 'メモ', summary: '要約', decisions: '決まったこと', todos: 'やること', topics: '話したこと', transcript: '文字起こし', untitled: '議事録' },
-  en: { me: 'Me', them: 'Them', memo: 'Memo', summary: 'Summary', decisions: 'Decisions', todos: 'To-dos', topics: 'Topics', transcript: 'Transcript', untitled: 'Meeting notes' },
+  ja: { me: '自分', them: '相手', local: '現地', memo: 'メモ', summary: '要約', decisions: '決まったこと', todos: 'やること', topics: '話したこと', transcript: '文字起こし', untitled: '議事録' },
+  en: { me: 'Me', them: 'Remote', local: 'Local', memo: 'Memo', summary: 'Summary', decisions: 'Decisions', todos: 'To-dos', topics: 'Topics', transcript: 'Transcript', untitled: 'Meeting notes' },
 } as const;
 
 export function newNote(id: string, language: 'ja' | 'en', startedAt: number, title = ''): Note {
@@ -89,35 +91,45 @@ export function addRow(note: Note, row: NoteRow): Note {
   if (row.source === 'mic' && rows.some(other => other.source === 'system' && echoOf(clipped, other))) return note;
   if (row.source === 'system') rows = rows.filter(other => !(other.source === 'mic' && echoOf(other, clipped)));
   const speakers = row.speaker && !note.speakers[row.speaker]
-    ? { ...note.speakers, [row.speaker]: { label: labelFor(note, row.speaker), source: row.source === 'mic' ? 'mic' as const : 'system' as const } }
+    ? { ...note.speakers, [row.speaker]: { label: keyLabel(row.speaker), source: row.source === 'mic' ? 'mic' as const : 'system' as const } }
     : note.speakers;
   return { ...note, speakers, rows: sorted(rows, clipped) };
 }
 
-/** 話者のキーに付ける札（a → A。キーが英字 1 字でなければ、相手の数 + 1） */
-function labelFor(note: Note, key: string): string {
+/** 話者のキーの札（a → A、la → A、s27・l27 → 27。自分は ''） */
+export function keyLabel(key: string): string {
   if (key === SELF_KEY) return '';
-  if (/^[a-z]$/.test(key)) return key.toUpperCase();
-  return String(Object.values(note.speakers).filter(s => s.label).length + 1);
-}
-
-/** 新しい話者のキー（a, b, c …。z を超えたら s27 …）。使っていない最初のもの */
-export function freeKey(used: Iterable<string>): string {
-  const taken = new Set(used);
-  for (let i = 0; i < 26; i++) { const key = String.fromCharCode(97 + i); if (!taken.has(key)) return key; }
-  for (let i = 27; ; i++) if (!taken.has('s' + i)) return 's' + i;
-}
-
-/** 話者の出し方（名前 → 自分 → 相手 A）。言葉は words で替えられる */
-export function speakerName(note: Pick<Note, 'speakers' | 'me'>, key: string, words: { me: string; them: string } = WORDS.ja): string {
-  const s = note.speakers[key];
-  if (s?.name) return s.name;
-  if (key === note.me) return words.me;
-  return s?.label ? `${words.them} ${s.label}` : words.them;
+  const letter = /^l?([a-z])$/.exec(key);
+  if (letter) return letter[1].toUpperCase();
+  return /^[sl](\d+)$/.exec(key)?.[1] ?? key;
 }
 
 /**
+ * 新しい話者のキー。使っていない最初のもの。
+ * PC の音（system）は a, b, c …（z を超えたら s27 …）、マイク（mic）は la, lb …（l27 …）。キーで出どころが分かれ、札（A, B …）は出どころごとに振る
+ */
+export function freeKey(used: Iterable<string>, source: 'mic' | 'system' = 'system'): string {
+  const taken = new Set(used);
+  const [head, over] = source === 'mic' ? [LOCAL_PREFIX, LOCAL_PREFIX] : ['', 's'];
+  for (let i = 0; i < 26; i++) { const key = head + String.fromCharCode(97 + i); if (!taken.has(key)) return key; }
+  for (let i = 27; ; i++) if (!taken.has(over + i)) return over + i;
+}
+
+/** 話者の出し方（名前 → 自分 → 現地 A（マイク）・相手 A（PC の音））。言葉は words で替えられる */
+export function speakerName(note: Pick<Note, 'speakers' | 'me'>, key: string, words: { me: string; them: string; local: string } = WORDS.ja): string {
+  const s = note.speakers[key];
+  if (s?.name) return s.name;
+  if (key === note.me) return words.me;
+  const kind = s?.source === 'mic' ? words.local : words.them;
+  return s?.label ? `${kind} ${s.label}` : kind;
+}
+
+/** その話者の今の行を、手で確かめた行にする（自動の話者分けで動かさず、その話者の声の土台にする。後から届く行は分け続ける） */
+const pin = (rows: NoteRow[], keys: string[]) => rows.map(row => keys.includes(row.speaker) && row.source !== 'memo' && !row.fixed ? { ...row, fixed: true } : row);
+
+/**
  * 話者の操作（そのノートの中だけ）。手で直した話者・行には印（manual・fixed）を付け、自動の話者分けで上書きしない。
+ * 操作した時点のその話者の行は fixed にする（話者分けはその行の声をその話者の土台にし、後から届く行は分け続ける）。
  * rename：名前を付ける（空なら既定に戻す）。merge：key の行をすべて into へ移し、key を消す。me：その話者を「自分」にする
  */
 export function applySpeakerOp(note: Note, op: NotesSpeakerOp): Note {
@@ -127,27 +139,27 @@ export function applySpeakerOp(note: Note, op: NotesSpeakerOp): Note {
     const name = String(op.name ?? '').trim().slice(0, NOTE_LIMITS.speakerName);
     const { name: _old, ...rest } = target;
     const next: NoteSpeaker = name ? { ...rest, name, manual: true } : { ...rest, manual: true };
-    return { ...note, speakers: { ...note.speakers, [op.key]: next } };
+    return { ...note, speakers: { ...note.speakers, [op.key]: next }, rows: pin(note.rows, [op.key]) };
   }
   if (op.op === 'merge') {
     if (op.into === op.key || !note.speakers[op.into]) return note;
     const speakers = { ...note.speakers, [op.into]: { ...note.speakers[op.into], manual: true } };
     delete speakers[op.key];
-    const rows = note.rows.map(row => row.speaker === op.key ? { ...row, speaker: op.into, fixed: true } : row);
+    const rows = pin(note.rows, [op.key, op.into]).map(row => row.speaker === op.key ? { ...row, speaker: op.into } : row);
     const me = note.me === op.key ? op.into : note.me;
     return { ...note, speakers, rows, me };
   }
-  // me：前の自分は札の無い相手にならないよう、空いた札を付ける
+  // me：前の自分は札の無い話者にならないよう、同じ出どころの中で空いた札を付ける（マイクなら「現地 B」など）
   if (op.key === note.me) return note;
   const speakers = { ...note.speakers, [op.key]: { ...target, manual: true } };
   const prev = speakers[note.me];
   if (prev && !prev.label) {
-    const labels = new Set(Object.values(speakers).map(s => s.label));
+    const labels = new Set(Object.entries(speakers).filter(([k, s]) => k !== note.me && s.source === prev.source).map(([, s]) => s.label));
     let n = 0;
     while (labels.has(n < 26 ? String.fromCharCode(65 + n) : String(n + 1))) n++;
     speakers[note.me] = { ...prev, label: n < 26 ? String.fromCharCode(65 + n) : String(n + 1) };
   }
-  return { ...note, speakers, me: op.key };
+  return { ...note, speakers, me: op.key, rows: pin(note.rows, [op.key]) };
 }
 
 /** mm:ss（1 時間を超えたら h:mm:ss） */

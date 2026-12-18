@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('../../../src/main/agents', () => ({ oneShot: vi.fn() }));
 import type { Note } from '../../../src/shared/notes';
 import { addRow, newNote } from '../../../src/main/notes/record';
-import { parseSummary, summaryRequest } from '../../../src/main/notes/summary-format';
+import { concatSummaries, mergeRequest, parseSummary, summaryRequest } from '../../../src/main/notes/summary-format';
 import { summarize, SummaryFail } from '../../../src/main/notes/summary';
 import { AgentError } from '../../../src/main/agents/turn';
 
@@ -40,5 +40,72 @@ describe('要約', () => {
     await expect(summarize(meeting(), undefined, vi.fn().mockResolvedValue('形が違う'))).rejects.toMatchObject({ reason: 'failed' });
     const ok = await summarize(meeting(), undefined, vi.fn().mockResolvedValue('{"decisions":[],"todos":[{"text":"日程を決める","cites":["r2"]}],"topics":[]}'));
     expect(ok.todos).toEqual([{ text: '日程を決める', cites: ['r9'] }]);
+  });
+
+  // 長い会議: 1 行およそ 40 字の発言を 300 行（約 12,000 字）
+  const long = (): Note => {
+    let note = newNote('n', 'ja', 0, '長い会議');
+    for (let i = 1; i <= 300; i++) {
+      note = addRow(note, { id: 'r' + i, at: i * 10_000, end: i * 10_000 + 5000, source: i % 2 ? 'system' : 'mic', speaker: i % 2 ? 'a' : 'me', text: `議題 ${i} について話しました。これは長い会議の発言です。` });
+    }
+    return { ...note, durationMs: 3_000_000 };
+  };
+
+  it('長い会議は行の切れ目で分け、番号は通しで、どの行もちょうど 1 つの部分に入る', () => {
+    const { parts, refs } = summaryRequest(long(), { chunkChars: 3000 });
+    expect(parts.length).toBeGreaterThan(1);
+    for (const p of parts) expect(p.length).toBeLessThan(3000 + 200);
+    const seen = parts.flatMap(p => [...p.matchAll(/\[(r\d+) /g)].map(m => m[1]));
+    expect(seen).toEqual([...refs.keys()]);
+    expect(parts[0]).toMatch(/^Transcript part 1 of \d+ \(/);
+    // 短い会議は分けない
+    expect(summaryRequest(meeting()).parts).toHaveLength(1);
+  });
+
+  it('部分の数は上限に収め、溢れるときは 1 つの部分を大きくする', () => {
+    const { parts } = summaryRequest(long(), { chunkChars: 500, maxParts: 4 });
+    expect(parts.length).toBeLessThanOrEqual(4);
+    expect(parts.length).toBeGreaterThan(1);
+  });
+
+  it('分けたときは部分ごとに要約してから 1 つにまとめ、根拠は行の id に戻す', async () => {
+    const note = long();
+    const calls: string[] = [];
+    const call = vi.fn(async (system: string, text: string) => {
+      calls.push(system.startsWith('You merge') ? 'merge' : 'part');
+      if (system.startsWith('You merge')) {
+        expect(text).toContain('Part 1:');
+        return '{"decisions":[{"text":"全体で決めた","cites":["r1","r300"]}],"todos":[],"topics":[]}';
+      }
+      const first = /\[(r\d+) /.exec(text)![1];
+      return `{"decisions":[{"text":"部分の決定","cites":["${first}"]}],"todos":[],"topics":[]}`;
+    });
+    const summary = await summarize(note, undefined, call, { chunkChars: 3000 });
+    const parts = summaryRequest(note, { chunkChars: 3000 }).parts.length;
+    expect(calls).toEqual([...Array(parts).fill('part'), 'merge']);
+    expect(summary.decisions).toEqual([{ text: '全体で決めた', cites: ['r1', 'r300'] }]);
+  });
+
+  it('まとめが失敗しても、部分の要約を並べたもので代える（同じ文は 1 つにする）', async () => {
+    const call = vi.fn(async (system: string, text: string) => {
+      if (system.startsWith('You merge')) throw new Error('down');
+      const first = /\[(r\d+) /.exec(text)![1];
+      return `{"decisions":[{"text":"同じ決定","cites":["${first}"]}],"todos":[{"text":"${first} の宿題","cites":["${first}"]}],"topics":[]}`;
+    });
+    const summary = await summarize(long(), undefined, call, { chunkChars: 3000 });
+    expect(summary.decisions).toHaveLength(1);
+    expect(summary.decisions[0].cites.length).toBeGreaterThan(1);
+    expect(summary.todos.length).toBeGreaterThan(1);
+    // 部分の要約が形を外したら失敗
+    await expect(summarize(long(), undefined, vi.fn().mockResolvedValue('x'), { chunkChars: 3000 })).rejects.toMatchObject({ reason: 'failed' });
+  });
+
+  it('まとめの頼みには、部分の項目を番号のまま渡す', () => {
+    const refs = new Map([['r1', 'r7'], ['r2', 'r9']]);
+    const partial = { v: 1 as const, at: 0, decisions: [{ text: 'A', cites: ['r9'] }], todos: [], topics: [] };
+    const { system, text } = mergeRequest(meeting(), [partial, partial], refs);
+    expect(system).toContain('language with code "ja"');
+    expect(text).toContain('"cites":["r2"]');
+    expect(concatSummaries([partial, partial], 1).decisions).toEqual([{ text: 'A', cites: ['r9'] }]);
   });
 });
