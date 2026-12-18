@@ -2,11 +2,11 @@
 // 呼ぶ先は Albireo の接続先（軽い仕事の並び。src/main/agents の oneShot）。文字起こしは接続先の AI に送られる。
 // 長い会議（文字起こしが 1 回に載せる大きさを超える）は、時刻の順に分けて部分ごとに要約し、最後に 1 つにまとめる。
 import { NOTES_SUMMARY_TIMEOUT_MS } from '@shared/execution-limits';
-import type { Note, NoteSummary, NoteSummaryError } from '@shared/notes';
+import { transcriptChars, type Note, type NoteSummary, type NoteSummaryError } from '@shared/notes';
 import { oneShot } from '../agents';
 import { AgentError } from '../agents/turn';
 import { MIN_SUMMARY_MS } from './record';
-import { concatSummaries, mergeRequest, parseSummary, summaryRequest } from './summary-format';
+import { concatSummaries, mergeRequest, parseSummary, SUMMARY_CHUNK_CHARS, summaryRequest } from './summary-format';
 
 export class SummaryFail extends Error {
   constructor(readonly reason: NoteSummaryError) { super(reason); }
@@ -17,6 +17,15 @@ export function summaryBlocker(note: Note): NoteSummaryError | null {
   if (note.durationMs < MIN_SUMMARY_MS) return 'short';
   if (!note.rows.some(r => r.text.trim())) return 'empty';
   return null;
+}
+
+/**
+ * 録音を止めたときに要約をどうするか。run＝自動で作る、skipped-long＝文字起こしが長い（SUMMARY_CHUNK_CHARS を超える）ので
+ * 自動では呼ばず、人が「要約を作る」を押すのを待つ（分けて何度も呼ぶので、思わぬ課金を避ける）、none＝作らない（設定で切っている・作れない）
+ */
+export function autoSummaryPlan(note: Note, enabled: boolean): 'run' | 'skipped-long' | 'none' {
+  if (!enabled || !note.rows.length || summaryBlocker(note)) return 'none';
+  return transcriptChars(note) > SUMMARY_CHUNK_CHARS ? 'skipped-long' : 'run';
 }
 
 type Call = (system: string, text: string, signal: AbortSignal) => Promise<string>;

@@ -3,10 +3,11 @@
 // - 中身は本体から届く Note（notes:changed）と状態（notes:state）を描き直す。話している途中の文（notes:partial）は薄く出す。
 // - 広め（2 列）と細め（タブ）は窓の幅で切り替わる（@container）。切り替えのボタンは本体に窓の幅を頼む（notes:layout）。
 // - 要約と AI の参照では、文字起こしが接続先の AI に送られる（要約の欄の下に常に書く）。
-import type { Note, NoteBrief, NoteRow, NotesState, NoteSummaryItem } from '@shared/notes';
+import { transcriptChars, type Note, type NoteBrief, type NoteRow, type NotesState, type NoteSummaryItem } from '@shared/notes';
 import type { Settings } from '@shared/settings';
 import { Albireo } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
+import { readSplit, SPLIT_DEFAULT, SPLIT_KEY, SPLIT_MAX, SPLIT_MIN, splitColumn, splitFromKey, splitFromPointer, splitPercent } from './split';
 
 type Partial = { source: 'mic' | 'system'; text: string } | null;
 
@@ -16,6 +17,8 @@ const SECOND = 1000;
 const FOLLOW_SLACK = 48;
 /** 一覧の 1 行の、最初の数行の文の長さ */
 const PREVIEW_CHARS = 80;
+/** 自動の要約を見送った知らせの文字数の丸めの単位（日本語は「約 6.4 万字」＝千の位まで、英語は千の位で丸める） */
+const THOUSAND = 1000;
 const SPEAKER_COLORS = ['--c-sp-a', '--c-sp-b', '--c-sp-c'];
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]);
@@ -44,6 +47,7 @@ export function startNotes(root: HTMLElement): void {
   let delArm: string | null = null;
   let meterSet: ((v: number) => void) | null = null;
   let settings: Settings | null = null;
+  let split = readSplit(localStorage.getItem(SPLIT_KEY));
 
   liveSettings({ onApply: (s) => { settings = s; } });
 
@@ -71,11 +75,12 @@ export function startNotes(root: HTMLElement): void {
       <button type="button" role="tab" data-tab="sum" aria-selected="false" data-i18n="n.tab.sum"></button>
     </div>
     <div class="n-cols">
-      <section class="n-pane trw">
+      <section class="n-pane trw" id="n-tr-pane">
         <div class="n-ph" data-i18n="n.tab.tr"></div>
         <div class="n-scroll" data-tr></div>
         <form class="n-memo" data-memo autocomplete="off"><span data-icon="edit"></span><input data-memo-in data-i18n-ph="n.memo.ph" data-i18n-label="n.memo.ph" enterkeyhint="done"></form>
       </section>
+      <div class="n-grip" data-grip role="separator" tabindex="0" aria-orientation="vertical" aria-controls="n-tr-pane" aria-valuemin="${Math.round(SPLIT_MIN * 100)}" aria-valuemax="${Math.round(SPLIT_MAX * 100)}" data-i18n-label="n.split.drag"></div>
       <section class="n-pane sum">
         <div class="n-ph" data-i18n="n.tab.sum"></div>
         <div class="n-scroll" data-sum></div>
@@ -241,6 +246,8 @@ export function startNotes(root: HTMLElement): void {
       const err = note.summaryError;
       box.innerHTML = err
         ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(t(`n.sum.err.${err}`))}</span></p>`
+        : note.summarySkipped === 'long'
+        ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(f('n.sum.skipLong', { n: charsText(transcriptChars(note)) }))}<br>${esc(t('n.sum.skipLong.sub'))}</span></p>`
         : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(isRecordingThis() && settingsSummary() ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
     }
     const at = sm && !making ? `<span class="sum-note">${esc(f('n.sum.at', { when: new Intl.DateTimeFormat(A.i18n.lang, { hour: '2-digit', minute: '2-digit' }).format(new Date(sm.at)) }))}</span>` : '';
@@ -249,6 +256,49 @@ export function startNotes(root: HTMLElement): void {
     ui.mount(box); ui.mount(foot);
   }
   const settingsSummary = () => settings?.call?.notes?.summary !== false;
+  /** 文字数の書き方（日本語は万の位で小数 1 桁、英語は千の位で丸めて区切る） */
+  const charsText = (n: number) => A.i18n.lang === 'ja'
+    ? String(Math.round(n / THOUSAND) / 10)
+    : new Intl.NumberFormat(A.i18n.lang).format(Math.round(n / THOUSAND) * THOUSAND);
+
+  // ---------- 文字起こしと要約の幅（広めの 2 列だけ。掴みを引くか矢印キーで替え、ダブルクリックか Enter で初めに戻す） ----------
+  const grip = $('[data-grip]')!;
+  function applySplit(r: number, save = false) {
+    split = r;
+    root.style.setProperty('--n-tr', splitColumn(r));
+    grip.setAttribute('aria-valuenow', String(splitPercent(r)));
+    grip.setAttribute('aria-valuetext', `${splitPercent(r)}%`);
+    if (save) localStorage.setItem(SPLIT_KEY, String(r));
+  }
+  applySplit(split);
+  let dragging: number | null = null;
+  const dragTo = (x: number) => {
+    const a = $('.n-pane.trw')!.getBoundingClientRect(), b = $('.n-pane.sum')!.getBoundingClientRect();
+    applySplit(splitFromPointer(x, a.left, b.right, b.left - a.right));
+  };
+  const endDrag = (e: PointerEvent) => {
+    if (dragging === null || e.pointerId !== dragging) return;
+    dragging = null;
+    delete root.dataset.drag;
+    localStorage.setItem(SPLIT_KEY, String(split));
+  };
+  grip.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    dragging = e.pointerId;
+    root.dataset.drag = '';
+    grip.focus({ preventScroll: true });
+  });
+  window.addEventListener('pointermove', (e) => { if (dragging !== null && e.pointerId === dragging) dragTo(e.clientX); });
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+  grip.addEventListener('dblclick', () => applySplit(SPLIT_DEFAULT, true));
+  grip.addEventListener('keydown', (e) => {
+    const next = e.key === 'Enter' ? SPLIT_DEFAULT : splitFromKey(split, e.key, e.shiftKey);
+    if (next === null) return;
+    e.preventDefault();
+    applySplit(next, true);
+  });
 
   function renderList() {
     const box = $('[data-items]')!;

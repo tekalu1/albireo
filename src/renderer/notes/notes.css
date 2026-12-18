@@ -77,13 +77,20 @@ body { background: var(--c-bg); color: var(--c-ink); font-family: var(--font); f
 
 .n-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
 .n-pane { display: flex; flex-direction: column; min-height: 0; }
+/* 文字起こしと要約の間の掴み（広めの 2 列だけ出す）。掴める幅は両側の列に少し重ねて広げ、見える線は細く保つ */
+.n-grip { display: none; position: relative; z-index: 1; margin: 0 calc(var(--sp-1) * -1); cursor: col-resize; touch-action: none; outline: none; }
+.n-grip::after { content: ''; position: absolute; top: var(--sp-4); bottom: var(--sp-4); left: 50%; width: var(--sz-ring); margin-left: calc(var(--sz-ring) / -2); border-radius: var(--r-pill); background: var(--c-hover); }
+.n-grip:hover::after, .n-grip:focus-visible::after, .note[data-drag] .n-grip::after { background: var(--c-focus); }
+.note[data-drag] { cursor: col-resize; user-select: none; }
 .note[data-tab="tr"] .n-pane.sum { display: none; }
 .note[data-tab="sum"] .n-pane.trw { display: none; }
 .n-ph { display: none; font-size: var(--fs-2); font-weight: var(--fw-bold); color: var(--c-ink-3); padding: var(--sp-3) var(--sp-4) var(--sp-1); }
 .n-scroll { flex: 1; min-height: 0; overflow: auto; padding: var(--sp-1) var(--sp-2) var(--sp-3); position: relative; scrollbar-width: thin; overscroll-behavior: contain; }
 @container (min-width: 640px) {
   .n-tabs { display: none; }
-  .n-cols { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-2); padding: 0 var(--sp-3) var(--sp-3) 0; }
+  /* 文字起こしの列の幅は --n-tr（notes.ts が人の割合を fr で置く。無ければ元の 1.35 : 1）。間の列は幅を替える掴み */
+  .n-cols { grid-template-columns: minmax(0, var(--n-tr, 1.35fr)) var(--sp-2) minmax(0, 1fr); gap: 0; padding: 0 var(--sp-3) var(--sp-3) 0; }
+  .n-grip { display: block; }
   .note[data-tab] .n-pane.sum, .note[data-tab] .n-pane.trw { display: flex; }
   .n-pane.sum { background: var(--c-raised); border-radius: var(--r-lg); }
   .n-ph { display: block; }
