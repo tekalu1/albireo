@@ -54,7 +54,10 @@ describe('議事録の記録', () => {
     note = applySpeakerOp(note, { op: 'me', key: 'a' });
     expect(note.me).toBe('a');
     expect(note.speakers.me.label).not.toBe('');
-    expect(speakerName(note, 'me')).toMatch(/^相手 /);
+    // 前の自分はマイクの話者なので、マイクの中で空いた札の「現地 A」になる
+    expect(speakerName(note, 'me')).toBe('現地 A');
+    // 名前を付けた時点の行は、手で確かめた行になる（自動の話者分けで動かさない）
+    expect(note.rows.find(r => r.id === 'r1')!.fixed).toBe(true);
   });
 
   it('Markdown は題・要約（根拠の時刻）・文字起こしの順', () => {

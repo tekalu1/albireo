@@ -4,7 +4,7 @@
 // - ノートはこの PC の中だけに置く（共有・同期はしない）。要約と AI の参照のときだけ、文字起こしが接続先の AI に送られる。
 // - 時刻（at・end）はノートの始まりからのミリ秒。
 
-/** 行の出どころ。mic＝マイク、system＝PC の音（相手の声）、memo＝人が手で書いたメモ */
+/** 行の出どころ。mic＝マイク（自分と、同じ部屋の人）、system＝PC の音（オンラインの相手の声）、memo＝人が手で書いたメモ */
 export type NoteSource = 'mic' | 'system' | 'memo';
 
 export interface NoteRow {
@@ -23,7 +23,7 @@ export interface NoteRow {
 }
 
 export interface NoteSpeaker {
-  /** 自動で付ける札（A, B, C …）。自分は '' */
+  /** 自動で付ける札（A, B, C …。マイクは「現地 A」、PC の音は「相手 A」と出す）。自分は '' */
   label: string;
   /** 人が付けた名前（そのノートの中だけ） */
   name?: string;
@@ -104,11 +104,13 @@ export interface NotesState {
   split: SplitState;
   /** 要約を作っているノート */
   summarizing: string | null;
+  /** 無音の知らせを出しているときの、無音の分（15・20・25）。0＝知らせていない（声が戻るか「続ける」で 0 に戻る） */
+  silence: number;
 }
 
 export type NotesStartResult =
   | { ok: true; id: string }
-  | { ok: false; reason: 'busy' | 'mic' | 'limit' | 'stt' };
+  | { ok: false; reason: 'busy' | 'mic' | 'stt' };
 
 export type NotesSpeakerOp =
   | { op: 'rename'; key: string; name: string }
@@ -123,6 +125,8 @@ export type NotesInvoke = {
   'notes:pause': { req: void; res: NotesState };
   'notes:resume': { req: void; res: NotesState };
   'notes:stop': { req: void; res: NotesState };
+  /** 無音の知らせに「続ける」と答える（無音の長さを数え直す） */
+  'notes:keep': { req: void; res: NotesState };
   /** ノートの窓を開く（id が無ければ録音中のノート、それも無ければ一覧） */
   'notes:open': { req: { id?: string }; res: void };
   'notes:rename': { req: { id: string; title: string }; res: Note | null };
@@ -152,6 +156,8 @@ export type NotesEvents = {
   'notes:state': NotesState;
   /** ノートが変わった（文字起こし・話者・要約・題）。一覧も読み直す */
   'notes:changed': { id: string; note: Note | null };
+  /** 知らせ（無音が続いたので録音を自動で止めた） */
+  'notes:notice': { id: string; kind: 'silenceStop'; minutes: number };
   /** 話している途中の文（確定前） */
   'notes:partial': { id: string; source: 'mic' | 'system'; text: string } | null;
   /** 声の隠れ窓へ：録音の入口を開く・閉じる */

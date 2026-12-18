@@ -129,14 +129,13 @@ export const IDLE_COMPACTION_AGENT_MS = limit('IDLE_COMPACTION_AGENT_MS', 25 * 6
 
 // ---- 議事録（Issue #12） ----------------------------------------------------------------------
 
-/** 議事録 1 回に録れる長さ。Pleiad の core/voice/notes-session.mjs の NOTES_SESSION_MINUTES（180 分）に合わせた */
-export const NOTES_SESSION_MS = limit('NOTES_SESSION_MS', 180 * 60_000, {
-  protects: '止め忘れた録音が、文字起こしと要約の費用・PC の資源を使い続けないこと',
-  shown: false, lastResort: true,
-});
-/** 議事録を 1 日（この PC の日付）に録れる長さ。Pleiad の NOTES_DAILY_MINUTES（360 分）に合わせた */
-export const NOTES_DAILY_MS = limit('NOTES_DAILY_MS', 360 * 60_000, {
-  protects: '録音を繰り返して、1 日の文字起こしと要約の量が青天井にならないこと',
+/**
+ * 議事録の録音を、声が届かないまま続けられる長さ。これを超えたら止めて、そこまでのノートを保存する。
+ * 録音の長さそのもの（1 回・1 日）には上限を置かない（長い会議を途中で切らない）。Pleiad の 1 回 180 分・1 日 360 分の上限の代わり。
+ * 止める前に、無音が 15 分続いた時点から 5 分ごとに知らせる（src/main/notes/silence.ts）
+ */
+export const NOTES_SILENCE_STOP_MS = limit('NOTES_SILENCE_STOP_MS', 30 * 60_000, {
+  protects: '止め忘れた録音（会議が終わって誰も話していない）が、文字起こしと PC の資源を使い続けないこと',
   shown: false, lastResort: true,
 });
 /** 1 つのノートで要約を作れる回数。Pleiad の NOTES_SUMMARY_PER_CONNECTION（10）に合わせた */
@@ -144,7 +143,15 @@ export const NOTES_SUMMARY_PER_NOTE = limit('NOTES_SUMMARY_PER_NOTE', 10, {
   protects: '作り直しを続けて、要約の費用が青天井にならないこと',
   shown: false, lastResort: true,
 });
-/** 要約 1 回の上限。Pleiad の core/execution-limits.mjs の INTERNAL_TIMEOUT_MS（10 分。要約の内部呼び出しの上限）に合わせた */
+/**
+ * 長い会議の要約を分けて作るときの、部分の数の上限（部分ごとに 1 回呼び、最後にまとめる 1 回を足す）。
+ * 部分が多すぎるときは、1 つの部分を大きくして数をこれに収める
+ */
+export const NOTES_SUMMARY_PARTS = limit('NOTES_SUMMARY_PARTS', 24, {
+  protects: 'とても長いノートの要約で、接続先の AI を呼ぶ回数が青天井にならないこと',
+  shown: false, lastResort: true,
+});
+/** 要約 1 回（分けて作るときは部分 1 つ・まとめ 1 回ごと）の上限。Pleiad の core/execution-limits.mjs の INTERNAL_TIMEOUT_MS（10 分。要約の内部呼び出しの上限）に合わせた */
 export const NOTES_SUMMARY_TIMEOUT_MS = limit('NOTES_SUMMARY_TIMEOUT_MS', 10 * 60_000, {
   protects: '要約の呼び出しが応答しないまま、「要約を作っています」が終わらないこと',
   shown: false, lastResort: true,

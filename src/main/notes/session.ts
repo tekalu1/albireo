@@ -2,14 +2,16 @@
 // Albireo の窓の構成（録音は声の隠れ窓、文字起こしは声と同じ部品、ノートはこの PC のファイル）に合わせた。
 // - マイクと PC の音を別々に文字起こしする（2 本の読み直しは共有のモデルで直列に処理される）
 // - 確定した行はノートに足し（マイクが PC の音を拾い直した行は落とす）、話している途中の文は notes:partial で流す
-// - 話者分けが使えれば、行の音から声の特徴を取り（子プロセス）、PC の音の行を相手 A・B … に分け直す（録っている間も）
+// - 話者分けが使えれば、行の音から声の特徴を取り（子プロセス）、マイクの行を自分・現地 A・B …、PC の音の行を相手 A・B … に分け直す（録っている間も。
+//   会議室に何人もいて、オンラインの相手もいる会議のため、マイクも分ける）
+// - 声（話し始め・途中の文・確定した行）が最後に届いた時刻を覚え、無音の長さ（silentMs）を出す（無音の知らせと自動の停止は ./index.ts）
 // - 録音中は声の会話を止める（マイクを文字起こしに使う。文字の会話はそのまま）
 import type { Lang } from '@shared/settings';
 import type { Note, NoteRow, NotesState, SplitState, SystemAudio } from '@shared/notes';
 import { createTranscriber, DEFAULT_CUT } from '../voice/stt.mjs';
 import type { Engines } from '../voice/engines';
 import { addRow, newNote, nextRowId, SELF_KEY, THEM_KEY } from './record';
-import { applyAssign, planSystemSpeakers, type Voice } from './diarize';
+import { applyAssign, planSpeakers, type Voice } from './diarize';
 import type { Voiceprint } from './voiceprint';
 
 /** 会議の区切り: 息継ぎで行が割れないよう、無音を通話より長めに待つ（Pleiad の NOTES_CUT） */
@@ -25,7 +27,7 @@ const BYTES_PER_MS = 32;
 
 type Channel = 'mic' | 'system';
 interface FinalEvent { type: 'final'; text: string; startMs: number; endMs: number; voicedMs?: number; pcm?: Uint8Array }
-type SttEvent = FinalEvent | { type: 'partial'; text: string } | { type: 'drop' | 'error' | 'speaking' | 'busy' | 'status' };
+type SttEvent = FinalEvent | { type: 'partial'; text: string } | { type: 'speaking'; on?: boolean } | { type: 'drop' | 'error' | 'busy' | 'status' };
 
 export interface SessionHooks {
   /** ノートが変わった（保存と画面への知らせは呼ぶ側） */
@@ -54,6 +56,9 @@ export function createSession(o: SessionOptions) {
   let note = newNote(o.id, o.language, now(), o.title);
   let paused = false, stopped = false;
   let recordedMs = 0;
+  /** 最後に声が届いたときの recordedMs（無音の長さを測る起点。一時停止の間は増えない） */
+  let heardAt = 0;
+  const heard = () => { heardAt = recordedMs; };
   let level = 0;
   let system: SystemAudio = o.system ? 'on' : 'off';
   let split: SplitState = o.voiceprint ? 'loading' : 'off';
@@ -85,17 +90,17 @@ export function createSession(o: SessionOptions) {
       } finally { pumping = null; }
     })();
   }
-  function take(ev: FinalEvent): string | undefined {
-    if (!o.voiceprint || split === 'failed' || !ev.pcm?.length) return undefined;
-    const vid = 'v' + (++vseq).toString(36);
+  /** 声の特徴を取れる行なら、声紋の番号を振る（特徴取りに回すのは、行がノートに入ってから。マイクの拾い直しで落ちた行は回さない） */
+  const vidFor = (ev: FinalEvent) => o.voiceprint && split !== 'failed' && ev.pcm?.length ? 'v' + (++vseq).toString(36) : undefined;
+  function take(ev: FinalEvent, vid: string) {
+    if (!ev.pcm?.length) return;
     queue.push({ vid, pcm: ev.pcm, d: Number.isFinite(ev.voicedMs) ? ev.voicedMs! : Math.max(0, ev.endMs - ev.startMs) });
     queuedMs += ev.pcm.length / BYTES_PER_MS;
-    if (queuedMs > VOICE_QUEUE_LIMIT_MS) { split = 'failed'; queue.length = 0; queuedMs = 0; return undefined; }
+    if (queuedMs > VOICE_QUEUE_LIMIT_MS) { split = 'failed'; queue.length = 0; queuedMs = 0; return; }
     pump();
-    return vid;
   }
   function replan() {
-    const assign = planSystemSpeakers(note, voices);
+    const assign = { ...planSpeakers(note, voices, 'mic'), ...planSpeakers(note, voices, 'system') };
     if (!Object.keys(assign).length) return;
     note = applyAssign(note, assign);
     o.hooks.changed(note);
@@ -109,11 +114,12 @@ export function createSession(o: SessionOptions) {
   // ---- 文字起こし（マイクと PC の音を別々に） ----
   function emitter(source: Channel) {
     return (event: SttEvent) => {
+      if (event.type === 'speaking' || event.type === 'partial' || event.type === 'final') heard();
       if (event.type === 'partial') { o.hooks.partial(source, event.text); return; }
       if (event.type === 'drop' || event.type === 'error') { o.hooks.partial(source, null); return; }
       if (event.type !== 'final') return;
       o.hooks.partial(source, null);
-      const vid = source === 'system' ? take(event) : undefined;
+      const vid = vidFor(event);
       const row: NoteRow = {
         id: nextRowId(note), at: event.startMs, end: Math.max(event.startMs, event.endMs), source,
         speaker: follow(source === 'mic' ? SELF_KEY : THEM_KEY), text: event.text, ...(vid ? { vid } : {}),
@@ -121,11 +127,12 @@ export function createSession(o: SessionOptions) {
       const next = addRow(note, row);
       if (next === note) return;
       note = next;
+      if (vid) take(event, vid);
       o.hooks.changed(note);
     };
   }
   const transcriber = (source: Channel) => createTranscriber({
-    client: o.engine, language: o.language, cut: NOTES_CUT, keepPcm: source === 'system' && !!o.voiceprint, emit: emitter(source),
+    client: o.engine, language: o.language, cut: NOTES_CUT, keepPcm: !!o.voiceprint, emit: emitter(source),
   });
   const mic = transcriber('mic');
   let sys: ReturnType<typeof transcriber> | null = null;
@@ -133,9 +140,13 @@ export function createSession(o: SessionOptions) {
   return {
     get note() { return note; },
     get recordedMs() { return recordedMs; },
+    /** 声が届かないまま録っている長さ（一時停止の間は数えない） */
+    get silentMs() { return Math.max(0, recordedMs - heardAt); },
+    /** 無音の知らせに「続ける」と答えた（無音の長さを 0 から数え直す） */
+    keepGoing() { heard(); },
     get paused() { return paused; },
     get stopped() { return stopped; },
-    state(): Omit<NotesState, 'summarizing'> {
+    state(): Omit<NotesState, 'summarizing' | 'silence'> {
       return { recording: !stopped, paused, noteId: note.id, title: note.title, elapsedMs: recordedMs, at: now(), level, system, split };
     },
     /** 声の隠れ窓から届いた音（mic と system は同じ長さ） */
