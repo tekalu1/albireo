@@ -116,17 +116,6 @@ export function plan(agent: string, record: ChatMessage[], fresh: number, lang: 
   return { prompt, resume: { id: native.id, prompt: texts(after), attachments: after.flatMap(m => m.attachments ?? []) } };
 }
 
-/**
- * 記録の at 番目から後ろを書き換える前に、結んだ会話が知っている所（through）をその手前に戻す（声の言い直し）。
- * 結んだ会話は続ける（前の言い方と途中までの作業はその会話に残り、言い直しはその続きとして渡る）。手前に何も無ければ離す
- */
-export function rewindNative(record: ChatMessage[], at: number): void {
-  const native = readNative();
-  if (!native || at < 0) return;
-  if (record.findIndex(m => m.id === native.through) < at) return;
-  saveNative(at > 0 ? { ...native, through: record[at - 1].id } : null);
-}
-
 /** Pleiad Agent の会話の中身を読む。無い・読めなければ null（新しく始めて引き継ぐ） */
 export function readAgentSession(id: string): unknown[] | null {
   try {

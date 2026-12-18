@@ -193,8 +193,6 @@ export type AgentInvoke = {
       text: string;
       via: 'voice' | 'text';
       attachments?: string[];
-      /** 言い足しを含む全文で、直前の発言とその返事（応答中も含む）を置き換える。 */
-      replaceLast?: boolean;
     };
     /** 作業中に送ったら止めずに足す（steer はその頼みの id。届き方は agent:steer で来る） */
     res: { turnId: string; steer?: string };

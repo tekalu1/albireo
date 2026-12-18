@@ -14,7 +14,7 @@ import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, se
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
-import { appendMessage, readHistory, replaceMessage } from './history';
+import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
@@ -24,18 +24,16 @@ import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
-import { plan, rewindNative, saveNative, toolInput, toolResult, type Native } from './native';
+import { plan, saveNative, toolInput, toolResult, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
-type StopReason = 'user' | 'quit' | 'replace';
+type StopReason = 'user' | 'quit';
 /** 走っている回。steers は作業中に足した頼み（次の区切りで渡す） */
 let current: {
   turnId: string; controller: AbortController; steers: Steers;
   /** 添付のある頼み（区切りでは渡せないので、作業の後で送る） */
   after: SteerItem[];
-  /** 声で足した最後の頼み（言い足しはこの本文を置き換える） */
-  voiceSteer?: SteerItem;
 } | undefined;
 /**
  * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
@@ -63,36 +61,24 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
 }
 
 function stop(reason: StopReason = 'user'): void {
-  // 人が止めたら、離れた後の圧縮も止める（言い直しで前の回を替えるときは、次の回が圧縮の終わりを待つので止めない）
-  if (reason !== 'replace') stopCompaction();
+  // 人が止めたら、離れた後の圧縮も止める
+  stopCompaction();
   current?.controller.abort(reason);
 }
 
 /**
  * 作業中に送ったら、止めずに足す（Pleiad の途中送信）。次の区切りで AI に渡し、届き方は agent:steer で知らせる。
- * 言い足し（replaceLast）は同じ頼みの送り直し。足した頼みがまだ渡っていなければ本文を替え、走り出した頼みなら今までどおり置き換える。
  */
 export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turn = current;
   // 相づち・笑い声だけには返事をしない。作業も止めない
   if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
   if (turn) {
-    const last = turn.voiceSteer;
-    if (req.replaceLast && last && turn.steers.replace(last.id, req.text)) return { turnId: turn.turnId, steer: last.id };
-    if (!req.replaceLast || last) {
-      const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
-      // 前の言い方がもう AI に流れていた言い足し。記録には 1 つの頼みとして残す（渡ったら前の行を置き換える）
-      if (req.replaceLast && last) {
-        item.replaces = last;
-        last.superseded = true;
-      }
-      if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
-      if (req.via === 'voice') turn.voiceSteer = item;
-      broadcast('agent:steer', { id: item.id, state: 'pending' });
-      return { turnId: turn.turnId, steer: item.id };
-    }
+    const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
+    if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
+    broadcast('agent:steer', { id: item.id, state: 'pending' });
+    return { turnId: turn.turnId, steer: item.id };
   }
-  stop('replace');
   return begin(req);
 }
 
@@ -100,11 +86,9 @@ function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']
   const turnId = randomUUID();
   const controller = new AbortController();
   const steers = createSteers(item => {
-    // AI に渡った。会話の記録に足し（言い足しは、渡った前の言い方の行を置き換える）、画面の「次の区切りで渡します」を消す
+    // AI に渡った。会話の記録に足し、画面の「次の区切りで渡します」を消す
     try {
-      const prior = item.replaces?.recordId;
-      if (prior && replaceMessage(prior, item.text)) item.recordId = prior;
-      else item.recordId = appendMessage('user', item.text, item.via);
+      item.recordId = appendMessage('user', item.text, item.via);
     } catch { /* 記録できなくても渡した頼みは止めない */ }
     // 裏のジョブの知らせは人の頼みではないので、画面の「次の区切りで渡します」には出していない
     if (!item.notice) broadcast('agent:steer', { id: item.id, state: 'delivered' });
@@ -298,10 +282,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     endComputerTurn(turnId);
     // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
     steers.seal();
-    // 後の言い足しで書き替えられた頼みは送らない（言い足しの本文が、その言い方を含む）。画面の「次の区切りで渡します」からは消す
-    const all = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
-    for (const item of all) if (item.superseded) broadcast('agent:steer', { id: item.id, state: event.type === 'end' && !signal.aborted ? 'late' : 'held' });
-    const left = all.filter(item => !item.superseded);
+    const left = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
     const rest = left.filter(item => !item.notice);
     shellNotices.push(...left.filter(item => item.notice).map(item => item.text));
     if (current?.turnId === turnId) current = undefined;
@@ -316,11 +297,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
   signal.addEventListener('abort', () => {
     const reason = signal.reason as StopReason;
-    if (reason === 'replace') { finish({ type: 'end', turnId, text: reply }); return; }
     // 人が止めた。途中までの返事と、走っていた道具を会話に残す（次の回の始めに中断の記録として AI に伝える）
     const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const,
       tools: [...openTools.values()].map(x => toolStop(x.name, x.input)) };
-    try { appendMessage('assistant', reply, undefined, false, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
+    try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });
   }, { once: true });
@@ -390,22 +370,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const previous = readHistory().at(-1);
     const note = previous?.role === 'assistant' && previous.stopped
       ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
-    // 止めたときの保留を先に渡す（保留の後に、この頼みで続く。言い足しは直前の発言を置き換えてから足す）
+    // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
     const pending = held.splice(0);
-    // 言い直しは記録の後ろ（直前の人の発言から）を 1 つの頼みに書き換える。結んだ会話は離さず、知っている所を書き換える行の手前に戻す
-    // （その会話には前の言い方と途中までの作業が残っていて、言い直しはその続きとして渡る。B）
-    if (req.replaceLast) {
-      const record = readHistory();
-      rewindNative(record, record.findLastIndex(m => m.role === 'user'));
-      appendMessage('user', req.text, req.via, true, undefined, req.attachments);
-    }
     for (const item of pending) {
-      appendMessage('user', item.text, item.via, false, undefined, item.attachments);
+      appendMessage('user', item.text, item.via, undefined, item.attachments);
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
-    if (!req.replaceLast) appendMessage('user', req.text, req.via, false, undefined, req.attachments);
+    appendMessage('user', req.text, req.via, undefined, req.attachments);
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
-    const sameWork = late || !!req.replaceLast || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
+    const sameWork = late || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
     const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
     const earlier = sameWork ? workImages.filter((p) => !fresh.includes(p)) : [];
     workImages = [...earlier, ...fresh];
@@ -511,7 +484,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     }
     if (failure) throw failure;
     working.throwIfAborted();
-    appendMessage('assistant', reply, undefined, false, undefined, undefined, toolCalls);
+    appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
     keepSession();
     if (answered) scheduleCompaction(compactionRevision, answered.agent, answered.system);
     finish({ type: 'end', turnId, text: reply });

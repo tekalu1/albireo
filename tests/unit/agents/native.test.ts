@@ -8,7 +8,7 @@ import type { ChatMessage } from '@shared/agent';
 const dir = vi.hoisted(() => ({ path: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => dir.path } }));
 dir.path = mkdtempSync(join(tmpdir(), 'albireo-native-'));
-const { agentSessionFile, handoff, plan, readAgentSession, readNative, rewindNative, saveNative, toolInput, toolResult, writeAgentSession } = await import('../../../src/main/agents/native');
+const { agentSessionFile, handoff, plan, readAgentSession, readNative, saveNative, toolInput, toolResult, writeAgentSession } = await import('../../../src/main/agents/native');
 
 afterAll(() => rmSync(dir.path, { recursive: true }));
 beforeEach(() => saveNative(null));
@@ -63,19 +63,6 @@ it('道具の入力は文字・数・真偽の値だけを短くして残し、�
   expect(toolInput('text')).toBeUndefined();
   expect((toolInput({ command: 'x'.repeat(1000) })!.command as string).length).toBe(400);
   expect(toolResult('y'.repeat(5000)).text.length).toBe(800);
-});
-
-it('言い直しで記録の後ろを書き換える前に、結んだ会話が知っている所をその手前に戻して続ける', () => {
-  const record = [say('user', '一'), say('assistant', '二'), say('user', '三'), say('assistant', '四')];
-  saveNative({ agent: 'a', id: 'native', through: record[3].id, tokens: 5 });
-  rewindNative(record, 2);
-  expect(readNative()).toEqual({ agent: 'a', id: 'native', through: record[1].id, tokens: 5 });
-  // 知っている所が書き換える行より前なら、そのまま
-  rewindNative(record, 3);
-  expect(readNative()?.through).toBe(record[1].id);
-  // 手前に何も無ければ離す
-  rewindNative(record, 0);
-  expect(readNative()).toBeNull();
 });
 
 it('結ぶ会話を替えると、前の Pleiad Agent の会話の中身を消す', () => {

@@ -116,36 +116,6 @@ it('停止時は通信に中断を伝え、遅れて届いた応答を次の依�
   expect(events.filter(e => e.turnId === first.turnId).map(e => e.type)).toEqual(['start', 'end']);
 });
 
-it('言い足しは応答中も終了直後も直前の往復だけを置き換え、次の送信と保存に重複を残さない', async () => {
-  const before = [...handlers.get('agent:history')!()];
-  let release!: (response: Response) => void;
-  const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }))
-    .mockResolvedValueOnce(stream({ content: '途中の答え' }))
-    .mockResolvedValueOnce(stream({ content: '最後の答え' }));
-  vi.stubGlobal('fetch', fetchMock);
-  const first = sendTurn({ text: '明日', via: 'voice' });
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  sendTurn({ text: '明日の予定', via: 'voice', replaceLast: true });
-  expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(events.filter(e => e.turnId === first.turnId).map(e => e.type)).toEqual(['start', 'end']);
-  release(stream({ content: '遅い答え' }));
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '途中の答え' }));
-  const text = '明日の予定を朝だけ';
-  sendTurn({ text, via: 'voice', replaceLast: true });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
-  const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  // 言い直しは記録の後ろを 1 つの頼みに書き換える。結んだ会話は離さず、言い直しをその続きとして渡す
-  // （前の言い方と途中の答えはその会話に残る。引き継ぎの文で新しく始め直さない）
-  expect(messages.at(-1).role).toBe('user');
-  expect(JSON.stringify(messages.at(-1).content)).toContain(text);
-  expect(JSON.stringify(messages.at(-1).content)).not.toContain('HISTORY');
-  expect(JSON.stringify(messages)).toContain('途中の答え');
-  const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
-    expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);
-  expect(handlers.get('agent:history')!()).toEqual(saved);
-});
-
 it('鍵が無いときは通信せず辞書のキーを返す', async () => {
   vi.stubEnv('FIREWORKS_API_KEY', '');
   const fetchMock = vi.fn();

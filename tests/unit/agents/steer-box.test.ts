@@ -46,31 +46,14 @@ it('echo を取りこぼしても、内部のターンの終わりの後の始�
   expect(box.inFlight).toBe(0);
 });
 
-it('まだ渡していない頼みは言い足しで本文を替えられ、渡せなかった分は rest で返る', async () => {
+it('渡せなかった分は、流し込んだ分もまだの分も rest で返る', async () => {
   const box = createSteers(() => {});
   box.push(item('a', '水曜'));
-  expect(box.replace('a', '水曜の 10 時')).toBe(true);
   const it = box.stream()[Symbol.asyncIterator]();
-  expect((await it.next()).value!.text).toBe('水曜の 10 時');
-  expect(box.replace('a', 'もう流した')).toBe(false);
+  expect((await it.next()).value!.text).toBe('水曜');
   box.push(item('b', 'まだ'));
   box.seal();
   expect(box.rest().map(x => x.id)).toEqual(['a', 'b']);
-});
-
-it('流し込んだ後でも、AI の側の列でまだ折り込まれていなければ、そこを書き替えて本文を替える', async () => {
-  const box = createSteers(() => {});
-  const parked = new Map<string, string>();
-  box.setRewriter((uuid, text) => parked.has(uuid) ? (parked.set(uuid, text), true) : false);
-  box.push(item('a', '閉じ'));
-  const first = (await box.stream()[Symbol.asyncIterator]().next()).value!;
-  parked.set(first.uuid!, first.text);
-  expect(box.replace('a', '閉じて')).toBe(true);
-  expect(parked.get(first.uuid!)).toBe('閉じて');
-  // 折り込まれた（列から出た）後は替えられない
-  parked.clear();
-  expect(box.replace('a', '閉じてね')).toBe(false);
-  expect(box.echo(first.uuid, '閉じて').map(x => x.text)).toEqual(['閉じて']);
 });
 
 it('中断の記録は Pleiad の文の形で、止めた道具を並べる。止めたものが無くても止まったことは伝える', () => {

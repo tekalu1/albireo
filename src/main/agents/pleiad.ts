@@ -240,13 +240,6 @@ export async function runPleiad(turn: Turn) {
     }],
   ];
   for (const [type, fn] of handlers) session.events.on(type, fn);
-  // 声の言い足し。session.steer で預けて、まだ折り込まれていない頼みは、その本文を書き替える（同じ頼みを 2 度渡さない）
-  steers?.setRewriter((uuid, value) => {
-    const parked = session.pendingSteer?.find(p => p.clientMessageId === uuid);
-    if (!parked) return false;
-    parked.prompt = value;
-    return true;
-  });
   // 止めたら、その時点までの会話を残してから止める（次の回はこの続きから。途中までの道具の結果も見える）。
   // 止めた後に実行が片付くのは待たない（続けてすぐ送っても、ここで残した会話で続く。結果の戻らなかった道具は Pleiad Agent が埋める）
   const abort = () => { writeAgentSession(sessionId, session.messages); session.abort(); };
@@ -275,7 +268,6 @@ export async function runPleiad(turn: Turn) {
   } finally {
     signal.removeEventListener('abort', abort);
     for (const [type, fn] of handlers) session.events.off(type, fn);
-    steers?.setRewriter(null);
     // ここまでの会話を残す（次の回はこの続きから）。止めた回は止めた時点で残してあり、遅れて片付いた後の中身で上書きしない
     if (!signal.aborted) writeAgentSession(sessionId, session.messages);
     await session.mcpRegistry?.close?.().catch(() => {});
