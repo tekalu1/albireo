@@ -17,6 +17,8 @@ const BEAT = 200;
 const HOVER_WAIT = 250;
 const SEND_WAIT = 600;
 const AFTER_CLOSE = 300;
+/** 1 つずつ順に星へ吸い込まれて消えきるまでの待ち（--dur-orbit-stagger × 2 ＋ --dur-orbit-in ＋ 余白） */
+const ABSORB_WAIT = 1100;
 
 async function capture(w: BrowserWindow): Promise<Electron.NativeImage> {
   await w.webContents.capturePage();
@@ -100,11 +102,12 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
       await js(`window.albireo.invoke('attach:add', { files: [{ id: 'img1', path: ${JSON.stringify(fixture)} }], texts: [{ id: 'txt1', text: '合計は 12,480 万円（前年同期 11,140 万円）' }] })`);
       await sleep(SETTLE);
       await shot(`${theme}-orb-three`);
-      // 開いた画面（入力欄の上に添付）
+      // 開いた画面（入力欄の上に添付）。惑星の軌道はパネルの星の箱（.charwrap）へ移り、輪も出る
       setMainMode('panel');
       await sleep(SETTLE);
+      log.push(`${theme}-panel-orbit=${JSON.stringify(await js(`(() => { const o = document.querySelector('[data-charwrap] [data-orbit]'); return { moved: !!o, planets: o ? o.querySelectorAll('.planet').length : 0, ring: o ? getComputedStyle(o.querySelector('.orbit-ring')).opacity : null }; })()`))}`);
       await shot(`${theme}-panel-pending`);
-      // 送る：本体が添付を頼みに足し、content:sent に載せる（AI は呼ばれない設定なので、すぐ失敗して used は空になる）
+      // 送る：本体が添付を頼みに足し、content:sent に載せる。AI は呼ばれない設定なので失敗するが、返事を片付けるまで used の惑星は残る
       await js(`(() => { const i = document.querySelector('[data-inp]'); i.value = 'これについて教えて'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(BEAT);
       await shot(`${theme}-panel-typed`);
@@ -114,11 +117,16 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
         await new Promise((r) => setTimeout(r, ${SEND_WAIT}));
         const after = await window.albireo.invoke('attach:list', undefined);
         const history = await window.albireo.invoke('agent:history', undefined);
-        return { before, after, sent: (window.__sent ?? []).map((p) => p.pictures.map((x) => ({ name: x.name, kind: x.kind, thumb: !!x.thumb }))), last: history.at(-1) };
+        const planets = document.querySelectorAll('[data-charwrap] [data-orbit] .planet').length;
+        return { before, after, planets, sent: (window.__sent ?? []).map((p) => p.pictures.map((x) => ({ name: x.name, kind: x.kind, thumb: !!x.thumb }))), last: history.at(-1) };
       })()`);
       log.push(`${theme}-send=${JSON.stringify(sent)}`);
       await shot(`${theme}-panel-sent`);
-      // 次の回のために消す（添付は残っていない）
+      // 返事を片付けた（字幕が消えた）：used の惑星を星へ戻す
+      await js(`window.albireo.invoke('attach:release', undefined)`);
+      await sleep(ABSORB_WAIT);
+      log.push(`${theme}-after-release=${JSON.stringify(await js(`(async () => ({ list: await window.albireo.invoke('attach:list', undefined), planets: document.querySelectorAll('[data-orbit] .planet').length }))()`))}`);
+      // 次の回のために閉じる（添付は残っていない）
       await sleep(AFTER_CLOSE);
       setMainMode('orb');
       await sleep(SETTLE);
@@ -138,7 +146,7 @@ export async function runStarDropShots(win: BrowserWindow, dir: string, fixture:
     await sleep(SETTLE);
     await shot('dark-orb-used');
     await js(`window.__albireoMain.attach({ pending: [], used: [] })`);
-    await sleep(SETTLE);
+    await sleep(ABSORB_WAIT);
     log.push(`orb-hidden-after-used=${await js<boolean>('!!document.querySelector("[data-orbit]").hidden')}`);
     await shot('dark-orb-after');
     log.push(`errors=${JSON.stringify(errors)}`);

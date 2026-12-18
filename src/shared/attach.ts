@@ -1,6 +1,7 @@
 // 星へドロップした添付（ファイル・画像・選択したテキスト）の型と IPC。持ち主：単位 A（メインの窓）。
 // ドロップは画面が受け取り、本体が写しと一覧を持つ。送るのは文字・声のどちらの頼みも通る content/pleiad-host.ts の sendWithNotes。
-// 頼みが終わる（返事が届く・止める・失敗する）と used を空にし、画面の惑星は星へ戻って消える。
+// 送った添付（used）は返事を片付けるまで（星だけなら字幕が消えるまで、パネルなら次の頼みまで）回り、
+// 片付けたとき（画面の attach:release）か新しい頼みを送ったときに空になって、画面の惑星は星へ戻って消える。
 export type AttachKind = 'image' | 'file' | 'text';
 
 /** 画面に出す添付 1 件（写しのパスや本文は本体の中だけに置く） */
@@ -43,6 +44,8 @@ export type AttachInvoke = {
   'attach:add': { req: AttachAddReq; res: { items: AttachItem[]; rejected: AttachRejection[] } };
   'attach:remove': { req: { id: string }; res: void };
   'attach:list': { req: void; res: AttachState };
+  /** 返事を片付けた（字幕が消えた）。送った添付（used）の惑星を星へ戻す */
+  'attach:release': { req: void; res: void };
 };
 
 export type AttachEvents = {

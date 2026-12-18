@@ -109,8 +109,11 @@ export function MainApp() {
           <div className="recbar" data-recbar role="status" hidden />
           <div className="mid">
             <canvas className="b-wave" data-wave aria-hidden="true" />
-            <button className="char" type="button" data-char role="switch" aria-checked="true" data-press data-press-scale="--press-stage"
-              data-tip data-i18n-label="char.sleep"><canvas data-cv-p /></button>
+            {/* 星の周りを回る惑星（星へドロップした添付）は、パネルを開くとこの中へ移る（controller の setPanel） */}
+            <div className="charwrap" data-charwrap>
+              <button className="char" type="button" data-char role="switch" aria-checked="true" data-press data-press-scale="--press-stage"
+                data-tip data-i18n-label="char.sleep"><canvas data-cv-p /></button>
+            </div>
             <div className="where-slot"><Where attr="data-where-p" /></div>
             {/* 直前の 1 往復（人の頼みと AI の返事の全文）。次の頼みまで残し、長ければこの欄の中でスクロールする */}
             <div className="p-log" data-log>

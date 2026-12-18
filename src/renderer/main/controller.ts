@@ -208,7 +208,7 @@ export function startMain(root: HTMLElement): () => void {
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const pinBtn = $('[data-pin]'), etab = $('[data-etab]'), head = $('.panel > header'), recBadge = $('[data-recbadge]');
-  const orbit = $('[data-orbit]'), orbitItems = $('[data-orbit-items]'), pend = $('[data-pend]');
+  const orbit = $('[data-orbit]'), orbitItems = $('[data-orbit-items]'), pend = $('[data-pend]'), charWrap = $('[data-charwrap]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
     A.createCharacter($<HTMLCanvasElement>('[data-cv-p]'), { state: 'on', pointerTarget: panel }),
@@ -632,7 +632,9 @@ export function startMain(root: HTMLElement): () => void {
 
   // ---------- 星へドロップした添付（承認済み 2026-12-19。temporary/mockups/star-drop.html の ToBe-A） ----------
   // 星へ落としたファイル・画像・選択したテキストは本体（src/main/attach）が持つ。送るまでは惑星として星の周りを回り、
-  // 送ると used に移って、頼みが終わったら（返事・停止・失敗）本体が空にするので星へ吸い込まれて消える。
+  // 送ると used に移る。used の惑星は返事を片付けるまで（星だけなら字幕が消えるまで、パネルなら次の頼みまで）回り、
+  // 片付けたときに（字幕が消える・次の頼みを送る）1 つずつ順に星へ吸い込まれて消える。
+  const orbHome = orbit.parentElement!; // 星の四角（.res-a）。パネルを開くと orbit を .charwrap へ移す
   let attState: AttachState = { pending: [], used: [] };
   const attPreviews = new Map<string, string>(); // ドロップした画像の縮み絵（object URL。id → URL）
   const orbitPlanets = new Map<string, HTMLElement>();
@@ -653,7 +655,11 @@ export function startMain(root: HTMLElement): () => void {
   function orbitPlace() {
     const liveEls = [...orbitPlanets.values()].filter((el) => el.dataset.live !== '0');
     if (!liveEls.length) return;
-    const rx = ui.num('--sz-orb') * ORBIT.rx, ry = ui.num('--sz-orb') * ORBIT.ry;
+    // パネルを開いている間は、閉じたときの軌道を星の絵に合わせて同じ比率で大きくする（星が人に頼む欄で縮むと基準も縮む）
+    const base = S.panel
+      ? ui.num(panel.classList.contains('has-ask') ? '--sz-orbit-panel-xs' : '--sz-orbit-panel')
+      : ui.num('--sz-orb');
+    const rx = base * ORBIT.rx, ry = base * ORBIT.ry;
     liveEls.forEach((el, i) => {
       const p = orbitPoint(orbitAngle(i, liveEls.length, orbitPhase), rx, ry);
       el.style.transform = `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) scale(${p.scale.toFixed(3)})`;
@@ -708,17 +714,22 @@ export function startMain(root: HTMLElement): () => void {
   function paintOrbit() {
     const list = orbitList();
     const ids = new Set(list.map((x) => x.item.id));
+    let gone = 0;
     for (const [id, el] of [...orbitPlanets]) {
       if (ids.has(id)) continue;
       orbitPlanets.delete(id);
       el.dataset.live = '0';
       el.style.pointerEvents = 'none';
       if (ui.reduce) { el.remove(); continue; }
-      // 星の中心へ吸い込まれて消える（外したときは小さく消える）
-      void ui.move(el, { opacity: 0, scale: 0.2, x: 0, y: 0 }, 'press', '--dur-base').then(() => {
-        el.remove();
-        if (!orbitPlanets.size && !orbitItems.childElementCount) orbit.hidden = true;
-      });
+      // 星の中心へ吸い込まれて消える。複数なら 1 つずつ順に（待っている間はその場で止まる）
+      const drop = () => {
+        void ui.animate(el, { x: 0, y: 0, scale: 0.2, opacity: 0 }, { duration: ui.sec('--dur-orbit-in'), ease: [0.45, 0, 0.8, 0] }).then(() => {
+          el.remove();
+          if (!orbitPlanets.size && !orbitItems.childElementCount) orbit.hidden = true;
+        });
+      };
+      const wait = gone++ * ui.sec('--dur-orbit-stagger') * 1000;
+      if (wait > 0) setTimeout(drop, wait); else drop();
     }
     for (const { item, used } of list) {
       const el = orbitPlanets.get(item.id);
@@ -876,10 +887,12 @@ export function startMain(root: HTMLElement): () => void {
     if (text.length + last.reply.length > LONG) log.dataset.long = ''; else delete log.dataset.long;
   }
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
-  function clearCap() {
+  function clearCap(release = true) {
     cancelClear(); S.cap = null; voiceNotice = null;
     paintBatt();
     setReq('');
+    // 返事を片付けた：送った添付の惑星を星へ戻す（新しい頼みの始めに前の字幕を下げるときは、その頼みの惑星を残すので呼ばない）
+    if (release && attState.used.length) call(bridge.invoke('attach:release', undefined));
     const c = capEl();
     c.removeAttribute('data-live');
     return c.textContent ? ui.clearCaption(c).then(() => sync()) : Promise.resolve();
@@ -1054,7 +1067,7 @@ export function startMain(root: HTMLElement): () => void {
     S.act = null; // ［続ける］の直後は「考えています」から
     // 止めた時の字幕（薄く残したもの）は消し、頼みの行は残す（同じ頼みを続けるので。モックの go）
     const req = reqEl.textContent ?? '';
-    void clearCap();
+    void clearCap(false); // 同じ頼みを続けるので、その頼みの惑星は残す
     setReq(req);
     bridge.invoke('agent:resume', undefined).then((res) => {
       // 続けるものが無かった（記録が無い）ときは、止めた状態を抜けて待機に戻す
@@ -1118,6 +1131,9 @@ export function startMain(root: HTMLElement): () => void {
     S.panel = open;
     if (open) S.hidBub = false;
     shell.dataset.mode = open ? 'panel' : 'orb';
+    // 惑星の軌道を、開いた先の星（パネルの星か、星の四角）へ移す
+    if (open) charWrap.append(orbit); else orbHome.insertBefore(orbit, orb);
+    orbitPlace(); orbitKick();
     // 字幕と場所の札は、開いた先へ引き継ぐ
     const to = capEl();
     if (S.cap && fromCap.textContent) {
@@ -1487,7 +1503,7 @@ export function startMain(root: HTMLElement): () => void {
       // 頼みの字幕（声の聞き取り・送った文字）はそのまま残す
       if (ev.type === 'start') {
         last.reply = '';
-        if (S.cap?.who === 'ai') void clearCap();
+        if (S.cap?.who === 'ai') void clearCap(false); // 前の返事の字幕だけ下げる。惑星は本体が新しい頼みの始めに手放す
       }
       // 人が止めた（■・キャラ・Esc・どこでも効く停止キー）。途中までの返事と最後の字幕を薄く残し、［続ける］を出す
       if (ev.type === 'end' && ev.stopped) {

@@ -34,6 +34,8 @@
 :root {
   --sz-orbit-rx: calc(var(--sz-orb) * 0.78);
   --sz-orbit-ry: calc(var(--sz-orb) * 0.59);
+  --sz-orbit-panel: 96px;    /* パネルの星（--sz-stage-sm 240px）の周りの軌道の基準。閉じたとき（--sz-orb 64px）の軌道を同じ比率で拡大 */
+  --sz-orbit-panel-xs: 64px; /* 人に頼む欄が出て星が --sz-stage-xs（160px）に縮んだとき */
   --sz-orbit-item: 26px;
   --sz-orbit-tilt: -24deg;
   --sz-orbit-x: 16px;        /* 外す × の丸 */
@@ -42,4 +44,6 @@
   --sz-pend-name: 108px;     /* パネルの添付の行の名前の幅（超えたら …） */
   --dur-orbit-one: 12000ms;
   --dur-orbit-many: 15000ms;
+  --dur-orbit-in: 460ms;      /* 1 つの惑星が星へ吸い込まれて消えるまで */
+  --dur-orbit-stagger: 120ms; /* 1 つずつ順に吸い込まれる間隔 */
 }

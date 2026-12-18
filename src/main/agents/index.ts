@@ -62,6 +62,9 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
   return () => listeners.delete(fn);
 }
 
+/** 回が走っているか（作業中に足す頼みか、新しい頼みかを分ける。星へドロップした添付の惑星の扱いで使う） */
+export const isTurnRunning = (): boolean => !!current;
+
 function stop(reason: StopReason = 'user'): void {
   // 人が止めたら、離れた後の圧縮も止める（言い直しで前の回を替えるときは、次の回が圧縮の終わりを待つので止めない）
   if (reason !== 'replace') stopCompaction();

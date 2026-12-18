@@ -14,7 +14,6 @@ import type { SentPicture } from '@shared/content';
 import { sentDir } from '../content/sent-dir';
 import { handle, broadcast } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-import { subscribeStream } from '../agents';
 import { setDropHandler } from '../windows/main-window';
 import { attachKind, attachPrelude, textAttachName } from './compose';
 
@@ -122,12 +121,19 @@ export interface TakenAttach {
   prelude: string;
 }
 
-/** 送る頼みに、まだ送っていない添付を合わせる（pending → used）。無ければ null */
-export function takePending(): TakenAttach | null {
-  if (!pending.length) return null;
+/**
+ * 送る頼みに、まだ送っていない添付を合わせる（pending → used）。無ければ null。
+ * fresh は新しい頼み（false は作業中に足した頼み・言い足しで、前の頼みの惑星をそのまま残す）。
+ * 新しい頼みなら、前の頼みで使った惑星を手放す（添付が無い頼みでも手放す）
+ */
+export function takePending(fresh = true): TakenAttach | null {
+  if (!pending.length) {
+    if (fresh && used.length) clearUsed();
+    return null;
+  }
   const items = pending;
   pending = [];
-  used.push(...items);
+  used = fresh ? [...items] : [...used, ...items];
   const lang = loadSettings().lang;
   const dir = sentDir();
   mkdirSync(dir, { recursive: true });
@@ -154,7 +160,7 @@ export function takePending(): TakenAttach | null {
   return { images, sent, prelude };
 }
 
-/** いま走っている頼みが終わった（返事・停止・失敗）。惑星を星へ戻す */
+/** 返事を片付けた（字幕が消えた）。送った添付の惑星を星へ戻す */
 function clearUsed(): void {
   if (!used.length) return;
   used = [];
@@ -162,10 +168,11 @@ function clearUsed(): void {
 }
 
 export function registerAttach(): void {
-  subscribeStream((e) => { if (e.type === 'end' || e.type === 'error') clearUsed(); });
   // macOS では本体がドラッグを見張ってドロップを受ける（src/main/windows/main-window.ts）
   setDropHandler((files, texts) => addDropped(files, texts));
   handle('attach:add', (req) => add(req));
   handle('attach:remove', ({ id }) => remove(id));
   handle('attach:list', () => state());
+  // 画面が返事を片付けたとき（字幕が消えたとき）。走っている頼みが終わっただけでは手放さない
+  handle('attach:release', () => clearUsed());
 }

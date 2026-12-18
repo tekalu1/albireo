@@ -121,6 +121,7 @@ html, body { background: transparent; overflow: hidden; }
 .spin { transform-origin: 50% 50%; }
 .panel .mid { position: relative; isolation: isolate; display: grid; place-items: center; align-content: center; gap: var(--sp-2); padding: 0 var(--sp-4); min-height: 0; }
 /* キャラ（押すと ON/OFF、操作中なら止める。parts.css の .b-stage .char と同じ焦点の輪） */
+.panel .charwrap { position: relative; display: grid; place-items: center; }
 .panel .char {
   --f: 0; position: relative; width: var(--sz-stage-sm); height: var(--sz-stage-sm); border-radius: var(--r-pill);
   cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;
@@ -257,9 +258,17 @@ html, body { background: transparent; overflow: hidden; }
 
 /* ---------- 星へドロップした添付（承認済み 2026-12-19。temporary/mockups/star-drop.html の ToBe-A） ---------- */
 /* 星の周りを回る惑星（傾いた楕円の軌道。位置は controller が orbit.ts で毎フレーム決める）。
-   .res-a は星の四角。orbit はその中心に置き、パネルを開いている間は出さない */
-.res-a .orbit { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
-.shell[data-mode="panel"] .orbit { display: none; }
+   星の四角（.res-a）か、開いたパネルの星の箱（.charwrap）に置く。orbit はその中心に重ねる */
+.orbit { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+/* 開いたパネルの星の周り：閉じたときの軌道を星の絵に合わせて同じ比率で大きくする（基準は tokens.main.css の --sz-orbit-panel） */
+.panel .orbit {
+  --sz-orbit-rx: calc(var(--sz-orbit-panel) * 0.78);
+  --sz-orbit-ry: calc(var(--sz-orbit-panel) * 0.59);
+}
+.panel.has-ask .orbit {
+  --sz-orbit-rx: calc(var(--sz-orbit-panel-xs) * 0.78);
+  --sz-orbit-ry: calc(var(--sz-orbit-panel-xs) * 0.59);
+}
 .res-a .b-orb { position: relative; z-index: 3; }
 .res-a .bubble { z-index: 4; }
 .res-a .rec-badge { z-index: 5; }

@@ -19,7 +19,7 @@ import type { AgentInvoke } from '@shared/agent';
 import type { ContentKind, ContentMark, ContentNotes, SentPicture } from '@shared/content';
 import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
-import { sendTurn } from '../agents';
+import { isTurnRunning, sendTurn } from '../agents';
 import { takePending } from '../attach';
 import { withAttachPrelude } from '../attach/compose';
 import { handle, sendTo } from '../ipc/handle';
@@ -339,7 +339,8 @@ function sentNotice(pictures: SentPicture[]) {
  */
 function withNotes(req: SendReq, consume = true): { req: SendReq; after: () => void } {
   const n = notes;
-  const dropped = consume ? takePending() : null;
+  // 新しい頼みなら前の頼みの惑星を手放す（作業中に足す頼み・言い足しは同じ回なので残す）
+  const dropped = consume ? takePending(!req.replaceLast && !isTurnRunning()) : null;
   const prelude = dropped?.prelude ?? '';
   const droppedSent = dropped?.sent ?? [];
   const base: SendReq = { ...req, attachments: [...(req.attachments ?? []), ...(dropped?.images ?? [])] };
