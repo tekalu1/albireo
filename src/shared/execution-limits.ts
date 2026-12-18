@@ -113,6 +113,16 @@ export const COMPACTION_MIN_TOKENS = limit('COMPACTION_MIN_TOKENS', 150_000, {
 });
 
 /**
+ * 続けている会話の文脈を組み立て直す位置（トークン）。Pleiad の core/execution-limits.mjs の BOT_REBUILD_TOKENS（200_000）と同じ。
+ * Pleiad では bot（とルーティン）の、続けて動く会話に使う。Albireo の会話は 1 本を続けて使うので、同じ位置を使う
+ * （回の頭で、結んだ AI の会話の直前の文脈がこれ以上なら、会話を続けず記録から組み立て直した新しい会話で始める。native.ts の plan）
+ */
+export const BOT_REBUILD_TOKENS = limit('BOT_REBUILD_TOKENS', 200_000, {
+  protects: '続けて使う会話の文脈（画面の写しの分も含む）が育ちすぎて、1 回の往復が遅くなり続けないこと（回の頭で組み立て直す）',
+  shown: false, lastResort: false,
+});
+
+/**
  * 会話を離れてから自動の圧縮を走らせるまでの待ち（Claude Code の会話）。Pleiad の core/backends/agents.mjs の idleCompaction（claude 50 分）と同じ。
  * 人が続けて話している間は圧縮しない（新しい回が始まれば予約を取り消す）
  */

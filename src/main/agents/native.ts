@@ -7,6 +7,7 @@
 //   （別の AI が答えた・結んだ会話が無い）新しい会話を始め、それまでの記録を引き継ぎの文で渡す。
 //   引き継ぎは Pleiad の「会話の区切りで、記録から組み立て直す」（src/pleiad/core/context-rebuild.mjs の写し）で作る。
 //   要約は AI に頼まず、人の発言・索引（ファイル・コマンド）・直近のやりとり（道具の結果ごと）に畳む。
+//   続けている間も、結んだ会話の文脈が BOT_REBUILD_TOKENS 以上なら続けず、同じ引き継ぎで新しく始める（Pleiad の bot の 'threshold'。plan）。
 // - 会話を新しく始める区切り（起動し直し・時間）は置かない。Pleiad も nativeId を DB に残し、起動し直しても続ける。
 //   長くなった会話は、離れた後に圧縮する（compaction.ts。Pleiad の放置の圧縮）。Pleiad の「放置後の送信で組み立て直す」は
 //   試験的な機能で既定は切ってあるので写していない。
@@ -14,7 +15,8 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync 
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import type { ChatMessage } from '@shared/agent';
-import { buildRebuildPackage, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
+import { BOT_REBUILD_TOKENS } from '@shared/execution-limits';
+import { buildRebuildPackage, rebuildTrigger, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
 import { agentT } from '../../pleiad/core/i18n.mjs';
 import { historyFile } from './history';
 
@@ -113,6 +115,9 @@ export function plan(agent: string, record: ChatMessage[], fresh: number, lang: 
   const at = record.findIndex(m => m.id === native.through);
   const after = at >= 0 ? record.slice(at + 1) : [];
   if (!after.length || after.some(m => m.role !== 'user')) return { prompt };
+  // 結んだ会話の文脈が組み立て直しの位置を超えていたら、続けずに記録から組み立て直す（Pleiad の bot の 'threshold'。
+  // Pleiad の maybeRebuildForSend が回の頭で rebuildTrigger を確かめるのと同じ）。prompt は上で作った引き継ぎの文
+  if (rebuildTrigger({ bot: true, usedTokens: native.tokens, minTokens: BOT_REBUILD_TOKENS })) return { prompt };
   return { prompt, resume: { id: native.id, prompt: texts(after), attachments: after.flatMap(m => m.attachments ?? []) } };
 }
 
