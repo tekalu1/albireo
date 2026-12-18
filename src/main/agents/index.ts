@@ -18,7 +18,8 @@ import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
-import { QUIET_EN } from './speech';
+import { quietFor } from './speech';
+import { createSilence, SILENT_EN } from './silence';
 import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
@@ -211,7 +212,7 @@ function identity(profile: AgentProfile): string {
     'If asked which agent or model you are, answer with exactly these facts. Do not guess another vendor, product or model name.';
 }
 
-export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile) {
+export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile, lang: Settings['lang'] = 'en') {
   const style = { polite: 'Be polite.', casual: 'Be friendly.', short: 'Give just the essential point.' };
   return [
     `You are ${character.name}. ${style[character.persona]}`,
@@ -227,10 +228,14 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     'A short reply that approves or answers what you proposed is a request to do it now.',
     'Earlier turns are past: apps and pages from then may be closed or changed. Do each new request with tools in this turn.',
     computerGuide(),
-    QUIET_EN,
+    // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
+    quietFor(lang),
+    // 言い直し・言い足し。前の言い方は AI の会話に残るので、最新の言い方を採らせる
+    'If the user restates or corrects an earlier request, follow the latest wording and drop the earlier one.',
+    via === 'voice' && SILENT_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
-    // 声のとき。話すかどうかは上の黙る方針（QUIET_EN）に従い、ここでは話すときの形だけを決める（上書きしない）
+    // 声のとき。話すかどうかは上の黙る方針（quietFor）に従い、ここでは話すときの形だけを決める（上書きしない）
     via === 'voice' &&
       'This is a live voice conversation. When you speak, start with one short spoken sentence with punctuation. ' +
       'For greetings and small talk, reply in just one brief sentence without offering help. ' +
@@ -261,6 +266,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     emit({ type: 'start', turnId, agentId });
   }
   const working = signal;
+  // 返事の頭が [[no-reply]] の区切りは、字幕にも読み上げにも記録にも出さない（Pleiad の黙る印。silence.ts）
+  const silence = createSilence(text => {
+    committed = true;
+    start();
+    if (!speaking) setAppState({ state: 'speaking', where: null });
+    speaking = true;
+    reply += text;
+    emit({ type: 'delta', turnId, text });
+  });
   /** 結果がまだ返っていない道具（止めたら中断の記録に載せる。Pleiad の turn.openTools） */
   const openTools = new Map<number, { name: string; input: unknown }>();
   let toolSeq = 0;
@@ -316,6 +330,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {
       signal.throwIfAborted();
+      silence.reset();
       const tool = allowed.find(item => item.name === name);
       committed = true;
       start();
@@ -419,7 +434,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       try {
         const planned = plans.get(agent.id) ?? plan(agent.id, record, freshCount, settings.lang);
         await attempt(agent, working, (profile, current) => {
-          const system = instructions(character, req.via, profile);
+          const system = instructions(character, req.via, profile, settings.lang);
           answered = { agent, system };
           return {
             system,
@@ -434,6 +449,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             },
             onTool(id, name, phase, detail) {
               if (phase === 'start') {
+                silence.reset();
                 const call = { name, at: Date.now(), ...withInput(detail) };
                 nativeCalls.set(id, call);
                 toolCalls.push(call);
@@ -448,13 +464,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             onContext(tokens) { contextTokens = tokens; },
             tools, runTool: toolRunner(tools, current),
             delta(text) {
-              committed = true;
-              start();
               current.throwIfAborted();
-              if (!speaking) setAppState({ state: 'speaking', where: null });
-              speaking = true;
-              reply += text;
-              emit({ type: 'delta', turnId, text });
+              silence.push(text);
             },
           };
         });
@@ -486,6 +497,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     }
     if (failure) throw failure;
     working.throwIfAborted();
+    // 印の頭と同じまま終わった返事（「[[」だけなど）は印ではないので流す
+    silence.flush();
     appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
     keepSession();
     if (answered) scheduleCompaction(compactionRevision, answered.agent, answered.system);

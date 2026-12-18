@@ -8,6 +8,7 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { instructions, registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
+import { QUIET_EN, QUIET_JA } from '../../../src/main/agents/speech';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -639,6 +640,29 @@ it('声のときも黙る方針を上書きせず、話すときの形と、聞�
   expect(voice).toContain('mishearings');
   expect(voice).toContain('closest-sounding candidates');
   expect(instructions(character, 'text')).not.toContain('mishearings');
+});
+
+it('日本語の利用者には日本語の静かに話す指示を渡し、英語には英語を渡す', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const ja = instructions(character, 'text', undefined, 'ja');
+  expect(ja).toContain(QUIET_JA);
+  expect(ja).not.toContain(QUIET_EN);
+  expect(instructions(character, 'text', undefined, 'en')).toContain(QUIET_EN);
+});
+
+it('声のときだけ、頼みでない発話には [[no-reply]] だけを返す指示を足し、言い直しは最新の言い方を採る', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  expect(instructions(character, 'voice')).toContain('reply with only [[no-reply]]');
+  expect(instructions(character, 'text')).not.toContain('[[no-reply]]');
+  expect(instructions(character, 'text')).toContain('follow the latest wording');
+});
+
+it('[[no-reply]] だけの返事は、字幕にも読み上げにも出さず、細切れでも同じ', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream({ content: '[[no-' }, { content: 'reply]]' })));
+  const { turnId } = sendTurn({ text: 'ええと', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '' }));
+  expect(events.some(e => e.type === 'delta')).toBe(false);
+  expect(handlers.get('agent:history')!().at(-1)).toMatchObject({ role: 'assistant', text: '' });
 });
 
 it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {
