@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="ja" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws: http://localhost:*">
+<title>Albireo</title>
+</head>
+<body>
+<!-- 議事録のノートの窓（Issue #12）。形はモック albireo-notetaker-ux の「専用の窓」。閉じても録音は続く -->
+<div class="note" id="note" data-tab="tr"></div>
+<p class="sr" id="live" aria-live="polite"></p>
+<script type="module" src="./notes/entry.ts"></script>
+</body>
+</html>

@@ -15,6 +15,7 @@ import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { hasPreviewNotes } from '../pleiad-adapter/MainNotes';
+import { startNotesBar } from './notes-bar';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
@@ -58,7 +59,7 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .bubble, .panel, .b-toast, .att-list';
+const HIT = '.b-orb, .rec-badge, .bubble, .panel, .b-toast, .att-list';
 
 export function startMain(root: HTMLElement): () => void {
   const A = Albireo(), ui = A.ui, t = (k: string) => A.i18n.t(k);
@@ -1241,9 +1242,11 @@ export function startMain(root: HTMLElement): () => void {
   // 借りるときの知らせは、星と吹き出しの高いほうの上に出す（吹き出しが 2 行になっても重ねない）
   const ro = new ResizeObserver(() => shell.style.setProperty('--bub-h', `${bubble.offsetHeight}px`));
   ro.observe(bubble);
+  const offNotes = startNotesBar(root, mic);
 
   return () => {
     ro.disconnect();
+    offNotes();
     scrolls.forEach((s) => s.off());
     offs.forEach((f) => f());
     removeEventListener('albireo:lang', onLang);

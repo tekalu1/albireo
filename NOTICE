@@ -34,6 +34,12 @@ This product includes or uses software developed by third parties:
 - The voice processing is modified from Pleiad's core/voice and
   web/voice, Copyright 2026 tekalu, licensed under the Apache License,
   Version 2.0.
+- The meeting notes (src/main/notes and the notes recorder) are modified
+  from Pleiad's core/notetaker, core/voice/notes-session, voiceprint and
+  the notetaker recorder in web, and desktop/system-audio and
+  display-media, Copyright 2026 tekalu, licensed under the Apache
+  License, Version 2.0. Speaker voiceprints use 3D-Speaker's CAM++ model
+  (Apache License, Version 2.0), downloaded on first use.
 - The macOS computer-use helper (desktop/computer/mac, originally
   Pleiad's desktop/computer/mac) and its Node bridge
   (src/main/computer/platform/darwin/mac*.cjs, errors.cjs, capture.cjs,

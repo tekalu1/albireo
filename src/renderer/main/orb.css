@@ -188,3 +188,24 @@ html, body { background: transparent; overflow: hidden; }
 /* ---------- 借りる知らせ（星の上。開いた画面のときはその上） ---------- */
 .shell > .b-toast { position: absolute; z-index: 85; right: var(--sp-6); bottom: calc(var(--sp-5) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
 .shell[data-mode="panel"] > .b-toast { bottom: calc(var(--sp-5) + var(--sz-panel-h) + var(--sp-3)); }
+
+/* ---------- 議事録の録音中（Issue #12。モック albireo-notetaker-ux の .recbar と星の印） ---------- */
+.panel:has(> .recbar:not([hidden])) { grid-template-rows: auto auto 1fr auto; }
+.recbar { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-0) var(--sp-1) var(--sp-0) var(--sp-3); min-height: var(--sz-btn); border-radius: var(--r-pill); background: var(--c-btn); min-width: 0; }
+.recbar .rlb { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-3); font-weight: var(--fw-medium); white-space: nowrap; color: var(--c-ink); }
+.recbar .rlb .ico, .rec-badge .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
+.recbar .rlb.paused .ico, .rec-badge[data-paused="true"] .ico { color: var(--c-ink-3); }
+.recbar .tm, .rec-badge .tm { font-variant-numeric: tabular-nums; color: var(--c-ink-2); }
+.recbar .ui-meter { color: var(--c-human); }
+.recbar .sp { flex: 1; }
+/* 星の上に置く小さな印（パネルを開いている間は帯があるので出さない） */
+.rec-badge {
+  --h: 0; --p: 0; --f: 0;
+  position: absolute; right: 0; bottom: calc(var(--sz-orb) + var(--sp-1));
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-chip); padding: 0 var(--sp-2);
+  border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-2); cursor: pointer; outline: none; white-space: nowrap;
+  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-raised-2) calc(var(--h) * 100%), var(--c-glass-read)));
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.shell[data-mode="panel"] .rec-badge { display: none; }
+.b-composer .mic[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }

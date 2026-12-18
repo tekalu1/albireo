@@ -1,0 +1,80 @@
+// 議事録の記録の純粋な部品（src/main/notes/record.ts）。エコーの重複除去・話者の操作・Markdown・検索
+import { describe, expect, it } from 'vitest';
+import type { Note, NoteRow } from '../../../src/shared/notes';
+import { addRow, applySpeakerOp, briefOf, clock, matches, newNote, nextRowId, similarity, speakerName, toMarkdown } from '../../../src/main/notes/record';
+
+const row = (id: string, source: NoteRow['source'], at: number, text: string, speaker = source === 'mic' ? 'me' : 'a'): NoteRow =>
+  ({ id, source, at, end: at + 2000, speaker, text });
+const base = (): Note => newNote('n1', 'ja', new Date(2026, 11, 18, 10, 30).getTime());
+
+describe('議事録の記録', () => {
+  it('既定の題は「議事録 月/日 時:分」で、自分の話者がある', () => {
+    const note = base();
+    expect(note.title).toBe('議事録 12/18 10:30');
+    expect(note.me).toBe('me');
+    expect(note.speakers.me).toEqual({ label: '', source: 'mic' });
+  });
+
+  it('似ている度合いは 2 文字ずつの重なりで測り、記号と空白は見ない', () => {
+    expect(similarity('明日の会議は十時から', '明日の会議は、十時から。')).toBe(1);
+    expect(similarity('明日の会議', '昨日の資料')).toBeLessThan(0.6);
+  });
+
+  it('マイクが PC の音を拾い直した行は落とす（どちらが先に届いても）', () => {
+    let note = addRow(base(), row('r1', 'system', 1000, '来週の締め切りを確認します'));
+    note = addRow(note, row('r2', 'mic', 1200, '来週の締め切りを確認します'));
+    expect(note.rows.map(r => r.id)).toEqual(['r1']);
+    let later = addRow(base(), row('r1', 'mic', 1000, '予算は百万円です'));
+    later = addRow(later, row('r2', 'system', 900, '予算は百万円です'));
+    expect(later.rows.map(r => r.id)).toEqual(['r2']);
+  });
+
+  it('時刻が離れていれば、同じ文でも落とさない', () => {
+    let note = addRow(base(), row('r1', 'system', 1000, 'よろしくお願いします'));
+    note = addRow(note, row('r2', 'mic', 60_000, 'よろしくお願いします'));
+    expect(note.rows).toHaveLength(2);
+  });
+
+  it('行は時刻の順に並び、新しい相手の話者には札が付き、次の id は最大の次', () => {
+    let note = addRow(base(), row('r2', 'mic', 5000, 'b'));
+    note = addRow(note, row('r1', 'system', 1000, 'a'));
+    expect(note.rows.map(r => r.id)).toEqual(['r1', 'r2']);
+    expect(note.speakers.a).toEqual({ label: 'A', source: 'system' });
+    expect(nextRowId(note)).toBe('r3');
+  });
+
+  it('名前を付けた話者・まとめた行は手で直した印が付き、自分を入れ替えられる', () => {
+    let note = addRow(addRow(addRow(base(), row('r1', 'system', 0, 'x', 'a')), row('r2', 'system', 5000, 'y', 'b')), row('r3', 'mic', 9000, 'z'));
+    note = applySpeakerOp(note, { op: 'rename', key: 'a', name: '田中' });
+    expect(note.speakers.a).toMatchObject({ name: '田中', manual: true });
+    expect(speakerName(note, 'a')).toBe('田中');
+    note = applySpeakerOp(note, { op: 'merge', key: 'b', into: 'a' });
+    expect(note.speakers.b).toBeUndefined();
+    expect(note.rows.find(r => r.id === 'r2')).toMatchObject({ speaker: 'a', fixed: true });
+    note = applySpeakerOp(note, { op: 'me', key: 'a' });
+    expect(note.me).toBe('a');
+    expect(note.speakers.me.label).not.toBe('');
+    expect(speakerName(note, 'me')).toMatch(/^相手 /);
+  });
+
+  it('Markdown は題・要約（根拠の時刻）・文字起こしの順', () => {
+    let note = addRow(base(), row('r1', 'mic', 65_000, '来週までに見積もりを出します'));
+    note = addRow(note, { id: 'r2', source: 'memo', at: 70_000, end: 70_000, speaker: '', text: '見積もり大事' });
+    note = { ...note, durationMs: 90_000, summary: { v: 1, at: 0, decisions: [], todos: [{ text: '見積もりを出す', cites: ['r1', 'zz'] }], topics: [] } };
+    const md = toMarkdown(note);
+    expect(md).toContain('# 議事録 12/18 10:30');
+    expect(md).toContain('### やること\n\n- 見積もりを出す (01:05)');
+    expect(md).not.toContain('### 決まったこと');
+    expect(md).toContain('**[01:05] 自分**: 来週までに見積もりを出します');
+    expect(md).toContain('**[01:10] メモ**: 見積もり大事');
+  });
+
+  it('検索は題・本文・話者の名前に当たり、一覧の行に冒頭の文が入る', () => {
+    const note = applySpeakerOp(addRow(base(), row('r1', 'system', 0, '契約の更新について')), { op: 'rename', key: 'a', name: '佐藤' });
+    expect(matches(note, '契約')).toBe(true);
+    expect(matches(note, '佐藤')).toBe(true);
+    expect(matches(note, '請求書')).toBe(false);
+    expect(briefOf(note, true)).toMatchObject({ id: 'n1', recording: true, hasSummary: false, preview: '契約の更新について' });
+    expect(clock(3_725_000)).toBe('1:02:05');
+  });
+});

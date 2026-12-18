@@ -5,6 +5,7 @@ import { registerAgent } from './agents';
 import { registerApp } from './app-ipc';
 import { registerComputer } from './computer';
 import { registerContent } from './content';
+import { enableSystemAudioFeatures, registerNotes } from './notes';
 import { registerSettings } from './settings';
 import { runSmoke } from './smoke';
 import { registerUpdate } from './update';
@@ -14,6 +15,8 @@ import { createTray } from './windows/tray';
 
 app.setName('Albireo');
 if (!app.requestSingleInstanceLock()) app.quit();
+// 議事録で PC の音（相手の声）を録るための機能（macOS。ready の前に入れる）
+enableSystemAudioFeatures();
 
 app.whenReady().then(async () => {
   // メニューバーの常駐アプリとして使う（Mac では Dock に出さない）
@@ -24,6 +27,7 @@ app.whenReady().then(async () => {
   registerComputer();
   registerVoice();
   registerContent();
+  registerNotes();
   registerUpdate();
   const main = createMainWindow();
   createTray();

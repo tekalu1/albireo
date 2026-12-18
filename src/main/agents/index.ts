@@ -186,6 +186,37 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
   return level === 1 ? light : candidates(agents, level, status, routing);
 }
 
+/**
+ * 道具も会話の記録も使わない 1 回の呼び出し（議事録の要約。src/main/notes/summary.ts）。軽い仕事の並びから順に試し、返った本文を返す。
+ * 本文（文字起こし）は接続先の AI に送られる（画面がそのことを人に示す）
+ */
+export async function oneShot(system: string, text: string, signal: AbortSignal): Promise<string> {
+  const { agents, routing } = loadSettings();
+  startRequest();
+  await refreshRouterUsage(agents.filter(a => a.enabled));
+  signal.throwIfAborted();
+  const status = new Map(agents.map(a => [a.id, availability(a)]));
+  const order = candidates(agents, 1, status, routing);
+  if (!order.length) throw new AgentError('model');
+  let failure: AgentError | undefined;
+  for (const agent of order) {
+    signal.throwIfAborted();
+    let out = '';
+    try {
+      await attempt(agent, signal, () => ({
+        system, history: [{ id: randomUUID(), at: Date.now(), role: 'user', text }], images: [], tools: [],
+        delta(part) { out += part; }, runTool: async () => [],
+      }));
+      return out;
+    } catch (error) {
+      signal.throwIfAborted();
+      failure = error instanceof AgentError ? error : new AgentError('net');
+      noteFailure(agent, failure);
+    }
+  }
+  throw failure ?? new AgentError('net');
+}
+
 /** 指示に載せる、この回を動かしているエージェントとモデルの事実（聞かれたらこれを答える。#24） */
 function identity(profile: AgentProfile): string {
   const model = modelLabel(profile) ?? (profile.model.trim() || null);

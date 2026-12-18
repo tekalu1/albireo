@@ -60,6 +60,8 @@ export interface Settings {
     speed: 'slow' | 'mid' | 'fast';
     /** 話している途中で人が話したら止める（割り込み） */
     barge: boolean;
+    /** 議事録（Issue #12）。無ければ NOTES_DEFAULTS */
+    notes?: NotesSettings;
   };
   /** 並び順が優先の順。level が段（1 軽い・2 ふつう・3 重い） */
   agents: AgentProfile[];
@@ -151,3 +153,18 @@ export type SettingsEvents = {
   'settings:changed': Settings;
   'secrets:changed': SecretMeta[];
 };
+
+/** 議事録の設定（通話の中の「議事録」の節） */
+export interface NotesSettings {
+  /** PC の音（相手の声）も録る */
+  system: boolean;
+  /** 議事録に使うマイク（空なら通話のマイク） */
+  micId?: string;
+  /** 止めたら要約を作る（1 分未満は作らない） */
+  summary: boolean;
+  /** 話者を分ける（声紋のモデルはこの PC の中で動く） */
+  split: boolean;
+}
+
+export const NOTES_DEFAULTS: NotesSettings = { system: true, summary: true, split: true };
+export const notesSettings = (s: Pick<Settings, 'call'>): NotesSettings => ({ ...NOTES_DEFAULTS, ...(s.call.notes ?? {}) });

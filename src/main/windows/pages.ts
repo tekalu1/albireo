@@ -3,7 +3,7 @@ import { BrowserWindow } from 'electron';
 import { join } from 'node:path';
 import { APP_ORIGIN } from '../content/origin';
 
-export type PageName = 'main' | 'settings' | 'onboarding' | 'overlay' | 'voice';
+export type PageName = 'main' | 'settings' | 'onboarding' | 'overlay' | 'voice' | 'notes';
 
 export const preloadPath = (): string => join(__dirname, '../preload/index.js');
 

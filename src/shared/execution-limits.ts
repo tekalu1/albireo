@@ -126,3 +126,36 @@ export const IDLE_COMPACTION_AGENT_MS = limit('IDLE_COMPACTION_AGENT_MS', 25 * 6
   protects: '話している最中の会話を圧縮して、直近の細かい作業の記録を要約に替えてしまわないこと',
   shown: false, lastResort: false,
 });
+
+// ---- 議事録（Issue #12） ----------------------------------------------------------------------
+
+/** 議事録 1 回に録れる長さ。Pleiad の core/voice/notes-session.mjs の NOTES_SESSION_MINUTES（180 分）に合わせた */
+export const NOTES_SESSION_MS = limit('NOTES_SESSION_MS', 180 * 60_000, {
+  protects: '止め忘れた録音が、文字起こしと要約の費用・PC の資源を使い続けないこと',
+  shown: false, lastResort: true,
+});
+/** 議事録を 1 日（この PC の日付）に録れる長さ。Pleiad の NOTES_DAILY_MINUTES（360 分）に合わせた */
+export const NOTES_DAILY_MS = limit('NOTES_DAILY_MS', 360 * 60_000, {
+  protects: '録音を繰り返して、1 日の文字起こしと要約の量が青天井にならないこと',
+  shown: false, lastResort: true,
+});
+/** 1 つのノートで要約を作れる回数。Pleiad の NOTES_SUMMARY_PER_CONNECTION（10）に合わせた */
+export const NOTES_SUMMARY_PER_NOTE = limit('NOTES_SUMMARY_PER_NOTE', 10, {
+  protects: '作り直しを続けて、要約の費用が青天井にならないこと',
+  shown: false, lastResort: true,
+});
+/** 要約 1 回の上限。Pleiad の core/execution-limits.mjs の INTERNAL_TIMEOUT_MS（10 分。要約の内部呼び出しの上限）に合わせた */
+export const NOTES_SUMMARY_TIMEOUT_MS = limit('NOTES_SUMMARY_TIMEOUT_MS', 10 * 60_000, {
+  protects: '要約の呼び出しが応答しないまま、「要約を作っています」が終わらないこと',
+  shown: false, lastResort: true,
+});
+/** 声紋の部品とモデルの読み込みの上限。Pleiad の core/voice/voiceprint.mjs の LOAD_LIMIT_MS（10 秒）に合わせた */
+export const VOICEPRINT_LOAD_MS = limit('VOICEPRINT_LOAD_MS', 10_000, {
+  protects: '遅い PC で声紋の部品の読み込みが終わらず、話者分けが止まったままにならないこと（超えたら分けずに続ける）',
+  shown: false, lastResort: true,
+});
+/** 1 行の声紋取りの上限。Pleiad の EMBED_LIMIT_MS（30 秒）に合わせた */
+export const VOICEPRINT_EMBED_MS = limit('VOICEPRINT_EMBED_MS', 30_000, {
+  protects: '声紋の部品が固まったまま、話者分けの待ちが積み上がらないこと（超えたら部品を止め、この録音では分けない）',
+  shown: false, lastResort: true,
+});
