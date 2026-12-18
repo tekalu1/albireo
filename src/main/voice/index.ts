@@ -16,6 +16,7 @@ import { registerPreviews } from './preview';
 import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
 import { voiceRequests } from './requests';
+import { isSleepCommand } from './sleep-command.mjs';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
 /** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
@@ -129,6 +130,11 @@ export function registerVoice(): void {
             listening = false;
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
             if (answerHandoffByVoice(text)) return;
+            // 待機中の「休んで」などは AI に送らず、アプリを休ませる（作業中・読み上げ中はこれまで通り指示として送る）
+            if (isSleepCommand(suffix) && !working && !operating && !reply.pending) {
+              broadcast('app:sleep', { from: 'voice' });
+              return;
+            }
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
         });
