@@ -15,6 +15,7 @@ export const DEFAULT_SETTINGS: Settings = {
   call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true },
   agents: [DEFAULT_AGENT],
   routing: { skipAt: 85 },
+  contextSource: 'claude',
   permissions: { borrowMouse: true },
   character: { name: 'Albireo', look: 'gold', voice: 'soft', persona: 'polite', note: '', size: 'm' },
 };

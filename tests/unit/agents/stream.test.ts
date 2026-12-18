@@ -32,6 +32,9 @@ vi.mock('../../../src/main/computer', () => ({
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),
 }));
+vi.mock('../../../src/main/workspace', () => ({
+  workspacePrompt: async () => '', registerWorkspaceTools: vi.fn(), onWorkspaceMove: vi.fn(),
+}));
 
 registerAgent();
 const events: AgentStreamEvent[] = [];

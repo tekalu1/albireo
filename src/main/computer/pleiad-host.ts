@@ -25,6 +25,8 @@ export { browserConfigFile, browserEnvironment, browserInstruction, settleBrowse
 export { createChromeDownloads } from '../../pleiad/core/chrome/downloads.mjs';
 export { agentT } from '../../pleiad/core/i18n.mjs';
 export { createShellBridge, shellTools, SHELL_TOOL_NAMES } from '../../pleiad/core/shell-bridge.mjs';
+export { nativeInstructionEntries } from '../../pleiad/core/context-session.mjs';
+export { scanContext, matchesGlobs, stripFrontmatter } from '../../pleiad/core/context-scan.mjs';
 export { redactForPeer } from '../../pleiad/core/redact.mjs';
 import { broadcast } from '../ipc/handle';
 import { beginAiAct } from '../windows/ai-acting';

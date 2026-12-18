@@ -2,13 +2,13 @@
 // albireo_computer の HTTP の MCP サーバー（server.ts）で、どのエージェントにも同じ道具を出す。
 // Albireo が足すのは: 要素で直接押す道具（elements.ts）・止めるキー・マウスを借りる知らせと、人がマウスを動かしたらマウスだけ返す見張り（pleiad-host.ts）。
 import { app, globalShortcut } from 'electron';
-import { homedir } from 'node:os';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import type { OperatingWhere } from '@shared/app';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { handle } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
+import { workDir } from '../agents/native';
 import { AGENT, agentT, computerInstructions, createBrowserBridge, createComputerHost, createShellBridge, redactForPeer, type ComputerHost, type Turn } from './pleiad-host';
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
@@ -222,8 +222,8 @@ export function registerComputer(): void {
     locale,
     owner: async () => {
       if (!current) throw new Error('この呼び出しがどの会話のターンにも結び付きません。');
-      // シェルの作業フォルダーは Pleiad の会話の作業場所の代わりに利用者のホーム（以前の run の既定と同じ）。env は agent-browser の接続先と PATH
-      return { ...current, mode: MODE, ancestors: [], agent: AGENT, cwd: homedir(), env: { ...(shellEnv ?? {}) } };
+      // シェルの作業フォルダーは AI の今の作業場所。env は agent-browser の接続先と PATH
+      return { ...current, mode: MODE, ancestors: [], agent: AGENT, cwd: workDir(), env: { ...(shellEnv ?? {}) } };
     },
     before(name, args) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';

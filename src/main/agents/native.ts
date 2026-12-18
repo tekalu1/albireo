@@ -11,7 +11,8 @@
 // - 会話を新しく始める区切り（起動し直し・時間）は置かない。Pleiad も nativeId を DB に残し、起動し直しても続ける。
 //   長くなった会話は、離れた後に圧縮する（compaction.ts。Pleiad の放置の圧縮）。Pleiad の「放置後の送信で組み立て直す」は
 //   試験的な機能で既定は切ってあるので写していない。
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import type { ChatMessage } from '@shared/agent';
@@ -19,6 +20,7 @@ import { BOT_REBUILD_TOKENS } from '@shared/execution-limits';
 import { buildRebuildPackage, rebuildTrigger, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
 import { agentT } from '../../pleiad/core/i18n.mjs';
 import { historyFile } from './history';
+import { loadSettings } from '../store/settings';
 
 /**
  * 結んでいる AI の会話。agent は接続先（AgentProfile の id）、id は AI の側の会話の id。
@@ -35,7 +37,14 @@ export const agentSessionFile = (id: string) => join(app.getPath('userData'), 'p
  * Claude Code の resume は作業場所ごとに会話を探すので、回によらず同じにする
  */
 export function workDir(): string {
-  const dir = join(app.getPath('userData'), 'agent-work');
+  let saved: string | undefined;
+  try { saved = loadSettings().workspace?.path; } catch { /* Electron の無い試験では保存を読まない */ }
+  if (saved) {
+    try { if (statSync(saved).isDirectory()) return saved; } catch { /* 消えた場所には移らず既定へ戻す */ }
+  }
+  let base = homedir();
+  try { base = app.getPath('userData'); } catch { return homedir(); }
+  const dir = join(base, 'agent-work');
   mkdirSync(dir, { recursive: true });
   return dir;
 }

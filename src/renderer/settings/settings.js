@@ -439,7 +439,8 @@ function vPerm() {
   const kbd = t(S.os === "mac" ? "pt.stop.kbd.mac" : "pt.stop.kbd").split("+").map((x) => `<span class="kbd">${esc(x)}</span>`).join("");
   return `<p class="st-all">${ic("shield")}<span>${esc(t("st.perm.all"))}</span></p>`
     + (S.os === "mac" ? sec(t("st.perm.mac"), group(osRow("ax") + osRow("screen") + osRow("mic"), "data-os")) : "")
-    + group(item(t("st.perm.mouse"), sw("mouse", p.mouse, t("st.perm.mouse")))
+    + group(item(t("st.perm.context"), seg("contextSource", [["claude", t("st.perm.context.claude")], ["codex", t("st.perm.context.codex")]], p.contextSource))
+      + item(t("st.perm.mouse"), sw("mouse", p.mouse, t("st.perm.mouse")))
       + item(t("st.perm.stop"), kbd, esc(f("st.perm.stop.sub", { name: nm() })), "kbd-row"));
 }
 
@@ -588,6 +589,7 @@ function onSeg(name, v) {
   if (name === "persona") { S.prof.persona = v; saveChar(); return; }
   if (name === "size") { S.prof.size = v; saveChar(); return; }
   if (name === "tier") swapTier(v);
+  if (name === "contextSource") { S.perm.contextSource = v; save({ contextSource: v }); }
 }
 
 // ---------- マイクの音量（通話の節を開いている間だけ） ----------
@@ -1450,6 +1452,7 @@ function readSettings(s) {
   S.skipAt = s.routing?.skipAt ?? 85;
   readAgents(s);
   S.perm.mouse = s.permissions?.borrowMouse !== false;
+  S.perm.contextSource = s.contextSource === "codex" ? "codex" : "claude";
   const ch = s.character || {};
   S.prof = { name: ch.name || "Albireo", voice: ch.voice || "soft", persona: ch.persona || "polite", note: ch.note || "", size: ch.size || "m", look: ch.look || "gold" };
 }

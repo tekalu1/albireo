@@ -27,6 +27,7 @@ import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
 import { plan, saveNative, toolInput, toolResult, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
+import { onWorkspaceMove, registerWorkspaceTools, workspacePrompt } from '../workspace';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit';
@@ -406,6 +407,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const { character, routing } = settings;
     const order = await select(settings, req.text, working);
     signal.throwIfAborted();
+    const contextPrompt = await workspacePrompt(settings.lang);
     agentId = order[0].id;
     if (order.length === 1) start();
     // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
@@ -432,7 +434,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       try {
         const planned = plans.get(agent.id) ?? plan(agent.id, record, freshCount, settings.lang);
         await attempt(agent, working, (profile, current) => {
-          const system = instructions(character, req.via, profile, settings.lang);
+          const system = [instructions(character, req.via, profile, settings.lang), contextPrompt].filter(Boolean).join('\n\n');
           answered = { agent, system };
           return {
             system,
@@ -511,6 +513,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 }
 
 export function registerAgent(): void {
+  registerWorkspaceTools(loadSettings().lang);
+  onWorkspaceMove(() => saveNative(null));
   registerStopHandler('agent', () => stop('user'));
   setShellEndHandler(shellNotice);
   setCompactionBusy(() => current !== undefined);
