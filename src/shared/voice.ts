@@ -37,7 +37,7 @@ export type VoiceInvoke = {
 export type VoiceEvents = {
   'voice:capture': { epoch: number; enabled: boolean; micId?: string; speakerId?: string };
   'voice:play': Playback;
-  'voice:issue': { key: string };
+  'voice:issue': { key: string; percent?: number };
   /** 再生中の音量 0〜1（キャラの setLevel） */
   'voice:level': { level: number };
   /** マイクの音量 0〜1（キャラの setMic） */

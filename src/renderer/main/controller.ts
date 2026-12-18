@@ -91,6 +91,15 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': '操作の途中でうまくいきませんでした。',
       'agent.error.history': '会話の記録を読めませんでした。',
       'agent.error.image': '画像を処理できませんでした。別の画像でお試しください。',
+      'voice.error': '声の用意ができていません。文字での指示は使えます。',
+      'voice.stt.unavailable': '声を聞き取る用意ができていません。文字での指示は使えます。',
+      'voice.tts.unavailable': '声で返す用意ができていません。返事は字幕に出ます。',
+      'voice.mic.denied': 'マイクの許可がありません。OS の設定で許可してください。',
+      'voice.mic.unavailable': 'マイクを開けませんでした。ほかのアプリが使っていないか確かめてください。',
+      'voice.models.downloading': '音声モデルを取り直しています（{percent}%）。終わるまで声には反応しません。',
+      'voice.download.network': '音声モデルを取り直せませんでした。ネットワークを確かめて、マイクを入れ直してください。文字での指示は使えます。',
+      'voice.download.space': '音声モデルを置く場所が足りません。ディスクの空きを作ってから、マイクを入れ直してください。',
+      'voice.download.checksum': '音声モデルを確かめられませんでした。少し置いてから、マイクを入れ直してください。',
       'kbd.esc': 'Esc',
       'where.stopped': '止めました',
       'btn.go': '続ける',
@@ -131,6 +140,15 @@ export function startMain(root: HTMLElement): () => void {
       'agent.error.tool': 'Something went wrong during the action.',
       'agent.error.history': "Couldn't read the conversation history.",
       'agent.error.image': "Couldn't process the image. Try a different image.",
+      'voice.error': "Voice isn't ready. You can still type instructions.",
+      'voice.stt.unavailable': "Voice input isn't ready. You can still type instructions.",
+      'voice.tts.unavailable': "Voice output isn't ready. Replies will appear as captions.",
+      'voice.mic.denied': 'Microphone access is not allowed. Allow it in the OS settings.',
+      'voice.mic.unavailable': "Couldn't open the microphone. Check whether another app is using it.",
+      'voice.models.downloading': 'Downloading the voice models again ({percent}%). Voice input is paused until it finishes.',
+      'voice.download.network': "Couldn't download the voice models. Check the network, then turn the microphone off and on. You can still type instructions.",
+      'voice.download.space': 'Not enough disk space for the voice models. Free disk space, then turn the microphone off and on.',
+      'voice.download.checksum': "Couldn't verify the voice models. Wait a while, then turn the microphone off and on.",
       'kbd.esc': 'Esc',
       'where.stopped': 'Stopped',
       'btn.go': 'Continue',
@@ -585,6 +603,7 @@ export function startMain(root: HTMLElement): () => void {
   // ---------- 字幕 ----------
   // 直前の 1 往復（人の頼みと AI の返事の全文）。パネルでは次の頼みまで残し、星だけのときは読む時間の後に消す
   const last = { req: '', reply: '' };
+  let voiceNotice: { key: string; text: string } | null = null;
   const LONG = 80; // これより長い返事は、パネルの欄で左寄せにして読みやすくする
   function setReq(text: string) {
     reqEl.textContent = text; reqEl.hidden = !text;
@@ -593,7 +612,7 @@ export function startMain(root: HTMLElement): () => void {
   }
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
   function clearCap() {
-    cancelClear(); S.cap = null;
+    cancelClear(); S.cap = null; voiceNotice = null;
     paintBatt();
     setReq('');
     const c = capEl();
@@ -619,7 +638,7 @@ export function startMain(root: HTMLElement): () => void {
     }, ms);
   }
   function showCap(text: string, who: 'ai' | 'human', all = true) {
-    cancelClear();
+    cancelClear(); voiceNotice = null;
     const el = capEl(); el.style.opacity = '';
     S.hidBub = false; el.removeAttribute('data-live');
     // 止めた後の字幕は薄く残す（語の明るさの行き先を --c-ink-3 にする。orb.css の [data-dim]）
@@ -654,7 +673,7 @@ export function startMain(root: HTMLElement): () => void {
    *  浮かせる分（--sz-rise）は字幕の中に取ってある（orb.css の [data-live]）。取っていないと、浮いている語が
    *  「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
   function liveCap(text: string) {
-    cancelClear();
+    cancelClear(); voiceNotice = null;
     // 話している頼みの絵はまだ送っていない。前の頼みの縮み絵は下げる（送ると content:sent で替わる）
     sentPics = [];
     last.req = text; last.reply = ''; setReq(''); paintBatt();
@@ -1125,7 +1144,25 @@ export function startMain(root: HTMLElement): () => void {
   document.documentElement.addEventListener('mouseleave', onLeave);
 
   // ---------- 本体からの知らせ ----------
+  function showVoiceIssue(key: string, percent?: number) {
+    if (S.off) return;
+    if (key === 'voice.models.ready') {
+      if (voiceNotice?.key === 'voice.models.downloading' && S.cap?.who === 'ai' && S.cap.text === voiceNotice.text) void clearCap();
+      return;
+    }
+    const found = t(key);
+    const text = (found === key ? t('voice.error') : found).replace('{percent}', String(percent ?? 0));
+    const sticky = key.startsWith('voice.models.') || key.startsWith('voice.download.');
+    if (voiceNotice?.key === key && S.cap?.who === 'ai' && S.cap.text === text) {
+      if (sticky) cancelClear(); else clearLater();
+      return;
+    }
+    showCap(text, 'ai');
+    voiceNotice = { key, text };
+    if (!sticky) clearLater();
+  }
   const offs = [
+    bridge.on('voice:issue', ({ key, percent }) => showVoiceIssue(key, percent)),
     bridge.on('app:state', ({ state, where, title }) => {
       // OFF は画面が持つ（キャラを押す）。本体の off はその写しなので見ない
       if (state === 'off' || S.off) return;

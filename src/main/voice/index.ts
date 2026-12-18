@@ -9,10 +9,11 @@ import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
 import { loadPage, secureWebPreferences } from '../windows/pages';
-import { onModelsReady } from './downloads';
+import { onModelsReady, startVoiceDownload } from './downloads';
 import { Engines } from './engines';
 import { listen } from './listening';
 import { registerPreviews } from './preview';
+import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
 import { voiceRequests } from './requests';
 import { STT_IDLE_MS } from './stt-model.mjs';
@@ -45,7 +46,8 @@ export function registerVoice(): void {
   let idle: NodeJS.Timeout | undefined;
   let lastConfig = '';
   const active = () => connected && !off && !notesBusy && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
-  const issue = (key: string) => broadcast('voice:issue', { key });
+  const issue = (key: string, percent?: number) => broadcast('voice:issue', { key, ...(percent === undefined ? {} : { percent }) });
+  const recovery = createVoiceRecovery(progress => startVoiceDownload('stt', progress), issue);
   const previewing = registerPreviews(engine, issue);
   const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
   const reply = replies(engine, loadSettings, {
@@ -96,7 +98,10 @@ export function registerVoice(): void {
     resetInput();
     send();
     if (!active()) { reply.stop(); return; }
-    void engine.openTts().catch(() => issue('voice.tts.unavailable'));
+    void engine.openTts().catch(error => {
+      if (isModelMissing(error, 'voice.tts.missing')) recovery.missing();
+      else issue('voice.tts.unavailable');
+    });
     if (!micOn) return;
     clearTimeout(idle);
     const start = epoch;
@@ -130,7 +135,11 @@ export function registerVoice(): void {
         });
         epoch++;
         send();
-      }).catch(() => { if (epoch === start) issue('voice.stt.unavailable'); });
+      }).catch(error => {
+        if (epoch !== start) return;
+        if (isModelMissing(error, 'voice.nano.missing')) recovery.missing();
+        else issue('voice.stt.unavailable');
+      });
     };
     // Mac はマイクの許可を先に取る（断られたら案内は設定の macOS の許可に出す。ここでは取り込みを始めない）
     if (process.platform !== 'darwin') { begin(); return; }
@@ -146,6 +155,7 @@ export function registerVoice(): void {
 
   handle('voice:setMic', ({ on }) => {
     const retry = on && !capturing && !!input;
+    if (on) recovery.retry();
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });

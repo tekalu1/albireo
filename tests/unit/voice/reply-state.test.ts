@@ -31,7 +31,7 @@ vi.mock('../../../src/main/ipc/handle', () => ({
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => fake.settings }));
 vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => null }));
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
-vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {} }));
+vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: vi.fn(async () => {}) }));
 vi.mock('../../../src/main/voice/engines', () => ({
   Engines: class { sttReady = true; ttsReady = true; openStt = vi.fn(async () => ({})); openTts = vi.fn(async () => ({})); stopStt = vi.fn(); close = vi.fn(); },
 }));

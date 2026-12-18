@@ -10,6 +10,7 @@ const fake = vi.hoisted(() => {
     handlers, win,
     broadcast: vi.fn(), listen: vi.fn(() => ({ close: vi.fn(), push: vi.fn() })),
     openStt: vi.fn(async () => ({})), openTts: vi.fn(async () => ({})),
+    startVoiceDownload: vi.fn(() => new Promise<void>(() => {})),
     ask: vi.fn(async (_kind: string) => true),
     status: vi.fn((_kind: string): string => 'denied'),
     settings: { onboarded: true, call: { micOnAtStart: true, stt: 'auto', micId: '', speakerId: '', barge: true }, lang: 'ja' },
@@ -34,7 +35,7 @@ vi.mock('../../../src/main/ipc/handle', () => ({
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => fake.settings }));
 vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => null }));
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
-vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {} }));
+vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: fake.startVoiceDownload }));
 vi.mock('../../../src/main/voice/engines', () => ({
   Engines: class { sttReady = true; ttsReady = true; openStt = fake.openStt; openTts = fake.openTts; stopStt = vi.fn(); close = vi.fn(); },
 }));
@@ -98,4 +99,16 @@ it('Windows では今のまま尋ねずに始める', async () => {
   await flush();
   expect(fake.ask).not.toHaveBeenCalled();
   expect(fake.openStt).toHaveBeenCalledTimes(1);
+});
+
+it('文字起こしと読み上げのモデルが無ければ、取り直しを 1 本だけ始める', async () => {
+  setPlatform('win32');
+  fake.openStt.mockRejectedValueOnce(new Error('voice.nano.missing'));
+  fake.openTts.mockRejectedValueOnce(new Error('voice.tts.missing'));
+  sync();
+  await flush();
+  await flush();
+  expect(fake.startVoiceDownload).toHaveBeenCalledTimes(1);
+  expect(fake.startVoiceDownload).toHaveBeenCalledWith('stt', expect.any(Function));
+  expect(fake.broadcast).toHaveBeenCalledWith('voice:issue', { key: 'voice.models.downloading', percent: 0 });
 });
