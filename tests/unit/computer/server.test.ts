@@ -7,7 +7,7 @@ import { SHELL_TOOL_NAMES } from '../../../src/pleiad/core/shell-bridge.mjs';
 import { createComputerServer } from '../../../src/main/computer/server';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function server(local: any[] = []) {
+function server(local: any[] = [], refused?: string) {
   const calls: string[] = [];
   const shellCalls: string[] = [];
   const reply = (res: any, text: string) => {
@@ -16,18 +16,59 @@ function server(local: any[] = []) {
   };
   const computerBridge = { open: () => ({}), handle: async (req: any, res: any) => {
     let body = ''; for await (const c of req) body += c;
-    calls.push(JSON.parse(body).params.name);
+    const { name, arguments: args } = JSON.parse(body).params;
+    calls.push(name);
+    if (name === 'screenshot' && args.title) {
+      res.end(JSON.stringify({ result: { content: [{ type: 'image', mimeType: 'image/png', data: 'AA==' }] } }));
+      return;
+    }
     reply(res, 'pleiad');
   } };
   const shellBridge = { open: () => ({}), handle: async (req: any, res: any) => {
     let body = ''; for await (const c of req) body += c;
-    shellCalls.push(JSON.parse(body).params.name);
+    const { name, arguments: args } = JSON.parse(body).params;
+    shellCalls.push(name);
+    if ('screenshot' in args || args.command === 'fail') {
+      res.end(JSON.stringify({ result: { isError: true, content: [{ type: 'text', text: 'failed' }] } }));
+      return;
+    }
     reply(res, 'shell');
   } };
   const browserBridge = (createBrowserBridge as any)({ handoffs: { ask() {}, wait: async () => ({}) }, closeWindow: async () => ({ closed: true }), fillSecret: async () => ({ ok: true, text: 'filled' }) });
-  const s = createComputerServer({ computerBridge, browserBridge, shellBridge, local: () => local, owner: async () => ({ turnId: 't', sessionId: 'albireo', signal: new AbortController().signal }), locale: () => 'ja', before: () => undefined });
+  const s = createComputerServer({ computerBridge, browserBridge, shellBridge, local: () => local, owner: async () => ({ turnId: 't', sessionId: 'albireo', signal: new AbortController().signal }), locale: () => 'ja', before: name => name === refused ? 'off' : undefined });
   return { s, calls, shellCalls };
 }
+
+test('run は指定時だけシェルの結果と撮影を順に返す。失敗時は撮らない', async () => {
+  const { s, calls, shellCalls } = server();
+  try {
+    for (const lang of ['ja', 'en']) {
+      const tools = s.tools(lang);
+      expect(tools.find(t => t.name === 'computer_batch')?.description).toContain('{"action":"screenshot"}');
+      expect(tools.find(t => t.name === 'run')?.inputSchema.properties).toMatchObject({ screenshot: { type: 'boolean' } });
+    }
+    const args = { title: 'check', command: 'echo' };
+    expect((await s.call('run', { ...args, screenshot: false })).content).toEqual([{ type: 'text', text: 'shell' }]);
+    expect(calls).toEqual([]);
+    expect((await s.call('run', { ...args, screenshot: true })).content).toEqual([
+      { type: 'text', text: 'shell' }, { type: 'image', mimeType: 'image/png', data: 'AA==' },
+    ]);
+    expect((await s.call('run', { ...args, screenshot: true, command: 'fail' })).isError).toBe(true);
+    expect(calls).toEqual(['screenshot']);
+    expect(shellCalls).toEqual(['run', 'run', 'run']);
+  } finally { s.close(); }
+});
+
+test('run の後で撮影が拒否されてもシェルの結果は残す', async () => {
+  const { s, calls, shellCalls } = server([], 'screenshot');
+  try {
+    const result = await s.call('run', { command: 'echo', title: 'check', screenshot: true });
+    expect(result.isError).toBe(true);
+    expect(result.content).toEqual([{ type: 'text', text: 'shell' }, { type: 'text', text: 'off' }]);
+    expect(shellCalls).toEqual(['run']);
+    expect(calls).toEqual([]);
+  } finally { s.close(); }
+});
 
 test('albireo_computer は Pleiad の道具（Albireo の list_displays を足した 24）とブラウザーの 4 つ（hand_to_user はロボットの確認だけ）とシェルの 5 つと Albireo の道具を出し、どの形も zod で読める（Claude の SDK の MCP）', async () => {
   const run = async () => 'ok';

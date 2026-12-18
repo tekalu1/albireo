@@ -118,10 +118,9 @@ export function computerGuide(): string {
     lc === 'en'
       ? 'To operate a desktop app, first use computer_windows and computer_elements, and press or fill elements by number with computer_click and computer_type (no mouse; faster and more reliable). Only when an element cannot be found, use screenshot and the coordinate tools. To open an app, use open_application.'
       : 'デスクトップのアプリは、まず computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定して直接押す・入れる（マウスを使わないので速く確か）。要素が取れない・見つからないときだけ screenshot と座標の道具を使う。アプリを開くときは open_application を使う。',
-    // 1 手ごとに撮って往復しない（computer_batch は撮影を含むとき最後の 1 枚だけを返す。Pleiad の computer_batch の説明）
     lc === 'en'
-      ? 'Run consecutive actions together in one computer_batch and check the result once at the end, instead of taking a screenshot after every action.'
-      : '続けて行う動作は computer_batch でまとめて動かし、確かめるのは最後に 1 回にする（動作のたびに screenshot を撮らない）。',
+      ? 'Group only actions you can decide in advance. If the next action depends on the screen or output, stop and inspect it first. For a straight drag use left_click_drag with start_coordinate and coordinate in one call. To check the screen after even a single action, end computer_batch.actions with {"action":"screenshot"}. For an immediate desktop check after a shell command, use run with screenshot=true. Inspect the returned image before requesting another.'
+      : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。操作後に画面を見るなら、単独の操作でも computer_batch の actions の末尾に {"action":"screenshot"} を入れる。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。撮り直す前に返された画像を確認する。',
     browser?.instruction(shellEnv ?? {}) ?? null,
     asks?.guide() ?? null,
   ].filter(Boolean).join('\n');
