@@ -161,7 +161,7 @@ const selBtn = (id, label, value, dis) => `<button class="st-sel" type="button" 
 const item = (lb, ctl, sub = "", cls = "") => `<div class="st-item ${cls}"><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${sub}</span>` : ""}</span><span class="ctl">${ctl}</span></div>`;
 const choice = (group, v, lb, cur, { sub = "", tag = "", dis = false } = {}) =>
   `<button class="st-choice" type="button" role="radio" data-ch="${group}" data-v="${v}" data-press data-press-scale="--press-row" aria-checked="${v === cur}" tabindex="${v === cur ? 0 : -1}"${dis ? ' aria-disabled="true"' : ""}>
-    <span class="tx"><span class="lb"><span>${esc(lb)}</span>${tag ? `<span class="st-tag">${esc(tag)}</span>` : ""}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="ck">${ic("check")}</span></button>`;
+    <span class="tx"><span class="lb"><span>${esc(lb)}</span>${tag ? `<span class="st-tag">${esc(tag)}</span>` : ""}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="ck"><span class="ckin">${ic("check")}</span></span></button>`;
 const sec = (cap, body, attrs = "") => `<section class="st-sec" ${attrs}>${cap ? `<h3 class="st-cap">${esc(cap)}</h3>` : ""}${body}</section>`;
 const group = (body, attrs = "") => `<div class="st-group" ${attrs}>${body}</div>`;
 const sep = '<span class="sep" aria-hidden="true">·</span>';
@@ -576,7 +576,7 @@ function pickChoice(b) {
   qa(`.st-choice[data-ch="${g}"]`, b.parentElement).forEach((x) => {
     const on = x === b; x.setAttribute("aria-checked", String(on)); x.tabIndex = on ? 0 : -1;
   });
-  const ck = q(".ck", b);
+  const ck = q(".ckin", b);
   if (ui.reduce) ui.animate(ck, { opacity: 1 }, { duration: 0 });
   else { ui.animate(ck, { opacity: 0, scale: .5 }, { duration: 0 }); ui.move(ck, { opacity: 1, scale: 1 }, "pop"); }
   ui.sfx("tick");
