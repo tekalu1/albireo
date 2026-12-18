@@ -373,7 +373,8 @@ const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat")
 function vAgents() {
   return group(`${tierBar()}<div class="st-tierbody" data-tierbody>${listBody()}</div>`, "data-listg")
     + group(item(t("st.split"), sw("split", S.split, t("st.split"))), "data-splitg")
-    + (needSkip() ? skipGroup() : "");
+    + (needSkip() ? skipGroup() : "")
+    + group(item(t("st.perm.context"), seg("contextSource", [["claude", t("st.perm.context.claude")], ["codex", t("st.perm.context.codex")]], S.perm.contextSource)));
 }
 
 // ---------- 編集の欄（足すときも同じ欄） ----------
@@ -439,8 +440,7 @@ function vPerm() {
   const kbd = t(S.os === "mac" ? "pt.stop.kbd.mac" : "pt.stop.kbd").split("+").map((x) => `<span class="kbd">${esc(x)}</span>`).join("");
   return `<p class="st-all">${ic("shield")}<span>${esc(t("st.perm.all"))}</span></p>`
     + (S.os === "mac" ? sec(t("st.perm.mac"), group(osRow("ax") + osRow("screen") + osRow("mic"), "data-os")) : "")
-    + group(item(t("st.perm.context"), seg("contextSource", [["claude", t("st.perm.context.claude")], ["codex", t("st.perm.context.codex")]], p.contextSource))
-      + item(t("st.perm.mouse"), sw("mouse", p.mouse, t("st.perm.mouse")))
+    + group(item(t("st.perm.mouse"), sw("mouse", p.mouse, t("st.perm.mouse")))
       + item(t("st.perm.stop"), kbd, esc(f("st.perm.stop.sub", { name: nm() })), "kbd-row"));
 }
 

@@ -10,7 +10,7 @@ import { REBUILD_LIMITS } from '../../../src/pleiad/core/context-rebuild.mjs';
 const dir = vi.hoisted(() => ({ path: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => dir.path } }));
 dir.path = mkdtempSync(join(tmpdir(), 'albireo-native-'));
-const { agentSessionFile, handoff, plan, readAgentSession, readNative, saveNative, toolInput, toolResult, writeAgentSession } = await import('../../../src/main/agents/native');
+const { agentSessionFile, handoff, plan, readAgentSession, readNative, saveNative, toolInput, workDir, toolResult, writeAgentSession } = await import('../../../src/main/agents/native');
 
 afterAll(() => rmSync(dir.path, { recursive: true }));
 beforeEach(() => saveNative(null));
@@ -28,6 +28,15 @@ it('結んだ会話がまだ知らない発言が人の発言だけなら、そ�
   // 続けられなかったときの文（引き継ぎ）も用意する
   expect(result.prompt).toContain('同じ作業場所で既存の会話を続けます');
   expect(result.prompt.endsWith('保留の頼み\n\nくちばしだけ赤くして')).toBe(true);
+});
+
+
+it('結んだ会話の作業場所と今の作業場所が違えば resume せず、組み立て直しで続ける', () => {
+  const record = [say('user', '一'), say('assistant', '二'), say('user', '三')];
+  saveNative({ agent: 'a', id: 'native', through: record[1].id, workspace: join(dir.path, 'somewhere-else') });
+  expect(plan('a', record, 1, 'ja').resume).toBeUndefined();
+  saveNative({ agent: 'a', id: 'native', through: record[1].id, workspace: workDir() });
+  expect(plan('a', record, 1, 'ja').resume?.id).toBe('native');
 });
 
 it('結んだ会話の文脈が BOT_REBUILD_TOKENS 以上なら、続けずに記録から組み立て直した引き継ぎで新しい会話を始める（Pleiad の bot の threshold）', () => {

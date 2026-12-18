@@ -17,6 +17,14 @@ const write = (path: string, text: string) => {
 };
 const skill = (path: string, name: string) => write(join(path, 'SKILL.md'), `---\nname: ${name}\ndescription: ${name} description\n---\nbody of ${name}\n`);
 
+
+const scanPlanFor = (source: 'claude' | 'codex') => {
+  const scope = { sources: [source], excludePaths: [] };
+  const kinds = { instruction: scope, skill: scope, mcp: null };
+  return { user: { roots: [], kinds }, directory: { roots: [], kinds }, mcp: { disabled: [], prefer: {} }, skill: { prefer: {} } };
+};
+const scanAt = (cwd: string, source: 'claude' | 'codex') => ({ cwd, plan: scanPlanFor(source) });
+
 afterEach(() => {
   while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
 });
@@ -38,14 +46,14 @@ describe('context scan', () => {
     skill(join(home, '.claude', 'skills', 'user-skill'), 'user-skill');
     skill(join(root, '.claude', 'skills', 'repo-skill'), 'repo-skill');
 
-    const scan = await scanContext({ cwd: sub, contextSource: 'claude' }, { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') });
+    const scan = await scanContext(scanAt(sub, 'claude'), { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') });
     const texts = scan.entries.filter(e => e.kind === 'instruction').map(e => e.content);
     expect(texts).toEqual(expect.arrayContaining(['user claude', 'root claude', 'dot claude', 'local claude', 'sub claude']));
-    expect(scan.entries.some(e => e.kind === 'instruction' && e.status === 'conditional' && e.content === 'rule body')).toBe(true);
+    expect(scan.entries.some(e => e.kind === 'instruction' && e.status === 'conditional' && e.content?.includes('rule body'))).toBe(true);
     expect(scan.entries.filter(e => e.kind === 'skill').map(e => e.name)).toEqual(expect.arrayContaining(['user-skill', 'repo-skill']));
 
     const native = await nativeInstructionEntries(sub, 'claude', { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') });
-    expect(native.entries.some(e => e.status === 'conditional')).toBe(false);
+    expect(native.entries?.some(e => (e as { status?: string }).status === 'conditional')).toBe(false);
   });
 
   it('reads Codex instructions, override, and .agents skills', async () => {
@@ -63,7 +71,7 @@ describe('context scan', () => {
     skill(join(root, '.agents', 'skills', 'shared-repo'), 'shared-repo');
     skill(join(root, '.codex', 'skills', 'codex-repo'), 'codex-repo');
 
-    const scan = await scanContext({ cwd: sub, contextSource: 'codex' }, { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') });
+    const scan = await scanContext(scanAt(sub, 'codex'), { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') });
     const byText = new Map(scan.entries.filter(e => e.kind === 'instruction').map(e => [e.content, e.status]));
     expect(byText.get('user codex')).toBe('candidate');
     expect(byText.get('root codex')).toBe('shadowed');
@@ -83,9 +91,9 @@ describe('context scan', () => {
     write(join(sub, 'CLAUDE.md'), 'moved claude');
     const options = { home, claudeHome: join(home, '.claude'), codexHome: join(home, '.codex') };
 
-    const before = await scanContext({ cwd: root, contextSource: 'claude' }, options);
+    const before = await scanContext(scanAt(root, 'claude'), options);
     expect(before.entries.some(e => e.content === 'moved claude')).toBe(false);
-    const after = await scanContext({ cwd: sub, contextSource: 'claude' }, options);
+    const after = await scanContext(scanAt(sub, 'claude'), options);
     expect(after.entries.some(e => e.content === 'moved claude')).toBe(true);
   });
 });

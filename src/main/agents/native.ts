@@ -26,7 +26,7 @@ import { loadSettings } from '../store/settings';
  * 結んでいる AI の会話。agent は接続先（AgentProfile の id）、id は AI の側の会話の id。
  * tokens はその会話の直前の要求の文脈の大きさ（接続先が返したトークン数。離れた後の圧縮を決める。compaction.ts）
  */
-export interface Native { agent: string; id: string; through: string; tokens?: number }
+export interface Native { agent: string; id: string; through: string; tokens?: number; workspace?: string }
 
 const file = () => join(app.getPath('userData'), 'native-session.json');
 /** Pleiad Agent の会話の中身（Pleiad Agent の snapshot の messages と同じもの）の置き場 */
@@ -36,17 +36,21 @@ export const agentSessionFile = (id: string) => join(app.getPath('userData'), 'p
  * AI の作業の置き場（Claude Code と Pleiad Agent のシェルやファイルの道具の作業フォルダー）。
  * Claude Code の resume は作業場所ごとに会話を探すので、回によらず同じにする
  */
+function defaultWorkDir(): string {
+  let base = homedir();
+  try { base = app.getPath('userData'); } catch { return homedir(); }
+  const dir = join(base, 'agent-work');
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
 export function workDir(): string {
   let saved: string | undefined;
   try { saved = loadSettings().workspace?.path; } catch { /* Electron の無い試験では保存を読まない */ }
   if (saved) {
     try { if (statSync(saved).isDirectory()) return saved; } catch { /* 消えた場所には移らず既定へ戻す */ }
   }
-  let base = homedir();
-  try { base = app.getPath('userData'); } catch { return homedir(); }
-  const dir = join(base, 'agent-work');
-  mkdirSync(dir, { recursive: true });
-  return dir;
+  return defaultWorkDir();
 }
 
 let cached: Native | null | undefined;
@@ -121,6 +125,8 @@ export function plan(agent: string, record: ChatMessage[], fresh: number, lang: 
   const prompt = handoff(record.slice(0, split), texts(record.slice(split)), lang);
   const native = readNative();
   if (!native || native.agent !== agent) return { prompt };
+  // Claude Code の resume は作業場所ごとに会話を探す。結んだ会話の作業場所と今の作業場所が違えば続けず、記録から組み立て直す
+  if ((native.workspace ?? defaultWorkDir()) !== workDir()) return { prompt };
   const at = record.findIndex(m => m.id === native.through);
   const after = at >= 0 ? record.slice(at + 1) : [];
   if (!after.length || after.some(m => m.role !== 'user')) return { prompt };

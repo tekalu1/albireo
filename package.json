@@ -39,7 +39,9 @@
     "pdfjs-dist": "6.5.438",
     "pleiad-agent": "github:OzEngineJP/pleiad-agent#07d95c4695db8a956ac1215247c7290edb70a1a1",
     "sherpa-onnx-node": "2.0.4",
+    "smol-toml": "1.9.1",
     "ws": "8.23.3",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

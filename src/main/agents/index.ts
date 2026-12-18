@@ -25,9 +25,9 @@ import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
-import { plan, saveNative, toolInput, toolResult, type Native } from './native';
+import { plan, readNative, saveNative, toolInput, toolResult, workDir, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
-import { onWorkspaceMove, registerWorkspaceTools, workspacePrompt } from '../workspace';
+import { onWorkspaceMove, registerWorkspaceTools, resetDelivered, workspacePrompt } from '../workspace';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit';
@@ -253,6 +253,9 @@ const withInput = (input: unknown) => {
 
 async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false) {
   const settings = loadSettings();
+  // この回に結ぶ AI の会話が属する作業場所。ターンの途中で workspace_move しても、結び直さないために開始時の場所を覚える
+  const turnWorkspace = workDir();
+  const nativeBefore = readNative()?.id;
   let reply = '';
   let started = false;
   let committed = false;
@@ -444,7 +447,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
               images: planned.resume.attachments.flatMap(path => resumeImages.get(path) ?? []),
             } } : {}),
             onSession(id) {
-              session = id === null ? null : { agent: agent.id, id };
+              session = id === null ? null : { agent: agent.id, id, workspace: turnWorkspace };
+              // 新しい AI の会話には、前の会話へ渡した Skill・指示の本文が無い。渡し済みの控えは空にする
+              if (id && id !== nativeBefore) resetDelivered();
               if (id === null) saveNative(null);
             },
             onTool(id, name, phase, detail) {
@@ -514,7 +519,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 
 export function registerAgent(): void {
   registerWorkspaceTools(loadSettings().lang);
-  onWorkspaceMove(() => saveNative(null));
+  onWorkspaceMove(() => { /* 走っている回の会話は結び直さない。作業場所は Native.workspace で突き合わせる */ });
   registerStopHandler('agent', () => stop('user'));
   setShellEndHandler(shellNotice);
   setCompactionBusy(() => current !== undefined);

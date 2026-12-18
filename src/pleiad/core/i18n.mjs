@@ -36,6 +36,11 @@ export function translate(ns, locale, key, params) {
 
 export const agentLocaleOf = value => (LOCALES.includes(value) ? value : null);
 
+/** サーバー側の文言（写した context-scan / context-settings が使う。Albireo のサーバー側の既定は日本語） */
+export function t(key, params) {
+  return translate('server', 'ja', key, params);
+}
+
 /** エージェントへ渡す文（名前空間 agent） */
 export function agentT(locale, key, params) {
   return translate('agent', locale, key, params);

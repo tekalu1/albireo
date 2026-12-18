@@ -1,14 +1,15 @@
 // AI の作業場所と、そこに効く指示・Skill の読み込み。
 // 読む場所の決まりは src/pleiad/ の写し（context-scan.mjs・context-session.mjs）を使い、
 // 道具の形（load_skill・instructions_for_path）は Pleiad の pleiad_context に合わせる。
-import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, dirname, resolve } from 'node:path';
-import { app } from 'electron';
 import type { ToolDef } from '@shared/tools';
 import { loadSettings, saveSettings } from './store/settings';
 import { getTool, registerTool } from './tools/registry';
-import { matchesGlobs, nativeInstructionEntries, scanContext, stripFrontmatter } from './computer/pleiad-host';
+import { matchesGlobs, scanContext } from './computer/pleiad-host';
+import { KINDS } from '../pleiad/core/context-settings.mjs';
+import { workDir } from './agents/native';
 
 export type ContextSource = 'claude' | 'codex';
 
@@ -17,34 +18,23 @@ interface Entry {
   status: string; content?: string; hash: string; paths?: string[]; pathsBase?: string;
 }
 
-/** 既定の作業場所（これまでの固定の置き場）。移っていないときはここ */
-export function defaultWorkDir(): string {
-  const dir = resolve(app.getPath('userData'), 'agent-work');
-  mkdirSync(dir, { recursive: true });
-  return dir;
-}
-
-const directory = (value: string): string | null => {
-  try { return statSync(value).isDirectory() ? value : null; } catch { return null; }
-};
-
-/** 今の作業場所。保存してある場所が消えていれば既定へ戻す（存在しない場所へは移らない） */
-export function workspaceDir(): string {
-  const saved = loadSettings().workspace?.path;
-  if (saved) {
-    const found = directory(saved);
-    if (found) return found;
-  }
-  return defaultWorkDir();
-}
-
 export const contextSource = (): ContextSource => loadSettings().contextSource === 'codex' ? 'codex' : 'claude';
+
+/** Albireo が選ばせる読み方（Claude Code と同じ／Codex と同じ）だけを、Pleiad の scanContext の計画にする。MCP は Albireo では探さない */
+const scanPlanFor = (source: ContextSource) => {
+  const scope = { sources: [source], excludePaths: [] };
+  const kinds = Object.fromEntries(KINDS.map(k => [k, k === 'mcp' ? null : scope]));
+  return { user: { roots: [], kinds }, directory: { roots: [], kinds }, mcp: { disabled: [], prefer: {} }, skill: { prefer: {} } };
+};
+const scanAt = (cwd: string, source = contextSource()) => scanContext({ cwd, plan: scanPlanFor(source) });
 
 /** 渡し済みの本文のハッシュ（同じ本文は繰り返さない。Pleiad の delivered と同じ考え） */
 const delivered = new Map<string, string>();
 const keyOf = (entry: Entry) => `${entry.kind}:${entry.id}`;
 const mark = (entries: Entry[]) => { for (const entry of entries) delivered.set(keyOf(entry), entry.hash); };
 const fresh = (entries: Entry[], full = false) => entries.filter(entry => full || delivered.get(keyOf(entry)) !== entry.hash);
+/** AI の会話を新しく始めた・巻き戻したときに、渡し済みの控えを空にする（Pleiad の handoff / rewind と同じ） */
+export const resetDelivered = (): void => { delivered.clear(); };
 
 const jp = (lang: string) => lang !== 'en';
 const allDirectories = (lang: string) => jp(lang) ? 'すべてのディレクトリ' : 'all directories';
@@ -56,18 +46,18 @@ const skillLine = (lang: string, entry: Entry) => jp(lang)
   ? `- ${entry.name}: ${entry.description ?? ''}（id: ${entry.id}、ディレクトリ: ${dirname(entry.realPath)}）`
   : `- ${entry.name}: ${entry.description ?? ''} (id: ${entry.id}, directory: ${dirname(entry.realPath)})`;
 
-async function scanWorkspace(cwd = workspaceDir(), source = contextSource()) {
-  const { entries, scan } = await nativeInstructionEntries(cwd, source);
+async function scanWorkspace(cwd = workDir(), source = contextSource()) {
+  const scan = await scanAt(cwd, source);
   return {
     scan,
-    instructions: entries as Entry[],
+    instructions: scan.entries.filter(e => e.kind === 'instruction' && e.status === 'candidate' && typeof e.content === 'string') as Entry[],
     skills: scan.entries.filter(e => e.kind === 'skill' && e.status === 'candidate') as Entry[],
     conditional: scan.entries.filter(e => e.kind === 'instruction' && e.status === 'conditional') as Entry[],
   };
 }
 
 /** 最初の指示に入れる、作業場所までの指示と Skill の一覧 */
-export async function workspacePrompt(lang: string, cwd = workspaceDir(), source = contextSource()): Promise<string> {
+export async function workspacePrompt(lang: string, cwd = workDir(), source = contextSource()): Promise<string> {
   const found = await scanWorkspace(cwd, source);
   mark(found.instructions);
   const lines: string[] = [];
@@ -95,7 +85,7 @@ export const onWorkspaceMove = (fn: () => void): void => { movedListener = fn; }
 function absolutePath(input: unknown): string {
   let value = typeof input === 'string' ? input.trim() : '';
   if (value.startsWith('~')) value = homedir() + value.slice(1);
-  return isAbsolute(value) ? resolve(value) : resolve(workspaceDir(), value);
+  return isAbsolute(value) ? resolve(value) : resolve(workDir(), value);
 }
 
 async function moveWorkspace(input: unknown, lang: string): Promise<string> {
@@ -129,13 +119,13 @@ async function instructionsForPath(input: unknown, lang: string): Promise<string
   const full = Boolean((input as { full?: unknown })?.full);
   const target = absolutePath(id);
   const dir = targetDirectory(id);
-  const scan = await scanContext({ cwd: dir, contextSource: contextSource() });
+  const scan = await scanAt(dir);
   let entries = scan.entries.filter(e => e.kind === 'instruction' && ['candidate', 'conditional'].includes(e.status)) as Entry[];
   let isFile = false;
   try { isFile = statSync(target).isFile(); } catch { isFile = /\.[^\\/]+$/.test(target); }
   entries = entries.filter(entry => {
     if (entry.status !== 'conditional') return true;
-    return isFile && entry.paths?.length && entry.pathsBase ? matchesGlobs(target, entry.pathsBase, entry.paths) : false;
+    return isFile && entry.paths?.length && entry.pathsBase ? matchesGlobs(entry.paths, entry.pathsBase ?? workDir(), target) : false;
   });
   const show = fresh(entries, full);
   mark(show);
@@ -150,10 +140,10 @@ async function instructionsForPath(input: unknown, lang: string): Promise<string
 async function loadSkill(input: unknown, lang: string): Promise<string> {
   const id = String((input as { id?: unknown })?.id ?? '');
   const full = Boolean((input as { full?: unknown })?.full);
-  const scan = await scanContext({ cwd: workspaceDir(), contextSource: contextSource() });
+  const scan = await scanAt(workDir());
   const skill = scan.entries.find(e => e.kind === 'skill' && e.status === 'candidate' && (e.id === id || e.name === id)) as Entry | undefined;
   if (!skill) return jp(lang) ? `Skill が見つかりません: ${id}` : `Skill not found: ${id}`;
-  const body = stripFrontmatter(skill.content ?? '');
+  const body = skill.content ?? '';
   if (!full && delivered.get(keyOf(skill)) === skill.hash) {
     return jp(lang)
       ? `Skill「${skill.name}」の本文は既に渡しています。ファイルが変わっていなければ繰り返しません。`
