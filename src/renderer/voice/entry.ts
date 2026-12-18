@@ -1,6 +1,7 @@
 // 非表示の通話窓。マイクと再生で同じ時計を使い、実際に鳴っている間だけ音量を測る。
 import { Albireo } from '../foundation';
 import { createCapture } from './capture.mjs';
+import { createNotesRecorder } from './notes-capture.mjs';
 import { createPlayer } from './player.mjs';
 import { speakerSelector } from './sink';
 import { createSendGate } from './send-gate.mjs';
@@ -122,6 +123,45 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   });
 });
 
+// ---- 議事録の録音（Issue #12）。本体が notes:capture で開け閉めする。録音中は会話のマイクを本体が止める ----
+let notes: ReturnType<typeof createNotesRecorder> | undefined;
+let notesEpoch = -1;
+let notesPaused = false;
+function stopNotes() {
+  void notes?.stop();
+  notes = undefined;
+}
+bridge.on('notes:capture', ({ epoch, on, paused, micId, system }) => {
+  notesPaused = paused;
+  if (epoch === notesEpoch && (on === !!notes)) return;
+  notesEpoch = epoch;
+  stopNotes();
+  if (!on) return;
+  const rec = createNotesRecorder({
+    arm: () => bridge.invoke('notes:armSystem', undefined).catch(() => false),
+    onFrame(mic: ArrayBuffer, sys: ArrayBuffer | null, level: number) {
+      if (notes !== rec || notesPaused) return;
+      void bridge.invoke('notes:frames', { epoch, mic: new Uint8Array(mic), ...(sys ? { system: new Uint8Array(sys) } : {}), level });
+    },
+    onSystem(state: 'on' | 'off' | 'denied' | 'lost' | 'unsupported') {
+      if (notes === rec) void bridge.invoke('notes:captureState', { epoch, mic: 'on', system: state });
+    },
+    onFailure() {
+      if (notes !== rec) return;
+      stopNotes();
+      void bridge.invoke('notes:captureState', { epoch, mic: 'failed', system: 'off' });
+    },
+  });
+  notes = rec;
+  void rec.start({ micId, system }).then(({ system: state }: { system: 'on' | 'off' | 'denied' | 'lost' | 'unsupported' }) => {
+    if (notes === rec) void bridge.invoke('notes:captureState', { epoch, mic: 'on', system: state });
+  }).catch(() => {
+    if (notes !== rec) return;
+    stopNotes();
+    void bridge.invoke('notes:captureState', { epoch, mic: 'failed', system: 'off' });
+  });
+});
+
 function sync() { void bridge.invoke('voice:sync', { off }); }
 bridge.on('app:state', ({ state }) => {
   if (off === (state === 'off')) return;
@@ -130,5 +170,5 @@ bridge.on('app:state', ({ state }) => {
   sync();
 });
 bridge.on('settings:changed', sync);
-window.addEventListener('pagehide', () => { stopMic(); player.close(); void context.close(); });
+window.addEventListener('pagehide', () => { stopMic(); stopNotes(); player.close(); void context.close(); });
 sync();

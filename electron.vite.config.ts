@@ -7,7 +7,7 @@ import react from '@vitejs/plugin-react';
 // 窓ごとに HTML を 1 枚ずつ持つ（このファイルは親だけが直す。窓を足したいときは親に頼む）。
 // voice は単位 D の見えない窓（マイクの取り込みと再生。Pleiad の web/voice を動かす所）
 // preview-window・pleiad-page は単位 E のコンテンツの窓（Pleiad のプレビューの窓と、そのタブの中のページ。src/pleiad の写しを動かす所）
-const pages = ['main', 'settings', 'onboarding', 'overlay', 'voice', 'preview-window', 'pleiad-page'] as const;
+const pages = ['main', 'settings', 'onboarding', 'overlay', 'voice', 'preview-window', 'pleiad-page', 'notes'] as const;
 
 // Pleiad の desktop/*.cjs（プレビューの窓の管理と、その窓の preload）は束ねずに out/main/pleiad/ へ写す。
 // preview-windows.cjs は自分の隣の preview-window-preload.cjs を窓の preload にし、../web/*.mjs を require するので、並びを保つ。

@@ -1,0 +1,14 @@
+/*
+  ノートの窓（議事録。Issue #12）だけで使う値。生の値（px・色）を書いてよいのは tokens*.css だけ（lint-ui.py）。
+  話者の色はモック albireo-notetaker-ux の案（相手 A・B・C）。自分は人の色（--c-human-hi）。
+*/
+:root {
+  --sz-n-time: 44px;    /* 文字起こしの時刻の列 */
+  --sz-n-dot: 8px;      /* 話者の色の点 */
+  --sz-n-pop: 250px;    /* 話者の操作・書き出しの吹き出しの幅 */
+  --sz-n-list: 300px;   /* ノートの一覧の幅 */
+  --sz-n-bar: 40px;     /* 録音の帯・メモの欄の高さ */
+  --sz-n-skel: 10px;    /* 要約を作っている間の仮の行 */
+}
+:root, [data-theme="dark"] { --c-sp-a: #5fc9bf; --c-sp-b: #ec9cc4; --c-sp-c: #c9cd72; }
+[data-theme="light"] { --c-sp-a: #17766e; --c-sp-b: #a6346b; --c-sp-c: #5f6510; }

@@ -17,6 +17,19 @@ import { replies } from './reply';
 import { voiceRequests } from './requests';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
+/** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
+let notesBusy = false;
+let shared: { engine: Engines; win: BrowserWindow; sync(force?: boolean): void } | undefined;
+/** 議事録が使う、声と同じ文字起こしの部品（モデルを 2 つ読まない） */
+export const voiceEngine = (): Engines | undefined => shared?.engine;
+/** 議事録の録音の入口を持つ、声の隠れ窓 */
+export const voiceWindow = (): BrowserWindow | undefined => (shared && !shared.win.isDestroyed() ? shared.win : undefined);
+export function setNotesBusy(on: boolean): void {
+  if (notesBusy === on) return;
+  notesBusy = on;
+  shared?.sync(true);
+}
+
 export function registerVoice(): void {
   const win = new BrowserWindow({
     show: false, focusable: false, skipTaskbar: true, width: 1, height: 1,
@@ -31,7 +44,7 @@ export function registerVoice(): void {
   let input: ReturnType<typeof listen> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let lastConfig = '';
-  const active = () => connected && !off && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
+  const active = () => connected && !off && !notesBusy && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
   const issue = (key: string) => broadcast('voice:issue', { key });
   const previewing = registerPreviews(engine, issue);
   const idleState = () => setAppState({ state: micOn ? 'on' : 'muted', where: null });
@@ -67,7 +80,8 @@ export function registerVoice(): void {
     broadcast('voice:mic', { level: 0 });
     if (listening) { listening = false; idleState(); }
     clearTimeout(idle);
-    idle = setTimeout(() => engine.stopStt(), STT_IDLE_MS);
+    // 議事録が同じ部品で文字起こしをしている間は解放しない
+    idle = setTimeout(() => { if (!notesBusy) engine.stopStt(); }, STT_IDLE_MS);
     idle.unref();
   }
 
@@ -171,6 +185,7 @@ export function registerVoice(): void {
     // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。
     if (event.type === 'end' && reply.pending && !listening) setAppState({ state: 'speaking', where: null });
   });
+  shared = { engine, win, sync };
   const unwatch = onModelsReady(() => sync(!input));
   win.webContents.on('did-start-loading', () => { connected = false; sync(true); });
   win.on('closed', () => {
@@ -180,6 +195,7 @@ export function registerVoice(): void {
     resetInput();
     clearTimeout(idle);
     engine.close();
+    shared = undefined;
   });
   // 本体の窓を閉じた後、見えない窓だけが録音を続けないようにする。
   const close = () => { if (!win.isDestroyed()) win.destroy(); };

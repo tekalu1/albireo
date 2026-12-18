@@ -88,6 +88,8 @@ export function MainApp() {
         </div>
         <button className="b-orb" type="button" data-orb data-press data-press-scale="--press-orb" data-tip data-tip-side="left"
           data-i18n-label="orb.open"><canvas data-cv /></button>
+        {/* 議事録の録音中の印（Issue #12）。押すとノートの窓を開く。中身は notes-bar.ts */}
+        <button className="rec-badge" type="button" data-recbadge data-press data-press-scale="--press-chip" data-tip data-tip-side="left" hidden />
         <section className="panel" data-panel hidden>
           <header>
             <span className="mark" data-i18n="app.name" />
@@ -96,6 +98,8 @@ export function MainApp() {
             <button className="ui-btn" type="button" data-settings data-icon="settings" data-i18n-label="btn.settings" data-tip data-tip-side="bottom" />
             <button className="ui-btn" type="button" data-min data-icon="chev-d" data-i18n-label="orb.close" data-tip data-tip-side="bottom" />
           </header>
+          {/* 議事録の録音中の帯（Issue #12。モック albireo-notetaker-ux の .recbar）。中身は notes-bar.ts */}
+          <div className="recbar" data-recbar role="status" hidden />
           <div className="mid">
             <canvas className="b-wave" data-wave aria-hidden="true" />
             <button className="char" type="button" data-char role="switch" aria-checked="true" data-press data-press-scale="--press-stage"
