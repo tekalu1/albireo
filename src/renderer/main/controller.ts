@@ -663,7 +663,8 @@ export function startMain(root: HTMLElement): () => void {
     liveEls.forEach((el, i) => {
       const p = orbitPoint(orbitAngle(i, liveEls.length, orbitPhase), rx, ry);
       el.style.transform = `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px) scale(${p.scale.toFixed(3)})`;
-      el.style.zIndex = String(Math.round(10 + p.depth * 10));
+      // 奥（上半分）は星の後ろ（z 1）、手前（下半分）は星の前（z 4）。星は星の四角・パネルの星とも z 2〜3
+      el.style.zIndex = p.depth < 0.5 ? '1' : '4';
       el.style.opacity = p.opacity.toFixed(3);
     });
   }
