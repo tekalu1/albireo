@@ -13,7 +13,7 @@ import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
-import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
+import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
 import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
@@ -166,12 +166,8 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
   }
   // 仕事ごとに分けないときは、どの段も同じ並び。同じ順なら判定のために本文を送る必要はない。
   if (!routing.split) return light;
-  const varies = light.length > 1 && ([2, 3] as const).some(n =>
-    candidates(agents, n, status, routing).some((a, i) => a.id !== light[i].id));
-  if (!varies) return light;
-  const { judge }: Routing = routing;
-  const level = await judgeLevel(text, getSecret('OPENROUTER_API_KEY'), signal, judge);
-  return level === 1 ? light : candidates(agents, level, status, routing);
+  // 分けるときは、PC 操作の依頼なら PC 操作の段（routing.pc）、ほかは難しさの段の並び
+  return splitOrder(agents, status, routing, light, judge => judgeTask(text, getSecret('OPENROUTER_API_KEY'), signal, judge));
 }
 
 /**

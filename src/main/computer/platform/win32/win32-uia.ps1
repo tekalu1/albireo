@@ -23,6 +23,20 @@ public static class Memo {
   public static bool OwnedBy(IntPtr popup, IntPtr root) {
     return popup!=IntPtr.Zero && GetWindow(popup,4)==root; // GW_OWNER
   }
+  // A popup or dialog is owned by the window, or by another popup the window owns (a dialog opened from a dialog).
+  public static bool OwnedByChain(IntPtr popup, IntPtr root) {
+    var seen = new System.Collections.Generic.HashSet<IntPtr>();
+    for (var h = popup; h!=IntPtr.Zero && seen.Add(h); h = GetWindow(h,4)) {
+      if (GetWindow(h,4)==root) return true;
+    }
+    return false;
+  }
+  [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+  // The top-level window that holds a control: the window itself, or a popup it owns. Zero for any other window.
+  public static IntPtr RootOf(IntPtr root, IntPtr control) {
+    var top = GetAncestor(control,2); // GA_ROOT
+    return top==root || OwnedByChain(top,root) ? top : IntPtr.Zero;
+  }
   [DllImport("user32.dll")] static extern int GetDlgCtrlID(IntPtr h);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
     IntPtr h, uint msg, IntPtr wp, IntPtr lp, uint flags, uint ms, out IntPtr result);
@@ -92,6 +106,7 @@ foreach ($p in 'Name','ControlType','BoundingRectangle','IsOffscreen','IsEnabled
 $cache.Add([ValuePattern]::IsReadOnlyProperty)
 $items = @{}
 function inventory($root) {
+  if ($items.Count -ge 512) { return }
   $active = $cache.Activate()
   try {
     $all = $root.FindAll([TreeScope]::Descendants, [Condition]::TrueCondition)
@@ -129,9 +144,11 @@ function inventory($root) {
       }
       $fill = $e.GetCachedPropertyValue([AutomationElement]::IsValuePatternAvailableProperty) -and !$e.GetCachedPropertyValue([ValuePattern]::IsReadOnlyProperty)
       $edit = $null
+      $editRoot = $null
       if ($role -in 'Document','Edit' -and $e.Current.NativeWindowHandle -and $e.Current.ClassName -match '^(WindowsForms\d+\.)?(RichEdit\w*|Edit)(\.|$)') {
         $edit = [IntPtr]$e.Current.NativeWindowHandle
-        $fill = [Memo]::Writable([IntPtr]([long]$q.hwnd),$edit)
+        $editRoot = [Memo]::RootOf([IntPtr]([long]$q.hwnd),$edit)
+        $fill = $editRoot -ne [IntPtr]::Zero -and [Memo]::Writable($editRoot,$edit)
       }
       if (!$pattern -and !$fill -and $c.AutomationId -ne 'CalculatorResults') { continue }
       $name = $c.Name
@@ -148,9 +165,21 @@ function inventory($root) {
       }
     } catch [ElementNotAvailableException] { continue }
       catch [InvalidOperationException] { continue }
-    $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit; document=($role -eq 'Document') }
+    $items[$n] = @{ element=$e; name=$name; pattern=$pattern; fill=$fill; edit=$edit; document=($role -eq 'Document'); root=$editRoot }
     $entry
     if ($n -ge 512) { break }
+  }
+}
+# Popups and dialogs the window owns (a WinUI ContentDialog or flyout is its own top-level HWND in the same
+# process, so it is not under the window's UIA subtree). Returns @(element, hwnd) pairs.
+function ownedPopups($rootHwnd) {
+  $sameProcess = [PropertyCondition]::new([AutomationElement]::ProcessIdProperty,[int]$q.pid)
+  foreach ($win in [AutomationElement]::RootElement.FindAll([TreeScope]::Children,$sameProcess)) {
+    try {
+      $h = [IntPtr]$win.Current.NativeWindowHandle
+      if ($h -eq [IntPtr]::Zero -or $h -eq $rootHwnd -or $win.Current.IsOffscreen) { continue }
+      if ([Memo]::OwnedByChain($h,$rootHwnd)) { ,@($win,$h) }
+    } catch [ElementNotAvailableException] { continue }
   }
 }
 $menuType = [PropertyCondition]::new([AutomationElement]::ControlTypeProperty,[ControlType]::Menu)
@@ -197,7 +226,13 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     if ($q.op -eq 'list') {
       $window = $q.hwnd
       $items.Clear()
-      $list = @(inventory $root)
+      $rootHwnd = [IntPtr]([long]$q.hwnd)
+      # Popups first: while a dialog is open, its controls are what the caller needs.
+      $list = @()
+      try {
+        foreach ($popup in @(ownedPopups $rootHwnd)) { $list += @(inventory $popup[0]) }
+      } catch {}
+      $list += @(inventory $root)
       $reply = @{ok=$true; list=$list}
     } else {
       $it = $items[[int]$q.n]
@@ -207,7 +242,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
       if (!$c.IsEnabled -or $c.IsOffscreen -or $c.IsPassword -or $c.Name -cne $it.name) { throw 'stale' }
       $reply = @{ok=$true}
       if ($q.op -eq 'fill' -and $it.fill) {
-        $hwnd = [IntPtr]([long]$q.hwnd)
+        $hwnd = $it.root
         $append = $q.mode -in 'append','newLine' -or (!$q.mode -and $it.document)
         $before = ''
         if ($it.edit) {
@@ -265,7 +300,9 @@ while ($null -ne ($line = [Console]::ReadLine())) {
           }
           'Invoke' {
             if ($c.NativeWindowHandle -and $c.ClassName -match '^(WindowsForms\d+\.)?Button(\.|$)' -and $c.ControlType -eq [ControlType]::Button) {
-              if (![Memo]::Click([IntPtr]([long]$q.hwnd),[IntPtr]$c.NativeWindowHandle)) { throw 'button' }
+              # A button in a dialog the window owns belongs to that dialog, not to the window.
+              $buttonRoot = [Memo]::RootOf([IntPtr]([long]$q.hwnd),[IntPtr]$c.NativeWindowHandle)
+              if ($buttonRoot -eq [IntPtr]::Zero -or ![Memo]::Click($buttonRoot,[IntPtr]$c.NativeWindowHandle)) { throw 'button' }
               $reply.delivered = $true
             } else { $e.GetCurrentPattern([InvokePattern]::Pattern).Invoke() }
           }

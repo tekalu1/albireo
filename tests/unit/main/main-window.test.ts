@@ -154,6 +154,38 @@ it('ポインターが開いた画面の手前に来たら、画面の知らせ�
   expect(last(ignores(win))).toBe(true);
 });
 
+it('AI の操作の呼び出しの間は、ポインターがパネルの上でもクリックを下へ通し、終わったら受ける形へ戻す', () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  setMainMode('panel');
+  const p = getPanelBounds();
+  fake.cursor = { x: p.x + 100, y: p.y + 100 }; // 人のポインターがパネルの上（入力欄を押した直後）
+  vi.advanceTimersByTime(60);
+  expect(last(ignores(win))).toBe(false);
+  const end = beginAiAct();
+  expect(last(ignores(win))).toBe(true); // 始まったその場で通す
+  vi.advanceTimersByTime(60); // ポインターを見る間隔が回っても、受ける形に戻さない
+  setMainHit(true);
+  expect(last(ignores(win))).toBe(true);
+  end();
+  expect(last(ignores(win))).toBe(false); // 終われば、ポインターの位置どおりに受ける
+  setMainHit(false);
+});
+
+it('メインの窓の見えている UI の四角は、星・開いた画面・画面が知らせた部品（窓の透明な所は含めない）', () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  const o = getOrbBounds();
+  expect(mw.getMainSurfaces()).toEqual([o]);
+  setMainMode('panel');
+  const p = getPanelBounds();
+  expect(mw.getMainSurfaces()).toContainEqual(p);
+  // 窓の中の座標で知らせた吹き出しは、画面の座標にして返る
+  const b = win.getBounds();
+  mw.reportMainParts([{ x: 10, y: 20, width: 300, height: 80 }]);
+  expect(mw.getMainSurfaces()).toContainEqual({ x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
+  setMainMode('orb');
+  expect(mw.getMainSurfaces()).not.toContainEqual(p);
+});
+
 it('星の形のときは星の上で受け、開いた・閉じたその場で受ける所を合わせる', () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds();

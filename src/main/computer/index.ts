@@ -15,6 +15,7 @@ import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult 
 import { elementTools, type LocalTool } from './elements';
 import { Overlay } from './overlay';
 import { createAsks, type Asks } from './asks';
+import { powershellGuide } from './guide';
 
 export { SERVER_NAME };
 
@@ -113,6 +114,7 @@ export function computerGuide(): string {
   return [
     computerInstructions(lc, undefined, process.platform),
     agentT(lc, 'shell.instructions'),
+    powershellGuide(lc),
     lc === 'en'
       ? 'To operate a desktop app, first use computer_windows and computer_elements, and press or fill elements by number with computer_click and computer_type (no mouse; faster and more reliable). Only when an element cannot be found, use screenshot and the coordinate tools. To open an app, use open_application.'
       : 'デスクトップのアプリは、まず computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定して直接押す・入れる（マウスを使わないので速く確か）。要素が取れない・見つからないときだけ screenshot と座標の道具を使う。アプリを開くときは open_application を使う。',

@@ -14,7 +14,7 @@ import {
   snapRect, tabRect, toPlace, within, type DisplayLike, type OpenDir, type Rect, type SavedPlace,
 } from './main-geom';
 import { blurAction } from './main-blur';
-import { isAiActing } from './ai-acting';
+import { isAiActing, isAiCalling, onAiCalling } from './ai-acting';
 
 /**
  * 最前面の段。Windows の 'floating' は Electron が「タスクバーの後ろ」に置く段で、タスクバーが最前面を外れた拍子に
@@ -235,6 +235,8 @@ export function createMainWindow(): BrowserWindow {
     screen.on('display-metrics-changed', onDisplays);
     screen.on('display-added', onDisplays);
     screen.on('display-removed', onDisplays);
+    // AI の操作の呼び出しの間は、カーソルがどこにあってもクリックを下の窓へ通す（始まりと終わりで切り替え直す）
+    onAiCalling(applyHit);
     if (!SMOKE) {
       // ほかのアプリを押したら（Albireo のどの窓にも焦点が無くなったら）、開いた画面を畳む・後ろへ回す（main-blur.ts）
       app.on('browser-window-blur', () => { setTimeout(onBlurSettled, BLUR_SETTLE_MS); });
@@ -268,8 +270,10 @@ function pollPointer(): void {
 }
 
 function applyHit(): void {
-  // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）
-  const on = pageHit || nearHit || !!drag;
+  // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）。
+  // AI が操作の呼び出しを走らせている間は、人のポインターの位置によらず全部下へ通す（星・パネルの上の点は
+  // computer/self-guard.ts が先に断るので、AI の入力が Albireo に入らず、下のアプリにだけ届く）
+  const on = !!drag || ((pageHit || nearHit) && !isAiCalling());
   if (on === hit || !win || win.isDestroyed() || SMOKE) return;
   hit = on;
   win.setIgnoreMouseEvents(!on, { forward: true });
@@ -444,6 +448,26 @@ export function reportOrbRect(r: Electron.Rectangle | null): void {
   orbMoved();
 }
 
+/** 画面（renderer）が測った、窓の中の見えている部品（吹き出し・知らせ・書き込みの印・添付・端のタブなど）の四角 */
+let parts: Electron.Rectangle[] = [];
+export function reportMainParts(rects: Electron.Rectangle[]): void {
+  parts = Array.isArray(rects) ? rects : [];
+}
+
+/**
+ * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・開いた画面・画面が知らせた部品。
+ * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）
+ */
+export function getMainSurfaces(): Electron.Rectangle[] {
+  const rects: Electron.Rectangle[] = [getOrbBounds()];
+  if (mode === 'panel' && !hidden) rects.push(getPanelBounds());
+  if (win && !win.isDestroyed() && win.isVisible()) {
+    const b = win.getBounds();
+    for (const r of parts) rects.push({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
+  }
+  return rects;
+}
+
 /** 星のある画面の作業領域（F の設定の板を収める） */
 export function getMainWorkArea(): Rect {
   ensureOrb();
@@ -480,5 +504,5 @@ export const getMainMode = (): MainWindowMode => mode;
 /** 試験用：置き場とピン・書きかけを最初に戻す */
 export function resetMainPlace(): void {
   orb = null; saved = undefined; displayId = 0; hidden = false; pinned = false; draft = false; behind = false; drag = null;
-  agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb';
+  agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb'; parts = [];
 }

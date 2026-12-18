@@ -1143,6 +1143,38 @@ export function startMain(root: HTMLElement): () => void {
   addEventListener('mousemove', onMove);
   document.documentElement.addEventListener('mouseleave', onLeave);
 
+  // いま見えている部品（HIT）の四角を本体へ知らせる。本体は、AI の座標操作が Albireo 自身の見えている UI の上の点なら断る
+  // （computer/self-guard.ts）。DOM の変化・窓の大きさの変化・動きの終わりのたびに、次の描画の前に 1 回だけ測る
+  let partsKey = '';
+  let partsQueued = false;
+  function reportParts() {
+    const rects = [...document.querySelectorAll<HTMLElement>(HIT)].flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      if (r.width < 1 || r.height < 1 || css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0) return [];
+      return [{ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }];
+    });
+    const key = JSON.stringify(rects);
+    if (key === partsKey) return;
+    partsKey = key;
+    call(bridge.invoke('win:parts', rects));
+  }
+  function queueParts() {
+    if (partsQueued) return;
+    partsQueued = true;
+    requestAnimationFrame(() => {
+      partsQueued = false;
+      reportParts();
+      // 終わりのある動きは、終わったところの四角も測る（終わりの無い待機の動きは待たない）
+      for (const a of document.getAnimations()) {
+        if (a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity) a.finished.then(queueParts, () => {});
+      }
+    });
+  }
+  new MutationObserver(queueParts).observe(document.body, { subtree: true, childList: true, attributes: true });
+  addEventListener('resize', queueParts);
+  queueParts();
+
   // ---------- 本体からの知らせ ----------
   function showVoiceIssue(key: string, percent?: number) {
     if (S.off) return;

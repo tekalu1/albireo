@@ -3,7 +3,7 @@ import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
 import {
-  dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode, setPinned,
+  dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportMainParts, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode, setPinned,
 } from './windows/main-window';
 import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
@@ -69,6 +69,7 @@ export function registerApp(): void {
   handle('win:close', (_req, e) => BrowserWindow.fromWebContents(e.sender)?.close());
   handle('win:hit', ({ on }) => setMainHit(on));
   handle('win:orbRect', (r) => reportOrbRect(r));
+  handle('win:parts', (rects) => reportMainParts(rects));
   handle('win:menu', () => popupMenu(getMainWindow()));
   handle('win:menuState', (s) => setMenuState(s));
   // 星を動かす・隠す・ピン留め（承認済み 2026-12-18）
