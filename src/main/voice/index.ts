@@ -61,7 +61,6 @@ export function registerVoice(): void {
       broadcast('voice:speaking', { text, done, wordIndex });
     },
     activity(playing) {
-      if (playing) requests.playback();
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
       // 前の返事の読み上げが、次の頼みの途中で鳴り終わったときは待機に戻さない（戻すと作業中なのに ■ が消える）
@@ -109,9 +108,9 @@ export function registerVoice(): void {
       void engine.openStt(lang).then(() => {
         if (epoch !== start || !active() || !micOn) return;
         input = listen(engine, lang, {
-          start(startedAt) {
+          start() {
             listening = true;
-            requests.start(loadSettings().call.barge !== false, startedAt);
+            requests.start(loadSettings().call.barge !== false);
             setAppState({ state: 'listening', where: null });
           },
           discard() {
@@ -124,7 +123,7 @@ export function registerVoice(): void {
           },
           error: () => issue('voice.stt.unavailable'),
           transcript(suffix, final) {
-            const text = requests.caption(suffix);
+            const text = suffix;
             broadcast('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
