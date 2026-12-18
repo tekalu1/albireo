@@ -188,7 +188,7 @@ export function registerVoice(): void {
     if (event.type === 'start') working = true;
     if (event.type === 'end' || event.type === 'error') working = false;
     if (event.type === 'tool') operating = event.phase === 'start';
-    else if (event.type !== 'delta') operating = false;
+    else if (event.type !== 'delta' && event.type !== 'user') operating = false;
     requests.stream(event);
     // エージェントが応答を出し終わっても、読み上げが残っている・これから鳴る間は話しているのまま保つ
     // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。

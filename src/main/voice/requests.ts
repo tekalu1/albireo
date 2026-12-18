@@ -39,7 +39,11 @@ export function voiceRequests(
         // 操作の確認中に聞こえた雑音なら、止めた読み上げを再開できるよう保留にする。
         held = true;
         hold(true);
-      } else if (barge) reply.stop();
+      } else if (barge && reply.pending) {
+        // 割り込みは、読み上げが鳴っている・これから鳴るときだけ（Pleiad の web/voice/engine.mjs も player.busy() のときだけ）。
+        // 今の音だけ止めて、同じ回の読み取り手は残す。何も鳴っていない間の物音で捨てると、作業中の頼みの最後の返事が字幕だけになる
+        reply.interrupt();
+      }
     },
     discard: resume,
     submit(text: string) {
@@ -48,8 +52,10 @@ export function voiceRequests(
         resume();
         return false;
       }
-      if (operating) stop();
+      // 作業中の回への言い足しなら、sendTurn が user を流して今の音を止め、読み取り手を作り直す（回は替わらないので、その回の返事は読む）。
+      // 保留で止めていた音はそこで捨てられるので、その後に保留だけ解く
       const { turnId } = send({ text, via: 'voice' });
+      resume();
       voiceTurn = turnId;
       return true;
     },

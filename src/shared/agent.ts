@@ -185,7 +185,9 @@ export type AgentStreamEvent =
   | { type: 'tool'; turnId: string; name: string; phase: 'start' | 'end'; summary?: string }
   /** stopped は人が止めた（途中までの返事。画面は「止めました」と［続ける］を出す） */
   | { type: 'end'; turnId: string; text: string; stopped?: true }
-  | { type: 'error'; turnId: string; message: string; supplement?: string };
+  | { type: 'error'; turnId: string; message: string; supplement?: string }
+  /** 人の発言が走っている回に足された（Pleiad の userMessage）。画面には送らず、読み上げだけが受ける */
+  | { type: 'user'; turnId: string };
 
 export type AgentInvoke = {
   'agent:send': {

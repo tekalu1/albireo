@@ -77,6 +77,92 @@ it('操作中の相づちと「お願い」だけは送らず、読み上げの�
   expect(send).toHaveBeenCalledOnce();
 });
 
+// sendTurn が作業中の回へ足したときと同じ（同じ回の turnId を返し、user の知らせを流す）
+function steerInto(c: ReturnType<typeof call>, turnId: string) {
+  c.send.mockImplementationOnce(() => {
+    c.requests.stream({ type: 'user', turnId });
+    return { turnId, steer: 'steer-1' } as { turnId: string };
+  });
+}
+const segs = (play: ReturnType<typeof vi.fn>) => play.mock.calls.map(([e]) => e).filter(e => e.type === 'seg').map(e => e.text);
+
+it('鳴っている最中に話して止め、そのまま言い足したら、同じ回の最後の返事は読み上げに回る', () => {
+  const c = call();
+  const { requests, play } = c;
+  requests.submit('絵を描いて。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
+  requests.stream({ type: 'delta', turnId: '1', text: 'いま描いています。' });
+  expect(segs(play)).toEqual(['いま描いています。']);
+  // 話し始めて止めた。止めた後に届く同じ回の文は読まない
+  requests.start(true);
+  requests.stream({ type: 'delta', turnId: '1', text: '止めた後の文です。' });
+  expect(segs(play)).toEqual(['いま描いています。']);
+  // 言い足すと、同じ回の最後の返事から読む
+  steerInto(c, '1');
+  requests.submit('猫にして。');
+  requests.stream({ type: 'delta', turnId: '1', text: '描けました。' });
+  requests.stream({ type: 'end', turnId: '1', text: 'いま描いています。止めた後の文です。描けました。' });
+  expect(segs(play)).toEqual(['いま描いています。', '描けました。']);
+});
+
+it('鳴っている最中に止めただけなら、同じ回の続きは読まない', () => {
+  const { requests, play } = call();
+  requests.submit('絵を描いて。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
+  requests.stream({ type: 'delta', turnId: '1', text: 'いま描いています。' });
+  requests.start(true);
+  requests.stream({ type: 'delta', turnId: '1', text: '止めた後の文です。' });
+  requests.stream({ type: 'end', turnId: '1', text: 'いま描いています。止めた後の文です。' });
+  expect(segs(play)).toEqual(['いま描いています。']);
+});
+
+it('作業中に文字で足した頼みの後の、同じ回の返事は読み上げに回る', () => {
+  const { requests, play } = call();
+  requests.submit('絵を描いて。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
+  requests.stream({ type: 'delta', turnId: '1', text: 'いま描いています。' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'run' });
+  // 文字の入力欄から足した（声の経路を通らない）。sendTurn が user を流す
+  requests.stream({ type: 'user', turnId: '1' });
+  expect(play).toHaveBeenLastCalledWith({ type: 'cancel' });
+  requests.stream({ type: 'delta', turnId: '1', text: '描けました。' });
+  requests.stream({ type: 'end', turnId: '1', text: '描けました。' });
+  expect(segs(play)).toEqual(['いま描いています。', '描けました。']);
+});
+
+it.each(['screenshot', 'run', 'left_click'])('鳴らす物が無い間の物音で、作業中の頼みの返事を黙らせない（最初の道具が %s）', name => {
+  const { requests, play, hold } = call();
+  requests.submit('絵を描いて。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name });
+  play.mockClear();
+  requests.start(true);
+  requests.discard();
+  expect(hold).not.toHaveBeenCalledWith(true);
+  expect(play).not.toHaveBeenCalledWith({ type: 'cancel' });
+  requests.stream({ type: 'delta', turnId: '1', text: '描けました。' });
+  requests.stream({ type: 'end', turnId: '1', text: '描けました。' });
+  expect(segs(play)).toEqual(['描けました。']);
+});
+
+it('操作中に言い足した声は、保留で止めていた音を捨てて保留を解き、その回の返事は読み続ける', () => {
+  const c = call();
+  const { requests, play, hold } = c;
+  requests.submit('開いて。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
+  requests.stream({ type: 'delta', turnId: '1', text: '開いています。' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_windows' });
+  requests.start(true);
+  expect(hold).toHaveBeenLastCalledWith(true);
+  steerInto(c, '1');
+  requests.submit('それも閉じて。');
+  expect(play).toHaveBeenCalledWith({ type: 'cancel' });
+  expect(hold).toHaveBeenLastCalledWith(false);
+  requests.stream({ type: 'delta', turnId: '1', text: '閉じました。' });
+  requests.stream({ type: 'end', turnId: '1', text: '閉じました。' });
+  expect(segs(play)).toEqual(['開いています。', '閉じました。']);
+});
+
 it.each(['reset', 'stop'] as const)('マイク切替や手動停止で保留を解く (%s)', action => {
   const { submit, requests, hold } = call();
   submit('開いて。');

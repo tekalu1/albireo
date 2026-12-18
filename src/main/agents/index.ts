@@ -49,7 +49,7 @@ let workImages: string[] = [];
 let continuing = false;
 
 function emit(e: AgentStreamEvent): void {
-  broadcast('agent:stream', e);
+  if (e.type !== 'user') broadcast('agent:stream', e);
   for (const fn of listeners) {
     try { fn(e); } catch { /* 読み上げ側の失敗で応答を中断しない */ }
   }
@@ -77,6 +77,8 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
     const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
     if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
     broadcast('agent:steer', { id: item.id, state: 'pending' });
+    // 声でも文字でも、足した発言は同じ回の続きになる。読み上げは今の音を止めて、この回のこれからの返事を読む
+    emit({ type: 'user', turnId: turn.turnId });
     return { turnId: turn.turnId, steer: item.id };
   }
   return begin(req);

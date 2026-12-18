@@ -57,10 +57,12 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     },
   });
   let reader: ReturnType<typeof createReplyReader> | undefined;
+  // 割り込みで止めた後（Pleiad の halted）。同じ回の続きの文は読まずに捨て、人の発言が足されたら読み直す
+  let halted = false;
+  const newReader = () => createReplyReader({ phrases, say: text => { if (!halted) speaker.speak(text); } });
 
-  function stop() {
-    turn = undefined;
-    reader = undefined;
+  /** 今鳴っている音と合成待ちだけを止める。回と読み取り手は触らない */
+  function silence() {
     speaker.cancel();
     output.play({ type: 'cancel' });
     if (current) {
@@ -73,12 +75,30 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     activity(false);
   }
 
+  /** 人が止めた・回が替わった・読み上げを切った。この回の返事はもう読まない */
+  function stop() {
+    turn = undefined;
+    reader = undefined;
+    halted = false;
+    silence();
+  }
+
+  /**
+   * 割り込み（話しかけて止めた）。今の音だけ止め、同じ回の続きの文は捨てる。
+   * 読み取り手は残すので、あとで人の発言が足されたら、その回の返事は stream の user で読み直せる（Pleiad の halt）。
+   */
+  function interrupt() {
+    if (reader) halted = true;
+    silence();
+  }
+
   return {
     get playing() { return playing; },
     get queued() { return texts.size > 0; },
     /** 読み上げが残っている・これから鳴る（話している扱いを保つ） */
     get pending() { return playing || held || texts.size > 0; },
     stop,
+    interrupt,
     /** 決まった一文を読む（人にログイン情報を頼む文。返事の流れの外） */
     say(text: string) { speaker.speak(text); },
     stream(event: AgentStreamEvent) {
@@ -86,10 +106,18 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         stop();
         turn = event.turnId;
         received = false;
-        reader = createReplyReader({ phrases, say: text => speaker.speak(text) });
+        reader = newReader();
         return;
       }
       if (!reader || event.turnId !== turn) return;
+      if (event.type === 'user') {
+        // 人の発言が同じ回に足された（Pleiad の userMessage）: 今の音を止め、読み取り手を作り直し、止めていても解く。
+        // 回は替わらないので、この後に届くこの回の返事は読み上げに回る
+        reader = newReader();
+        halted = false;
+        silence();
+        return;
+      }
       if (event.type === 'error') return stop();
       if (event.type === 'delta' && event.text) { received = true; reader.push(event.text); }
       if (event.type === 'tool' && event.phase === 'start') reader.end();
@@ -98,6 +126,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         reader.end();
         reader = undefined;
         turn = undefined;
+        halted = false;
         if (!playing && texts.size) held = true;
         settle();
       }

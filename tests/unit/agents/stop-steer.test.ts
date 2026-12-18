@@ -87,6 +87,9 @@ it('作業中に送った頼みは止めずに足し、道具の結果の後の�
   expect(res.turnId).toBe(turnId);
   expect(res.steer).toBeTruthy();
   expect(steerEvents()).toEqual([{ id: res.steer, state: 'pending' }]);
+  // 読み上げへは user で知らせる（画面の agent:stream には流さない）
+  expect(events.filter(e => e.type === 'user')).toEqual([{ type: 'user', turnId }]);
+  expect(vi.mocked(broadcast).mock.calls.some(([channel, e]) => channel === 'agent:stream' && (e as AgentStreamEvent).type === 'user')).toBe(false);
   tool.release();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '水曜で探し直します' }));
   expect(events.filter(e => e.type === 'start')).toHaveLength(1);
