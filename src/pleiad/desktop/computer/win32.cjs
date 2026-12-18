@@ -96,6 +96,7 @@ function createWin32(koffi) {
     GetWindowLongPtrW: user32.func('intptr_t __stdcall GetWindowLongPtrW(intptr_t hwnd, int index)'),
     IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(intptr_t hwnd)'),
     IsIconic: user32.func('bool __stdcall IsIconic(intptr_t hwnd)'),
+    IsZoomed: user32.func('bool __stdcall IsZoomed(intptr_t hwnd)'),
     IsHungAppWindow: user32.func('bool __stdcall IsHungAppWindow(intptr_t hwnd)'),
     GetWindowRect: user32.func('bool __stdcall GetWindowRect(intptr_t hwnd, _Out_ CU_RECT *rc)'),
     GetTopWindow: user32.func('intptr_t __stdcall GetTopWindow(intptr_t hwnd)'),
@@ -237,7 +238,7 @@ function createWin32(koffi) {
     const rc = {};
     const rect = f.GetWindowRect(hwnd, rc) ? { left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom } : null;
     return { hwnd: num(hwnd), pid: pid[0], title, className, exStyle: Number(BigInt.asUintN(32, BigInt(f.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)))),
-      visible: !!f.IsWindowVisible(hwnd), iconic: !!f.IsIconic(hwnd), cloaked: isCloaked, hung, rect };
+      visible: !!f.IsWindowVisible(hwnd), iconic: !!f.IsIconic(hwnd), zoomed: !!f.IsZoomed(hwnd), cloaked: isCloaked, hung, rect };
   }
 
   function walk(first, step) {

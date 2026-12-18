@@ -46,3 +46,28 @@ test('名前の当たらない新しい窓は、起動したアプリと見な�
   const r = await apps.launch(app);
   expect(r).toEqual({ started: true, alreadyRunning: false, app });
 });
+
+test('display 指定では、動いている窓をそのディスプレイの中央へ 0 幅・0 高さにせず動かす', async () => {
+  const moves: number[][] = [];
+  const path = 'C:\\Tools\\move-me.exe';
+  const win32 = {
+    topLevelWindows: () => [1],
+    windowInfo: () => ({ pid: 200, title: 'Move me', visible: true, cloaked: false, iconic: false, exStyle: 0,
+      rect: { left: 100, top: 100, right: 1100, bottom: 700 } }),
+    processPath: () => path,
+    processAumid: () => null,
+    childWindows: () => [],
+    fileDescription: async () => 'Move me',
+    processElevated: () => false,
+    shellOpen: async () => ({ ok: true }),
+    setWindowPos: (_hwnd: number, x: number, y: number, width: number, height: number, flags: number) => { moves.push([x, y, width, height, flags]); return true; },
+    activate: () => true,
+  };
+  const apps = createApps({ win32, sleep: async () => {}, listStartApps: async () => [], exists: () => true });
+  const target = { x: -671, y: -2160, width: 3840, height: 2160 };
+  const r = await apps.launch({ id: 'exe:c:/tools/move-me.exe', kind: 'exe', name: 'Move me', path }, { display: target });
+  expect(r.alreadyRunning).toBe(true);
+  expect(moves).toEqual([[749, -1380, 1000, 600, 0x4 | 0x10]]);
+  expect(moves[0][2]).toBeGreaterThan(0);
+  expect(moves[0][3]).toBeGreaterThan(0);
+});

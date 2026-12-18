@@ -180,13 +180,15 @@ enum Ax {
             throw HelperError(.failed, "pid and display bounds are required")
         }
         let app = AXUIElementCreateApplication(pid_t(pidRaw))
-        guard let win = children(app, kAXWindowsAttribute as String).first else { throw HelperError(.notFound, "no window") }
+        let list = children(app, kAXWindowsAttribute as String)
+        guard let win = element(app, kAXFocusedWindowAttribute as String) ?? list.first else { throw HelperError(.notFound, "no window") }
+        _ = AXUIElementSetAttributeValue(win, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         let current = frame(win) ?? CGRect(x: x, y: y, width: dw, height: dh)
         let width = min(max(1, Double(current.size.width)), dw)
         let height = min(max(1, Double(current.size.height)), dh)
         let nx = x + max(0, (dw - width) / 2), ny = y + max(0, (dh - height) / 2)
         var sz = CGSize(width: width, height: height)
-        if let sv = AXValueCreate(.cgSize, &sz) { AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sv) }
+        if let sv = AXValueCreate(.cgSize, &sz) { _ = AXUIElementSetAttributeValue(win, kAXSizeAttribute as CFString, sv) }
         var pt = CGPoint(x: nx, y: ny)
         guard let pv = AXValueCreate(.cgPoint, &pt) else { throw HelperError(.failed, "position value") }
         guard AXUIElementSetAttributeValue(win, kAXPositionAttribute as CFString, pv) == .success else { throw HelperError(.failed, "move failed") }

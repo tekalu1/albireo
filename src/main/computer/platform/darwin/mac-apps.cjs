@@ -123,18 +123,19 @@ function createMacApps({ helper, selfPid = process.pid, selfExe = process.execPa
     const { running } = await listApps();
     const hit = running.find(a => a.id === app.id);
     if (hit) {
-      if (display) await moveWindowToDisplay(hit.pid, display);
+      const moved = display ? await moveWindowToDisplay(hit.pid, display) : false;
       let foregrounded = false;
       try { foregrounded = !!(await helper.call('activate', { pid: hit.pid })).activated; } catch { /* 前に出せなくても動いている */ }
-      return { started: false, alreadyRunning: true, foregrounded, app: hit };
+      return { started: false, alreadyRunning: true, foregrounded, ...(display ? { moved } : {}), app: hit };
     }
     const data = await helper.call('launch', { path: bundlePath }, { timeout: LAUNCH_TIMEOUT_MS });
     const launched = toAppInfo(data.app) ?? app;
+    let moved = false;
     if (display) {
-      await moveWindowToDisplay(launched.pid, display);
+      moved = await moveWindowToDisplay(launched.pid, display);
       try { await helper.call('activate', { pid: launched.pid }); } catch { /* 起動は済んでいる */ }
     }
-    return { started: true, alreadyRunning: false, app: launched };
+    return { started: true, alreadyRunning: false, ...(display ? { moved } : {}), app: launched };
   }
 
   return { appAt, foreground, inspectAt: appAt, inspectForeground: foreground, findApp, launch, isSelf, toAppInfo, listApps };

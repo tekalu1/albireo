@@ -460,7 +460,9 @@ export function createActions({ driver, shots, access, askPermission, translate,
       catch (e) { if (e instanceof ToolFail && e.reason === 'not_found') fail('not_found', { app: nameOf(app) }); throw e; }
       if (display) ctx.binding.display = display.index;
       activity(ctx, { display });
-      const key = r.alreadyRunning ? (display ? 'presentedOnDisplay' : 'alreadyRunning') : (display ? 'launchedOnDisplay' : 'launched');
+      const key = display && r.moved === false
+        ? (r.alreadyRunning ? 'presentMoveFailed' : 'launchMoveFailed')
+        : r.alreadyRunning ? (display ? 'presentedOnDisplay' : 'alreadyRunning') : (display ? 'launchedOnDisplay' : 'launched');
       return { text: L(ctx, key, { app: nameOf(r.app ?? app), n: display?.index }), app: nameOf(r.app ?? app) || undefined, grant };
     },
 
