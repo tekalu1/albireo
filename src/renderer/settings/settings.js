@@ -39,7 +39,7 @@ function blank() {
   return {
     view: "root", nav: 0, speech: null,
     os: "win", gpu: true, sttGpu: true,
-    call: { mic: "", spk: "", speed: "mid", barge: true, correct: true, stt: "cohere", notes: { system: true, mic: "", summary: true, split: true } },
+    call: { mic: "", spk: "", speed: "mid", barge: true, correct: false, stt: "cohere", notes: { system: true, mic: "", summary: true, split: true } },
     devs: { mic: [], spk: [] },
     // conns：Pleiad Agent の接続先ごとのキーの状態（キーの末尾は持たない）。custom：カスタムの接続先（鍵の名前 → 名前・URL）
     // cli：CLI のエージェントの状態（agent:cli。届くまでは null）。pending：ログイン・状態の確認を待っているエージェント
@@ -134,7 +134,7 @@ const saveCall = (part) => { Object.assign(S.call, part); save({ call: { ...base
 function callOut() {
   const c = S.call;
   const n = c.notes;
-  return { speed: c.speed, barge: c.barge, correct: c.correct !== false, stt: c.stt === "cohere" ? "cohere-gpu" : "cohere-nano", micId: c.mic || undefined, speakerId: c.spk || undefined,
+  return { speed: c.speed, barge: c.barge, correct: c.correct === true, stt: c.stt === "cohere" ? "cohere-gpu" : "cohere-nano", micId: c.mic || undefined, speakerId: c.spk || undefined,
     notes: { system: n.system, micId: n.mic || undefined, summary: n.summary, split: n.split } };
 }
 /** 議事録の設定（通話の節の「議事録」。Issue #12） */
@@ -1445,7 +1445,7 @@ function readSettings(s) {
   base = s;
   applyTheme(s);
   const c = s.call || {};
-  S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false, correct: c.correct !== false,
+  S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false, correct: c.correct === true,
     stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.sttGpu ? "cohere" : "nano",
     notes: { system: c.notes?.system !== false, mic: c.notes?.micId || "", summary: c.notes?.summary !== false, split: c.notes?.split !== false } };
   if (!S.sttGpu) S.call.stt = "nano";

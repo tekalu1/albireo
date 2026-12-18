@@ -80,10 +80,11 @@ export const DEBOUNCE_MS = limit('DEBOUNCE_MS', 250, {
   shown: false, lastResort: false,
 });
 /**
- * 文字起こしの後補正（LLM）1 回の応答の上限。計測（合成音声 19 ケース・Fireworks の高速モデル）では 1 回の中央値 254ms だった。
+ * 文字起こしの後補正（LLM）1 回の応答の上限。実測（2026-12-18・Fireworks 既定の Ultra-fast を Nexus 経由・推論を切って）
+ * では 1 回の中央値 0.9 秒・9 割で 1.5 秒・最悪 1.7 秒だった。800 では 19 回中 16〜17 回が時間切れで生の文に戻っていた。
  * 超えたら生の文字起こしのまま使う（src/main/voice/postcorrect.ts）
  */
-export const CORRECTION_TIMEOUT_MS = limit('CORRECTION_TIMEOUT_MS', 800, {
+export const CORRECTION_TIMEOUT_MS = limit('CORRECTION_TIMEOUT_MS', 2500, {
   protects: '後補正の LLM が応答しないまま、確定した文が送られるのを待ち続けないこと（超えたら生の文のまま使う）',
   shown: false, lastResort: true,
 });

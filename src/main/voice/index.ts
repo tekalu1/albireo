@@ -1,5 +1,6 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
+import { defaultFireworks } from '@shared/agent';
 import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
@@ -89,8 +90,9 @@ export function registerVoice(): void {
   }
 
   function sync(force = false) {
-    const { lang, call } = loadSettings();
-    const key = JSON.stringify([active(), micOn, lang, call.stt, call.micId, call.correct]);
+    const { lang, call, agents = [] } = loadSettings();
+    const profile = defaultFireworks(agents);
+    const key = JSON.stringify([active(), micOn, lang, call.stt, call.micId, call.correct, profile.model, profile.baseUrl, profile.secretRef]);
     const send = () => sendTo(win, 'voice:capture', {
       epoch, enabled: !!input, micId: call.micId, speakerId: call.speakerId,
     });
@@ -133,7 +135,7 @@ export function registerVoice(): void {
             if (answerHandoffByVoice(text)) return;
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
-        }, { corrector: createPostCorrector(lang, call.correct !== false) });
+        }, { corrector: createPostCorrector(lang, call.correct === true, agents) });
         epoch++;
         send();
       }).catch(error => {

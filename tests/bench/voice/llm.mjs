@@ -5,9 +5,11 @@ const DEFAULT_MAX_TOKENS = 128;
 const DEFAULT_TIMEOUT_MS = 800;
 
 /**
- * @param {{ provider?: 'openai' | 'anthropic', baseUrl?: string, model?: string, apiKey?: string, apiKeyEnv?: string, maxTokens?: number, timeoutMs?: number, temperature?: number }} [config]
+ * reasoningEffort: OpenAI 互換の推論モデル（deepseek-v4p1-flash など）で推論を切る。
+ * 指定しないと maxTokens を全部推論に使って本文が空で返ることがある（Fireworks で実測）。
+ * @param {{ provider?: 'openai' | 'anthropic', baseUrl?: string, model?: string, apiKey?: string, apiKeyEnv?: string, maxTokens?: number, timeoutMs?: number, temperature?: number, reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' }} [config]
  */
-export function createLlm({ provider = 'openai', baseUrl = '', model = '', apiKey, apiKeyEnv, maxTokens = DEFAULT_MAX_TOKENS, timeoutMs = DEFAULT_TIMEOUT_MS, temperature = 0 } = {}) {
+export function createLlm({ provider = 'openai', baseUrl = '', model = '', apiKey, apiKeyEnv, maxTokens = DEFAULT_MAX_TOKENS, timeoutMs = DEFAULT_TIMEOUT_MS, temperature = 0, reasoningEffort } = {}) {
   const key = apiKey ?? (apiKeyEnv ? process.env[apiKeyEnv] : undefined);
   if (apiKeyEnv && !key) throw new Error(`環境変数 ${apiKeyEnv} が無い（後補正の LLM の鍵。不要なら apiKeyEnv を外す）`);
   if (!baseUrl || !model) throw new Error('llm には baseUrl と model が要る');
@@ -32,6 +34,7 @@ export function createLlm({ provider = 'openai', baseUrl = '', model = '', apiKe
         headers: { 'content-type': 'application/json', ...(key ? { authorization: `Bearer ${key}` } : {}) },
         body: JSON.stringify({
           model, temperature, max_tokens: maxTokens,
+          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),   // 推論モデルで本文が空にならないように切る
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         }),
       });

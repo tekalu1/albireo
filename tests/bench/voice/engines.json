@@ -80,7 +80,8 @@
       "model": "${ALBIREO_BENCH_LLM_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast}",
       "apiKeyEnv": "FIREWORKS_API_KEY",
       "maxTokens": 128,
-      "timeoutMs": 800
+      "timeoutMs": 3000,
+      "reasoningEffort": "none"
     },
     "context": {
       "workspace": "albireo（GitHub リポジトリ）",
@@ -109,7 +110,8 @@
       "model": "${ALBIREO_BENCH_LLM_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast}",
       "apiKeyEnv": "FIREWORKS_API_KEY",
       "maxTokens": 128,
-      "timeoutMs": 800
+      "timeoutMs": 3000,
+      "reasoningEffort": "none"
     },
     "context": {
       "workspace": "albireo（GitHub リポジトリ）",

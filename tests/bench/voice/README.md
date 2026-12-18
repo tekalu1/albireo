@@ -76,14 +76,14 @@ node tests/bench/voice/run.mjs --set temporary/stt-bench/sample-ja-en --speech /
 "correct-cohere-2.0-q4k-gpu": {
   "type": "corrected",
   "stt": "cohere-2.0-q4k-gpu",                 // 土台の STT エンジン（同じ engines.json の名前）
-  "llm": { "provider": "openai", "baseUrl": "…", "model": "…", "apiKeyEnv": "FIREWORKS_API_KEY", "maxTokens": 128, "timeoutMs": 800 },
+  "llm": { "provider": "openai", "baseUrl": "…", "model": "…", "apiKeyEnv": "FIREWORKS_API_KEY", "maxTokens": 128, "timeoutMs": 3000, "reasoningEffort": "none" },
   "context": { "workspace": "albireo（GitHub リポジトリ）", "screen": "issue #13「音声認識の精度を上げる一案」" },
   "hints": ["Albireo", "Pleiad", "イシュー", "アルビレオ", "GitHub", "議事録", "ワークツリー"],
   "speculate": { "afterMs": 350 }              // 無音がこれだけ続いたら最後の途中結果で先読み（声が戻ったら中止）
 }
 ```
 
-- **LLM**: `provider` は `openai`（OpenAI 互換: Fireworks・OpenRouter・OpenAI など）か `anthropic`。`baseUrl` と `model` は `${環境変数:-既定値}` で書ける（既定は Fireworks の Ultra-fast と `FIREWORKS_API_KEY`）。鍵は環境変数から読み、レポートには出さない。
+- **LLM**: `provider` は `openai`（OpenAI 互換: Fireworks・OpenRouter・OpenAI など）か `anthropic`。`baseUrl` と `model` は `${環境変数:-既定値}` で書ける（既定は Fireworks の Ultra-fast と `FIREWORKS_API_KEY`）。鍵は環境変数から読み、レポートには出さない。Fireworks の既定モデル（deepseek-v4p1-flash）は推論モデルで、`reasoningEffort: "none"` を渡さないと `maxTokens` を全部推論に使って本文が空で返る（実測 2026-12-18）。Nexus プランの鍵では組み込みの既定モデルが 403 になるので、`ALBIREO_BENCH_LLM_MODEL=accounts/fireworks/routers/nexus` のように使えるモデルを渡す。実測では 1 回の中央値 0.9 秒・9 割で 1.5 秒だったので、`timeoutMs` は 3000 にしてある。
 - **文脈とヒント**: `context` は短い文字列 3 つまで（会話全体は渡さない）。`hints` は最大 30 語。**空でも動く**。ヒントは「実在する名前の候補」として渡すだけで、「使え」とは指示しない（プロンプトは `correction.mjs`）。
 - **歯止め（`guardCorrection`）**: 句読点・空白だけの違いは「同じ」で生の文のまま。生の文と比べて変えすぎ（編集距離 > 60%）・長さが 0.5〜2 倍の外・空なら却下して生の文に戻す。時間切れ・中止・通信エラーも生の文のまま。
 - **先読み（`speculate.afterMs`）**: `--stream` のとき、無音が `afterMs`（既定 350ms）続いた時点で最後の途中結果を LLM に投げ始める。声が戻ったら中止（無駄呼びとして数える）。確定した文が先読みした文と同じなら結果をそのまま使い、違えば確定文でやり直す。

@@ -3,9 +3,12 @@
 // （src/shared/execution-limits.ts）の値で渡す。鍵の値はログにもエラーの文にも入れない。
 
 /**
- * @param {{ provider?: 'openai' | 'anthropic', baseUrl: string, model: string, apiKey?: string, maxTokens: number, timeoutMs: number, temperature?: number }} config
+ * reasoningEffort: OpenAI 互換の推論モデルで推論を切る（'none' など）。指定しないと maxTokens を全部推論に使って
+ * 本文が空で返ることがある（Fireworks の deepseek-v4p1-flash で実測）。知らない接続先に渡すと 400 になり得るので、
+ * 呼ぶ側（postcorrect.ts）が Fireworks のときだけ渡す。
+ * @param {{ provider?: 'openai' | 'anthropic', baseUrl: string, model: string, apiKey?: string, maxTokens: number, timeoutMs: number, temperature?: number, reasoningEffort?: 'none' | 'minimal' | 'low' | 'medium' | 'high' }} config
  */
-export function createLlm({ provider = 'openai', baseUrl, model, apiKey, maxTokens, timeoutMs, temperature = 0 }) {
+export function createLlm({ provider = 'openai', baseUrl, model, apiKey, maxTokens, timeoutMs, temperature = 0, reasoningEffort }) {
   if (!baseUrl || !model) throw new Error('llm には baseUrl と model が要る');
   if (!(maxTokens > 0) || !(timeoutMs > 0)) throw new Error('llm には maxTokens と timeoutMs が要る');
   const root = String(baseUrl).replace(/\/+$/, '');
@@ -29,6 +32,7 @@ export function createLlm({ provider = 'openai', baseUrl, model, apiKey, maxToke
         headers: { 'content-type': 'application/json', ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
         body: JSON.stringify({
           model, temperature, max_tokens: maxTokens,
+          ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),   // 推論モデルで本文が空にならないように切る
           messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
         }),
       });
