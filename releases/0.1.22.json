@@ -1,0 +1,27 @@
+{
+  "version": "0.1.22",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "止めた後に AI が勝手に操作を続けないようにし、作ったページを画面操作で動かせるようにしました",
+    "en": "The AI no longer resumes on its own after you stop, and can operate pages it shows on screen"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "Albireo が画面に出したもの（作ったページや遊びなど）を、AI が画面操作で動かせるようになりました。",
+          "en": "The AI can now use screen controls to operate what Albireo shows on screen, such as pages and small apps it creates."
+        },
+        {
+          "ja": "作業を止めたあとの返事で、AI が勝手に操作を再開しにくくなりました。",
+          "en": "After you stop work, the AI is less likely to resume operations on its own."
+        },
+        {
+          "ja": "画面やアプリの操作に失敗したとき、AI が失敗と次に直す操作を正しく受け取るようになりました。",
+          "en": "When screen or app operations fail, the AI now correctly receives the failure and what to check next."
+        }
+      ]
+    }
+  ]
+}

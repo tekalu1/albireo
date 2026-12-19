@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "Albireo が画面に出したもの（作ったページや遊びなど）を、AI が画面操作で動かせるようになりました。",
-      "en": "The AI can now use screen controls to operate what Albireo shows on screen, such as pages and small apps it creates."
-    }
-  ]
-}
