@@ -34,7 +34,7 @@ export function reportIssue(next: typeof issue) {
 }
 
 /** 手元の実行系を差し込む口。渡せるのは 1 つだけ */
-export function plugLocalDecisionRuntime(runtime: LocalDecisionRuntime): void {
+export function plugLocalDecisionRuntime(runtime: LocalDecisionRuntime | undefined): void {
   localRuntime = runtime;
 }
 
