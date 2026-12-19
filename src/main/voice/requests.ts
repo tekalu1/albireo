@@ -3,11 +3,6 @@ import type { sendTurn } from '../agents';
 import type { replies } from './reply';
 import { isBackchannelOnly } from './backchannel';
 
-
-/** 声の停止の言葉。文そのものが停止の頼みのときだけ（作業の内容に「止めて」が入る言葉を取り違えない） */
-export const isStopUtterance = (text: string) =>
-  /^(?:止めて|止めてください|やめて|やめてください|ストップ|stop|stop it|cancel|cancel it)[。.!！\s]*$/i.test(text.trim());
-
 /**
  * 確定した声は 1 件ずつ独立した頼みとして送る（Pleiad の web/voice と同じ）。
  * 前の返事を待っている間の発話を「言い直し」にまとめて前の回を止めると、

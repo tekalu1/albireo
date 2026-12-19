@@ -63,14 +63,18 @@ const TEXT = {
   },
 } as const;
 
-const toolItem = (x: Stopped['tools'][number]) => `- ${x.tool || '-'}: ${x.target || '-'}`;
+const toolItem = (x: Stopped['tools'][number], lang: 'ja' | 'en') => {
+  const base = `- ${x.tool || '-'}: ${x.target || '-'}`;
+  if (!x.jobId) return base;
+  return base + (lang === 'en' ? ` (jobId: ${x.jobId}; still running as a background job)` : `（jobId: ${x.jobId}。裏のジョブで実行中）`);
+};
 
 /** AI へ添える文（印で囲む）。stopped が無ければ null（Pleiad の interruptionNote） */
 export function interruptionNote(lang: 'ja' | 'en', stopped: ChatMessage['stopped']): string | null {
   if (!stopped) return null;
   const t = TEXT[lang] ?? TEXT.ja;
   const tools = stopped.tools ?? [];
-  const sections = tools.length ? [t.tools + tools.map(toolItem).join('\n')] : [];
+  const sections = tools.length ? [t.tools + tools.map(x => toolItem(x, lang)).join('\n')] : [];
   const heading = (tools.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
   const body = [heading, ...sections, t.footer].join('\n\n');
   return `${OPEN}\n${body}\n${CLOSE}\n\n`;

@@ -1121,11 +1121,15 @@ export function startMain(root: HTMLElement): () => void {
   etab.addEventListener('contextmenu', menu);
 
   // 透明な所のクリックは下の窓へ通す（本体の setIgnoreMouseEvents。forward で動きだけは届く）
-  let hit = false;
-  const setHit = (on: boolean) => { if (on === hit) return; hit = on; call(bridge.invoke('win:hit', { on })); };
+  let hit = false, hitStop = false;
+  const setHit = (on: boolean, stop = false) => {
+    if (on === hit && stop === hitStop) return;
+    hit = on; hitStop = stop;
+    call(bridge.invoke('win:hit', { on, stop }));
+  };
   const onMove = (e: MouseEvent) => {
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    setHit(!!el?.closest(HIT));
+    setHit(!!el?.closest(HIT), !!el?.closest('[data-stop], [data-bstop], [data-toast-stop], [data-char]'));
   };
   const onLeave = () => setHit(false);
   addEventListener('mousemove', onMove);

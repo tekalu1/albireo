@@ -66,6 +66,11 @@ export function setShellEndHandler(fn: (prompt: string) => void): void {
   shellEndHandler = fn;
 }
 
+/** 作業中の頼みで送り直す前に、まだ表で待っている run を裏のジョブへ移す（止めない）。中断の記録に渡す jobId を返す */
+export function promoteShellRunsForRedirect(): { jobId: string; command: string; title?: string }[] {
+  return shellBridge?.redirectRuns(SESSION) ?? [];
+}
+
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };
@@ -244,9 +249,6 @@ export function registerComputer(): void {
   const stop = () => {
     asking.stop();
     host?.stopAll();
-    // 裏へ移ったシェルのジョブも止める（output の待ちだけでなく、start・run から裏へ移ったものも）。
-    // 止める処理は同期的に始まる。終わりは待たない（■・キー・声の停止をジョブの終了待ちにしない）
-    if (shellBridge) void shellBridge.stopSession(SESSION).catch(() => {});
     overlay.clear();
   };
   registerStopHandler('computer', stop);

@@ -10,7 +10,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
+import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, promoteShellRunsForRedirect, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
@@ -42,6 +42,8 @@ let current: {
   redirects: SteerItem[];
   /** 人・終了の停止が入った。送り直しの途中でも続けない */
   userStopped: boolean;
+  /** 送り直しのために裏へ移した run（中断の記録に jobId を載せる） */
+  redirectShellJobs: { jobId: string; command: string; title?: string }[];
 } | undefined;
 /**
  * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
@@ -85,6 +87,8 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
   if (turn) {
     const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
+    // run は殺さず、待ちを過ぎたときと同じく裏のジョブへ移す。jobId は中断の記録で AI に渡す
+    turn.redirectShellJobs.push(...promoteShellRunsForRedirect());
     turn.redirects.push(item);
     // 声でも文字でも、足した発言は同じ回の続きになる。読み上げは今の音を止めて、この回のこれからの返事を読む
     emit({ type: 'user', turnId: turn.turnId });
@@ -109,7 +113,7 @@ function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']
   const turnId = randomUUID();
   const controller = new AbortController();
   const steers = makeSteers();
-  current = { turnId, controller, steers, after: [], redirects: [], userStopped: false };
+  current = { turnId, controller, steers, after: [], redirects: [], userStopped: false, redirectShellJobs: [] };
   void answer(req, turnId, controller.signal, steers, continuing);
   return { turnId };
 }
@@ -308,7 +312,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function finish(event: AgentStreamEvent) {
     const active = current?.turnId === turnId ? current : undefined;
     // 作業中の頼みによる送り直し。人の停止ではないので end を出さず、終わった道具の結果を残した中断の記録のあと、
-    // 新しい頼みを会話へ足して同じ見た目の回のまま新しい応答を始める。走っていた道具は abort の signal で止まる
+    // 新しい頼みを会話へ足して同じ見た目の回のまま新しい応答を始める。走っていた PC 操作は abort の signal で止まる
     const redirecting = signal.aborted && signal.reason === REDIRECT && active && !active.userStopped && active.redirects.length > 0;
     if (redirecting) {
       const items = active.redirects.splice(0);
@@ -331,7 +335,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     endComputerTurn(turnId);
     // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
     steers.seal();
-    const left = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
+    const ending = current?.turnId === turnId ? current : undefined;
+    const left = [...steers.rest(), ...(ending?.after ?? []), ...(ending?.redirects ?? [])];
+    if (ending) { ending.after = []; ending.redirects = []; }
     const rest = left.filter(item => !item.notice);
     shellNotices.push(...left.filter(item => item.notice).map(item => item.text));
     if (current?.turnId === turnId) current = undefined;
@@ -347,8 +353,19 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   signal.addEventListener('abort', () => {
     const reason = signal.reason as StopReason;
     // 人が止めた。途中までの返事と、走っていた道具を会話に残す（次の回の始めに中断の記録として AI に伝える）
-    const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const,
-      tools: [...openTools.values()].map(x => toolStop(x.name, x.input)) };
+    const redirectedShell = signal.reason === REDIRECT && current?.turnId === turnId ? current.redirectShellJobs.splice(0) : [];
+    const unmatchedShell = [...redirectedShell];
+    const tools = [...openTools.values()].map(x => {
+      const stop = toolStop(x.name, x.input);
+      if (x.name !== 'run') return stop;
+      const command = x.input && typeof x.input === 'object' ? String((x.input as Record<string, unknown>).command ?? '') : '';
+      const index = unmatchedShell.findIndex(job => job.command === command);
+      if (index < 0) return stop;
+      const [job] = unmatchedShell.splice(index, 1);
+      return { ...stop, jobId: job.jobId, leftRunning: true as const };
+    });
+    for (const job of unmatchedShell) tools.push({ ...toolStop('run', { command: job.command }), jobId: job.jobId, leftRunning: true as const });
+    const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const, tools };
     try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });

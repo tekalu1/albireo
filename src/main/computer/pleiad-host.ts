@@ -237,6 +237,8 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {
       if (lock.endTurn(turnId)) driver.turnEnded(turnId);
+      // 送り直しで操作の途中に切ったときも、押したままのボタン・キーを残さない
+      service.releaseAll();
       if (notified === turnId) notified = undefined;
       returned();
     },

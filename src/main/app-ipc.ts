@@ -67,7 +67,7 @@ export function registerApp(): void {
   handle('win:setMainMode', ({ mode }) => setMainMode(mode));
   handle('win:open', ({ page }) => openPageWindow(page));
   handle('win:close', (_req, e) => BrowserWindow.fromWebContents(e.sender)?.close());
-  handle('win:hit', ({ on }) => setMainHit(on));
+  handle('win:hit', ({ on, stop }) => setMainHit(on, stop));
   handle('win:orbRect', (r) => reportOrbRect(r));
   handle('win:parts', ({ id, rects }) => answerMainParts(id, rects));
   handle('win:menu', () => popupMenu(getMainWindow()));

@@ -41,6 +41,8 @@ let mode: MainWindowMode = 'orb';
 let hit = false;
 /** 画面（renderer）が「ポインターの下に部品がある」と言っているか（吹き出し・知らせなど） */
 let pageHit = false;
+/** 画面が「ポインターの下に止める部品がある」と言っているか（AI の入力の呼び出しの間も押せる ■・キャラ） */
+let pageStopHit = false;
 /** 本体がポインターの位置から見て、星・開いた画面の上（手前 APPROACH を含む）か */
 let nearHit = false;
 
@@ -222,7 +224,7 @@ export function createMainWindow(): BrowserWindow {
   place();
   // 最初は全部を下へ通す。星・開いた画面の上に来たら受ける（pollPointer）。吹き出しなどは画面が win:hit で知らせる
   win.setIgnoreMouseEvents(true, { forward: true });
-  hit = false; pageHit = false; nearHit = false;
+  hit = false; pageHit = false; pageStopHit = false; nearHit = false;
   // 煙試験は画面に出さない：不透明度 0・入力は全部下へ通す・焦点を取らない形で出し、capturePage で撮る。
   // （隠した窓は撮るときにしか描き直さず、動きの途中の古い絵が写るため、F の画面写しと同じ「見えない形で出す」にする）
   if (SMOKE) win.setOpacity(0);
@@ -274,7 +276,9 @@ function applyHit(): void {
   // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）。
   // AI が操作の呼び出しを走らせている間は、人のポインターの位置によらず全部下へ通す（星・パネルの上の点は
   // computer/self-guard.ts が先に断るので、AI の入力が Albireo に入らず、下のアプリにだけ届く）
-  const on = !!drag || ((pageHit || nearHit) && !isAiCalling());
+  // AI の入力の呼び出しの間は、透明な所へ打つ AI のクリックを Albireo が拾わないよう下へ通す。
+  // ただし止める部品（■・キャラ）の上だけは人のクリックを受ける。AI がその部品を狙う操作は self-guard が先に断る
+  const on = !!drag || (isAiCalling() ? pageStopHit : (pageHit || nearHit));
   if (on === hit || !win || win.isDestroyed() || SMOKE) return;
   hit = on;
   win.setIgnoreMouseEvents(!on, { forward: true });
@@ -301,8 +305,9 @@ export function setMainMode(m: MainWindowMode): void {
 }
 
 /** 画面が「ポインターの下に部品がある」と言ったときもクリックを受ける（吹き出し・借りる知らせなど） */
-export function setMainHit(on: boolean): void {
+export function setMainHit(on: boolean, stop = false): void {
   pageHit = on;
+  pageStopHit = stop;
   applyHit();
 }
 

@@ -271,8 +271,17 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
       // timeoutMs は「止める上限」ではなく「裏のジョブへ移すまでの待ち」。範囲の外は丸める（スキーマでは弾かない。弾くと呼び出しごと失敗する）
       const waitMs = Math.min(RUN_WAIT_MAX_MS, Math.max(1000, Number.isFinite(args.timeoutMs) ? args.timeoutMs : RUN_WAIT_MS));
       const job = launch(owner.sessionId, plan, { timeoutMs: JOB_TIMEOUT_MS, kind: 'run' });
-      // 待っているあいだにターンが止まった・呼び出した側が切れたら、走らせたコマンドも止める（エージェントが戻りを受け取れない。裏へ移した後は止めない）
-      const abort = () => { job.stoppedBy ??= 'turn'; job.ac.abort(); };
+      // 待っているあいだにターンが止まった・呼び出した側が切れたら、走らせたコマンドも止める（エージェントが戻りを受け取れない。裏へ移した後は止めない）。
+      // Albireo の変更: 作業中の頼みで送り直す中断（turn.signal.reason.redirect）では止めず、待ちを過ぎたときと同じく裏のジョブへ移す。
+      // MCP の HTTP の切断には理由が乗らないので、ターンの signal の reason で見分ける
+      const abort = () => {
+        if (owner.signal?.aborted && owner.signal.reason?.redirect === true) {
+          if (job.endedAt == null && job.kind === 'run') { job.redirected = true; promote(job); }
+          return;
+        }
+        job.stoppedBy ??= 'turn';
+        job.ac.abort();
+      };
       signal?.addEventListener?.('abort', abort, { once: true });
       owner.signal?.addEventListener?.('abort', abort, { once: true });
       let waitTimer = null, listedTimer = null;
@@ -375,6 +384,17 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
   const api = {
     ...bridge,
     jobs: (sessionId) => [...(sessions.get(sessionId)?.values() ?? [])].map(viewOf),
+    /** Albireo の変更: 送り直しの前に、待っている run を全部裏のジョブへ移し、その jobId を返す（止めない） */
+    redirectRuns(sessionId) {
+      const out = [];
+      for (const job of sessions.get(sessionId)?.values() ?? []) {
+        if (job.endedAt != null || job.kind !== 'run') continue;
+        job.redirected = true;
+        promote(job);
+        out.push(viewOf(job));
+      }
+      return out;
+    },
     job: (sessionId, jobId) => { const job = sessions.get(sessionId)?.get(jobId); return job ? { ...viewOf(job), output: job.out.tail(OUTPUT_RETURN) } : null; },
     async stop(sessionId, jobId) {
       const job = sessions.get(sessionId)?.get(jobId);

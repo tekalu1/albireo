@@ -21,6 +21,7 @@ vi.mock('../../../src/main/computer', () => ({
   beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
   computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}),
   setShellEndHandler: (fn: (prompt: string) => void) => { shellEnd.fn = fn; },
+  promoteShellRunsForRedirect: () => [],
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),

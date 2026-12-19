@@ -29,7 +29,7 @@ export type AppInvoke = {
    * メインの窓は大きさを変えない透明な窓で、何も無い所はクリックを下の窓へ通す。
    * 画面がポインターの下に星・吹き出し・パネル・知らせがあるかを測り、on=true の間だけクリックを受ける
    */
-  'win:hit': { req: { on: boolean }; res: void };
+  'win:hit': { req: { on: boolean; stop?: boolean }; res: void };
   /** 窓の中のキャラの四角（星か、開いた画面のキャラ）。E が getOrbBounds() で窓の出どころに使う */
   'win:orbRect': { req: { x: number; y: number; width: number; height: number } | null; res: void };
   /**
