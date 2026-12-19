@@ -103,7 +103,8 @@ const connName = (c) => connNameOf(c, S.custom);
 const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const keyState = (c) => (S.conns[c] ??= blankConn());
-const keyShown = (c) => { const k = keyState(c); return k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k; };
+const shown = (k) => k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k;
+const keyShown = (c) => shown(keyState(c));
 /** 使える行か（ログイン中・キーがつながっている）。CLI の状態が届く前は使える扱い（並びの札がちらつかないように） */
 const usable = (e) => e.a === PA ? keyState(e.c).st === "ok" && !keyState(e.c).accountIssue : ["on", "checking"].includes(cliSt(e.a));
 const secretOf = (e) => PROV[e.c]?.secret || e.c;
@@ -201,7 +202,7 @@ function agentsSum() {
 function dkSum() {
   const F = S.fast;
   if (F.on && F.way === "or") {
-    const k = keyState(DK);
+    const k = decisionKey;
     if (k.accountIssue) return ["danger", t("st.sum.fast.stopped")];
     if (k.st === "failed") return ["danger", t("st.sum.fast.failed")];
     if (k.st === "unset") return ["warn", t("st.sum.fast.unset")];
@@ -381,6 +382,7 @@ const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat")
 // この PC で動かす：判断のモデルをダウンロードして動かす（GPU か CPU かは Albireo が決める。人は選ばない）。
 // OpenRouter で動かす：OpenRouter のキー（OPENROUTER_API_KEY）。Pleiad Agent · OpenRouter と同じキー。中のモデルの名前は出さない
 const DK = "or";
+const decisionKey = blankConn();
 let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
 const dkShared = () => allLists().some((l) => l.some((e) => e.a === PA && e.c === DK));
 /** この PC で動かすときの場所：gpu（NVIDIA）・mac（Apple GPU）・cpu */
@@ -392,7 +394,7 @@ function fastState() {
   const F = S.fast;
   if (!F.on || !F.way) return "off";
   if (F.way === "local") return F.dl.st === "ok" ? "ok" : ["run", "verify"].includes(F.dl.st) ? "busy" : "bad";
-  const k = keyState(DK);
+  const k = decisionKey;
   return k.st === "ok" && !k.accountIssue ? "ok" : k.st === "testing" ? "busy" : "bad";
 }
 const splitNote = () => {
@@ -401,10 +403,10 @@ const splitNote = () => {
 };
 const splitGroup = () => group(item(t("st.split"), sw("split", S.split, t("st.split")), splitNote()), "data-splitg");
 function dkRowHTML() {
-  const k = keyState(DK), open = !!S.dk, unset = k.st === "unset";
+  const k = decisionKey, open = !!S.dk, unset = k.st === "unset";
   const btn = tb(t(unset ? "st.dk.add" : "st.c.edit"), `data-act="dkedit" aria-expanded="${open}"`, "");
   return `<div class="st-cand is-edit is-solo${open ? " is-open" : ""}" data-dkrow>${mark(DK)}
-    <span class="bd"><span class="l1"><span class="nm">${esc(connName(DK))}</span></span><span class="l3">${keyLine(keyShown(DK), connName(DK))}</span></span>${btn}</div>`;
+    <span class="bd"><span class="l1"><span class="nm">${esc(connName(DK))}</span></span><span class="l3">${keyLine(shown(decisionKey), connName(DK))}</span></span>${btn}</div>`;
 }
 /** この PC で動かす：選ぶ行の 2 行目（大きさと動く場所。メモリが足りないときは選べない） */
 const fastLocalSub = () => (S.fast.mem ? `${f("st.fast.size", { b: Math.round(FAST_BYTES / 1e9) })} · ${t(WHERE_KEY[fastWhere()])}` : t("st.fast.mem"));
@@ -444,9 +446,9 @@ function fastBody() {
   return h;
 }
 function dkFormHTML() {
-  const d = S.dk, k = keyState(DK), saved = k.st !== "unset";
+  const d = S.dk, k = decisionKey, saved = k.st !== "unset";
   let h = "";
-  if (saved) h += `<div class="st-fld is-stat">${keyLine(keyShown(DK), connName(DK))}${k.st === "testing" ? "" : tb(t("pt.key.test"), 'data-act="dktest"', "")}</div>`;
+  if (saved) h += `<div class="st-fld is-stat">${keyLine(shown(decisionKey), connName(DK))}${k.st === "testing" ? "" : tb(t("pt.key.test"), 'data-act="dktest"', "")}</div>`;
   h += `<div class="st-fld mk-wide has-link"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-dkf value="${esc(d.key)}" aria-label="${esc(f("st.key.field", { name: connName(DK) }))}" placeholder="${esc(t(saved ? "pt.key.keep" : "pt.key.ph"))}" autocomplete="off" spellcheck="false">`
     + `<a class="st-link" href="${esc(PROV[DK].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ic("external", "sm")}</a></div>`;
   if (d.err) h += `<p class="st-err">${stat("danger", d.err === "stopped" ? stoppedText(k.accountIssue, connName(DK)) : errText(d.err, { a: PA, c: DK, m: "" }))}</p>`;
@@ -992,9 +994,10 @@ function syncFastDl() {
 async function setFast(on) {
   const F = S.fast;
   let way = F.way;
-  if (on && !way) way = keyState(DK).st === "ok" && !keyState(DK).accountIssue ? "or" : F.dl.st === "ok" && F.mem ? "local" : null;
+  if (on && !way) way = decisionKey.st === "ok" && !decisionKey.accountIssue ? "or" : F.dl.st === "ok" && F.mem ? "local" : null;
   if (!SHOT && !await saveFast({ on, way })) return;
   Object.assign(F, { on, way });
+  if (!SHOT && on && way === "or") testKey(DK, true, true);
   if (!on) { S.dk = null; if (F.dl.st === "run") F.dl.st = "stop"; }   // OFF にしたら止める（途中までのファイルは残し、次は続きから）
   if (on && F.mem && F.way === "local" && !["run", "verify", "ok"].includes(F.dl.st)) startFastDl();
   refreshFast('[data-sw="fast"]', { grow: true });
@@ -1005,9 +1008,10 @@ async function pickWay(v) {
   if (!SHOT && !await saveFast({ on: F.on, way: v })) return;
   if (F.way === "local" && F.dl.st === "run") F.dl.st = "stop";
   F.way = v; S.dk = null;
+  if (!SHOT && v === "or") testKey(DK, true, true);
   ui.sfx("tick");
   if (v === "local" && !["ok", "run", "verify"].includes(F.dl.st)) startFastDl();
-  const needKey = v === "or" && keyState(DK).st === "unset";
+  const needKey = v === "or" && decisionKey.st === "unset";
   if (needKey) S.dk = { key: "", busy: false, err: null };
   const g = refreshFast(`.st-choice[data-v="${v}"]`, { grow: true });
   const ck = g && q(`.st-choice[data-v="${v}"] .ckin`, g);
@@ -1091,7 +1095,8 @@ async function dkSave() {
     q("[data-dkf]", ng)?.focus({ preventScroll: true });
     return;
   }
-  Object.assign(keyState(DK), r.ok ? { st: "ok", ms: r.ms ?? null, accountIssue: null } : { st: "failed", ms: null, accountIssue: r.issue });
+  Object.assign(decisionKey, r.ok ? { st: "ok", ms: r.ms ?? null, accountIssue: null } : { st: "failed", ms: null, accountIssue: r.issue });
+  if (!SHOT && dkShared()) testKey(DK, true);
   const form1 = q("form[data-dkform]", g);
   if (form1 && !ui.reduce) await ui.move(form1, { height: 0, opacity: 0 }, "morph", "--dur-fast");
   S.dk = null;
@@ -1263,6 +1268,7 @@ async function saveEdit() {
     if (ok) { ok.textContent = t("pt.testing"); ok.setAttribute("aria-disabled", "true"); }
     qa("input", form).forEach((x) => { x.readOnly = true; });
     say(t("pt.testing"));
+    const changedKey = st.pa && c === DK && !!d.key?.trim();
     const r = await verifyEntry(st);
     E.busy = false; d.key = "";   // 値を画面に残さない
     if (S.edit !== E) return;
@@ -1274,6 +1280,7 @@ async function saveEdit() {
       return;
     }
     c = r.c ?? c;
+    if (changedKey && S.fast.on && S.fast.way === "or") testKey(DK, true, true);
     if (st.pa) Object.assign(keyState(c), r.ok ? { st: "ok", ms: r.ms ?? keyState(c).ms, accountIssue: null } : { st: "failed", ms: null, accountIssue: r.issue });
   }
   d.key = "";
@@ -1307,7 +1314,7 @@ async function removeCand() {
 }
 // 保存してあるキーを確かめ直す（キーの値は画面に来ない）。quiet は裏で確かめるとき（変わったときだけ描き直す）
 async function testKey(c, quiet = false, decision = false) {
-  const k = keyState(c);
+  const k = decision ? decisionKey : keyState(c);
   if (k.st === "testing" || k.st === "unset") return;
   const prev = { ...k };
   if (!quiet) { k.st = "testing"; S.edit ? refreshForm('form [data-act="test"]') : rerenderList(); if (c === DK) refreshDk('[data-act="dktest"]'); }
@@ -1801,7 +1808,7 @@ async function boot() {
     syncFastDl();
     if (S.view === "root" && S.fast.dl.st !== "run") render("root");
   }, (issue) => {
-    const k = keyState(DK);
+    const k = decisionKey;
     if (k.st === "testing") return;
     Object.assign(k, { st: issue ? "failed" : "ok", accountIssue: issue === "key" ? null : issue });
     if (S.view === "agents" && !S.dk) refreshDk();
@@ -1818,8 +1825,9 @@ async function boot() {
     else if (S.view === "agents") { if (S.edit) refreshForm(); else rerenderList(); }
   });
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
-  CONNS.filter((c) => keyState(c).st === "ok" && (c !== DK || dkShared() || (S.fast.on && S.fast.way === "or")))
-    .forEach((c) => testKey(c, true, c === DK && S.fast.on && S.fast.way === "or"));
+  CONNS.filter((c) => keyState(c).st === "ok" && (c !== DK || dkShared()))
+    .forEach((c) => testKey(c, true));
+  if (S.fast.on && S.fast.way === "or") testKey(DK, true, true);
   readUsage();
   api.on("update:state", onUpdate);
   api.on("agent:fireworksIssue", (issue) => {
@@ -1831,6 +1839,8 @@ async function boot() {
   });
   api.on("secrets:changed", (list) => {
     readSecrets(list); readUsage();
+    if (keyState(DK).st === "unset") Object.assign(decisionKey, blankConn());
+    else if (decisionKey.st === "unset") decisionKey.st = "ok";
     if (S.view === "secret" && !S.secForm && !S.delArm && S.secEdit === null) render("secret");
     if (S.view === "root") render("root");
   });
@@ -1865,7 +1875,7 @@ async function preset(v) {
   if (mod === "one") S.list = [{ a: "cc", m: "claude-opus-5-5" }];
   if (mod === "noclaude") { S.cli["claude-code"] = { installed: false, installUrl: S.cli["claude-code"].installUrl }; S.list = [{ a: PA, c: "fw", m: "" }]; }
   if (mod === "split") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
-  const dkk = keyState(DK), F = S.fast, part = Math.round(FAST_BYTES * .42);
+  const dkk = decisionKey, F = S.fast, part = Math.round(FAST_BYTES * .42);
   if (F_MODS.includes(mod) && !["fsplit"].includes(mod)) F.on = true;
   if (["fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fcpuok"].includes(mod)) F.way = "local";
   if (["fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa"].includes(mod)) F.way = "or";
@@ -1878,7 +1888,7 @@ async function preset(v) {
   if (mod === "fmem") F.mem = false;
   if (["forok", "forshared", "fpa"].includes(mod)) Object.assign(dkk, { st: "ok", ms: 380, accountIssue: null });
   if (mod === "forstop") Object.assign(dkk, { st: "failed", ms: null, accountIssue: "billing" });
-  if (["forshared", "fpa"].includes(mod)) { S.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: DK, m: "" }]; S.usage.OPENROUTER_API_KEY = 12; }
+  if (["forshared", "fpa"].includes(mod)) { Object.assign(keyState(DK), dkk); S.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: DK, m: "" }]; S.usage.OPENROUTER_API_KEY = 12; }
   if (mod === "fsplit" || v === "root-fsplit") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
   setLook(mod === "look" ? "amber" : S.prof.look, true);
   if (mod === "look") S.prof.look = "amber";

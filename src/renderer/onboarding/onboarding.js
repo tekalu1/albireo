@@ -152,6 +152,7 @@ function renderSteps(instant = false) {
 // fast：on（ON・OFF。既定 OFF）・way（local・or・null）・mem（メモリで動かせるか）・dl（none・run・verify・stop・space・ok と受け取った大きさ）
 const DK = "or";
 let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
+const decisionKey = { st: "unset", ms: null };
 const fast = { on: false, way: null, mem: true, dl: { st: "none", got: 0, need: 0 } };
 const fastDlOn = () => fast.on && fast.way === "local" && fast.dl.st !== "none";
 const rowBytes = (x) => x.items.reduce((a, it) => a + (it.bytes || 0), 0);
@@ -436,7 +437,7 @@ function fastDlHTML(at) {
   return `<div class="dl fast-dl" data-at="${at}" data-s="${s}" data-fdl="${d.st}"><span class="ic" data-icon="${at === "trust" ? "gauge" : "download"}"></span><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="rt">${rt}</span><span class="bar"><i></i></span></div>`;
 }
 function orRowHTML() {
-  const k = keyOf(DK), ok = k.st === "ok";
+  const k = decisionKey, ok = k.st === "ok";
   let h = `<div class="ag dk" data-act="dkrow">${mark(DK)}<span class="tx"><span class="nm">${esc(connName(DK))}</span></span>`;
   h += `<span class="act">${ok || dk.open ? "" : `<button class="ui-btn tb" data-size="sm" type="button" data-act="dkopen">${esc(t("ob.dk.add"))}</button>`}</span>`;
   if (ok || !dk.open) h += `<div class="ag-st">${keyLine(k, connName(DK))}</div>`;
@@ -526,11 +527,18 @@ function wireFast() {
   wireDk();
 }
 /** ON にしたときは、すぐ使えるやり方を選んでおく（キーがある → OpenRouter、ダウンロード済み → この PC）。OFF にしたらダウンロードを止める（続きから取れる） */
+async function checkDecisionKey() {
+  if (SHOT || decisionKey.st === "unset") return;
+  const r = await verifyFast();
+  Object.assign(decisionKey, { st: r.ok ? "ok" : r.issue ? "stopped" : "failed", issue: r.issue, ms: r.ms });
+  if (connected() && !dk.open) renderFast();
+}
 async function setFast(on) {
   let way = fast.way;
-  if (on && !way) way = keyOf(DK).st === "ok" ? "or" : fast.dl.st === "ok" && fast.mem ? "local" : null;
+  if (on && !way) way = decisionKey.st === "ok" ? "or" : fast.dl.st === "ok" && fast.mem ? "local" : null;
   if (!SHOT && !await saveFast({ on, way })) return;
   Object.assign(fast, { on, way });
+  if (on && way === "or") checkDecisionKey();
   if (!on) { dk.open = false; if (fast.dl.st === "run") fast.dl.st = "stop"; }
   if (on && fast.mem && fast.way === "local" && !["run", "verify", "ok"].includes(fast.dl.st)) startFastDl();
   renderFast({ grow: true });
@@ -543,8 +551,9 @@ async function pickWay(b) {
   if (b.getAttribute("aria-disabled") === "true" || fast.way === v) return;
   if (!SHOT && !await saveFast({ on: fast.on, way: v })) return;
   if (fast.way === "local" && fast.dl.st === "run") fast.dl.st = "stop";
+  if (v === "or") checkDecisionKey();
   fast.way = v; ui.sfx("tick");
-  dk.open = v === "or" && keyOf(DK).st !== "ok"; dk.err = null; dk.key = "";
+  dk.open = v === "or" && decisionKey.st !== "ok"; dk.err = null; dk.key = "";
   if (v === "local" && !["ok", "run", "verify"].includes(fast.dl.st)) fast.dl.st = "run";
   renderFast({ grow: true });
   const ck = q(`.st-choice[data-way="${v}"] .ck`, fastg);
@@ -579,7 +588,7 @@ async function startFastDl() {
 function wireDk() {
   const row = q(".ag.dk", fastg);
   if (!row) return;
-  row.addEventListener("click", (e) => { if (e.target.closest("button, a, input")) return; if (!dk.open && keyOf(DK).st !== "ok") openDk(); });
+  row.addEventListener("click", (e) => { if (e.target.closest("button, a, input")) return; if (!dk.open && decisionKey.st !== "ok") openDk(); });
   q('[data-act="dkopen"]', fastg)?.addEventListener("click", () => openDk());
   q('[data-act="dkcancel"]', fastg)?.addEventListener("click", () => closeDk());
   q('[data-act="dksave"]', fastg)?.addEventListener("click", (e) => { if (e.currentTarget.getAttribute("aria-disabled") !== "true") saveDk(); });
@@ -629,7 +638,7 @@ async function saveDk() {
   else r = await verifyFast(value);
   dk.busy = false; dk.key = "";   // 値を画面に残さない
   if (r.issue) {
-    Object.assign(keyOf(DK), { st: "stopped", issue: r.issue });
+    Object.assign(decisionKey, { st: "stopped", issue: r.issue });
     dk.open = false; renderFast(); return;
   }
   if (!r.ok) {
@@ -643,7 +652,7 @@ async function saveDk() {
   }
   const kf = q(".ag.dk > .kf", fastg);
   if (kf && !ui.reduce) await ui.move(kf, { height: 0, opacity: 0 }, "morph", "--dur-fast");
-  Object.assign(keyOf(DK), { st: "ok", ms: r.ms ?? null });
+  Object.assign(decisionKey, { st: "ok", ms: r.ms ?? null });
   dk.open = false;
   renderFast(); ui.sfx("done");
   const row = q(".ag.dk", fastg); if (row) ui.bulge(row, 1.01);
@@ -908,6 +917,10 @@ async function goPanel() {
     p.chk = p.chk.map(() => "ok"); syncPanel(); ui.sfx("tick");
     c = r.c ?? c; ms = r.ms ?? null; issue = r.issue || null;
     if (p.a === PA) Object.assign(keyOf(c), { st: "ok", ms });
+    if (p.a === PA && c === DK && !SHOT) {
+      decisionKey.st = "ok";
+      if (fast.on && fast.way === "or") checkDecisionKey();
+    }
     await wait("--dur-ob-check", .5); if (!alive()) return;
   }
   S.entry = { ...(p.a === PA ? { a: PA, c, m: p.m } : { a: p.a, m: p.m }), st: issue ? "stopped" : "ok", ...(issue ? { issue } : {}) };
@@ -1221,8 +1234,8 @@ function fastPreset(sub) {
   if (sub === "fastok") Object.assign(fast.dl, { st: "ok", got: FAST_BYTES });
   if (sub === "fastmem") fast.mem = false;
   if (["fastmem", "fastor", "fastorbad"].includes(sub)) { dk.open = true; dk.err = sub === "fastorbad" ? "key" : null; }
-  if (sub === "fastorok") S.conns[DK] = { st: "ok", ms: 380 };
-  if (sub === "fastpa") { S.entry = { a: PA, c: DK, m: "", st: "ok" }; S.conns[DK] = { st: "ok", ms: 380 }; }
+  if (sub === "fastorok") Object.assign(decisionKey, { st: "ok", ms: 380 });
+  if (sub === "fastpa") { S.entry = { a: PA, c: DK, m: "", st: "ok" }; Object.assign(decisionKey, { st: "ok", ms: 380 }); }
 }
 function preset(v) {
   const [main, sub = "default"] = v.split("-");
@@ -1327,10 +1340,11 @@ async function boot() {
   S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
   if (secrets) readSecrets(secrets);
   if (!SHOT) FAST_BYTES = await loadFast(fast, settings?.fast, syncFastDl, (issue) => {
-    Object.assign(keyOf(DK), { st: !issue ? "ok" : issue === "key" ? "failed" : "stopped", issue });
+    Object.assign(decisionKey, { st: !issue ? "ok" : issue === "key" ? "failed" : "stopped", issue });
     if (connected() && !dk.open) renderFast();
   }) || FAST_BYTES;
   // CLI の有無とログインは CLI を起こして確かめるので、最初の表示を待たせない（届いたら描き直す。読めなければ「確かめられませんでした」）
+  if (!SHOT && fast.on && fast.way === "or") checkDecisionKey();
   if (!SHOT) api.invoke("agent:cli").catch(() => null).then((info) => { S.cli = info || {}; afterCli(); });
   const want = P.get("state") || (st.again ? "again" : "hello");
   if (want === "hello") {

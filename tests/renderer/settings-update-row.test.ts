@@ -14,7 +14,7 @@ const updateState = (patch: Partial<UpdateState>): UpdateState => ({
   enabled: true, mode: 'auto', waiting: false, restarting: false, updated: null, ...patch,
 });
 
-async function openSettings() {
+async function openSettings(shared = false) {
   vi.resetModules();
   // ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ
   window.history.replaceState(null, '', '/settings.html?reduce=1');
@@ -56,6 +56,16 @@ async function openSettings() {
   const listeners = new Map<string, (payload: unknown) => void>();
   Element.prototype.scrollIntoView = vi.fn();
   const invoke = vi.fn((channel: string) => {
+    if (shared) {
+      if (channel === 'settings:get') return Promise.resolve({
+        agents: [{ ...DEFAULT_AGENT, secretRef: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1', model: '' }],
+        fast: { enabled: true, way: 'openrouter' },
+      });
+      if (channel === 'secrets:list') return Promise.resolve([{ name: 'OPENROUTER_API_KEY' }]);
+      if (channel === 'fast:state') return Promise.resolve({ hasKey: true, download: { state: 'none' } });
+      if (channel === 'fast:testKey') return Promise.resolve({ ok: false, error: 'model' });
+      if (channel === 'secrets:test') return Promise.resolve({ ok: true, ms: 123 });
+    }
     if (channel === 'settings:get') return Promise.resolve({ agents: [DEFAULT_AGENT] });
     if (channel === 'settings:env') return Promise.resolve({ platform: 'win32', gpu: true });
     if (channel === 'settings:macPerms') return Promise.resolve({ acc: true, scr: true, mic: true });
@@ -131,4 +141,17 @@ it('保存に失敗したらスイッチも選択肢も切り替えない', asyn
   await Promise.resolve();
   expect(document.querySelector('.st-fdl')).toBeNull();
   expect(invoke).not.toHaveBeenCalledWith('onboarding:startDownload', expect.anything());
+});
+
+it('決定モデルだけが使えないときも通常の接続状態を保つ', async () => {
+  const { invoke, listeners } = await openSettings(true);
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-dkrow]')).toBeTruthy());
+  expect(invoke).toHaveBeenCalledWith('fast:testKey', expect.anything());
+  expect(invoke).toHaveBeenCalledWith('secrets:test', expect.anything());
+  const agent = () => document.querySelector('[data-tierbody] .st-cand')?.textContent;
+  expect(agent()).toContain('つながっています');
+  expect(document.querySelector('[data-dkrow]')?.textContent).not.toContain('つながっています');
+  listeners.get('fast:openRouterIssue')?.('payment');
+  expect(agent()).toContain('つながっています');
 });
