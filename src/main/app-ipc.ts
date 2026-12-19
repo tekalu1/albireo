@@ -3,7 +3,7 @@ import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
 import {
-  answerMainParts, dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode, setPinned,
+  answerMainParts, dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode,
 } from './windows/main-window';
 import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
@@ -79,7 +79,6 @@ export function registerApp(): void {
     if (action === 'home') goHome();
     else setHidden(action === 'hide');
   });
-  handle('win:pin', ({ on }) => setPinned(on));
   handle('win:draft', ({ on }) => setDraft(on));
   handle('win:layout', () => getMainLayout());
   handle('app:setOff', ({ off: o }) => {

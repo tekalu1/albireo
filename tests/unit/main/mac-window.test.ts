@@ -52,7 +52,7 @@ it('Mac では全画面の Space の上に出せる形で作り（Dock を隠す
   const win = createMainWindow() as unknown as FakeWindow;
   expect(win.calls.setAlwaysOnTop[0]).toEqual([true, 'screen-saver']);
   expect(win.calls.setVisibleOnAllWorkspaces[0]).toEqual([true, { visibleOnFullScreen: true }]);
-  setMainMode('panel');
+  setMainMode('compose');
   expect(fake.focus).toHaveBeenCalledWith({ steal: true });
   expect(win.calls.focus).toHaveLength(1);
 });
@@ -63,7 +63,7 @@ it('Windows では全画面の Space もアプリの前面化もしない。最�
   // 'floating' は Electron が Windows でタスクバーの後ろに置く段で、ほかのアプリの後ろに回る
   expect(win.calls.setAlwaysOnTop).toEqual([[true, 'screen-saver']]);
   expect(win.calls.setVisibleOnAllWorkspaces).toBeUndefined();
-  setMainMode('panel');
+  setMainMode('compose');
   expect(fake.focus).not.toHaveBeenCalled();
   expect(win.calls.focus).toHaveLength(1);
 });

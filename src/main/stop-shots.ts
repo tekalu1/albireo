@@ -152,8 +152,8 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
     await new Promise<void>((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', () => r()) : r()));
     await sleep(LOAD);
     await js(`${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true })`);
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
+    for (const theme of ['dark'] as const) {
+      await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       const p = `${theme}`;
 
       // ---------- 星の形（パネルを閉じている）：吹き出しの ■ と経過時間 ----------
@@ -207,15 +207,15 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
 
       // ---------- パネル：入力欄の ■ と ↑ ----------
       await reset();
-      setMainMode('panel');
+      setMainMode('compose');
       await sleep(LOAD);
       await working();
       want = SEC.operating;
       await shot(`${p}-panel-operating`);
-      await hover('[data-stop]');
+      await hover('[data-bstop]');
       want = SEC.operating;
       await shot(`${p}-panel-stop-hover`);
-      await pressShot('[data-stop]', `${p}-panel-stop-press`);
+      await pressShot('[data-bstop]', `${p}-panel-stop-press`);
       await js(`(() => { const i = document.querySelector('.b-composer input, .b-composer textarea'); i.focus(); i.value = ${JSON.stringify(TX.req2)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(SETTLE);
       await hover('[data-send]');
@@ -225,19 +225,19 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
       want = SEC.steer;
       await shot(`${p}-panel-steer`);
       await sleep(SETTLE);
-      await click('[data-stop]');
+      await click('[data-bstop]');
       await away();
       want = SEC.stopped;
       await shot(`${p}-panel-stopped`);
-      await hover('[data-go]');
+      await hover('[data-bgo]');
       await shot(`${p}-panel-go-hover`);
-      await pressShot('[data-go]', `${p}-panel-go-press`);
+      await pressShot('[data-bgo]', `${p}-panel-go-press`);
       await js(`(() => { const i = document.querySelector('.b-composer input, .b-composer textarea'); i.focus(); i.value = ${JSON.stringify(TX.req2)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await sleep(SETTLE);
       await shot(`${p}-panel-stopped-typed`);
       await js(`(() => { const i = document.querySelector('.b-composer input, .b-composer textarea'); i.value = ''; i.dispatchEvent(new Event('input', { bubbles: true })); i.blur(); })()`);
       await sleep(SETTLE);
-      await click('[data-go]');
+      await click('[data-bgo]');
       await away();
       want = SEC.resumed;
       await shot(`${p}-panel-resumed`);

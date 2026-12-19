@@ -1,5 +1,5 @@
 // 起動の煙試験：build した Albireo を起動し、星・メインの画面・返事を撮って終わる。
-// 使い方：npm run build && npm run test:smoke  → docs/shots/smoke/ に 01-orb.png・02-panel.png・03-reply.png・smoke.txt
+// 使い方：npm run build && npm run test:smoke  → docs/shots/smoke/ に 01-orb.png・02-composer.png・03-reply.png・smoke.txt
 // 別の設定で動くよう、userData は temporary/smoke-user に分ける。
 // 最後はトレイのメニューの「Albireo を終了」で終える。終わった後に、この起動のプロセスが残っていないかを見る（Windows）。
 import { execFileSync, spawn } from 'node:child_process';

@@ -50,14 +50,12 @@ export async function runOrbShots(win: BrowserWindow, dir: string, planFile: str
     setMainMode('orb');
     await js(`${M}.stopAll(); ${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true })`);
     setAppState({ state: 'on', where: null });
-    // 見た目の色は、この後のテーマの切り替え（__albireoMain.theme）でキャラが読み直す
     if (plan.look) await js(`document.body.dataset.look = ${JSON.stringify(plan.look)}`);
     await sleep(1200);
     const orb = await js<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector('.res-a .b-orb').getBoundingClientRect();
       return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
     const size = win.getContentBounds();
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}')`);
+    for (const theme of ['dark'] as const) {
       await sleep(900);
       for (const [variant, v] of Object.entries(plan.variants)) {
         const value = v[theme];
@@ -125,8 +123,7 @@ async function runOrbReal(win: BrowserWindow, dir: string, plan: Plan, shift: nu
     await sleep(1500);
     const sf = d.scaleFactor;
     const size = { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) };
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}')`);
+    for (const theme of ['dark'] as const) {
       await sleep(900);
       for (const [variant, v] of Object.entries(plan.variants)) {
         const value = v[theme];

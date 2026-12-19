@@ -1,7 +1,7 @@
 // 星を動かす置き場の計算（承認済み 2026-12-18。mockups/albireo-movable-ux.html の ToBe-A）：向きの反転・吸い付き・収める・窓の中の位置・隠す・覚える
 import { expect, it } from 'vitest';
 import {
-  clampRect, fromPlace, GEOM, hiddenLayout, homeOrb, isPlace, layoutFor, openDir, orbAtPanel, orbFromPanel, panelRectFor,
+  clampRect, fromPlace, GEOM, hiddenLayout, homeOrb, isPlace, layoutFor, openDir, panelRectFor,
   snapRect, tabRect, toPlace,
 } from '../../../src/main/windows/main-geom';
 
@@ -40,7 +40,7 @@ it('作業領域の中へ端から 8 空けて収め、大きすぎる四角は�
   expect(clampRect({ x: 50, y: 50, width: 3000, height: 3000 }, wa)).toEqual({ x: 8, y: 8, width: 3000, height: 3000 });
 });
 
-it('開いた画面は星の角に付き、端でも切れない（作業領域の中へ収める）', () => {
+it('設定用の領域は星の角に付き、端でも切れない（作業領域の中へ収める）', () => {
   expect(panelRectFor(homeOrb(wa), { x: 'left', y: 'up' }, wa)).toEqual({ x: 1920 - 32 - 380, y: 1032 - 24 - 520, width: 380, height: 520 });
   expect(panelRectFor(orbAt(32, 24), { x: 'right', y: 'down' }, wa)).toEqual({ x: 32, y: 24, width: 380, height: 520 });
   // 星が上の端に近く、下へ開いても下の端で切れない小さな作業領域
@@ -50,43 +50,26 @@ it('開いた画面は星の角に付き、端でも切れない（作業領域�
   expect(p.x).toBe(100);
 });
 
-it('開いた画面を動かした後の星は、画面の中心がある側の角へ。引いている間は向きを変えずに角へ付ける', () => {
-  const p = { x: 1000, y: 400, width: 380, height: 520 };
-  expect(orbFromPanel(p, wa)).toEqual(orbAt(1380 - 64, 920 - 64)); // 中心が右下
-  expect(orbFromPanel({ ...p, x: 100, y: 50 }, wa)).toEqual(orbAt(100, 50)); // 中心が左上
-  expect(orbAtPanel(p, { x: 'right', y: 'down' })).toEqual(orbAt(1000, 400));
-  expect(orbAtPanel(p, { x: 'left', y: 'up' })).toEqual(orbAt(1380 - 64, 920 - 64));
-});
-
-it('窓は星と開いた画面が入る所に置き、中身の位置は付け根の辺から測る。窓が作業領域より大きければ縮める', () => {
+it('窓は星と入力欄が入る所に置き、中身の位置は付け根の辺から測る。窓が作業領域より大きければ縮める', () => {
   const home = layoutFor(homeOrb(wa), { x: 'left', y: 'up' }, wa);
   expect(home.win).toEqual({ x: 1920 - 464, y: 1032 - 680, width: 464, height: 680 });
   expect(home.orb).toEqual({ x: 32, y: 24 });
-  expect(home.panel).toEqual({ x: 32, y: 24 });
-  expect(home.toastFlip).toBe(false);
   const tl = layoutFor(orbAt(32, 24), { x: 'right', y: 'down' }, wa);
   expect(tl.win).toEqual({ x: 0, y: 0, width: 464, height: 680 });
   expect(tl.orb).toEqual({ x: 32, y: 24 });
-  // 星・開いた画面が窓の中に入る
+  // 星が窓の中に入る
   for (const [o, d] of [[orbAt(700, 300), { x: 'right', y: 'down' }], [orbAt(1500, 900), { x: 'left', y: 'up' }], [orbAt(8, 960), { x: 'right', y: 'up' }]] as const) {
     const l = layoutFor(o, d, wa);
-    const p = panelRectFor(o, d, wa);
-    for (const r of [o, p]) {
-      expect(r.x).toBeGreaterThanOrEqual(l.win.x);
-      expect(right(r)).toBeLessThanOrEqual(right(l.win));
-      expect(r.y).toBeGreaterThanOrEqual(l.win.y);
-      expect(bottom(r)).toBeLessThanOrEqual(bottom(l.win));
-    }
+    expect(o.x).toBeGreaterThanOrEqual(l.win.x);
+    expect(right(o)).toBeLessThanOrEqual(right(l.win));
+    expect(o.y).toBeGreaterThanOrEqual(l.win.y);
+    expect(bottom(o)).toBeLessThanOrEqual(bottom(l.win));
   }
   // 作業領域が窓より低い（拡大率 250%）：窓を縮め、作業領域の外へ出さない
   const low = { x: 0, y: 0, width: 1024, height: 612 };
   const l = layoutFor(homeOrb(low), { x: 'left', y: 'up' }, low);
   expect(l.win.height).toBe(612);
   expect(l.win.y).toBe(0);
-  expect(l.toastFlip).toBe(false); // 612 なら開いた画面の上に知らせがちょうど入る
-  // さらに低いと、開いた画面の上に知らせが入らないので窓の端の内側に重ねて出す印
-  const lower = { x: 0, y: 0, width: 1024, height: 580 };
-  expect(layoutFor(homeOrb(lower), { x: 'left', y: 'up' }, lower).toastFlip).toBe(true);
 });
 
 it('隠すと近い左右の端にタブだけ残し、タブの縦は星の中心に合わせる', () => {
