@@ -231,6 +231,10 @@ export function startNotes(root: HTMLElement): void {
     const box = $('[data-sum]')!, foot = $('[data-sumfoot]')!;
     if (!note) { box.innerHTML = ''; foot.innerHTML = ''; return; }
     const making = state?.summarizing === note.id;
+    const otherMaking = !!state?.summarizing && state.summarizing !== note.id;
+    const recording = isRecordingThis();
+    const disabled = !making && (recording || otherMaking);
+    const reason = recording ? t('n.sum.auto') : otherMaking ? t('n.sum.other') : '';
     const sm = note.summary;
     if (making) {
       box.innerHTML = `<div class="gen"><div class="gen-h"><span data-icon="u-spin"></span><span>${esc(t('n.sum.making'))}</span></div><div class="skel"></div><div class="skel s"></div><div class="skel"></div><div class="skel s"></div></div>`;
@@ -242,10 +246,12 @@ export function startNotes(root: HTMLElement): void {
       const err = note.summaryError;
       box.innerHTML = err
         ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(t(`n.sum.err.${err}`))}</span></p>`
-        : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(isRecordingThis() ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
+        : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(recording ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
     }
     const at = sm && !making ? `<span class="sum-note">${esc(f('n.sum.at', { when: new Intl.DateTimeFormat(A.i18n.lang, { hour: '2-digit', minute: '2-digit' }).format(new Date(sm.at)) }))}</span>` : '';
-    const btn = making ? '' : `<button class="nb${sm ? ' ghost' : ' pri'}" type="button" data-act="summarize" data-press data-press-scale="--press-chip"><span data-icon="${sm ? 'replay' : 'sparkle'}"></span><span>${esc(t(sm || note.summaryError ? 'n.sum.remake' : 'n.sum.make'))}</span></button>`;
+    const label = t(sm || note.summaryError ? 'n.sum.remake' : 'n.sum.make');
+    const reasonAttrs = disabled ? ` aria-label="${esc(`${label}。${reason}`)}" data-tip data-tip-side="top"` : '';
+    const btn = making ? '' : `<button class="nb${sm ? ' ghost' : ' pri'}" type="button" data-act="summarize" data-press data-press-scale="--press-chip"${disabled ? ' aria-disabled="true"' : ''}${reasonAttrs}><span data-icon="${sm ? 'replay' : 'sparkle'}"></span><span>${esc(label)}</span></button>`;
     foot.innerHTML = `${at}${btn}`;
     ui.mount(box); ui.mount(foot);
   }
@@ -468,6 +474,7 @@ export function startNotes(root: HTMLElement): void {
     // 許可した後・途切れた後は、一時停止 → 再開で録音の入口を開き直す（本体が PC の音をもう一度取りにいく）
     else if (act === 'retrySys') call(bridge.invoke('notes:pause', undefined).then(() => bridge.invoke('notes:resume', undefined)).then(onState));
     else if (act === 'summarize' && note) {
+      if (el.getAttribute('aria-disabled') === 'true') return;
       const id = note.id;
       call(bridge.invoke('notes:summarize', { id }).then((r) => { if (!r.ok && note?.id === id) { note = { ...note, summaryError: r.reason }; renderSummary(); } }));
     }
