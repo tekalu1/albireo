@@ -100,7 +100,9 @@ ALBIREO_BENCH_KEY_REF=… OP=… bash bench/op.sh node bench/sandbox/sandbox.mjs
 `bench/auto.mjs` が 1 本で、新しい Release を見つける → 人が使っていないかを見る → 測る → 結果を確かめる → commit まで行う。
 push と PR は、呼んだ側が remote-write-guard で確かめてから行う。
 
-- 呼ぶのは MSI の Pleiad のルーティン（毎日 04:30。指示は [bench/routine-prompt.md](../../bench/routine-prompt.md)）。
+- 呼ぶのは Pleiad のルーティン。ルーティンは依頼元の PC で動き、MSI に委譲の子を立てて [bench/routine-prompt.md](../../bench/routine-prompt.md) をそのまま渡す。
+  子は auto.mjs を走らせ、commit ができていれば remote-write-guard で確かめてから push と PR まで行う。
+- 鍵は MSI の Pleiad の秘密情報から子のシェルに渡る（`bench/op.sh`：`FIREWORKS_API_KEY` があればそれ、無ければ 1Password の参照）。
 - 最後のキー・マウスの入力から 30 分たっていないとき、メモ帳・ペイント・電卓が開いているときは見送り、次の日にまた見る。
 - 結果のファイルは、決まった項目と形（数・真偽・短い記号）だけかを確かめてから commit する。
 - 公開リポジトリに MSI のセルフホストのランナーは付けない（外の PR のコードが MSI で走るのを避ける）。GitHub Actions では走らせない。

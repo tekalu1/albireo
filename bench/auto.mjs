@@ -1,8 +1,8 @@
 // 新しい Release があれば、ベンチマークを回して結果の commit を作る（ルーティンが呼ぶ 1 本のコマンド）。
 //   node bench/auto.mjs [--min-idle 30] [--reps 3] [--sandbox]
 // 終わりに 1 行の JSON を出す：{"state":"no-new"|"postponed"|"committed"|"failed", ...}
-// push と PR は、呼んだ側（ルーティンの bot）が remote-write-guard で確かめてから行う（bench/routine-prompt.md）。
-// 鍵は ALBIREO_BENCH_KEY_REF（op:// の参照）と OP（op.exe）で、bench/op.sh を通して渡す。
+// push と PR は、呼んだ側（MSI に立てた委譲の子）が remote-write-guard で確かめてから行う（bench/routine-prompt.md）。
+// 鍵は bench/op.sh を通して渡す（FIREWORKS_API_KEY が環境にあればそれ、無ければ 1Password の参照）。
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -14,8 +14,6 @@ const arg = (name, def) => { const i = process.argv.indexOf(`--${name}`); return
 const REPO = arg('repo', 'tekalu1/albireo');
 const WT = arg('worktree', join(homedir(), 'work', 'albireo-bench-auto'));
 const minIdle = Number(arg('min-idle', '30'));
-// 測るコードの元（bench/ が main に入るまでは --base origin/feat/release-bench）
-const BASE = arg('base', 'origin/main');
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'], ...opts }).trim();
 const done = (o) => { console.log(JSON.stringify(o)); process.exit(o.state === 'failed' ? 1 : 0); };
 
@@ -27,7 +25,11 @@ const v = latest.replace(/^v/, '');
 // 2. もう測った版か（main にあるか、結果の枝がもう出ているか）
 const git = (...a) => sh('git', a, { cwd: HERE });
 git('fetch', '-q', 'origin');
-const has = (ref) => { try { git('cat-file', '-e', `${ref}:bench/results/${v}.jsonl`); return true; } catch { return false; } };
+// 測るコードの元：main に bench/ が入っていれば main、まだなら feat/release-bench
+const hasBench = (ref) => { try { git('cat-file', '-e', `${ref}:bench/auto.mjs`); return true; } catch { return false; } };
+const BASE = arg('base', hasBench('origin/main') ? 'origin/main' : 'origin/feat/release-bench');
+if (!hasBench(BASE)) done({ state: 'failed', why: 'no-bench-on-base', version: v });
+const has =(ref) => { try { git('cat-file', '-e', `${ref}:bench/results/${v}.jsonl`); return true; } catch { return false; } };
 const onMain = has('origin/main') || (BASE !== 'origin/main' && has(BASE));
 const branch = `bench/results-${v}`;
 const pushed = git('ls-remote', '--heads', 'origin', branch) !== '';
