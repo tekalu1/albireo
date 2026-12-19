@@ -184,8 +184,9 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await check("!!document.querySelector('[data-inp]:focus')");
+    await check("document.querySelector('[data-orb]').matches(':focus-visible')");
     await snap('keyboard');
+    await check("document.querySelector('[data-orb]').matches(':focus-visible')");
     if (getMainMode() !== 'compose') throw new Error('Tab mode');
     await check(`${M}.S.open`);
     await js("document.querySelector('[data-orb]').click()");
@@ -198,6 +199,13 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await check(`!${M}.S.open && !!document.querySelector('[data-inp]').value`);
     if (getMainMode() !== 'orb') throw new Error('escape mode');
     await type('');
+    await point(true); await sleep(800);
+    await check(`${M}.S.open`);
+    if (getMainMode() !== 'orb') throw new Error('hover mode');
+    await js("document.querySelector('[data-inp]').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }))");
+    await point(false);
+    if (getMainMode() !== 'compose') throw new Error('hover → input pointerdown');
+    await esc(); await sleep(700);
     win.webContents.debugger.detach();
     setAppState({ state: 'listening', where: null });
     await point(true); await sleep(500); await point(false); await sleep(850);

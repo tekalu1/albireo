@@ -64,7 +64,7 @@ function guardNavigation(): void {
 export function registerApp(): void {
   guardNavigation();
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, userData: app.getPath('userData') }));
-  handle('win:setMainMode', ({ mode }) => setMainMode(mode));
+  handle('win:setMainMode', ({ mode }) => setMainMode(mode, { notify: false }));
   handle('win:open', ({ page }) => openPageWindow(page));
   handle('win:close', (_req, e) => BrowserWindow.fromWebContents(e.sender)?.close());
   handle('win:hit', ({ on, stop }) => setMainHit(on, stop));

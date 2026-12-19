@@ -276,7 +276,7 @@ function applyHit(): void {
   win.setIgnoreMouseEvents(!on, { forward: true });
 }
 
-export function setMainMode(m: MainWindowMode): void {
+export function setMainMode(m: MainWindowMode, { notify = true } = {}): void {
   if (m !== mode) reported = null;
   mode = m;
   if (!win || win.isDestroyed()) return;
@@ -292,7 +292,8 @@ export function setMainMode(m: MainWindowMode): void {
   }
   else if (win.isFocused()) win.blur();
   if (m === 'orb') { behind = false; raise(); }
-  win.webContents.send('win:mainMode', { mode: m });
+  // 画面からの要求を送り返すと、Tab で星に残した焦点が入力欄へ移ってしまう。
+  if (notify) win.webContents.send('win:mainMode', { mode: m });
   if (pollT && !SMOKE) { clearTimeout(pollT); pollPointer(); } // 開いた・閉じたその場で受ける所を合わせる
 }
 
