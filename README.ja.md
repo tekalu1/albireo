@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
 </p>
 
-![冬の星空観察の持ち物に赤いライトを追加したところ。ノートの手前に Albireo の星と入力欄、頼みと返事の吹き出しが見える](docs/images/screenshot-desktop.png)
+![Windows の画面の録画。星にポインターを留めて「持ち物に赤いライトを足して」と打ち、Enter で送る。吹き出しに作業名と経過時間が出て、Albireo がメモ帳で開いた持ち物リストに「赤いライト」の行を足し、返事をして星だけに戻る。待っている区間は ×4 で早送りしている](docs/images/demo-ja.webp)
 
 Albireo（アルビレオ）は、Windows と macOS のデスクトップに常駐する AI キャラクターです。
 「持ち物に赤いライトを足して」と頼むと、ノートを開いたまま、星の隣で作業の様子と返事を確認できます。
@@ -27,11 +27,11 @@ Albireo（アルビレオ）は、Windows と macOS のデスクトップに常�
 - **レスポンスを速くする。** 仕事の振り分けや、画面の変化と話し終わりの判定を速くできます。
 
 <p align="center">
-  <a href="docs/images/screenshot-hover.png"><img src="docs/images/screenshot-hover.png" width="49%" alt="星にポインターを合わせて「持ち物に赤いライトを足して」と入力"></a>
-  <a href="docs/images/screenshot-working.png"><img src="docs/images/screenshot-working.png" width="49%" alt="持ち物リストを編集中の吹き出し。見出しに経過時間と停止ボタン"></a>
+  <a href="docs/images/screenshot-hover-ja.png"><img src="docs/images/screenshot-hover-ja.png" width="49%" alt="星にポインターを合わせて「持ち物に赤いライトを足して」と入力"></a>
+  <a href="docs/images/screenshot-working-ja.png"><img src="docs/images/screenshot-working-ja.png" width="49%" alt="持ち物リストを編集中の吹き出し。見出しに経過時間と停止ボタン"></a>
   <br>
-  <a href="docs/images/screenshot-stopped.png"><img src="docs/images/screenshot-stopped.png" width="49%" alt="作業を止めると見出しに「続ける」が表示される"></a>
-  <a href="docs/images/screenshot-reply.png"><img src="docs/images/screenshot-reply.png" width="49%" alt="頼みの下に「赤いライトを追加しました。」と返事が出た吹き出し"></a>
+  <a href="docs/images/screenshot-stopped-ja.png"><img src="docs/images/screenshot-stopped-ja.png" width="49%" alt="作業を止めると見出しに「続ける」が表示される"></a>
+  <a href="docs/images/screenshot-reply-ja.png"><img src="docs/images/screenshot-reply-ja.png" width="49%" alt="頼みの下に「赤いライトを追加しました。」と返事が出た吹き出し"></a>
 </p>
 
 > [!NOTE]

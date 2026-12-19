@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
 </p>
 
-![Albireo floats over a stargazing checklist. The bubble beside the star confirms that a red flashlight was added.](docs/images/screenshot-desktop.png)
+![Screen recording on Windows. The user hovers over the star, types "Add a red flashlight to my packing list" and presses Enter. The bubble shows the task and elapsed time while Albireo adds "Red flashlight" to the packing list open in Notepad, then replies and returns to just the star. Waiting is sped up and marked ×4.](docs/images/demo-en.webp)
 
 Albireo is an AI companion for Windows and macOS that lives in the corner of your desktop.
 With your stargazing notes still open, ask it to add a red flashlight to your packing list. You can follow along and read the reply in the bubble beside the star.
@@ -27,11 +27,11 @@ With your stargazing notes still open, ask it to add a red flashlight to your pa
 - **Faster responses.** Speed up how Albireo routes tasks, checks the screen and detects when you finish speaking.
 
 <p align="center">
-  <a href="docs/images/screenshot-hover.png"><img src="docs/images/screenshot-hover.png" width="49%" alt="Hovering over the star reveals the controls and a request to add a red flashlight"></a>
-  <a href="docs/images/screenshot-working.png"><img src="docs/images/screenshot-working.png" width="49%" alt="While Albireo edits the checklist, the bubble shows the task, elapsed time and stop button"></a>
+  <a href="docs/images/screenshot-hover-en.png"><img src="docs/images/screenshot-hover-en.png" width="49%" alt="Hovering over the star reveals the controls and a request to add a red flashlight"></a>
+  <a href="docs/images/screenshot-working-en.png"><img src="docs/images/screenshot-working-en.png" width="49%" alt="While Albireo edits the checklist, the bubble shows the task, elapsed time and stop button"></a>
   <br>
-  <a href="docs/images/screenshot-stopped.png"><img src="docs/images/screenshot-stopped.png" width="49%" alt="After the task stops, Continue appears in the header"></a>
-  <a href="docs/images/screenshot-reply.png"><img src="docs/images/screenshot-reply.png" width="49%" alt="The reply below the request confirms that the red flashlight was added"></a>
+  <a href="docs/images/screenshot-stopped-en.png"><img src="docs/images/screenshot-stopped-en.png" width="49%" alt="After the task stops, Continue appears in the header"></a>
+  <a href="docs/images/screenshot-reply-en.png"><img src="docs/images/screenshot-reply-en.png" width="49%" alt="The reply below the request confirms that the red flashlight was added"></a>
 </p>
 
 > [!NOTE]
