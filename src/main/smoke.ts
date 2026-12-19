@@ -1,5 +1,5 @@
 // 起動の煙試験（tests/smoke/launch.mjs が ALBIREO_SMOKE_DIR を付けて起動する）。持ち主：単位 A。
-// 1. 状態ごとの見た目を、ダーク・ライトで撮る（docs/shots/A/）。B・C・D はスタブなので、本体から
+// 1. 状態ごとの見た目を、ダークで撮る（docs/shots/A/）。B・C・D はスタブなので、本体から
 //    app:state・voice:level・voice:mic・voice:transcript・voice:speaking・computer:borrow をモックの値で流して作る。
 // 2. 文字を送って、スタブの返事が字幕に出るのを確かめる（smoke.txt）。
 // 撮るのは自前の窓の capturePage だけ。人の前面の窓・OS の入力は触らない。
@@ -146,9 +146,10 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await sleep(1500);
     await shot(dir, '01-orb');
 
-    for (const theme of ['dark', 'light'] as const) {
+    {
+      const theme = 'dark';
       // 撮るときだけ、後ろに机（モックの .desk と同じ色）を敷く。製品の窓は透明のまま
-      await js(`${M}.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
+      await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       const p = (n: string) => `${theme}-${n}`;
 
       // --- 星の形 ---
@@ -216,7 +217,6 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     }
 
     // --- ホバー・押したとき・フォーカス（ダーク）。入力は自前の窓の webContents にだけ送る ---
-    await js(`${M}.theme('dark')`);
     const center = (sel: string) => js<{ x: number; y: number }>(`(() => { const r = document.querySelector('${sel}').getBoundingClientRect();
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     const move = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
@@ -326,8 +326,8 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     // --- 影が窓の端で切れていない：机を敷かない透明のまま、窓の外周の画素がすべてアルファ 0 か ---
     await js(`document.body.style.background = ''`);
     const edges: string[] = [];
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}')`);
+    {
+      const theme = 'dark';
       setMainMode('orb'); await reset();
       edges.push(`${theme}-orb:${await edgeCount(win, join(shotsA, `edge-${theme}-orb.png`))}`);
       await turn(LINES.req, LINES.done, `edge-${theme}`);
@@ -352,7 +352,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     log.push(`edge-ok=${edges.every((e) => e.split(':')[1].startsWith('0/'))}`);
 
     // --- 文字を送って、スタブの返事が字幕に出る ---
-    await js(`${M}.theme('dark'); document.body.style.background = ''`);
+    await js(`document.body.style.background = ''`);
     setMainMode('panel');
     await sleep(1200);
     await shot(dir, '02-panel');

@@ -144,11 +144,4 @@ export function installMarkdownMermaid(t, mountMermaid) {
   }
 
   customElements.define('md-mermaid', MarkdownMermaid);
-  function refreshActiveDiagrams() {
-    for (const node of document.querySelectorAll('md-mermaid')) node.refreshDiagram(true);
-  }
-  new MutationObserver(refreshActiveDiagrams).observe(document.documentElement, {
-    attributes: true, attributeFilter: ['data-theme'],
-  });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', refreshActiveDiagrams);
 }

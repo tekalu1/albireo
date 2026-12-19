@@ -1,7 +1,7 @@
 // 星のキャラの影の見比べ：build した Albireo を煙試験と同じ見えない窓（ALBIREO_SMOKE_DIR）で起動し、
 // 案（--sh-orb-art）× 地（白・明るい灰・暗い・写真）× テーマを capturePage で撮る（src/main/orb-shots.ts）。人の前面の窓に触らない。
 // 使い方：npm run build && node tests/shots/orb-glow-shots.mjs <plan.json> <出力のフォルダー>
-//   plan.json：{ variants: { 名前: { dark: 値|null, light: 値|null } }, grounds: { 名前: CSS の background }, photo?: 画像のパス }
+//   plan.json：{ variants: { 名前: { dark: 値|null } }, grounds: { 名前: CSS の background }, photo?: 画像のパス }
 // 並べた絵は python tests/shots/orb-glow-grid.py <出力のフォルダー> <docs のフォルダー>。
 // userData は temporary/orb-shots-user に分ける（本物のキー・設定に触らない）。
 // --real を付けると実画面で撮る：星を見える形で出し、後ろに白い窓（自前・中身なし）を置いて、画面ごと撮った絵から星の周りだけを切り出す。

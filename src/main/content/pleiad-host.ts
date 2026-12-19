@@ -9,7 +9,7 @@
 //  4. 送る口。Pleiad の web/composer/chat-delivery.mjs が送る時にコメントと書き込みを足すのと同じことを、Albireo の sendTurn の前で行う。
 //  5. 右パネル。Albireo に右パネルは無いので、窓の ⋮ の「右パネルに入れる」は同じタブを窓へ戻す。
 //  6. 開いたファイルの変化の見張り（Pleiad の core/page-watch.mjs を写して使う。知らせ方は core/browser-unify-ws.mjs の pageChanged）。
-import { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, net, protocol, screen, session, shell, type WebFrameMain } from 'electron';
+import { app, BrowserWindow, WebContentsView, ipcMain, net, protocol, screen, session, shell, type WebFrameMain } from 'electron';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -163,12 +163,8 @@ const htmlKeys = new Map<string, string>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const missing = (code = 'not-found') => json({ error: { code } }, 404);
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
-function theme(): string {
-  const t = loadSettings().theme;
-  return t === 'system' ? 'auto' : t;
-}
 function api(name: string, q: URLSearchParams): Response {
-  if (name === 'env') return json({ lang: loadSettings().lang, theme: theme() });
+  if (name === 'env') return json({ lang: loadSettings().lang });
   const s = shown.get(q.get('path') ?? '');
   if (name === 'content') {
     if (!s) return missing();
@@ -283,7 +279,7 @@ function previewWindows(): PreviewWindows | null {
     if (tab) setImmediate(() => { windows?.open({ tabs: [{ url: tab.url, title: tab.title }] }); changed(); });
   });
   windows = createPreviewWindows({
-    BrowserWindow, WebContentsView, screen, ipcMain, nativeTheme, session, trust: createWindowTrust(),
+    BrowserWindow, WebContentsView, screen, ipcMain, session, trust: createWindowTrust(),
     getMain: getMainWindow, origin: () => APP_ORIGIN, external: (url: string) => void shell.openExternal(url),
     log: (m: string) => console.warn('[preview]', m),
   }) as PreviewWindows;

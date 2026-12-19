@@ -67,7 +67,7 @@ def table(title, cols, rows, out, h=None):
 
 
 H = 420  # 比べの行の高さ（モックの枠と実装の切り出しを揃える）
-for theme in ('dark', 'light'):
+for theme in ('dark',):
     rows = [
         ('01 札に title', '01-orb-title', '01-orb-title', 'toast'),
         ('01 長い title（… で切る）', '01-orb-long', '01-orb-long', 'toast'),

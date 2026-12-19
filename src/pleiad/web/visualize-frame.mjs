@@ -93,12 +93,11 @@ export const visualizationHost = hash => `v${String(hash ?? '').toLowerCase().sl
  * PC は束の印の <印>.localhost、リモート画面は端末の隔離リスナーが受ける localhost を使う。
  * title: 別のタブの題（タブの列とアドレスバーはページの <title> を読む。可視化の中身はふつう <title> を持たない）
  */
-export function isolatedVisualizationUrl(bundle, { embed = 'panel', theme = '', once = null, host = null, title = '' } = {}) {
+export function isolatedVisualizationUrl(bundle, { embed = 'panel', once = null, host = null, title = '' } = {}) {
   if (!isolated || !BUNDLE_HASH.test(bundle?.hash ?? '') || typeof bundle.entry !== 'string' || !bundle.entry) return null;
   if (!['conversation', 'panel', 'tab'].includes(embed) || bundle.entry.split('/').some(part => !part || part === '.' || part === '..' || /[\\\x00-\x1f]/.test(part))) return null;
   const entry = bundle.entry.split('/').map(encodeURIComponent).join('/');
   const params = new URLSearchParams({ embed });
-  if (['light', 'dark'].includes(theme)) params.set('theme', theme);
   if (once) params.set('once', once);
   if (embed === 'tab' && title) params.set('title', String(title).slice(0, 200));
   const hostname = host ?? (remoteBridge(globalThis.window) ? 'localhost' : visualizationHost(bundle.hash));
@@ -115,7 +114,7 @@ export function isolatedVisualizationUrl(bundle, { embed = 'panel', theme = '', 
 export function loadVisualizationFrame(frame, content, options = {}) {
   const { conversation = false, bundle = null } = options;
   isolateFrame(frame);
-  const doc = (body, policy) => visualizationDocument(body, { theme: document.documentElement?.dataset?.theme, policy, conversation });
+  const doc = (body, policy) => visualizationDocument(body, { policy, conversation });
   const srcdoc = typeof content === 'function' ? async policy => doc(await content(), policy) : policy => doc(content, policy);
   if (!isolatedVisualizationUrl(bundle)) {
     confirmedPreview(frame, srcdoc);
@@ -124,12 +123,11 @@ export function loadVisualizationFrame(frame, content, options = {}) {
   // 隔離の origin の応答のヘッダーの sandbox と同じ（APP_SANDBOX。アプリの専用の出どころなので allow-same-origin が付く）
   frame.setAttribute('sandbox', APP_FRAME_SANDBOX);
   confirmedPreview(frame, async (policy, once) => {
-    const theme = document.documentElement?.dataset?.theme;
     const embed = conversation ? 'conversation' : 'panel';
-    if (!once.length) return { src: isolatedVisualizationUrl(bundle, { embed, theme }) };
+    if (!once.length) return { src: isolatedVisualizationUrl(bundle, { embed }) };
     // 「一度だけ読み込む」はサーバーに印を作らせて URL に載せる。作れなければ、会話の中身を srcdoc で描く（束の中の他のファイルは読めない）
     const token = await Promise.resolve(isolated?.mintOnce?.(once)).catch(() => null);
-    const src = typeof token === 'string' && token ? isolatedVisualizationUrl(bundle, { embed, theme, once: token }) : null;
+    const src = typeof token === 'string' && token ? isolatedVisualizationUrl(bundle, { embed, once: token }) : null;
     return src ? { src } : srcdoc(policy);
   });
 }
@@ -149,7 +147,6 @@ export function visualizationFileName({ path, title }) {
  * 保存するのは会話に残っている内容。ホスト上のファイルを取りに行かない
  * （消えていても、書き換わっていても、見えているものが手元に落ちる）。
  * 表示と同じ包み（CSP・基礎スタイル）を付けるので、単体で開いても同じに見える。
- * 配色は焼き込まず、開いた環境のライト／ダークに従う。
  */
 export function visualizationBlobUrl(content) {
   return URL.createObjectURL(new Blob([visualizationDocument(content, { resize: false, policy: currentPreviewPolicy() })], { type: 'text/html;charset=utf-8' }));
