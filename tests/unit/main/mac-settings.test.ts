@@ -13,7 +13,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
-  app: { getPath: () => tmpdir(), getAppPath: () => tmpdir(), getGPUInfo: async () => ({}), focus: vi.fn() },
+  app: { getPath: () => tmpdir(), getAppPath: () => tmpdir(), getGPUInfo: async () => ({}), focus: vi.fn(), once: vi.fn() },
   shell: { openExternal: fake.open },
   systemPreferences: {
     isTrustedAccessibilityClient: fake.trusted,
