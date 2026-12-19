@@ -39,7 +39,7 @@ export async function locate(roots: string[], spec: Model): Promise<string | und
 }
 
 /** 書き込み先は Albireo のみ。切断時には .part を残し、壊れていたら次は最初から取る。 */
-export async function download(dir: string, file: Asset, report: (bytes: number) => void, request = fetch): Promise<string> {
+export async function download(dir: string, file: Asset, report: (bytes: number) => void, request = fetch, cancel?: AbortSignal): Promise<string> {
   const dest = join(dir, file.file);
   if (await valid(dest, file)) { report(file.bytes); return dest; }
   await mkdir(dir, { recursive: true });
@@ -48,6 +48,9 @@ export async function download(dir: string, file: Asset, report: (bytes: number)
   if (size > file.bytes) { await rm(part); size = 0; }
   if (size < file.bytes) {
     const controller = new AbortController();
+    const stop = () => controller.abort();
+    if (cancel?.aborted) stop();
+    cancel?.addEventListener('abort', stop, { once: true });
     let timer: NodeJS.Timeout;
     const reset = () => {
       clearTimeout(timer);
@@ -68,24 +71,33 @@ export async function download(dir: string, file: Asset, report: (bytes: number)
       if (!response.body) throw new Error('voice.download.network');
       report(size);
       async function* chunks(body: AsyncIterable<Uint8Array>) {
-        for await (const buffer of body) {
-          reset();
-          size += buffer.length;
-          if (size > file.bytes) throw new Error('voice.download.checksum');
-          yield buffer;
-          report(size);
+        try {
+          for await (const buffer of body) {
+            if (cancel?.aborted) break;
+            reset();
+            size += buffer.length;
+            if (size > file.bytes) throw new Error('voice.download.checksum');
+            yield buffer;
+            report(size);
+          }
+        } catch (error) {
+          // 中止時も受け取った分をファイルに書き切ってから終える。
+          if (!cancel?.aborted) throw error;
         }
       }
       await pipeline(chunks(response.body), createWriteStream(part, { flags: size ? 'a' : 'w' }));
     } finally {
+      cancel?.removeEventListener('abort', stop);
       clearTimeout(timer!);
     }
   }
+  cancel?.throwIfAborted();
   if (size !== file.bytes) throw new Error('voice.download.network');
   if (!await valid(part, file)) {
     await rm(part, { force: true });
     throw new Error('voice.download.checksum');
   }
+  cancel?.throwIfAborted();
   await rename(part, dest);
   return dest;
 }

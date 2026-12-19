@@ -7,6 +7,7 @@ import type { AgentEvents, AgentInvoke } from './agent';
 import type { AppEvents, AppInvoke } from './app';
 import type { ComputerEvents, ComputerInvoke } from './computer';
 import type { ContentEvents, ContentInvoke } from './content';
+import type { FastEvents, FastInvoke } from './fast';
 import type { NotesEvents, NotesInvoke } from './notes';
 import type { OnboardingEvents, OnboardingInvoke } from './onboarding';
 import type { SettingsEvents, SettingsInvoke } from './settings';
@@ -14,9 +15,9 @@ import type { UpdateEvents, UpdateInvoke } from './update';
 import type { VoiceEvents, VoiceInvoke } from './voice';
 
 /** レンダラー → 本体（ipcRenderer.invoke）。キーがチャンネル名、req が送るもの、res が返るもの */
-export type IpcInvokeMap = AppInvoke & AgentInvoke & ComputerInvoke & VoiceInvoke & ContentInvoke & SettingsInvoke & OnboardingInvoke & UpdateInvoke & NotesInvoke;
+export type IpcInvokeMap = AppInvoke & AgentInvoke & ComputerInvoke & VoiceInvoke & ContentInvoke & SettingsInvoke & FastInvoke & OnboardingInvoke & UpdateInvoke & NotesInvoke;
 /** 本体 → レンダラー（webContents.send）。キーがチャンネル名、値が中身 */
-export type IpcEventMap = AppEvents & AgentEvents & ComputerEvents & VoiceEvents & ContentEvents & SettingsEvents & OnboardingEvents & UpdateEvents & NotesEvents;
+export type IpcEventMap = AppEvents & AgentEvents & ComputerEvents & VoiceEvents & ContentEvents & SettingsEvents & FastEvents & OnboardingEvents & UpdateEvents & NotesEvents;
 
 export type InvokeChannel = keyof IpcInvokeMap & string;
 export type EventChannel = keyof IpcEventMap & string;
@@ -31,5 +32,5 @@ export interface AlbireoBridge {
 }
 
 /** preload が通してよいチャンネルの頭。これ以外は通さない */
-export const IPC_PREFIXES = ['app:', 'agent:', 'computer:', 'voice:', 'content:', 'settings:', 'secrets:', 'onboarding:', 'win:', 'update:', 'notes:'] as const;
+export const IPC_PREFIXES = ['app:', 'agent:', 'computer:', 'voice:', 'content:', 'settings:', 'fast:', 'secrets:', 'onboarding:', 'win:', 'update:', 'notes:'] as const;
 export const isAllowedChannel = (ch: string): boolean => IPC_PREFIXES.some((p) => ch.startsWith(p));

@@ -138,6 +138,14 @@ body { overflow: hidden; }
 .ag .act { display: flex; align-items: center; gap: var(--sp-1); }
 .ag > .ag-st, .ag > .kf { grid-column: 2 / -1; min-width: 0; }
 .ag-why { margin: var(--sp-1) 0 0; font-size: var(--fs-2); color: var(--c-ink-2); }
+/* レスポンスを速くする（任意）。スイッチの行 → やり方 2 つ（.st-choice）→ 選んだやり方の行（.dl・.ag.dk）。
+   字の左端はスイッチの行・選ぶ行・ダウンロードの行の印でそろえる（設定 › エージェントと同じ並び） */
+#fastg .fsw { grid-template-columns: minmax(0, 1fr) auto; }
+#fastg .fsw .tx { display: grid; min-width: 0; }
+#fastg .fsw .sub { text-wrap: pretty; }
+.fways { display: grid; gap: var(--sp-0); }
+.fways > .dl { padding-top: 0; }
+.ag.dk .kf-row.end { justify-content: flex-end; }
 
 /* 鍵の欄 */
 .kf { display: grid; gap: var(--sp-2); min-width: 0; }

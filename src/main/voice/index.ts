@@ -8,7 +8,7 @@ import { sendWithNotes } from '../content/pleiad-host';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
-import { getSecret } from '../store/secrets';
+import { decisionAvailable } from '../fast/decision';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
 import { loadPage, secureWebPreferences } from '../windows/pages';
@@ -168,7 +168,7 @@ export function registerVoice(): void {
             }
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
-        }, { key: () => getSecret('OPENROUTER_API_KEY') });
+        }, { available: decisionAvailable });
         epoch++;
         send();
       }).catch(error => {

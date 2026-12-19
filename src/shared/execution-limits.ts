@@ -187,3 +187,13 @@ export const VOICEPRINT_EMBED_MS = limit('VOICEPRINT_EMBED_MS', 30_000, {
   protects: '声紋の部品が固まったまま、話者分けの待ちが積み上がらないこと（超えたら部品を止め、この録音では分けない）',
   shown: false, lastResort: true,
 });
+
+// 決定モデルを手元で動かす場合の物理メモリ下限（暫定）
+export const FAST_MIN_RAM = limit('FAST_MIN_RAM', 8 * 1024 ** 3, {
+  protects: '物理メモリの少ない端末で決定モデルの取得を始めないこと',
+  shown: true, lastResort: false,
+});
+export const DOWNLOAD_PROGRESS_MS = limit('DOWNLOAD_PROGRESS_MS', 150, {
+  protects: '取得中に画面への進捗通知が集中しないこと',
+  shown: false, lastResort: false,
+});

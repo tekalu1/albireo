@@ -1,0 +1,126 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { decide, plugLocalDecisionRuntime, testFastOpenRouterKey } from '../../../src/main/fast/decision';
+import { loadSettings, resetSettingsCache, saveSettings } from '../../../src/main/store/settings';
+import { cancelFastDownload, startFastDownload } from '../../../src/main/fast/downloads';
+import { FAST_BYTES, FAST_MODEL } from '../../../src/main/fast/model';
+import type { DownloadProgress } from '../../../src/shared/onboarding';
+
+const env = vi.hoisted(() => ({ path: '', free: Infinity, key: false, send: vi.fn() }));
+vi.mock('node:fs/promises', async importOriginal => ({
+  ...await importOriginal<typeof import('node:fs/promises')>(), statfs: async () => ({ bavail: env.free, bsize: 1 }),
+}));
+vi.mock('electron', () => ({ app: { getPath: () => env.path } }));
+vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: env.send }));
+vi.mock('../../../src/main/store/secrets', () => ({
+  hasSecret: () => env.key, getSecret: () => env.key ? 'fixture' : undefined,
+}));
+vi.mock('node:os', async importOriginal => ({
+  ...await importOriginal<typeof import('node:os')>(), totalmem: () => Infinity,
+}));
+
+function setup() {
+  env.path = mkdtempSync(join(tmpdir(), 'fast-'));
+  env.free = Infinity;
+  env.key = false;
+  resetSettingsCache();
+}
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  rmSync(env.path, { recursive: true, force: true });
+});
+
+it('未保存のときだけキーから既定を決め、明示した OFF を再起動後も守る', async () => {
+  setup();
+  expect(loadSettings().fast).toEqual({ enabled: false });
+  env.key = true;
+  resetSettingsCache();
+  expect(loadSettings().fast).toEqual({ enabled: true, way: 'openrouter' });
+  saveSettings({ fast: { enabled: false } });
+  resetSettingsCache();
+  const fetchImpl = vi.fn();
+  expect(await decide({ model: '', questions: {}, state: [] }, { fetchImpl })).toMatchObject({ reason: 'off' });
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+it('キー確認は一度だけ。実際の判断で認証・残高不足と復旧を通知する', async () => {
+  setup();
+  env.key = true;
+  const ok = () => Response.json({ answers: { done: { type: 'noul', noul: 1 } } });
+  const request = vi.fn(async () => ok());
+  expect(await testFastOpenRouterKey('fixture', request)).toMatchObject({ ok: true });
+  expect(request).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith(expect.stringMatching(/decisions$/), expect.anything());
+  for (const [status, issue] of [[401, 'key'], [402, 'payment'], [200, null]] as const) {
+    request.mockResolvedValueOnce(status === 200 ? ok() : new Response('', { status }));
+    await decide({ model: '', state: [], questions: {} }, { fetchImpl: request });
+    expect(env.send).toHaveBeenLastCalledWith('fast:openRouterIssue', issue);
+  }
+});
+
+it('手元を選んだら未準備でも外に送らず、登録後は手元に渡す', async () => {
+  setup();
+  saveSettings({ fast: { enabled: true, way: 'local' } });
+  const fetchImpl = vi.fn(), payload = { model: '', state: [], questions: {} };
+  expect(await decide(payload, { fetchImpl })).toMatchObject({ reason: 'unavailable' });
+  const local = vi.fn().mockResolvedValue({ ok: true, json: {}, ms: 1 });
+  plugLocalDecisionRuntime({ decide: local });
+  await decide(payload, { fetchImpl });
+  expect(local).toHaveBeenCalledWith(payload, expect.any(AbortSignal));
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+it('ダウンロードを止めると途中のファイルから再開し、照合して完了する', async () => {
+  setup();
+  const file = FAST_MODEL.files[0];
+  const original = { ...file };
+  Object.assign(file, { bytes: 4, sha256: createHash('sha256').update('abcd').digest('hex'), url: 'https://example.org/model' });
+  const request = vi.fn().mockResolvedValueOnce(new Response(new ReadableStream({
+    start(c) { c.enqueue(Buffer.from('ab')); c.enqueue(Buffer.from('cd')); c.close(); },
+  }))).mockResolvedValueOnce(new Response('cd', { status: 206, headers: { 'content-range': 'bytes 2-3/4' } }));
+  vi.stubGlobal('fetch', request);
+  const events: DownloadProgress[] = [];
+  try {
+    await startFastDownload('fast', p => {
+      events.push(p);
+      if (p.received === 2) cancelFastDownload();
+    });
+    expect(events.at(-1)?.error).toBe('fast.download.stop');
+    await startFastDownload('fast', p => events.push(p));
+    expect(request.mock.calls[1][1].headers.Range).toBe('bytes=2-');
+    expect(events.at(-1)?.done).toBe(true);
+  } finally { Object.assign(file, original); }
+});
+
+it('空き容量の不足分を通信前に通知する', async () => {
+  setup();
+  env.free = FAST_BYTES - 100;
+  const request = vi.fn(), events: DownloadProgress[] = [];
+  vi.stubGlobal('fetch', request);
+  await startFastDownload('fast', p => events.push(p));
+  expect(request).not.toHaveBeenCalled();
+  expect(events.at(-1)).toMatchObject({ error: 'fast.download.space', missing: 100 });
+});
+
+it.each(['space', 'checksum', 'network'])('取得開始後の失敗を区別する %s', async kind => {
+  setup();
+  const file = FAST_MODEL.files[0], original = { ...file };
+  Object.assign(file, { bytes: 4, sha256: 'invalid', url: 'https://example.org/model' });
+  const events: DownloadProgress[] = [];
+  vi.stubGlobal('fetch', async () => {
+    if (kind === 'space') {
+      env.free = FAST_BYTES - 50;
+      throw Object.assign(new Error(), { code: 'ENOSPC' });
+    }
+    return new Response('abcd', { status: kind === 'checksum' ? 200 : 500 });
+  });
+  try {
+    await startFastDownload('fast', p => events.push(p));
+    expect(events.at(-1)?.error).toBe('fast.download.' + kind);
+    if (kind === 'space') expect(events.at(-1)?.missing).toBe(50);
+  } finally { Object.assign(file, original); }
+});

@@ -1,3 +1,4 @@
+import { loadFast, saveFast, verifyFast } from "../fast.js";
 // Albireo のオンボーディング（初回の起動）。持ち主：単位 F。
 // エージェントの節はモック agent-settings 06（はじめての画面）の写し。中身は本物の IPC。
 // 流れ：あいさつ → エージェント（7 つから 1 つ選び、状態・キー・モデルを決めて［つなぐ］。確かめると、キャラが目を覚ます）
@@ -13,7 +14,7 @@ import { previewVoice } from "../voice/preview";
 import {
   addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyTheme,
   PROV, CONNS, CUSTOM, PA, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, isCustomConn, connName as connNameOf, connIcon, hostOf,
-  idOf, entryName, entryOf, profileOf, modelText, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine,
+  idOf, entryName, entryOf, profileOf, modelText, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine,
   verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
 } from "../foundation/setup/parts.js";
 import { progressFromState, sanitizeProgress, nextDisabled } from "./progress.js";
@@ -147,6 +148,12 @@ function renderSteps(instant = false) {
 }
 
 // ---------- ダウンロード（C・D の口を束ねたもの） ----------
+// レスポンスを速くする（任意）の「この PC で動かす」も同じ一覧・同じ手順の帯の輪に入れる。
+// fast：on（ON・OFF。既定 OFF）・way（local・or・null）・mem（メモリで動かせるか）・dl（none・run・verify・stop・space・ok と受け取った大きさ）
+const DK = "or";
+let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
+const fast = { on: false, way: null, mem: true, dl: { st: "none", got: 0, need: 0 } };
+const fastDlOn = () => fast.on && fast.way === "local" && fast.dl.st !== "none";
 const rowBytes = (x) => x.items.reduce((a, it) => a + (it.bytes || 0), 0);
 const rowGot = (x) => x.items.reduce((a, it) => a + Math.min(it.bytes || 0, x.got[it.id]?.received || 0), 0);
 const rowP = (x) => { const b = rowBytes(x); return b ? rowGot(x) / b : (x.s === "ok" ? 1 : 0); };
@@ -158,11 +165,12 @@ function rowState(x) {
   return S.dlOn ? "run" : "wait";
 }
 function dlTotal() {
-  const all = rowBytes(S.dl.stt) + rowBytes(S.dl.op);
-  return all ? (rowGot(S.dl.stt) + rowGot(S.dl.op)) / all : 1;
+  const fb = fastDlOn() ? FAST_BYTES : 0, fg = fastDlOn() ? fast.dl.got : 0;
+  const all = rowBytes(S.dl.stt) + rowBytes(S.dl.op) + fb;
+  return all ? (rowGot(S.dl.stt) + rowGot(S.dl.op) + fg) / all : 1;
 }
 function renderRing() {
-  const busy = S.dlOn && ["stt", "op"].some((k) => S.dl[k].items.length && ["run", "fail"].includes(S.dl[k].s));
+  const busy = (S.dlOn && ["stt", "op"].some((k) => S.dl[k].items.length && ["run", "fail"].includes(S.dl[k].s))) || (fastDlOn() && fast.dl.st !== "ok");
   ring.hidden = !busy;
   if (busy) ring.querySelector(".arc").style.strokeDashoffset = String(1 - dlTotal());
 }
@@ -394,7 +402,246 @@ function renderAgents() {
   $("agent-h").textContent = t(S.again ? "ob.again.h" : "ob.agent.h");
   renderList();
   renderPanel();
+  renderFast();
   renderFoot();
+}
+
+// ---------- レスポンスを速くする（任意）。つないだ後に出す。OFF のまま［次へ］で進める ----------
+// 設定 › エージェントの「レスポンスを速くする」と同じ言葉・同じ並び（スイッチ → やり方 2 つ → 選んだやり方の行）。
+// この PC で動かす：ダウンロード（行は操作の権限の「ダウンロード」と同じ .dl）。GPU か CPU かは Albireo が決める（S.gpu）。
+// OpenRouter で動かす：キーの欄（エージェントのキーの欄と同じ部品）。Pleiad Agent · OpenRouter でつないだ人は同じキー
+const fastBlk = $("fast"), fastg = $("fastg");
+const dk = { open: false, key: "", busy: false, err: null };
+const fastShow = () => connected() && !S.open;
+const orShared = () => connected() && S.entry.a === PA && S.entry.c === DK;
+const WHERE_KEY = { nvidia: "ob.fast.gpu", metal: "ob.fast.mac", none: "ob.fast.cpu" };
+const fastLocalSub = () => (fast.mem ? `${f("ob.fast.size", { b: Math.round(FAST_BYTES / 1e9) })} · ${t(WHERE_KEY[fast.accelerator || S.gpu] || "ob.fast.cpu")}` : t("ob.fast.mem"));
+const wayChoice = (v, lb, sub, dis = false) => `<button class="st-choice" type="button" role="radio" data-way="${v}" aria-checked="${fast.way === v}" tabindex="${fast.way === v ? 0 : -1}" data-press data-press-scale="--press-row"${dis ? ' aria-disabled="true"' : ""}><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="ck">${ui.icon("check")}</span></button>`;
+const gb1 = (n) => (n / 1e9).toFixed(1);
+/** ダウンロードの行（操作の権限の .dl と同じ部品・同じ言葉）。at：agent はやり方のすぐ下、trust は操作の権限の一覧の 3 行目 */
+function fastDlHTML(at) {
+  const d = fast.dl, p = Math.min(1, d.got / FAST_BYTES), b = gb1(FAST_BYTES);
+  const s = d.st === "ok" ? "ok" : ["stop", "space"].includes(d.st) ? "fail" : "run";
+  const retry = (k) => `<button class="ui-btn tb" type="button" data-size="sm" data-act="fresume"><span>${esc(t(k))}</span></button>`;
+  let rt = "";
+  if (d.st === "run") rt = `<span>${f("ob.dl.size", { a: gb1(d.got), b })}</span>`;
+  else if (d.st === "verify") rt = `<span class="run">${ui.icon("spin", "sm")}</span><span>${t("ob.dl.verify")}</span>`;
+  else if (d.st === "ok") rt = `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.dl.ok")}</span>`;
+  else if (d.st === "stop") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.fast.stop")}</span>${retry("ob.fast.resume")}`;
+  else if (d.st === "space") rt = `<span>${ui.icon("alert", "sm")}</span><span>${f("ob.fast.space", { n: gb1(d.need) })}</span>${retry("ob.dl.retry")}`;
+  // 2 行目：操作の権限ではほかの行と同じ「大きさ · 動く場所」。やり方の下では、止まったときだけ受け取った分
+  const sub = at === "trust" ? fastLocalSub() : d.st === "stop" ? f("ob.dl.size", { a: gb1(d.got), b }) : "";
+  const lb = at === "trust" ? t("ob.fast.name") : t("ob.dl.h");
+  return `<div class="dl fast-dl" data-at="${at}" data-s="${s}" data-fdl="${d.st}"><span class="ic" data-icon="${at === "trust" ? "gauge" : "download"}"></span><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="rt">${rt}</span><span class="bar"><i></i></span></div>`;
+}
+function orRowHTML() {
+  const k = keyOf(DK), ok = k.st === "ok";
+  let h = `<div class="ag dk" data-act="dkrow">${mark(DK)}<span class="tx"><span class="nm">${esc(connName(DK))}</span></span>`;
+  h += `<span class="act">${ok || dk.open ? "" : `<button class="ui-btn tb" data-size="sm" type="button" data-act="dkopen">${esc(t("ob.dk.add"))}</button>`}</span>`;
+  if (ok || !dk.open) h += `<div class="ag-st">${keyLine(k, connName(DK))}</div>`;
+  if (dk.open) {
+    h += `<div class="kf"><div class="kf-top"><label class="kl" for="ob-dk">${esc(t("ob.f.key"))}</label><a class="lnk" href="${esc(PROV[DK].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ui.icon("external", "sm")}</a></div>`
+      + `<div class="kf-row"><div class="ui-field keyf"${dk.err ? " data-bad" : ""}><input id="ob-dk" type="password" value="${esc(dk.key)}" placeholder="${esc(t("ob.key.ph"))}" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip aria-label="${esc(t("ob.key.paste"))}"></button></div></div>`
+      + `<p class="err"${dk.err ? "" : " hidden"}>${ui.icon("alert", "sm")}<span class="et">${esc(dk.err === "net" ? f("ob.err.net", { prov: connName(DK) }) : dk.err ? t("ob.err.key") : "")}</span></p>`
+      + `<div class="kf-row end"><button class="ui-btn tb" type="button" data-act="dkcancel">${esc(t("ob.cancel"))}</button><button class="ui-btn tb go" type="button" data-variant="pri" data-act="dksave"${dk.key.trim() && !dk.busy ? "" : ' aria-disabled="true"'}><span class="gl">${esc(t(dk.busy ? "pt.testing" : "ob.save.verify"))}</span></button></div></div>`;
+  }
+  return h + `</div>`;
+}
+function fastHTML() {
+  let h = `<div class="b-setrow fsw"><span class="tx"><span class="lb">${esc(t("ob.fast.h"))}</span><span class="sub">${esc(t("ob.fast.sub"))}</span></span><button class="ui-switch" type="button" role="switch" aria-checked="${fast.on}" aria-label="${esc(t("ob.fast.name"))}" data-fsw></button></div>`;
+  if (fast.on) {
+    h += `<div class="fways" role="radiogroup" aria-label="${esc(t("ob.fast.name"))}">`
+      + wayChoice("local", t("ob.fast.local"), fastLocalSub(), !fast.mem)
+      + (fast.way === "local" && fast.dl.st !== "none" ? fastDlHTML("agent") : "")
+      + wayChoice("or", t("ob.fast.or"), orShared() ? t("ob.fast.or.shared") : "")
+      + (fast.way === "or" ? orRowHTML() : "")
+      + `</div>`;
+  }
+  return h;
+}
+/** grow：まとまりの高さを寄せる（ON・OFF・やり方を替えた） */
+function renderFast({ grow = false } = {}) {
+  const show = fastShow();
+  fastBlk.hidden = !show;
+  if (!show) { fastg.innerHTML = ""; return; }
+  const h0 = fastg.offsetHeight;
+  fastg.innerHTML = fastHTML();
+  ui.mount(fastg);
+  qa(".fast-dl", fastg).forEach(paintFastDl);
+  wireFast();
+  if (grow && !ui.reduce) {
+    const h1 = fastg.offsetHeight;
+    if (h1 !== h0) {
+      fastg.style.overflow = "hidden";
+      ui.animate(fastg, { height: h0 }, { duration: 0 });
+      ui.move(fastg, { height: h1 }, "morph", "--dur-base").then(() => { fastg.style.height = ""; fastg.style.overflow = ""; });
+      if (h1 > h0) qa(".fways > *", fastg).forEach((x) => { ui.animate(x, { opacity: 0 }, { duration: 0 }); ui.fade(x, { opacity: 1 }, "--dur-base"); });
+    }
+  }
+}
+/** .dl の棒と回る印（操作の権限の renderDl と同じ動き） */
+function paintFastDl(row) {
+  row.querySelector(".bar i").style.setProperty("--dl", String(Math.min(1, fast.dl.got / FAST_BYTES)));
+  spinIn(row);
+  q('[data-act="fresume"]', row)?.addEventListener("click", () => { ui.sfx("tick"); startFastDl(); });
+}
+/** ダウンロードの行だけ直す（やり方の下と、操作の権限の一覧の両方）。状態が変わったら行を描き直す */
+function syncFastDl() {
+  qa(".fast-dl").forEach((row) => {
+    if (row.dataset.fdl !== fast.dl.st) {
+      const at = row.dataset.at;
+      row.outerHTML = fastDlHTML(at);
+      const nr = q(`.fast-dl[data-at="${at}"]`); ui.mount(nr); paintFastDl(nr);
+      if (fast.dl.st === "ok") ui.bulge(q(".rt", nr), 1.08);
+      return;
+    }
+    row.querySelector(".bar i").style.setProperty("--dl", String(Math.min(1, fast.dl.got / FAST_BYTES)));
+    const rt = q(".rt > span", row);
+    if (fast.dl.st === "run" && rt) rt.textContent = f("ob.dl.size", { a: gb1(fast.dl.got), b: gb1(FAST_BYTES) });
+  });
+  renderRing();
+}
+function wireFast() {
+  const s = q("[data-fsw]", fastg);
+  if (s) ui.switchEl(s, (on) => setFast(on));
+  const ways = q(".fways", fastg);
+  if (ways) {
+    qa(".st-choice", ways).forEach((b) => b.addEventListener("click", () => pickWay(b)));
+    if (!q('.st-choice[aria-checked="true"]', ways)) { const b = q('.st-choice:not([aria-disabled="true"])', ways); if (b) b.tabIndex = 0; }
+    ways.addEventListener("keydown", (e) => {
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key) || !e.target.matches(".st-choice")) return;
+      const bs = qa('.st-choice:not([aria-disabled="true"])', ways), i = bs.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const n = bs[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
+      n.focus(); pickWay(n);
+    });
+  }
+  wireDk();
+}
+/** ON にしたときは、すぐ使えるやり方を選んでおく（キーがある → OpenRouter、ダウンロード済み → この PC）。OFF にしたらダウンロードを止める（続きから取れる） */
+function setFast(on) {
+  fast.on = on; ui.sfx("tick");
+  if (on && !fast.way) fast.way = keyOf(DK).st === "ok" ? "or" : fast.dl.st === "ok" && fast.mem ? "local" : null;
+  if (!on) { dk.open = false; if (fast.dl.st === "run") fast.dl.st = "stop"; }
+  if (!SHOT) saveFast(fast);
+  if (on && fast.mem && fast.way === "local" && !["run", "verify", "ok"].includes(fast.dl.st)) startFastDl();
+  renderFast({ grow: true });
+  renderRing();
+  q("[data-fsw]", fastg)?.focus({ preventScroll: true });
+}
+/** やり方を選ぶ。この PC で動かす → そのままダウンロードを始める。OpenRouter → キーが無ければ欄を開く */
+function pickWay(b) {
+  const v = b.dataset.way;
+  if (b.getAttribute("aria-disabled") === "true" || fast.way === v) return;
+  if (fast.way === "local" && fast.dl.st === "run") fast.dl.st = "stop";
+  fast.way = v; ui.sfx("tick");
+  if (!SHOT) saveFast(fast);
+  dk.open = v === "or" && keyOf(DK).st !== "ok"; dk.err = null; dk.key = "";
+  if (v === "local" && !["ok", "run", "verify"].includes(fast.dl.st)) fast.dl.st = "run";
+  renderFast({ grow: true });
+  const ck = q(`.st-choice[data-way="${v}"] .ck`, fastg);
+  if (ck && !ui.reduce) { ui.animate(ck, { opacity: 0, scale: .5 }, { duration: 0 }); ui.move(ck, { opacity: 1, scale: 1 }, "pop"); }
+  if (v === "local" && fast.dl.st === "run") startFastDl();
+  if (dk.open) q("#ob-dk", fastg)?.focus({ preventScroll: true });
+  else q(`.st-choice[data-way="${v}"]`, fastg)?.focus({ preventScroll: true });
+  renderTrust();
+  // 開いた欄・行が下に隠れないように、伸びきってから見える所まで送る
+  wait("--dur-base").then(() => q(".fways > :last-child", fastg)?.scrollIntoView({ block: "nearest", behavior: ui.reduce ? "auto" : "smooth" }));
+}
+/** ダウンロード（画面写しでは見本の速さで進める。本体は onboarding:progress で進みを受け取る） */
+let fastRun = 0;
+async function startFastDl() {
+  const d = fast.dl, id = ++fastRun, alive = () => id === fastRun && fast.on && fast.way === "local";
+  d.st = "run"; d.need = 0;
+  syncFastDl();
+  if (!SHOT) { api.invoke("onboarding:startDownload", { id: "fast" }).catch(() => {}); return; }
+  const step = FAST_BYTES / 48;
+  while (alive() && d.st === "run" && d.got < FAST_BYTES) {
+    await wait("--dur-fast");
+    if (!alive() || d.st !== "run") return;
+    d.got = Math.min(FAST_BYTES, d.got + step);
+    syncFastDl();
+  }
+  if (!alive() || d.st !== "run") return;
+  d.st = "verify"; syncFastDl();
+  await wait("--dur-beat", 2);
+  if (!alive()) return;
+  d.st = "ok"; syncFastDl(); ui.sfx("tick");
+}
+function wireDk() {
+  const row = q(".ag.dk", fastg);
+  if (!row) return;
+  row.addEventListener("click", (e) => { if (e.target.closest("button, a, input")) return; if (!dk.open && keyOf(DK).st !== "ok") openDk(); });
+  q('[data-act="dkopen"]', fastg)?.addEventListener("click", () => openDk());
+  q('[data-act="dkcancel"]', fastg)?.addEventListener("click", () => closeDk());
+  q('[data-act="dksave"]', fastg)?.addEventListener("click", (e) => { if (e.currentTarget.getAttribute("aria-disabled") !== "true") saveDk(); });
+  const inp = q("#ob-dk", fastg);
+  if (inp) {
+    inp.addEventListener("input", () => {
+      dk.key = inp.value; dk.err = null;
+      setDis(q('[data-act="dksave"]', fastg), !dk.key.trim());
+      q(".keyf", fastg).removeAttribute("data-bad"); q(".err", fastg).hidden = true;
+    });
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (dk.key.trim()) saveDk(); } if (e.key === "Escape") { e.stopPropagation(); closeDk(); } });
+  }
+  q(".paste", fastg)?.addEventListener("click", async () => {
+    try { const v = (await navigator.clipboard.readText()).trim(); if (v && inp) { inp.value = v; dk.key = v; dk.err = null; ui.sfx("tick"); setDis(q('[data-act="dksave"]', fastg), false); } } catch { /* 読めなければ欄に焦点だけ */ }
+    inp?.focus({ preventScroll: true });
+  });
+}
+async function openDk({ instant = false } = {}) {
+  dk.open = true; dk.err = null; dk.key = "";
+  renderFast();
+  const kf = q(".ag.dk > .kf", fastg);
+  if (!instant && kf && !ui.reduce) {
+    const h = kf.offsetHeight;
+    ui.animate(kf, { height: 0, opacity: 0 }, { duration: 0 });
+    await ui.move(kf, { height: h, opacity: 1 }, "morph", "--dur-base");
+    kf.style.height = "";
+  }
+  if (!instant) { ui.sfx("tick"); q("#ob-dk", fastg)?.focus({ preventScroll: true }); }
+}
+async function closeDk() {
+  const kf = q(".ag.dk > .kf", fastg);
+  if (kf && !ui.reduce) await ui.move(kf, { height: 0, opacity: 0 }, "morph", "--dur-fast");
+  dk.open = false; dk.key = ""; dk.err = null;
+  renderFast(); ui.sfx("tick");
+  q('[data-act="dkopen"]', fastg)?.focus({ preventScroll: true });
+}
+// 確かめて保存（OpenRouter のキー → 判断の口の応答）。画面写しは打った値で決める（bad → キーが違います）
+async function saveDk() {
+  const value = dk.key.trim(); if (!value || dk.busy) return;
+  dk.busy = true;
+  const go = q('[data-act="dksave"]', fastg);
+  setDis(go, true); q(".gl", go).textContent = t("pt.testing");
+  q("#ob-dk", fastg).readOnly = true;
+  live.textContent = t("pt.testing");
+  let r;
+  if (SHOT) { await wait("--dur-ob-check", 2); r = /bad/i.test(value) ? { ok: false, error: "key" } : { ok: true, ms: 380 }; }
+  else r = await verifyFast(value);
+  dk.busy = false; dk.key = "";   // 値を画面に残さない
+  if (r.issue) {
+    Object.assign(keyOf(DK), { st: "stopped", issue: r.issue });
+    dk.open = false; renderFast(); return;
+  }
+  if (!r.ok) {
+    dk.err = r.error || "key";
+    renderFast(); ui.sfx("off");
+    const box = q(".keyf", fastg), a2 = ui.num("--sz-shake");
+    if (box && !ui.reduce) ui.animate(box, { x: [0, -a2, a2, -a2 * .6, a2 * .6, 0] }, { duration: ui.sec("--dur-slow") });
+    live.textContent = t("ob.err.key");
+    q("#ob-dk", fastg)?.focus({ preventScroll: true });
+    return;
+  }
+  const kf = q(".ag.dk > .kf", fastg);
+  if (kf && !ui.reduce) await ui.move(kf, { height: 0, opacity: 0 }, "morph", "--dur-fast");
+  Object.assign(keyOf(DK), { st: "ok", ms: r.ms ?? null });
+  dk.open = false;
+  renderFast(); ui.sfx("done");
+  const row = q(".ag.dk", fastg); if (row) ui.bulge(row, 1.01);
+  live.textContent = t("pt.ok");
+  q('.st-choice[data-way="or"]', fastg)?.focus({ preventScroll: true });   // 行にボタンが無くなるので、選んだやり方へ戻す
 }
 async function openEdit() {
   if (!S.entry || S.open) return;
@@ -402,7 +649,7 @@ async function openEdit() {
   S.panel = panelOf(e.a, "edit", { c: e.c || "fw", m: e.m || "", name: info.name || "", url: info.url || "" });
   await ui.hide(listEl);
   S.open = true;
-  renderPanel(); renderFoot();
+  renderPanel(); renderFast(); renderFoot();
   ui.show(addp); ui.sfx("tick");
   focusFirst();
 }
@@ -745,7 +992,14 @@ function renderTrust() {
     const label = x.items[0]?.label;
     row.querySelector(".sub").textContent = (label && k === "stt" ? `${label} · ` : "") + size + (k === "stt" && S.gpu === "none" ? ` · ${t("ob.dl.nogpu")}` : "");
   });
-  $("p-trust").querySelector(".dl")?.closest(".blk")?.toggleAttribute("hidden", !S.dl.stt.items.length && !S.dl.op.items.length);
+  // 「この PC で動かす」を選んでいれば 3 行目に出す（大きさ · 動く場所。進み具合は同じ .dl）
+  const fr = q('.fast-dl[data-at="trust"]'), op = q('.dl[data-k="op"]');
+  if (fastDlOn()) {
+    const html = fastDlHTML("trust");
+    if (fr) fr.outerHTML = html; else op.insertAdjacentHTML("afterend", html);
+    const nr = q('.fast-dl[data-at="trust"]'); ui.mount(nr); paintFastDl(nr);
+  } else fr?.remove();
+  $("p-trust").querySelector(".dl")?.closest(".blk")?.toggleAttribute("hidden", !S.dl.stt.items.length && !S.dl.op.items.length && !fastDlOn());
   renderDl(true);
   ["acc", "scr", "mic"].forEach((k) => {
     const row = document.querySelector(`.pm[data-k="${k}"]`), rt = row.querySelector(".rt"), s = S.mac[k];
@@ -948,6 +1202,21 @@ function connectFirst() {
   S.entry = { a: "cc", m: "claude-opus-5-5", st: "ok" };
   S.open = false; S.woke = true; ch.setState("on");
 }
+function fastPreset(sub) {
+  const part = Math.round(FAST_BYTES * .42);
+  if (sub !== "fast") fast.on = true;
+  if (["fastdl", "fastcpu", "faststop", "fastspace", "fastok"].includes(sub)) fast.way = "local";
+  if (["fastmem", "fastor", "fastorbad", "fastorok", "fastpa"].includes(sub)) fast.way = "or";
+  if (sub === "fastcpu") S.gpu = "none";
+  if (["fastdl", "fastcpu"].includes(sub)) Object.assign(fast.dl, { st: "run", got: part });
+  if (sub === "faststop") Object.assign(fast.dl, { st: "stop", got: part });
+  if (sub === "fastspace") Object.assign(fast.dl, { st: "space", got: 0, need: 1.2e9 });
+  if (sub === "fastok") Object.assign(fast.dl, { st: "ok", got: FAST_BYTES });
+  if (sub === "fastmem") fast.mem = false;
+  if (["fastmem", "fastor", "fastorbad"].includes(sub)) { dk.open = true; dk.err = sub === "fastorbad" ? "key" : null; }
+  if (sub === "fastorok") S.conns[DK] = { st: "ok", ms: 380 };
+  if (sub === "fastpa") { S.entry = { a: PA, c: DK, m: "", st: "ok" }; S.conns[DK] = { st: "ok", ms: 380 }; }
+}
 function preset(v) {
   const [main, sub = "default"] = v.split("-");
   fixture();
@@ -966,7 +1235,15 @@ function preset(v) {
     if (sub === "done") { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
     if (sub === "edit") { connectFirst(); S.open = true; S.panel = panelOf("cc", "edit", { m: S.entry.m }); }
     if (sub === "stopped") { S.entry = { a: PA, c: "fw", m: "", st: "stopped", issue: P.get("fail") || "billing" }; S.open = false; }
+    // レスポンスを速くする（任意）。fast（つないだ後・OFF）・faston（ON・まだ選んでいない）・fastdl（この PC・ダウンロード中）・
+    // fastcpu（GPU が無い PC）・faststop（途中で止まった）・fastspace（空き容量が足りない）・fastok（準備できた）・fastmem（メモリが足りない）・
+    // fastor（OpenRouter・キーの欄）・fastorbad（キーが違う）・fastorok（キーを入れた後）・fastpa（Pleiad Agent · OpenRouter でつないだ。同じキー）
+    if (sub.startsWith("fast")) {
+      connectFirst(); sayNow(f("ob.say.wake", { name: S.name }));
+      fastPreset(sub);
+    }
     go("agent", { instant: true }); renderChar(); renderAgents();
+    if (sub.startsWith("fast")) requestAnimationFrame(() => fastBlk.scrollIntoView({ block: "end" }));
     const m = P.get("menu");
     if (m) requestAnimationFrame(() => { const b = q(`[data-sel="${m}"]`, obp); if (!b) return; openMenu(b); if (P.get("q")) { M.q = P.get("q"); q("[data-q]", menu).value = M.q; M.hl = 0; fillMenu(); place(); } });
     startDl(); return;
@@ -975,6 +1252,7 @@ function preset(v) {
   if (main === "char") { go("char", { instant: true }); renderChar(); renderAgents(); requestAnimationFrame(() => voiceSeg.pick(S.voice, true)); sayNow(t("ob.say.char")); startDl(); return; }
   if (main === "trust") {
     if (P.get("os") === "mac") { S.os = "mac"; S.mac = { acc: "ok", scr: "no", mic: "no" }; }   // 写し用：1 つ許可済み・1 つ未許可
+    if (sub.startsWith("fast")) fastPreset(sub);   // trust-fastdl など：ダウンロードの一覧の 3 行目
     go("trust", { instant: true }); renderChar(); renderAgents(); startDl(); renderTrust();
     sayNow(f("ob.say.trust", { kbd: stopKbd() }));
   }
@@ -1041,6 +1319,10 @@ async function boot() {
   S.gpu = env.gpu ? "nvidia" : env.sttGpu ? "metal" : "none";
   S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
   if (secrets) readSecrets(secrets);
+  if (!SHOT) FAST_BYTES = await loadFast(fast, settings?.fast, syncFastDl, (issue) => {
+    Object.assign(keyOf(DK), { st: !issue ? "ok" : issue === "key" ? "failed" : "stopped", issue });
+    if (connected() && !dk.open) renderFast();
+  }) || FAST_BYTES;
   // CLI の有無とログインは CLI を起こして確かめるので、最初の表示を待たせない（届いたら描き直す。読めなければ「確かめられませんでした」）
   if (!SHOT) api.invoke("agent:cli").catch(() => null).then((info) => { S.cli = info || {}; afterCli(); });
   const want = P.get("state") || (st.again ? "again" : "hello");

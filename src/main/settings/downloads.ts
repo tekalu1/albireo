@@ -4,6 +4,9 @@
 /// <reference types="vite/client" />
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 
+import { fastDownloads, startFastDownload } from '../fast/downloads';
+import { loadSettings } from '../store/settings';
+
 type Source = {
   list: () => DownloadItem[] | Promise<DownloadItem[]>;
   start: (id: string, onProgress: (p: DownloadProgress) => void) => Promise<void> | void;
@@ -35,11 +38,16 @@ export async function listDownloads(): Promise<DownloadItem[]> {
   for (const s of await sources()) {
     for (const item of await s.list()) { owners.set(item.id, s); all.push(item); }
   }
-  return all;
+  return all.concat(fastDownloads());
 }
 
 /** 同じ id を 2 度押しても 1 本だけ。終わった・落ちたものは今の状態をすぐ返す */
 export async function startDownload(id: string, emit: (p: DownloadProgress) => void): Promise<void> {
+  if (id === 'fast') {
+    const fast = loadSettings().fast;
+    if (fast?.enabled && fast.way === 'local') await startFastDownload(id, emit);
+    return;
+  }
   const had = progress.get(id);
   if (had && !had.error) { emit(had); return; }
   if (!owners.size) await listDownloads();

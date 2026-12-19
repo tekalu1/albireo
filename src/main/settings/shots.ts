@@ -103,13 +103,26 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 export async function runShots(dir: string): Promise<void> {
   mkdirSync(dir, { recursive: true });
   const only = process.env.ALBIREO_SHOT_ONLY;
-  const list = [...ONBOARDING, ...SETTINGS_SHOTS].filter((s) => !only || s.name.startsWith(only));
+  // モックと同じ表示領域で比較する。通常の画面写しとは別に fast- を指定して撮る。
+  const fast: Shot[] = [
+    'agent-fast', 'agent-fastcpu', 'agent-fastdl', 'agent-fastmem', 'agent-fastok', 'agent-faston',
+    'agent-fastor', 'agent-fastorbad', 'agent-fastorok', 'agent-fastpa', 'agent-fastspace', 'agent-faststop',
+    'trust-fastdl', 'agents', 'agents-fcpu', 'agents-fcpuok', 'agents-fdl', 'agents-fmem', 'agents-fok',
+    'agents-fon', 'agents-for', 'agents-forbad', 'agents-forok', 'agents-forshared', 'agents-forstop',
+    'agents-fpa', 'agents-fspace', 'agents-fsplit', 'agents-fstop', 'agents-fverify',
+    'root-fdlstop', 'root-forstop', 'root-fsplit',
+  ].map(state => ({
+    name: 'fast-' + state, query: { state, fixed: '1' },
+    ...(/^(agent-|trust-)/.test(state) ? { page: 'onboarding' as const } : { page: 'settings' as const, width: 480, height: 900 }),
+  }));
+  const list = (only?.startsWith('fast') ? fast : [...ONBOARDING, ...SETTINGS_SHOTS]).filter(s => !only || s.name.startsWith(only));
   const log: string[] = [];
   for (const s of list) {
     const win = new BrowserWindow({
       width: s.width ?? (s.page === 'onboarding' ? 960 : 560),
       height: s.height ?? (s.page === 'onboarding' ? 640 : 720),
-      useContentSize: s.page === 'onboarding',   // 実物の窓と同じ（中身が 960×640）
+      frame: !s.query.fixed,
+      useContentSize: !!s.query.fixed || s.page === 'onboarding',   // 実物の窓と同じ（中身が 960×640）
       show: false,
       focusable: false,
       skipTaskbar: true,

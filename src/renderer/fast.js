@@ -1,0 +1,40 @@
+// 設定とオンボーディングで共通の決定モデルの状態。キーの値は保存の呼び出しにだけ渡す。
+const api = window.albireo;
+export function saveFast(fast) {
+  const way = fast.way === "or" ? "openrouter" : fast.way || undefined;
+  return api.invoke("settings:set", { fast: { enabled: fast.on, way } }).catch(() => {});
+}
+
+export async function verifyFast(value) {
+  try {
+    const r = await api.invoke("fast:testKey", { value });
+    if (value && (r.ok || r.issue)) await api.invoke("secrets:set", { name: "OPENROUTER_API_KEY", value });
+    return r;
+  } catch { return { ok: false, error: "net" }; }
+}
+
+export async function loadFast(fast, saved, sync, issue) {
+  fast.on = !!saved?.enabled;
+  fast.way = saved?.way === "openrouter" ? "or" : saved?.way || null;
+  const state = await api.invoke("fast:state").catch(() => null);
+  if (!state) return;
+  fast.mem = state.memoryEnough;
+  fast.accelerator = state.accelerator;
+  if (state.hasKey) issue(state.issue);
+  api.on("fast:openRouterIssue", issue);
+  const update = (st, got, need) => {
+    Object.assign(fast.dl, { st: ["network", "checksum"].includes(st) ? "stop" : st, got, need: need || 0 });
+  };
+  const d = state.download;
+  update(d.state, d.received, d.missing);
+  api.on("onboarding:progress", (p) => {
+    if (p.id !== "fast") return;
+    update(p.error?.split(".").pop() || (p.done ? "ok" : p.received === p.total ? "verify" : "run"), p.received, p.missing);
+    sync();
+  });
+  if (fast.on && fast.mem && fast.way === "local" && d.state === "none") {
+    fast.dl.st = "run";
+    api.invoke("onboarding:startDownload", { id: "fast" }).catch(() => {});
+  }
+  return d.total;
+}

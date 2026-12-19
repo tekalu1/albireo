@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 import { loadSettings } from '../store/settings';
+import { DOWNLOAD_PROGRESS_MS } from '@shared/execution-limits';
 import { STT_2B_MODEL, STT_MODEL, STT_NANO_MODEL } from './stt-model.mjs';
 import { TTS_FILES } from './tts-model.mjs';
 import { download, locate, valid, type Model } from './model-download';
@@ -65,7 +66,7 @@ export async function speechPath(): Promise<string | undefined> {
 const PROBE_MS = 5000;
 
 let nvidia: boolean | undefined;
-function hasNvidia(): boolean {
+export function hasNvidia(): boolean {
   if (process.platform !== 'win32' || process.arch !== 'x64') return false;
   if (nvidia === undefined) {
     try {
@@ -154,7 +155,7 @@ export function startVoiceDownload(id: string, onProgress: Listener): Promise<vo
   };
   running = install(model, n => {
     received = n;
-    if (Date.now() - updated < 150) return;
+    if (Date.now() - updated < DOWNLOAD_PROGRESS_MS) return;
     updated = Date.now();
     emit(false);
   }).then(() => {

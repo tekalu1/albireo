@@ -12,6 +12,9 @@ import { broadcast, handle, sendTo } from '../ipc/handle';
 import { getMainWindow } from '../windows/main-window';
 import { loadSettings, saveSettings } from '../store/settings';
 import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
+import { cancelFastDownload, fastDownloadStatus, memoryEnough } from '../fast/downloads';
+import { currentIssue, reportIssue, testFastOpenRouterKey } from '../fast/decision';
+import { hasNvidia } from '../voice/downloads';
 import { listDownloads, startDownload } from './downloads';
 import { testKey } from './keytest';
 import { runShots } from './shots';
@@ -63,9 +66,19 @@ function findOnPath(cmd: string): Promise<string | undefined> {
 }
 
 export function registerSettings(): void {
+  handle('fast:state', async () => ({
+    memoryEnough: memoryEnough(), hasKey: hasSecret('OPENROUTER_API_KEY'), issue: currentIssue(), download: await fastDownloadStatus(),
+    accelerator: process.platform === 'darwin' && process.arch === 'arm64' ? 'metal' : hasNvidia() ? 'nvidia' : 'cpu',
+  } as const));
+  handle('fast:testKey', async ({ value }) => {
+    const r = await testFastOpenRouterKey(value ?? getSecret('OPENROUTER_API_KEY'));
+    if (!value && (r.ok || r.error === 'key' || r.issue)) reportIssue(r.ok ? null : r.issue ?? 'key');
+    return r;
+  });
   handle('settings:get', () => loadSettings());
   handle('settings:set', (patch) => {
     const s = saveSettings(patch);
+    if (patch.fast && (!s.fast?.enabled || s.fast.way !== 'local')) cancelFastDownload();
     broadcast('settings:changed', s);
     return s;
   });
@@ -91,10 +104,12 @@ export function registerSettings(): void {
   handle('secrets:list', () => listSecrets());
   handle('secrets:set', ({ name, value, user }) => {
     setSecret(name, value, user);
+    if (name === 'OPENROUTER_API_KEY') reportIssue(null);
     broadcast('secrets:changed', listSecrets());
   });
   handle('secrets:delete', ({ name }) => {
     deleteSecret(name);
+    if (name === 'OPENROUTER_API_KEY') reportIssue(null);
     broadcast('secrets:changed', listSecrets());
   });
   handle('secrets:test', async ({ name, value, model }) => {
