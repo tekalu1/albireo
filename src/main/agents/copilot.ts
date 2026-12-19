@@ -176,13 +176,13 @@ const RM = { recursive: true, force: true, maxRetries: 3, retryDelay: 100 };
 const AUTH_ERROR = /authentication required|not authenticated|please authenticate|unauthorized/i;
 
 /**
- * ログインの有無。環境変数のトークン（COPILOT_GITHUB_TOKEN・GH_TOKEN・GITHUB_TOKEN）があればログイン済み。
- * 無ければ使い捨ての COPILOT_HOME（ログインの config.json と providers.json だけを写す）で ACP を起こし、
+ * ログインの有無。使い捨ての COPILOT_HOME（ログインの config.json と providers.json だけを写す）で ACP を起こし、
  * session/new が通るかで見る（Pleiad の copilot.mjs の signedInState と同じ。認証が無ければ session/new はすぐ
- * 「Authentication required」で断る。1.0.129 実測）。利用者の ~/.copilot には何も残さない
+ * 「Authentication required」で断る。1.0.129 実測）。利用者の ~/.copilot には何も残さない。
+ * 環境変数のトークン（COPILOT_GITHUB_TOKEN・GH_TOKEN・GITHUB_TOKEN）も CLI がそのまま使う（写した置き場にも環境変数は渡る）ので、
+ * 変数の有無では決めず、実際に session/new が通るかで見る（拒否されたトークンをログイン済みにしない）
  */
 export async function copilotLogin(file: string, timeoutMs: number): Promise<{ loggedIn: boolean; unconfirmed?: boolean; account: null }> {
-  if (process.env.COPILOT_GITHUB_TOKEN || process.env.GH_TOKEN || process.env.GITHUB_TOKEN) return { loggedIn: true, account: null };
   const home = copilotHome();
   const dir = mkdtempSync(join(tmpdir(), 'albireo-copilot-'));
   try {
