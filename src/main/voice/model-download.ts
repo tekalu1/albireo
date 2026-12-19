@@ -99,5 +99,10 @@ export async function download(dir: string, file: Asset, report: (bytes: number)
   }
   cancel?.throwIfAborted();
   await rename(part, dest);
+  // 照合済みの結果を置き場の名前でも覚えておく（直後の locate で数 GB をまた読まない）
+  const info = await stat(dest).catch(() => null);
+  if (info?.isFile() && info.size === file.bytes) {
+    checks.set(dest, { stamp: [file.sha256, info.ino, info.ctimeMs, info.mtimeMs].join('/'), valid: Promise.resolve(true) });
+  }
   return dest;
 }
