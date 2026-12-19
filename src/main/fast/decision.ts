@@ -1,5 +1,5 @@
 // 決定モデルを呼ぶ 1 か所の口。行き先（OpenRouter／この PC）はここでだけ分ける。
-// 手元の実行系は plugLocalDecisionRuntime に差し込む。いまは入っていないので local は unavailable を返す。
+// 起動前・未準備のときに外部へ切り替えない。
 import { connectionIssue } from '@shared/agent';
 import { CHECK_TIMEOUT_MS, DECISION_RESPONSE_CHARS, JUDGE_TIMEOUT_MS } from '@shared/execution-limits';
 import type { KeyTestResult } from '@shared/settings';

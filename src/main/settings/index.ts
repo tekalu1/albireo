@@ -14,7 +14,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
 import { cancelFastDownload, fastDownloadStatus, memoryEnough } from '../fast/downloads';
 import { currentIssue, reportIssue, testFastOpenRouterKey } from '../fast/decision';
-import { hasNvidia } from '../voice/downloads';
+import { localDevice, refreshLocal, registerLocal } from '../fast/local';
 import { listDownloads, startDownload } from './downloads';
 import { testKey } from './keytest';
 import { runShots } from './shots';
@@ -66,9 +66,10 @@ function findOnPath(cmd: string): Promise<string | undefined> {
 }
 
 export function registerSettings(): void {
+  registerLocal();
   handle('fast:state', async () => ({
     memoryEnough: memoryEnough(), hasKey: hasSecret('OPENROUTER_API_KEY'), issue: currentIssue(), download: await fastDownloadStatus(),
-    accelerator: process.platform === 'darwin' && process.arch === 'arm64' ? 'metal' : hasNvidia() ? 'nvidia' : 'cpu',
+    accelerator: await localDevice() ? (process.platform === 'darwin' ? 'metal' : 'nvidia') : 'cpu',
   } as const));
   handle('fast:testKey', async ({ value }) => {
     const r = await testFastOpenRouterKey(value ?? getSecret('OPENROUTER_API_KEY'));
@@ -78,6 +79,7 @@ export function registerSettings(): void {
   handle('settings:get', () => loadSettings());
   handle('settings:set', (patch) => {
     const s = saveSettings(patch);
+    if (patch.fast) refreshLocal();
     if (patch.fast && (!s.fast?.enabled || s.fast.way !== 'local')) cancelFastDownload();
     broadcast('settings:changed', s);
     return s;
@@ -122,7 +124,12 @@ export function registerSettings(): void {
 
   handle('onboarding:state', () => ({ again: loadSettings().onboarded }));
   handle('onboarding:downloads', () => listDownloads());
-  handle('onboarding:startDownload', ({ id }) => { void startDownload(id, (p) => broadcast('onboarding:progress', p)); });
+  handle('onboarding:startDownload', ({ id }) => {
+    void startDownload(id, (p) => {
+      if (p.done && (id === 'fast' || id === 'stt')) refreshLocal();
+      broadcast('onboarding:progress', p);
+    });
+  });
   handle('onboarding:detectAgents', async () => {
     const path = await findOnPath('claude');
     return [{ kind: 'claude-code', found: !!path, ...(path ? { path } : {}) }];

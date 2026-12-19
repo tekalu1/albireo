@@ -188,7 +188,7 @@ export const VOICEPRINT_EMBED_MS = limit('VOICEPRINT_EMBED_MS', 30_000, {
   shown: false, lastResort: true,
 });
 
-// 決定モデルを手元で動かす場合の物理メモリ下限（暫定）
+// 決定モデルを手元で動かす場合の物理メモリ下限。実測の山は約 5 GiB。OS と文字起こしにも余裕を残す
 export const FAST_MIN_RAM = limit('FAST_MIN_RAM', 8 * 1024 ** 3, {
   protects: '物理メモリの少ない端末で決定モデルの取得を始めないこと',
   shown: true, lastResort: false,
@@ -205,4 +205,24 @@ export const SCREEN_DECISION_TIMEOUT_MS = limit('SCREEN_DECISION_TIMEOUT_MS', 6_
 export const DECISION_RESPONSE_CHARS = limit('DECISION_RESPONSE_CHARS', 64 * 1024, {
   protects: '決定モデルから想定外に長い応答が届いたときに解析しないこと',
   shown: false, lastResort: true,
+});
+
+export const FAST_MIN_VRAM = limit('FAST_MIN_VRAM', 4 * 1024 ** 3, {
+  protects: '実測で約 3.2 GiB 使う決定モデルを小さな GPU に載せないこと', shown: false, lastResort: true,
+});
+
+export const FAST_LOAD_MS = limit('FAST_LOAD_MS', 30000, {
+  protects: '決定モデルの起動失敗時に子プロセスを残さないこと', shown: false, lastResort: true,
+});
+
+export const FAST_POLL_MS = limit('FAST_POLL_MS', 200, {
+  protects: '起動中の決定モデルへの確認が集中しないこと', shown: false, lastResort: true,
+});
+
+export const FAST_CONTEXT = limit('FAST_CONTEXT', 1408, {
+  protects: '計測時の文脈長とバッチで GPU メモリの使用量を抑えること', shown: false, lastResort: true,
+});
+
+export const FAST_THREADS = limit('FAST_THREADS', 16, {
+  protects: '決定モデルの補助処理で使うスレッド数を抑えること', shown: false, lastResort: true,
 });

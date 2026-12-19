@@ -154,7 +154,7 @@ const DK = "or";
 let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
 const decisionKey = { st: "unset", ms: null };
 const fast = { on: false, way: null, mem: true, dl: { st: "none", got: 0, need: 0 } };
-const fastDlOn = () => fast.on && fast.way === "local" && fast.dl.st !== "none";
+const fastDlOn = () => fast.on && fast.mem && fast.way === "local" && fast.dl.st !== "none";
 const rowBytes = (x) => x.items.reduce((a, it) => a + (it.bytes || 0), 0);
 const rowGot = (x) => x.items.reduce((a, it) => a + Math.min(it.bytes || 0, x.got[it.id]?.received || 0), 0);
 const rowP = (x) => { const b = rowBytes(x); return b ? rowGot(x) / b : (x.s === "ok" ? 1 : 0); };
@@ -409,14 +409,17 @@ function renderAgents() {
 
 // ---------- レスポンスを速くする（任意）。つないだ後に出す。OFF のまま［次へ］で進める ----------
 // 設定 › エージェントの「レスポンスを速くする」と同じ言葉・同じ並び（スイッチ → やり方 2 つ → 選んだやり方の行）。
-// この PC で動かす：ダウンロード（行は操作の権限の「ダウンロード」と同じ .dl）。GPU か CPU かは Albireo が決める（S.gpu）。
+// この PC で動かす：ダウンロード（行は操作の権限の「ダウンロード」と同じ .dl）。対応する GPU があるときに選べる。
 // OpenRouter で動かす：キーの欄（エージェントのキーの欄と同じ部品）。Pleiad Agent · OpenRouter でつないだ人は同じキー
 const fastBlk = $("fast"), fastg = $("fastg");
 const dk = { open: false, key: "", busy: false, err: null };
 const fastShow = () => connected() && !S.open;
 const orShared = () => connected() && S.entry.a === PA && S.entry.c === DK;
 const WHERE_KEY = { nvidia: "ob.fast.gpu", metal: "ob.fast.mac", none: "ob.fast.cpu" };
-const fastLocalSub = () => (fast.mem ? `${f("ob.fast.size", { b: Math.round(FAST_BYTES / 1e9) })} · ${t(WHERE_KEY[fast.accelerator || S.gpu] || "ob.fast.cpu")}` : t("ob.fast.mem"));
+const fastLocalSub = () => {
+  if (fast.accelerator === "cpu") return t(api.platform === "darwin" ? "ob.fast.macUnavailable" : "ob.fast.cpu");
+  return fast.mem ? `${f("ob.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fast.accelerator || S.gpu] || "ob.fast.cpu")}` : t("ob.fast.mem");
+};
 const wayChoice = (v, lb, sub, dis = false) => `<button class="st-choice" type="button" role="radio" data-way="${v}" aria-checked="${fast.way === v}" tabindex="${fast.way === v ? 0 : -1}" data-press data-press-scale="--press-row"${dis ? ' aria-disabled="true"' : ""}><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="ck">${ui.icon("check")}</span></button>`;
 const gb1 = (n) => (n / 1e9).toFixed(1);
 /** ダウンロードの行（操作の権限の .dl と同じ部品・同じ言葉）。at：agent はやり方のすぐ下、trust は操作の権限の一覧の 3 行目 */
@@ -454,7 +457,7 @@ function fastHTML() {
   if (fast.on) {
     h += `<div class="fways" role="radiogroup" aria-label="${esc(t("ob.fast.name"))}">`
       + wayChoice("local", t("ob.fast.local"), fastLocalSub(), !fast.mem)
-      + (fast.way === "local" && fast.dl.st !== "none" ? fastDlHTML("agent") : "")
+      + (fast.mem && fast.way === "local" && fast.dl.st !== "none" ? fastDlHTML("agent") : "")
       + wayChoice("or", t("ob.fast.or"), orShared() ? t("ob.fast.or.shared") : "")
       + (fast.way === "or" ? orRowHTML() : "")
       + `</div>`;
@@ -1225,10 +1228,10 @@ function connectFirst() {
 function fastPreset(sub) {
   const part = Math.round(FAST_BYTES * .42);
   if (sub !== "fast") fast.on = true;
-  if (["fastdl", "fastcpu", "faststop", "fastspace", "fastok"].includes(sub)) fast.way = "local";
+  if (["fastdl", "faststop", "fastspace", "fastok"].includes(sub)) fast.way = "local";
   if (["fastmem", "fastor", "fastorbad", "fastorok", "fastpa"].includes(sub)) fast.way = "or";
-  if (sub === "fastcpu") S.gpu = "none";
-  if (["fastdl", "fastcpu"].includes(sub)) Object.assign(fast.dl, { st: "run", got: part });
+  if (sub === "fastcpu") Object.assign(fast, { accelerator: "cpu", mem: false });
+  if (sub === "fastdl") Object.assign(fast.dl, { st: "run", got: part });
   if (sub === "faststop") Object.assign(fast.dl, { st: "stop", got: part });
   if (sub === "fastspace") Object.assign(fast.dl, { st: "space", got: 0, need: 1.2e9 });
   if (sub === "fastok") Object.assign(fast.dl, { st: "ok", got: FAST_BYTES });
@@ -1339,7 +1342,7 @@ async function boot() {
   S.gpu = env.gpu ? "nvidia" : env.sttGpu ? "metal" : "none";
   S.mac = { acc: perms.acc ? "ok" : "no", scr: perms.scr ? "ok" : "no", mic: perms.mic ? "ok" : "no" };
   if (secrets) readSecrets(secrets);
-  if (!SHOT) FAST_BYTES = await loadFast(fast, settings?.fast, syncFastDl, (issue) => {
+  if (!SHOT) FAST_BYTES = await loadFast(fast, settings?.fast, changed => changed && !dk.open ? renderFast() : syncFastDl(), (issue) => {
     Object.assign(decisionKey, { st: !issue ? "ok" : issue === "key" ? "failed" : "stopped", issue });
     if (connected() && !dk.open) renderFast();
   }) || FAST_BYTES;

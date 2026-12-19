@@ -9,6 +9,11 @@ import { cancelFastDownload, startFastDownload } from '../../../src/main/fast/do
 import { FAST_BYTES, FAST_MODEL } from '../../../src/main/fast/model';
 import type { DownloadProgress } from '../../../src/shared/onboarding';
 
+vi.mock('../../../src/main/fast/model', async importOriginal => {
+  const real = await importOriginal<typeof import('../../../src/main/fast/model')>();
+  return { ...real, FAST_MODEL: { ...real.FAST_MODEL, files: real.FAST_MODEL.files.slice(0, 1) } };
+});
+
 const env = vi.hoisted(() => ({ path: '', free: Infinity, key: false, send: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(), statfs: async () => ({ bavail: env.free, bsize: 1 }),

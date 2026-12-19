@@ -14,7 +14,7 @@ const updateState = (patch: Partial<UpdateState>): UpdateState => ({
   enabled: true, mode: 'auto', waiting: false, restarting: false, updated: null, ...patch,
 });
 
-async function openSettings(shared = false) {
+async function openSettings(shared = false, accelerator = 'nvidia') {
   vi.resetModules();
   // ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ
   window.history.replaceState(null, '', '/settings.html?reduce=1');
@@ -66,6 +66,7 @@ async function openSettings(shared = false) {
       if (channel === 'fast:testKey') return Promise.resolve({ ok: false, error: 'model' });
       if (channel === 'secrets:test') return Promise.resolve({ ok: true, ms: 123 });
     }
+    if (channel === 'fast:state') return Promise.resolve({ memoryEnough: true, accelerator, download: { state: 'none' } });
     if (channel === 'settings:get') return Promise.resolve({ agents: [DEFAULT_AGENT] });
     if (channel === 'settings:env') return Promise.resolve({ platform: 'win32', gpu: true });
     if (channel === 'settings:macPerms') return Promise.resolve({ acc: true, scr: true, mic: true });
@@ -154,4 +155,16 @@ it('決定モデルだけが使えないときも通常の接続状態を保つ'
   expect(document.querySelector('[data-dkrow]')?.textContent).not.toContain('つながっています');
   listeners.get('fast:openRouterIssue')?.('payment');
   expect(agent()).toContain('つながっています');
+});
+
+it('対応する GPU が無いときは手元を選べず、キーの案内を出す', async () => {
+  const { invoke } = await openSettings(false, 'cpu');
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-sw="fast"]')).toBeTruthy());
+  document.querySelector<HTMLElement>('[data-sw="fast"]')!.click();
+  const local = () => document.querySelector<HTMLElement>('[data-ch="fway"][data-v="local"]')!;
+  await vi.waitFor(() => expect(local()?.getAttribute('aria-disabled')).toBe('true'));
+  expect(local().textContent).toContain('OpenRouter のキー');
+  local().click();
+  expect(invoke).not.toHaveBeenCalledWith('onboarding:startDownload', expect.anything());
 });

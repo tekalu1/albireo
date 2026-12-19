@@ -25,8 +25,11 @@ export async function loadFast(fast, saved, sync, issue) {
   fast.way = saved?.way === "openrouter" ? "or" : saved?.way || null;
   const state = await api.invoke("fast:state").catch(() => null);
   if (!state) return;
-  fast.mem = state.memoryEnough;
-  fast.accelerator = state.accelerator;
+  const device = (info) => {
+    fast.accelerator = info.memoryEnough ? info.accelerator : null;
+    fast.mem = info.memoryEnough && info.accelerator !== "cpu";
+  };
+  device(state);
   if (state.hasKey) issue(state.issue);
   api.on("fast:openRouterIssue", issue);
   const update = (st, got, need) => {
@@ -35,6 +38,13 @@ export async function loadFast(fast, saved, sync, issue) {
   const d = state.download;
   update(d.state, d.received, d.missing);
   api.on("onboarding:progress", (p) => {
+    if (p.id === "stt" && p.done && !fast.mem) {
+      // 初回は音声の実行系を取得して初めて GPU を確認できる。
+      api.invoke("fast:state").then(info => {
+        device(info);
+        if (fast.mem) sync(true);
+      }).catch(() => {});
+    }
     if (p.id !== "fast") return;
     update(p.error?.split(".").pop() || (p.done ? "ok" : p.received === p.total ? "verify" : "run"), p.received, p.missing);
     sync();

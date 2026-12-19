@@ -6,14 +6,22 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 import type { FastDownloadState, FastDownloadStatus } from '@shared/fast';
-import { download, locate } from '../voice/model-download';
+import { download, locate, valid } from '../voice/model-download';
 import { DOWNLOAD_PROGRESS_MS, FAST_MIN_RAM } from '@shared/execution-limits';
 import { FAST_BYTES, FAST_MODEL } from './model';
 
 export const FAST_DOWNLOAD_ID = 'fast';
 const modelRoot = () => join(app.getPath('userData'), 'models');
 const modelDir = () => join(modelRoot(), FAST_MODEL.dirName);
-const partSize = () => FAST_MODEL.files.reduce((n, f) => n + (statSync(join(modelDir(), f.file + '.part'), { throwIfNoEntry: false })?.size ?? 0), 0);
+export const installedModel = () => locate([modelRoot()], FAST_MODEL);
+async function partSize() {
+  let received = 0;
+  for (const file of FAST_MODEL.files) {
+    const path = join(modelDir(), file.file);
+    received += await valid(path, file) ? file.bytes : statSync(path + '.part', { throwIfNoEntry: false })?.size ?? 0;
+  }
+  return received;
+}
 
 let current: FastDownloadStatus = { state: 'none', received: 0, total: FAST_BYTES };
 export const memoryEnough = () => totalmem() >= FAST_MIN_RAM;
@@ -26,10 +34,11 @@ function status(state: FastDownloadState, received = current.received, missing?:
 
 export async function fastDownloadStatus(): Promise<FastDownloadStatus> {
   if (running || current.state !== 'none') return current;
-  const dir = await locate([modelRoot()], FAST_MODEL);
+  const dir = await installedModel();
   if (running) return current;
   if (dir) return current = status('ok', FAST_BYTES);
-  const part = partSize();
+  const part = await partSize();
+  if (running) return current;
   if (part) return current = status('stop', part);
   return current = status('none', 0);
 }
@@ -46,7 +55,7 @@ function emitProgress(emit: (p: DownloadProgress) => void, done = false, error?:
 async function missingSpace(): Promise<number> {
   const root = app.getPath('userData');
   const free = await statfs(root).then((s) => Number(s.bavail) * Number(s.bsize)).catch(() => Infinity);
-  const need = FAST_BYTES - partSize();
+  const need = FAST_BYTES - await partSize();
   return Number.isFinite(free) && free < need ? need - free : 0;
 }
 
@@ -65,14 +74,14 @@ export async function startFastDownload(id: string, emit: (p: DownloadProgress) 
 
 async function transfer(signal: AbortSignal, emit: (p: DownloadProgress) => void) {
   try {
-    current = status('run', partSize());
+    current = status('run', await partSize());
     emitProgress(emit);
     if (!memoryEnough()) throw new Error('memory');
-    if (!await locate([modelRoot()], FAST_MODEL)) {
+    if (!await installedModel()) {
       const missing = await missingSpace();
       signal.throwIfAborted();
       if (missing) {
-        current = status('space', partSize(), missing);
+        current = status('space', await partSize(), missing);
         return emitProgress(emit, false, 'fast.download.space');
       }
       let completed = 0, updated = 0;
@@ -94,7 +103,7 @@ async function transfer(signal: AbortSignal, emit: (p: DownloadProgress) => void
     const e = error as NodeJS.ErrnoException;
     const kind = signal.aborted ? 'stop' : e.code === 'ENOSPC' ? 'space'
       : e.message === 'voice.download.checksum' ? 'checksum' : 'network';
-    current = status(kind, partSize(), kind === 'space' ? await missingSpace() : undefined);
+    current = status(kind, await partSize(), kind === 'space' ? await missingSpace() : undefined);
     emitProgress(emit, false, 'fast.download.' + kind);
   }
 }

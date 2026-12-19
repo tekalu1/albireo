@@ -111,6 +111,12 @@ async function installModel(spec: Model, report: (n: number) => void) {
 let preparingVoice: Promise<void> | undefined;
 export const waitForVoice = () => preparingVoice;
 
+export async function extractRuntime(zip: string, staging: string, files: string[] = []) {
+  await mkdir(staging, { recursive: true });
+  if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
+  else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, ...files], { windowsHide: true });
+}
+
 async function install(model: Model, report: (n: number) => void) {
   preparingVoice = installModel(tts, report);
   try { await preparingVoice; } finally { preparingVoice = undefined; }
@@ -121,9 +127,7 @@ async function install(model: Model, report: (n: number) => void) {
     const dir = bin();
     const zip = await download(dir, archive, n => report(modelDone + n));
     const staging = join(dir, 'extract');
-    await mkdir(staging, { recursive: true });
-    if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
-    else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, speech.file], { windowsHide: true });
+    await extractRuntime(zip, staging, [speech.file]);
     const exe = join(staging, speech.file);
     if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
     await rename(exe, join(dir, speech.file));

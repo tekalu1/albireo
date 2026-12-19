@@ -393,7 +393,7 @@ const gbs = (n) => (n / 1e9).toFixed(1);
 function fastState() {
   const F = S.fast;
   if (!F.on || !F.way) return "off";
-  if (F.way === "local") return F.dl.st === "ok" ? "ok" : ["run", "verify"].includes(F.dl.st) ? "busy" : "bad";
+  if (F.way === "local") return !F.mem ? "bad" : F.dl.st === "ok" ? "ok" : ["run", "verify"].includes(F.dl.st) ? "busy" : "bad";
   const k = decisionKey;
   return k.st === "ok" && !k.accountIssue ? "ok" : k.st === "testing" ? "busy" : "bad";
 }
@@ -409,7 +409,10 @@ function dkRowHTML() {
     <span class="bd"><span class="l1"><span class="nm">${esc(connName(DK))}</span></span><span class="l3">${keyLine(shown(decisionKey), connName(DK))}</span></span>${btn}</div>`;
 }
 /** この PC で動かす：選ぶ行の 2 行目（大きさと動く場所。メモリが足りないときは選べない） */
-const fastLocalSub = () => (S.fast.mem ? `${f("st.fast.size", { b: Math.round(FAST_BYTES / 1e9) })} · ${t(WHERE_KEY[fastWhere()])}` : t("st.fast.mem"));
+const fastLocalSub = () => {
+  if (S.fast.accelerator === "cpu") return t(api.platform === "darwin" ? "st.fast.macUnavailable" : "st.fast.cpu");
+  return S.fast.mem ? `${f("st.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fastWhere()])}` : t("st.fast.mem");
+};
 /** ダウンロードの行（設定の「アップデート」の行と同じ、割合と輪・確かめ中の回る輪・要るときだけのボタン 1 つ） */
 function fastDlRow() {
   const d = S.fast.dl, p = Math.max(0, Math.min(100, Math.round((d.got / FAST_BYTES) * 100)));
@@ -438,7 +441,7 @@ function fastBody() {
   if (F.on) {
     h += `<div class="st-fways" role="radiogroup" aria-label="${esc(t("st.fast"))}">`
       + choice("fway", "local", t("st.fast.local"), F.way, { sub: fastLocalSub(), dis: !F.mem })
-      + (F.way === "local" ? fastDlRow() : "")
+      + (F.mem && F.way === "local" ? fastDlRow() : "")
       + choice("fway", "or", t("st.fast.or"), F.way, { sub: dkShared() ? t("st.fast.or.shared") : "" })
       + (F.way === "or" ? `<div class="st-li">${dkRowHTML()}${S.dk ? dkFormHTML() : ""}</div>` : "")
       + `</div>`;
@@ -1804,7 +1807,8 @@ async function boot() {
   S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr; S.perm.mic = !!perms.mic;
   if (settings) readSettings(settings);
   readSecrets(secrets);
-  FAST_BYTES = await loadFast(S.fast, settings?.fast, () => {
+  FAST_BYTES = await loadFast(S.fast, settings?.fast, (deviceChanged) => {
+    if (deviceChanged && S.view === "agents" && !S.dk) refreshFast();
     syncFastDl();
     if (S.view === "root" && S.fast.dl.st !== "run") render("root");
   }, (issue) => {
@@ -1855,12 +1859,12 @@ async function boot() {
 // agents-pa：Pleiad Agent · Fireworks の編集の欄。agents-add：足す欄。agents-login：OpenCode を足す欄（未ログイン）。
 // agents-split：仕事ごとに分けた形。agents-noclaude：Claude Code が無い PC の既定
 // レスポンスを速くする（agents は OFF の既定）：
-//   fon（ON・まだ選んでいない）・fdl（この PC・ダウンロード中）・fcpu（GPU が無い PC のダウンロード中）・fverify（確かめ中）・fstop（途中で止まった）・
-//   fspace（空き容量が足りない）・fok（準備できた・GPU）・fcpuok（準備できた・CPU）・fmem（メモリが足りない）・
+//   fon（ON・まだ選んでいない）・fdl（この PC・ダウンロード中）・fcpu（対応する GPU が無い PC）・fverify（確かめ中）・fstop（途中で止まった）・
+//   fspace（空き容量が足りない）・fok（準備できた・GPU）・fmem（メモリが足りない）・
 //   for（OpenRouter・キーの欄を開いた形）・forbad（打ったキーが違う）・forok・forshared（Pleiad Agent · OpenRouter と同じキー）・forstop（利用停止中）・
 //   fpa（Pleiad Agent · OpenRouter の編集の欄）・fsplit（仕事を分けていて OFF）。
 //   root-forstop・root-fdlstop・root-fsplit は最初の画面の要約
-const F_MODS = ["fon", "fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fcpuok", "fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa", "fsplit"];
+const F_MODS = ["fon", "fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa", "fsplit"];
 const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look",
   ...F_MODS.map((m) => "agents-" + m), "root-forstop", "root-fdlstop", "root-fsplit"];
 async function preset(v) {
@@ -1877,14 +1881,14 @@ async function preset(v) {
   if (mod === "split") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
   const dkk = decisionKey, F = S.fast, part = Math.round(FAST_BYTES * .42);
   if (F_MODS.includes(mod) && !["fsplit"].includes(mod)) F.on = true;
-  if (["fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fcpuok"].includes(mod)) F.way = "local";
+  if (["fdl", "fverify", "fstop", "fspace", "fok"].includes(mod)) F.way = "local";
   if (["fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa"].includes(mod)) F.way = "or";
-  if (["fcpu", "fcpuok"].includes(mod)) S.gpu = false;
-  if (["fdl", "fcpu"].includes(mod)) Object.assign(F.dl, { st: "run", got: part });
+  if (mod === "fcpu") Object.assign(F, { accelerator: "cpu", mem: false });
+  if (mod === "fdl") Object.assign(F.dl, { st: "run", got: part });
   if (mod === "fverify") Object.assign(F.dl, { st: "verify", got: FAST_BYTES });
   if (mod === "fstop" || v === "root-fdlstop") Object.assign(F, { on: true, way: "local", dl: { st: "stop", got: part, need: 0 } });
   if (mod === "fspace") Object.assign(F.dl, { st: "space", got: 0, need: 1.2e9 });
-  if (["fok", "fcpuok"].includes(mod)) Object.assign(F.dl, { st: "ok", got: FAST_BYTES });
+  if (mod === "fok") Object.assign(F.dl, { st: "ok", got: FAST_BYTES });
   if (mod === "fmem") F.mem = false;
   if (["forok", "forshared", "fpa"].includes(mod)) Object.assign(dkk, { st: "ok", ms: 380, accountIssue: null });
   if (mod === "forstop") Object.assign(dkk, { st: "failed", ms: null, accountIssue: "billing" });

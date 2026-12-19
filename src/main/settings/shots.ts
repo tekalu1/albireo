@@ -107,7 +107,7 @@ export async function runShots(dir: string): Promise<void> {
   const fast: Shot[] = [
     'agent-fast', 'agent-fastcpu', 'agent-fastdl', 'agent-fastmem', 'agent-fastok', 'agent-faston',
     'agent-fastor', 'agent-fastorbad', 'agent-fastorok', 'agent-fastpa', 'agent-fastspace', 'agent-faststop',
-    'trust-fastdl', 'agents', 'agents-fcpu', 'agents-fcpuok', 'agents-fdl', 'agents-fmem', 'agents-fok',
+    'trust-fastdl', 'agents', 'agents-fcpu', 'agents-fdl', 'agents-fmem', 'agents-fok',
     'agents-fon', 'agents-for', 'agents-forbad', 'agents-forok', 'agents-forshared', 'agents-forstop',
     'agents-fpa', 'agents-fspace', 'agents-fsplit', 'agents-fstop', 'agents-fverify',
     'root-fdlstop', 'root-forstop', 'root-fsplit',

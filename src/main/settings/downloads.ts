@@ -5,6 +5,7 @@
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 
 import { fastDownloads, startFastDownload } from '../fast/downloads';
+import { localDevice } from '../fast/local';
 import { loadSettings } from '../store/settings';
 
 type Source = {
@@ -44,7 +45,12 @@ export async function listDownloads(): Promise<DownloadItem[]> {
 /** 同じ id を 2 度押しても 1 本だけ。終わった・落ちたものは今の状態をすぐ返す */
 export async function startDownload(id: string, emit: (p: DownloadProgress) => void): Promise<void> {
   if (id === 'fast') {
+    const device = await localDevice();
     const fast = loadSettings().fast;
+    if (!device) {
+      emit({ id, received: 0, total: fastDownloads()[0].bytes, done: false, error: 'fast.download.stop' });
+      return;
+    }
     if (fast?.enabled && fast.way === 'local') await startFastDownload(id, emit);
     return;
   }
