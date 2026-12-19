@@ -19,7 +19,7 @@ meta = json.loads((src / "shots.json").read_text("utf8"))
 GROUNDS = [("white", "白"), ("lightgray", "明るい灰"), ("dark", "暗い"), ("photo", "写真（柄の多い壁紙）")]
 THEMES = [("dark", "ダーク")]
 ZOOM = 1 if before else 3
-HALF = 56  # 星の中心から切り出す半分の幅（DIP）。キャラの絵は星の 2 倍で、窓の mask で 80% の所までに消える
+HALF = 56  # 星の中心から切り出す半分の幅（DIP）。キャラの絵は星の 2 倍で、窓の余白の所で消える
 
 font = ImageFont.truetype("C:/Windows/Fonts/YuGothM.ttc", 26)
 small = ImageFont.truetype("C:/Windows/Fonts/YuGothM.ttc", 20)

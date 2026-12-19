@@ -67,12 +67,13 @@ layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aSeed;
 layout(location=2) in float aType;
 uniform float uBreath, uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
-uniform float uRingTilt, uRingLevel, uPx, uPhRot, uPhSwirl, uPhOrbit, uPhComp;
+uniform float uRingTilt, uRingLevel, uPx, uPhRot, uPhSwirl, uPhOrbit, uPhComp, uEdgeFade;
 uniform float uMeteorP, uBurstP;
 uniform vec2 uMeteorA, uMeteorB, uBurstDir, uLook;
 uniform vec3 uTopaz, uSapph, uWhite, uOff;
 out vec4 vCol;
 out float vBlur;
+out float vFade;
 const float PI = 3.14159265;
 mat3 rotY(float a){ float c=cos(a), s=sin(a); return mat3(c,0.,-s, 0.,1.,0., s,0.,c); }
 mat3 rotX(float a){ float c=cos(a), s=sin(a); return mat3(1.,0.,0., 0.,c,s, 0.,-s,c); }
@@ -125,7 +126,8 @@ void main(){
     col = mix(col, uSapph, uHue * .85);
     baseSize = .85 + aSeed.y * .5;
   } else if (aType < 2.5) {
-    float rad = mix(1.85, .5, uCollapse);
+    // 1.6: 左右の端まで窓の余白に収まる軌道半径（1.85 だと聞き取り中や大サイズで窓の端に切れる）
+    float rad = mix(1.6, .5, uCollapse);
     vec3 c = vec3(cos(uPhComp) * rad, 0., sin(uPhComp) * rad);
     c = rotZ(.26) * (rotX(uRingTilt + .05) * c);
     p = c + aPos * (.11 + .04 * sin(t * 2. + aSeed.x * 6.)) * mix(1., .4, uCollapse);
@@ -181,6 +183,9 @@ void main(){
   float zc = 4.2 - p.z;
   float persp = 1.8 / max(zc, .4);
   gl_Position = vec4(p.xy * persp, 0., 1.);
+  // 背景の粒だけ、画面の外側でぼかして消す（消す距離はフラグメント側で画面の位置から測る。
+  // 粒は大きくぼけるので、点の中心ではなく 1 画素ごとに消さないと縁まで薄く残る）
+  vFade = (aType > 2.5 && aType < 3.5) ? uEdgeFade : 0.;
   float coc = abs(zc - 3.25) * 5.5;
   float sharp = baseSize * (4.2 / max(zc, .4)) * 1.4;
   float size = (sharp + coc) * uPx;
@@ -198,6 +203,8 @@ const FS_POINTS = `#version 300 es
 precision highp float;
 in vec4 vCol;
 in float vBlur;
+in float vFade;
+uniform vec2 uRes;
 out vec4 o;
 float sdHex(vec2 p, float r){
   const vec3 k = vec3(-0.866025404, 0.5, 0.577350269);
@@ -215,7 +222,8 @@ void main(){
   float rim = smoothstep(-.3, -.02, d) * m * vBlur * .7;
   float core = exp(-dot(c, c) * 3.2) * (1. - vBlur);
   float v = m * (.5 + rim) + core * .7;
-  o = vCol * v;
+  float edge = 1. - smoothstep(.62, .80, length((gl_FragCoord.xy / uRes) * 2. - 1.));
+  o = vCol * v * mix(1., edge, vFade);
 }`;
 
 const VS_QUAD = `#version 300 es
@@ -228,7 +236,7 @@ uniform vec4 uDisc;
 uniform vec2 uRes, uLook, uPointer;
 uniform float uBreath, uTime, uScale, uCollapse, uLevel, uMic, uHue, uGlow, uWire, uDim, uGoo, uScan;
 uniform float uEyeW, uEyeH, uEyeCurve, uEyeVis, uBlink, uMouthW, uMouthCurve, uMouthOpen, uMouthVis;
-uniform float uThink, uListen, uSpeak, uOp, uPhRot, uLens;
+uniform float uThink, uListen, uSpeak, uOp, uPhRot, uLens, uEdgeFade;
 uniform vec3 uTopaz, uSapph, uWhite, uOff;
 out vec4 o;
 const float PI = 3.14159265;
@@ -393,7 +401,9 @@ void main(){
   // 球と同じ半径で背景を合成する。縁の 1 画素だけをなめらかにする。
   float halfPixel = 1. / (uRes.x * Rsph);
   float disc = uDisc.a * (1. - smoothstep(1. - halfPixel, 1. + halfPixel, rr));
-  o = vec4(col + uDisc.rgb * disc, max(disc, min(A, 1.)));
+  // 星の絵（光の芯や話す・聞くの波）も、画面の外側でぼかして消す（惑星と輪はこの後に描くので消えない）
+  float edge = 1. - smoothstep(.62, .80, length(p));
+  o = vec4(col + uDisc.rgb * disc, max(disc, min(A, 1.))) * mix(1., edge, uEdgeFade);
 }`;
 
 function compile(gl, type, src) {
@@ -491,6 +501,7 @@ function createCharacter(canvas, opts = {}) {
   let state = opts.state || "on";
   Object.assign(P, BASE, LOOK[state]);
   let art = readArt(canvas);
+  const edgeFade = opts.edgeFade ? 1 : 0; // 背景の粒を画面の外側でぼかして消す（メインの星だけ）
   let level = 0, levelT = 0, mic = 0, micT = 0;
   let look = { x: P.lookX, y: P.lookY }, lookOverride = null;
   let pointer = { x: 0, y: 0, in: false };
@@ -711,6 +722,8 @@ function createCharacter(canvas, opts = {}) {
       gl.uniform1f(u.uWire, P.wire);
       gl.uniform1f(u.uDim, P.dim);
       gl.uniform1f(u.uPhRot, ph.rot);
+      gl.uniform2f(u.uRes, canvas.width, canvas.height);
+      gl.uniform1f(u.uEdgeFade, edgeFade);
       gl.uniform2f(u.uLook, look.x, look.y);
       gl.uniform3fv(u.uTopaz, art.topaz); gl.uniform3fv(u.uSapph, art.sapph);
       gl.uniform3fv(u.uWhite, art.white); gl.uniform3fv(u.uOff, art.off);
@@ -737,7 +750,6 @@ function createCharacter(canvas, opts = {}) {
     const f = face.u;
     common(f);
     gl.uniform4fv(f.uDisc, art.disc);
-    gl.uniform2f(f.uRes, canvas.width, canvas.height);
     gl.uniform2f(f.uPointer, pointer.x, pointer.y);
     gl.uniform1f(f.uGoo, P.goo); gl.uniform1f(f.uScan, P.scan);
     gl.uniform1f(f.uEyeW, P.eyeW); gl.uniform1f(f.uEyeH, eyeH); gl.uniform1f(f.uEyeCurve, eyeCurve); gl.uniform1f(f.uEyeVis, P.eyeVis);

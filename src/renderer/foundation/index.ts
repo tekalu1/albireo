@@ -47,7 +47,7 @@ export interface AlbireoUi {
 export interface AlbireoGlobal {
   ui: AlbireoUi;
   i18n: { t(k: string): string; apply(scope?: ParentNode): void; setLang(l: 'ja' | 'en'): void; add(d: Record<string, Record<string, string>>): void; lang: string };
-  createCharacter(canvas: HTMLCanvasElement, opts?: { state?: string; pointerTarget?: Element; interactive?: boolean; reduce?: boolean }): CharacterHandle;
+  createCharacter(canvas: HTMLCanvasElement, opts?: { state?: string; pointerTarget?: Element; interactive?: boolean; reduce?: boolean; edgeFade?: boolean }): CharacterHandle;
   STATES: string[];
 }
 
