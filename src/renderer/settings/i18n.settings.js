@@ -3,6 +3,21 @@
 window.Albireo.i18n.add({
   ja: {
     "st.back": "戻る",
+    // アップデートの画面の変わること。種類の見出しは 4 つだけ（版ごとに書くのは項目の文だけ。releases/<版>.json）
+    "st.notes.new": "{version} で変わること",
+    "st.notes.newMany": "{first} 〜 {last} で変わること（{count} バージョン）",
+    "st.notes.updated": "{version} で変わったこと",
+    "st.notes.updatedMany": "{first} 〜 {last} で変わったこと（{count} バージョン）",
+    "st.notes.past": "これまでのバージョン",
+    "st.notes.more": "さらに表示",
+    "st.notes.internal": "内部の改善",
+    "st.notes.internalLong": "内部の改善だけで、使い方は変わりません。",
+    "st.notes.failed": "変わることを読み込めませんでした。",
+    "st.notes.openWeb": "ページで見る",
+    "st.notes.kind.notice": "更新の前に",
+    "st.notes.kind.new": "新しくできること",
+    "st.notes.kind.better": "よくなったこと",
+    "st.notes.kind.fix": "直したこと",
     "st.kbd.esc": "Esc",
     "st.kbd.reorder": "↑ ↓",
 
@@ -160,6 +175,20 @@ window.Albireo.i18n.add({
   },
   en: {
     "st.back": "Back",
+    "st.notes.new": "What changes in {version}",
+    "st.notes.newMany": "What changes in {first}–{last} ({count} versions)",
+    "st.notes.updated": "What changed in {version}",
+    "st.notes.updatedMany": "What changed in {first}–{last} ({count} versions)",
+    "st.notes.past": "Earlier versions",
+    "st.notes.more": "Show more",
+    "st.notes.internal": "Internal improvements",
+    "st.notes.internalLong": "Internal improvements only. Nothing changes in how you use Albireo.",
+    "st.notes.failed": "Couldn't load what changes.",
+    "st.notes.openWeb": "View on the web",
+    "st.notes.kind.notice": "Before you update",
+    "st.notes.kind.new": "New",
+    "st.notes.kind.better": "Improved",
+    "st.notes.kind.fix": "Fixed",
     "st.kbd.esc": "Esc",
     "st.kbd.reorder": "↑ ↓",
 

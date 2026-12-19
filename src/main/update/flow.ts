@@ -5,8 +5,10 @@
 // - 待つのをやめる：cancel() で ready に戻る
 // - 終了したときに入る（controller の autoInstallOnAppQuit）：ready のまま終わるときは次の起動で字幕を出せるよう覚える
 // - mode: 'page'（署名のない Mac）：electron-updater は使わず、GitHub の最新リリースを見て、あればダウンロードのページを開く
-import type { UpdateMode, UpdateState } from '@shared/update';
+// - リリースノート：新しい版が見つかったら、その版の分を 1 回だけ読んで state.notes に載せる（設定のアップデートの画面と、星の横の［再起動して更新］の吹き出しが読む）
+import type { Release, UpdateMode, UpdateState } from '@shared/update';
 import { createUpdateController, type UpdaterLike } from './controller';
+import { notesBetween } from './notes';
 import { displayVersion, isNewerVersion } from './version';
 
 export interface UpdateFlowDeps {
@@ -29,6 +31,13 @@ export interface UpdateFlowDeps {
   forgetUpdate?: () => void;
   /** この起動で字幕を出す版（更新した直後の起動のときだけ） */
   initialUpdated?: string | null;
+  /** 最後に更新する前の版（update.json の last。次に更新するまで「変わったこと」を出す） */
+  initialLastFrom?: string | null;
+  /**
+   * 見つかった版のリリースノート（その版の Release の添付 release-notes.json の中身）を読む。版ごとに 1 回だけ呼ぶ。
+   * 読めなければ投げる（state.notes は null になり、画面は「ページで見る」を出す）
+   */
+  fetchNotes?: (version: string) => Promise<unknown>;
   onChange: (s: UpdateState) => void;
 }
 
@@ -62,6 +71,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     waiting: false,
     restarting: false,
     updated: deps.initialUpdated ?? null,
+    lastFrom: deps.initialLastFrom ?? null,
   };
   let controller: ReturnType<typeof createUpdateController> | null = null;
   let autoDownloading = false;
@@ -69,12 +79,38 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   let autoChecking = false;
   let disposed = false;
   let offBusy: (() => void) | null = null;
+  // リリースノートを読んだ版と、その中身（読んでいる間は undefined・読めなければ null）
+  let notesFor: string | null = null;
+  let notes: Release[] | null | undefined;
 
+  /** state.notes は、見つかった版の分を読んだ（読もうとした）ときだけ載せる */
+  const withNotes = (s: UpdateState): UpdateState => {
+    const out: UpdateState = { ...s };
+    delete out.notes;
+    if (s.version && s.version === notesFor && notes !== undefined) out.notes = notes;
+    return out;
+  };
   const emit = (next: UpdateState) => {
-    state = next;
+    state = withNotes(next);
     if (!disposed) deps.onChange(state);
+    loadNotes();
   };
   const set = (patch: Partial<UpdateState>) => emit({ ...state, ...patch });
+
+  /** 新しい版が見つかったら（案内中・ダウンロード中・準備できた）、その版のリリースノートを 1 回だけ読む */
+  function loadNotes(): void {
+    const v = state.version;
+    if (!deps.fetchNotes || disposed || !v || notesFor === v || !['available', 'downloading', 'ready'].includes(state.phase)) return;
+    notesFor = v; notes = undefined;
+    void deps.fetchNotes(v)
+      .then((json) => notesBetween(json, deps.currentVersion, v))
+      .catch(() => null)
+      .then((list) => {
+        if (disposed || notesFor !== v) return;
+        notes = list;
+        if (state.version === v) emit(state);
+      });
+  }
 
   function restart(): void {
     if (!controller || state.restarting || state.phase !== 'ready') return;
@@ -91,8 +127,9 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       waiting: s.phase === 'ready' ? state.waiting : false,
       restarting: state.restarting,
       updated: state.updated,
+      lastFrom: state.lastFrom,
     };
-    state = next;
+    state = withNotes(next);
     // 新しい版が見つかったら、そのまま裏でダウンロードを始める（利用者の操作は要らない）
     if (s.phase === 'available' && !autoDownloading && controller) {
       autoDownloading = true;
@@ -100,6 +137,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     }
     if (s.phase !== 'available' && s.phase !== 'downloading') autoDownloading = false;
     if (!disposed) deps.onChange(state);
+    loadNotes();
     // 待っている間に作業が終わっていたら、そのまま再起動へ
     if (s.phase === 'ready' && state.waiting && !state.restarting && !deps.isBusy()) restart();
   }

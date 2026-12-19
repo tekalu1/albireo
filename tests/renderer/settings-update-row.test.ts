@@ -8,6 +8,10 @@ vi.mock('../../src/renderer/voice/preview', () => ({
   testSpeaker: vi.fn(async () => true),
 }));
 
+// 2 つの試験で同じ画面（settings.js は 1 回だけ読み込む）を使う。試験の間で vi.fn の記録は消えるので、受け口はここに残す
+const listeners = new Map<string, (payload: unknown) => void>();
+let invoke: ReturnType<typeof vi.fn>;
+
 const updateState = (patch: Partial<UpdateState>): UpdateState => ({
   phase: 'none', current: '0.4.2', version: null, percent: null, error: null,
   enabled: true, mode: 'auto', waiting: false, restarting: false, updated: null, ...patch,
@@ -32,6 +36,7 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
         <section class="st-view" data-view="perm" hidden></section>
         <section class="st-view" data-view="secret" hidden></section>
         <section class="st-view" data-view="char" hidden></section>
+        <section class="st-view" data-view="update" hidden></section>
       </div>
     </aside>
     <p class="sr" id="live" aria-live="polite"></p>`;
@@ -50,8 +55,7 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
     value: { enumerateDevices: vi.fn(async () => []) },
   });
 
-  const listeners = new Map<string, (payload: unknown) => void>();
-  const invoke = vi.fn((channel: string) => {
+  invoke = vi.fn((channel: string) => {
     if (channel === 'settings:env') return Promise.resolve({ platform: 'win32', gpu: true });
     if (channel === 'settings:macPerms') return Promise.resolve({ acc: true, scr: true, mic: true });
     if (channel === 'secrets:list') return Promise.resolve([]);
@@ -84,13 +88,41 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   ui.sfx = vi.fn();
 
   await import('../../src/renderer/settings/settings.js');
-  await vi.waitFor(() => expect(document.querySelector('[data-uprow] .up-row')).not.toBeNull());
+  await vi.waitFor(() => expect(document.querySelector('[data-uprow] .up-nav')).not.toBeNull());
 
-  expect(document.querySelector('[data-uprow] .up-row')?.getAttribute('data-up')).toBe('downloading');
+  // 行ぜんぶがアップデートの画面を開くボタン（› 付き）。右の操作は行の上に重ねた別のもの（ボタンの中にボタンを入れない）
+  const nav = document.querySelector('[data-uprow] .up-nav')!;
+  expect(nav.getAttribute('data-up')).toBe('downloading');
+  expect(nav.querySelector(':scope > button[data-go="update"]')).not.toBeNull();
+  expect(nav.querySelector('button button')).toBeNull();
   listeners.get('update:state')?.(updateState({ phase: 'ready', version: '0.5.0', percent: 100 }));
   const install = document.querySelector<HTMLButtonElement>('[data-uprow] [data-act="install"]');
   expect(install).not.toBeNull();
   install!.click();
-
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('update:install', undefined));
+  // 右のボタンを押しても画面は開かない
+  expect(document.querySelector('[data-view="update"]')?.hasAttribute('hidden')).toBe(true);
+});
+
+it('行を押すとアップデートの画面。新しい版の変わることを出し、読めなければ「ページで見る」', async () => {
+  const notes = [
+    { version: '0.5.0', date: '2026-12-20', title: { ja: '速くしました', en: 'Faster' }, sections: [{ kind: 'better', items: [{ ja: '会話が速くなりました。', en: 'Faster talk.' }] }] },
+  ];
+  listeners.get('update:state')?.(updateState({ phase: 'ready', version: '0.5.0', percent: 100, notes }));
+  document.querySelector<HTMLButtonElement>('[data-uprow] button[data-go="update"]')!.click();
+  const view = document.querySelector('[data-view="update"]')!;
+  await vi.waitFor(() => expect(view.hasAttribute('hidden')).toBe(false));
+  expect(view.querySelector('.nt-lead')?.textContent).toBe('0.5.0 で変わること');
+  expect(view.querySelector('.nt-title')?.textContent).toBe('速くしました');
+  expect(view.querySelector('.nt-list li')?.textContent).toBe('会話が速くなりました。');
+  // いちばん上は行と同じ状態と操作
+  expect(view.querySelector('[data-uprow] .up-row')?.getAttribute('data-up')).toBe('ready');
+  expect(view.querySelector('[data-uprow] [data-act="install"]')).not.toBeNull();
+
+  // 読めなかった：理由の 1 文と［ページで見る］（Release のページを開く）
+  listeners.get('update:state')?.(updateState({ phase: 'ready', version: '0.5.0', percent: 100, notes: null }));
+  await vi.waitFor(() => expect(view.querySelector('[data-act="web"]')).not.toBeNull());
+  expect(view.textContent).toContain('変わることを読み込めませんでした。');
+  view.querySelector<HTMLButtonElement>('[data-act="web"]')!.click();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('update:notesPage', undefined));
 });

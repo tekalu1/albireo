@@ -9,6 +9,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
+import { RELEASES, cmpVer, pick, releaseOf, between, merge } from "./releases.js";
 import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
@@ -206,28 +207,33 @@ const devLabel = (kind, v) => {
   return d ? (d.key ? t(d.key) : d.label) : t("st.dev.def");
 };
 const ROWS = [["call", "phone", "set.call"], ["agents", "plug", "st.agents"], ["perm", "shield", "set.perm"], ["secret", "key", "set.secret"], ["char", "star", null]];
-const titleOf = (v) => (v === "root" ? t("btn.settings") : v === "char" ? nm() : t(ROWS.find((r) => r[0] === v)[2]));
+const titleOf = (v) => (v === "root" ? t("btn.settings") : v === "char" ? nm() : v === "update" ? t("update.title") : t(ROWS.find((r) => r[0] === v)[2]));
 function vRoot() {
   const sm = sums();
   return group(ROWS.map(([v, icon, key]) => {
     const [s, text] = sm[v];
     return `<button class="b-setrow st-row" type="button" data-go="${v}" data-press data-press-scale="--press-row" data-stagger>
       ${ic(icon)}<span class="tx"><span class="lb">${esc(key ? t(key) : nm())}</span><span class="sub"${s ? ` data-s="${s}"` : ""}>${s ? ic("alert", "sm") : ""}<span>${esc(text)}</span></span></span>${ic("chev-r", "sm")}</button>`;
-  }).join("")) + group(upRow(), "data-uprow");
+  }).join("")) + group(upNav(), "data-uprow");
 }
 
-// ---------- アップデート（最初の画面のいちばん下のまとまり。モック mockups/update の upRow） ----------
-// 状態は本体の update:state（1 つ）。最新・ダウンロード中・準備できた・作業のあとで再起動・再起動中・失敗・
-// ダウンロードのページ（署名のない Mac）を、同じ行の言葉と操作 1 つで表す。
+// ---------- アップデート（最初の画面のいちばん下の 1 行と、そこから開くアップデートの画面） ----------
+// 状態は本体の update:state（1 つ）。最新・確認中・ダウンロード中・準備できた・作業のあとで再起動・再起動中・失敗・
+// ダウンロードのページ（署名のない Mac）を、同じ言葉と操作 1 つで表す。最初の画面の行とアップデートの画面のいちばん上で同じ。
+// 画面写しの見本の版は同梱の releases/ から：新しい版は同梱のいちばん新しい版、今の版はその 1 つ前（?cur= で替える。何版も飛ばした形）。
+// ?notes=failed は新しい版の変わることを読めなかった形・?notes=wait は読んでいる途中、after の ?from= は更新する前の版
 function fixtureUp(kind) {
-  const base = { phase: "none", current: "0.4.2", version: null, percent: null, error: null, enabled: true, mode: "auto", waiting: false, restarting: false, updated: null };
-  if (kind === "downloading") return { ...base, phase: "downloading", version: "0.5.0", percent: 42 };
-  if (kind === "ready") return { ...base, phase: "ready", version: "0.5.0", percent: 100 };
-  if (kind === "waiting") return { ...base, phase: "ready", version: "0.5.0", percent: 100, waiting: true };
-  if (kind === "restarting") return { ...base, phase: "ready", version: "0.5.0", percent: 100, restarting: true };
-  if (kind === "after") return { ...base, updated: "0.5.0" };
+  const top = RELEASES[0]?.version ?? "0.1.0", prev = RELEASES[1]?.version ?? "0.0.0";
+  const cur = ui.params.get("cur") || prev, nt = ui.params.get("notes");
+  const base = { phase: "none", current: top, version: null, percent: null, error: null, enabled: true, mode: "auto", waiting: false, restarting: false, updated: null, lastFrom: null };
+  const NEW = { current: cur, version: top, ...(nt === "wait" ? {} : { notes: nt === "failed" ? null : between(cur, top) }) };
+  if (kind === "downloading") return { ...base, ...NEW, phase: "downloading", percent: 42 };
+  if (kind === "ready") return { ...base, ...NEW, phase: "ready", percent: 100 };
+  if (kind === "waiting") return { ...base, ...NEW, phase: "ready", percent: 100, waiting: true };
+  if (kind === "restarting") return { ...base, ...NEW, phase: "ready", percent: 100, restarting: true };
+  if (kind === "after") return { ...base, lastFrom: ui.params.get("from") || prev };
   if (kind === "error") return { ...base, phase: "error", error: "update.error.download" };
-  if (kind === "page") return { ...base, phase: "available", mode: "page", version: "0.5.0" };
+  if (kind === "page") return { ...base, ...NEW, phase: "available", mode: "page" };
   return base;
 }
 function upRowKind() {
@@ -243,12 +249,13 @@ function upRowKind() {
   return "current";
 }
 const ringSVG = (p) => { const c = 2 * Math.PI * 8; return `<svg viewBox="0 0 20 20"><circle class="trk" cx="10" cy="10" r="8"/><circle class="arc" cx="10" cy="10" r="8" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p / 100)}"/></svg>`; };
-function upRow() {
+/** 状態の言葉と右の操作（ボタン・進み具合・回る印）。更新した後は次の更新まで「0.1.20 にアップデートしました」 */
+function upParts() {
   const s = up, kind = upRowKind();
   const ver = s ? (s.updated ?? s.current) : "", NEW = s?.version ?? "";
   let sub = "", tail = "", danger = false;
   switch (kind) {
-    case "current": sub = f("update.latest", { version: ver }); tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="check">${esc(t("update.check"))}</button>`; break;
+    case "current": sub = s?.lastFrom ? f("update.done", { version: ver }) : f("update.latest", { version: ver }); tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="check">${esc(t("update.check"))}</button>`; break;
     case "checking": sub = t("update.checking"); tail = `<span class="ring">${ic("u-spin")}</span>`; break;
     case "downloading": {
       const p = Math.max(0, Math.min(100, Math.round(s?.percent ?? 0)));
@@ -262,8 +269,21 @@ function upRow() {
     case "restarting": sub = t("update.restarting"); tail = `<span class="ring">${ic("u-spin")}</span>`; break;
     case "error": sub = t("update.error"); danger = true; tail = `<button class="tbtn" type="button" data-press data-press-scale="--press-chip" data-act="retry">${esc(t("update.retryShort"))}</button>`; break;
   }
-  return `<div class="b-setrow st-row up-row" data-up="${kind === "checking" ? "checking" : kind}">${ic("u-up")}<span class="tx"><span class="lb">${esc(t("update.title"))}</span><span class="sub"${danger ? ' data-s="danger"' : ""}>${danger ? ic("u-alert", "sm") : ""}<span>${esc(sub)}</span></span></span><span class="tail">${tail}</span></div>`;
+  return { kind, sub, tail, danger };
 }
+/** 最初の画面の行。行ぜんぶが「アップデートの画面を開く」ボタン（ほかの 5 行と同じ部品で、› も同じ位置）。
+ *  右のボタンは行の上に重ねた別のボタン（ボタンの中にボタンを入れない）。進み具合と回る印の上は押しても行が開く */
+function upNav() {
+  const { kind, sub, tail, danger } = upParts();
+  return `<div class="up-nav" data-up="${kind}"><button class="b-setrow st-row" type="button" data-go="update" data-press data-press-scale="--press-row">${ic("u-up")}<span class="tx"><span class="lb">${esc(t("update.title"))}</span><span class="sub"${danger ? ' data-s="danger"' : ""}>${danger ? ic("u-alert", "sm") : ""}<span>${esc(sub)}</span></span></span>${ic("chev-r", "sm")}</button><span class="tail">${tail}</span></div>`;
+}
+/** アップデートの画面のいちばん上。見出しが「アップデート」なので、行の名前の所に状態の言葉を出す。押しても進まない（右の操作だけ） */
+function upHead() {
+  const { kind, sub, tail, danger } = upParts();
+  return `<div class="b-setrow st-row up-row" data-up="${kind}" data-notes="${notesKey()}">${ic(danger ? "u-alert" : "u-up")}<span class="tx"><span class="lb"${danger ? ' data-s="danger"' : ""}>${esc(sub)}</span></span><span class="tail">${tail}</span></div>`;
+}
+/** 新しい版の変わることを読んだか（wait：読んでいる途中・fail：読めなかった・ok：読めた。新しい版が無ければ none） */
+const notesKey = () => (!upPending() ? "none" : up.notes === undefined ? "wait" : up.notes === null ? "fail" : "ok");
 function spinUp(scope) {
   qa('use[href="#i-u-spin"]', scope).forEach((u) => {
     const svg = u.closest("svg");
@@ -272,11 +292,16 @@ function spinUp(scope) {
     if (!ui.reduce) ui.animate(svg, { rotate: 360 }, { duration: ui.sec("--dur-up-spin"), ease: "linear", repeat: Infinity });
   });
 }
-/** 根の画面を描き直さずに、アップデートの行だけ今の状態に合わせる（進み具合は文字と輪だけ直す） */
+/** 画面を描き直さずに、アップデートの行だけ今の状態に合わせる（進み具合は文字と輪だけ直す）。
+ *  アップデートの画面は、変わることの中身が状態で入れ替わるので描き直す（同じ状態のままのダウンロードの進み具合だけは描き直さない） */
 function refreshUp() {
-  const el = viewEl("root"), g = el && q("[data-uprow]", el);
+  if (S.view === "update") {
+    const c0 = q("[data-uprow] [data-up]", viewEl("update")), kind = upRowKind();
+    if (!c0 || c0.dataset.up !== kind || c0.dataset.notes !== notesKey() || kind !== "downloading") { render("update"); return; }
+  }
+  const el = viewEl(S.view === "update" ? "update" : "root"), g = el && q("[data-uprow]", el);
   if (!g) return;
-  const kind = upRowKind(), cur = q(".up-row", g);
+  const kind = upRowKind(), cur = q("[data-up]", g);
   if (cur && cur.dataset.up === kind) {
     if (kind === "downloading") {
       const p = Math.max(0, Math.min(100, Math.round(up?.percent ?? 0)));
@@ -286,9 +311,86 @@ function refreshUp() {
     }
     return;
   }
-  g.innerHTML = upRow();
+  g.innerHTML = upNav();
   ui.mount(g);
   spinUp(g);
+  qa("[data-go]", g).forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
+}
+
+// ---------- アップデートの画面（最初の画面のアップデートの行から開く） ----------
+// 1 つのまとまりに：今の状態（行と同じ言葉・同じ操作）→ その版で変わること。下に「これまでのバージョン」。
+// 変わることは、新しい版があればその版の分（「0.1.20 で変わること」）、更新した後は次の更新までその分（「0.1.20 で変わったこと」）、
+// ほか（最新・確認中・失敗）は今の版の分。何版も飛ばしたときは、版ごとの題の行を並べる（押すと開く。過去の版と同じ行）。
+// 「更新の前に」だけはどの版のものも上にまとめて開いて出す。
+// 版の中身は releases/<版>.json（同梱。releases.js）と、新しい版の分は update:state の notes（本体が Release の添付から作る。読めなければ null）
+const PAGE = 10;
+let ntOpen = new Set(), ntShown = PAGE;
+const L = () => I.lang;
+const upPending = () => !!(up && up.version && (up.phase === "available" || up.phase === "downloading" || up.phase === "ready"));
+function dateText(d) {
+  if (!d) return "";
+  const dt = new Date(`${d}T00:00:00`), same = dt.getFullYear() === new Date().getFullYear();
+  return new Intl.DateTimeFormat(L() === "en" ? "en-US" : "ja-JP", { ...(same ? {} : { year: "numeric" }), month: L() === "en" ? "short" : "long", day: "numeric" }).format(dt);
+}
+const moreBtn = (what, label) => `<button class="st-add nt-more" type="button" data-more="${what}" data-press data-press-scale="--press-row">${ic("chev-d", "sm")}<span>${esc(label)}</span></button>`;
+/** 種類ごとの見出しと項目 */
+function kindsHTML(secs) {
+  return secs.map((s) => `<div class="nt-kind"><h4 class="nt-cap">${esc(t("st.notes.kind." + s.kind))}</h4><ul class="nt-list">${s.items.map((i) => `<li>${esc(pick(i, L()))}</li>`).join("")}</ul></div>`).join("");
+}
+/** 変わること／変わったことの中身。lead は「0.1.20 で変わること」などの 1 行。
+ *  1 版：題と種類ごとの項目を全部。何版も：「更新の前に」（どの版のものも上にまとめる）と、版ごとの行（題。押すと開く。過去の版と同じ行） */
+function changeBody(list, lead) {
+  const head = `<p class="nt-lead">${esc(lead)}</p>`;
+  if (list.length > 1) return `<div class="nt-body">${head}${kindsHTML(merge(list).filter((s) => s.kind === "notice"))}</div>` + list.map(pastRow).join("");
+  const r = list[0], secs = merge(list);
+  const title = r?.title ? `<p class="nt-title">${esc(pick(r.title, L()))}</p>` : "";
+  return `<div class="nt-body">${head}${title}${secs.length ? kindsHTML(secs) : `<p class="nt-none">${esc(t("st.notes.internalLong"))}</p>`}</div>`;
+}
+/** 版の 1 行：版・日付・題。押すと下に中身が開く。内部の改善だけの版は開かない */
+function pastRow(r) {
+  const d = `<span class="nt-date">${esc(dateText(r.date))}</span>`;
+  if (r.visible === false) return `<div class="b-setrow st-row nt-row" data-internal><span class="tx"><span class="lb">${esc(r.version)}${d}</span><span class="sub"><span>${esc(t("st.notes.internal"))}</span></span></span></div>`;
+  const open = ntOpen.has(r.version);
+  const btn = `<button class="b-setrow st-row nt-row" type="button" data-ver="${esc(r.version)}" aria-expanded="${open}" data-press data-press-scale="--press-row"><span class="tx"><span class="lb">${esc(r.version)}${d}</span><span class="sub"><span>${esc(pick(r.title, L()))}</span></span></span>${ic("chev-d", "sm")}</button>`;
+  return open ? btn + `<div class="nt-body nt-in">${kindsHTML(merge([r]))}</div>` : btn;
+}
+/** 1 版なら「0.1.20 で変わること」、何版もなら「0.1.16 〜 0.1.20 で変わること（5 バージョン）」 */
+function leadOf(list, one, many) {
+  if (list.length > 1) return f(many, { first: list[list.length - 1].version, last: list[0].version, count: list.length });
+  return f(one, { version: list[0]?.version ?? up?.current ?? "" });
+}
+function vUpdate() {
+  const cur = up?.current ?? "";
+  let body = "", shown = [];
+  if (upPending()) {
+    const lead = (k) => `<div class="nt-body"><p class="nt-lead">${esc(f(k, { version: up.version }))}</p>`;
+    if (up.notes === undefined) body = `${lead("st.notes.new")}</div>`;   // 本体が読んでいる途中（すぐ描き直す）
+    else if (up.notes === null || !up.notes.length) {
+      body = `${lead("st.notes.new")}<p class="nt-none">${esc(t("st.notes.failed"))}</p></div><button class="st-add nt-more" type="button" data-act="web" data-press data-press-scale="--press-row">${ic("external", "sm")}<span>${esc(t("st.notes.openWeb"))}</span></button>`;
+    } else body = changeBody(up.notes, leadOf(up.notes, "st.notes.new", "st.notes.newMany"));
+  } else if (up?.lastFrom && between(up.lastFrom, cur).length) {
+    shown = between(up.lastFrom, cur);
+    body = changeBody(shown, leadOf(shown, "st.notes.updated", "st.notes.updatedMany"));
+  } else {
+    const r = releaseOf(cur);
+    if (r) { shown = [r]; body = changeBody([r], f("st.notes.updated", { version: cur })); }
+  }
+  const past = RELEASES.filter((r) => cmpVer(r.version, cur) <= 0 && !shown.includes(r));
+  const rows = past.slice(0, ntShown).map(pastRow).join("") + (past.length > ntShown ? moreBtn("past", t("st.notes.more")) : "");
+  return group(upHead() + body, "data-uprow") + (past.length ? sec(t("st.notes.past"), group(rows), "data-past") : "");
+}
+function wireNotes(el) {
+  qa("[data-ver]", el).forEach((b) => b.addEventListener("click", () => {
+    const v = b.dataset.ver;
+    if (ntOpen.has(v)) ntOpen.delete(v); else ntOpen.add(v);
+    ui.sfx("tick");
+    rerender("update", `[data-ver="${v}"]`);
+  }));
+  qa("[data-more]", el).forEach((b) => b.addEventListener("click", () => {
+    ntShown += PAGE;
+    ui.sfx("tick");
+    rerender("update");
+  }));
 }
 async function upAct(act) {
   if (SHOT) return;
@@ -302,11 +404,14 @@ async function upAct(act) {
   } else if (act === "cancel") {
     up = await api.invoke("update:cancel", undefined).catch(() => up);
     refreshUp();
+  } else if (act === "web") {
+    // GitHub の Release のページ（新しい版があればその版の、無ければ一覧）を既定のブラウザーで開く
+    await api.invoke("update:notesPage", undefined).catch(() => {});
   }
 }
 function onUpdate(s) {
   up = s;
-  if (S.view === "root") refreshUp();
+  if (S.view === "root" || S.view === "update") refreshUp();
 }
 
 // ---------- 通話 ----------
@@ -478,7 +583,7 @@ function vChar() {
       + item(t("st.size"), seg("size", [["s", t("st.size.s")], ["m", t("st.size.m")], ["l", t("st.size.l")]], p.size))
       + item(t("st.reduce"), sw("reduce", p.reduceMotion, t("st.reduce")), esc(t("st.reduce.sub")))));
 }
-const VIEWS = { root: vRoot, call: vCall, agents: vAgents, perm: vPerm, secret: vSecret, char: vChar };
+const VIEWS = { root: vRoot, call: vCall, agents: vAgents, perm: vPerm, secret: vSecret, char: vChar, update: vUpdate };
 
 // ---------- 描く・つなぐ ----------
 const viewEl = (v) => q(`.st-view[data-view="${v}"]`);
@@ -491,7 +596,7 @@ function render(v, keepScroll = true) {
   ui.mount(el);
   wire(v, el);
   qa('[data-s="busy"] .ico', el).forEach(spin);
-  if (v === "root") spinUp(el);
+  if (v === "root" || v === "update") spinUp(el);
   if (keepScroll) el.scrollTop = top;
   if (v === S.view) watchFit(el);
   return el;
@@ -522,7 +627,7 @@ function rerender(v, focusSel) {
 }
 function wire(v, el) {
   qa("[data-go]", el).forEach((b) => b.addEventListener("click", () => go(b.dataset.go)));
-  if (v === "root") qa("[data-uprow]", el).forEach((g) => g.addEventListener("click", (e) => {
+  if (v === "root" || v === "update") qa("[data-uprow]", el).forEach((g) => g.addEventListener("click", (e) => {
     const b = e.target?.closest?.("[data-act]");
     if (b && g.contains(b)) upAct(b.dataset.act);
   }));
@@ -555,6 +660,7 @@ function wire(v, el) {
   if (v === "perm") qa('[data-act="grant"]', el).forEach((b) => b.addEventListener("click", () => grant(b.dataset.k)));
   if (v === "secret") wireSecret(el);
   if (v === "char") wireChar(el);
+  if (v === "update") wireNotes(el);
 }
 function pickChoice(b) {
   if (b.getAttribute("aria-disabled") === "true" || b.getAttribute("aria-checked") === "true") return;
@@ -1516,13 +1622,18 @@ async function boot() {
 // agents：並び 2 行。agents-one：1 行だけ。agents-edit：1 行目の編集の欄。agents-model：モデルの一覧を開いた形。
 // agents-pa：Pleiad Agent · Fireworks の編集の欄。agents-add：足す欄。agents-login：OpenCode を足す欄（未ログイン）。
 // agents-split：仕事ごとに分けた形。agents-noclaude：Claude Code が無い PC の既定
-const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look"];
+// update：アップデートの画面（?up= の状態でいちばん上のまとまりが変わる）。update-open：これまでのバージョンの 1 つ（?ver=）を開いた形。
+// update-more：過去の版を全部出した形。root の ?fx=hover-row|hover-btn|focus-row|focus-btn：アップデートの行を触った形
+const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look", "update", "update-open", "update-more"];
 async function preset(v) {
   S = fixture();
   up = fixtureUp(UP_STATE || "current");
   upChecking = UP_STATE === "checking";
   const [b, ...rest] = v.split("-");
   const mod = rest.join("-");
+  const openVer = ui.params.get("ver") || RELEASES[2]?.version || "";
+  if (b === "update" && mod === "open") ntOpen.add(openVer);
+  if (b === "update" && mod === "more") ntShown = Infinity;
   if (mod === "nogpu") { S.gpu = false; S.sttGpu = false; S.call.stt = "nano"; }
   if (mod === "mac") { S.os = "mac"; S.sttGpu = false; S.call.stt = "nano"; }
   if (mod === "add" && b === "secret") S.secForm = "key";
@@ -1533,6 +1644,17 @@ async function preset(v) {
   if (mod === "look") S.prof.look = "amber";
   render("root", false); setTitle("root", true); backSlot(false, true);
   if (b !== "root") await go(b, { instant: true });
+  if (b === "update" && mod === "open") {
+    const el = viewEl("update"), row = q(`[data-ver="${openVer}"]`, el);
+    if (row) el.scrollTop = Math.max(0, row.offsetTop - ui.num("--sp-6") * 3);
+  }
+  if (b === "update" && ui.params.get("scroll") === "end") { const el = viewEl("update"); el.scrollTop = el.scrollHeight; }
+  // 触った形：ホバーは面の明るさ（--h）、キーの焦点は輪（--f）。行とボタンは別々に明るくなる
+  const fx = ui.params.get("fx");
+  if (b === "root" && fx) {
+    const g = q(".up-nav", viewEl("root")), el = fx.endsWith("btn") ? q(".tail .tbtn", g) : q(".st-row", g);
+    el?.style.setProperty(fx.startsWith("focus") ? "--f" : "--h", "1");
+  }
   if (b !== "agents") return;
   if (mod === "edit" || mod === "model") await openEdit(0, { instant: true });
   if (mod === "pa") await openEdit(1, { instant: true });

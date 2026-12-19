@@ -217,7 +217,10 @@ export function compareVersions(a, b) {
 }
 
 // ---------- 集める ----------
-/** 断片を種類ごとにまとめ、版の原稿にする。見える項目が無ければ visible:false。見える項目があるのに題が無ければ止める */
+/**
+ * 断片を種類ごとにまとめ、版の原稿にする。見える項目が無ければ visible:false（題は prepare が求める）
+ * @param {{ version: string, date: string, fragments: any[], title?: { ja: string, en: string } | null }} o
+ */
 export function aggregate({ version, date, fragments, title = null }) {
   const byKind = new Map(KINDS.map((k) => [k, []]));
   const seen = new Set();
@@ -276,6 +279,10 @@ export const bundleJson = (releases) => `${JSON.stringify([...releases].sort((a,
 
 // ---------- 道具として ----------
 const USAGE = '使い方: node scripts/release-notes.mjs body <版> [--signing <signing-mac.txt> | --mac <状態>] | bundle [--out <file>]';
+/**
+ * @param {string[]} [argv]
+ * @param {{ root?: string, out?: (s: string) => unknown }} [o]
+ */
 export function cli(argv = process.argv.slice(2), { root = ROOT, out = (s) => process.stdout.write(s) } = {}) {
   const [cmd, ...rest] = argv;
   const opt = (name) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : undefined; };

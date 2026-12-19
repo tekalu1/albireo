@@ -220,4 +220,51 @@ describe('更新の流れ（createUpdateFlow）', () => {
     await flow.check();
     expect(flow.state()).toMatchObject({ phase: 'error', error: 'update.error.check' });
   });
+
+  const bundle = [
+    { version: '0.5.0', date: '2026-12-20', title: { ja: '速くしました', en: 'Faster' }, sections: [{ kind: 'better', items: [{ ja: '速くなりました。', en: 'Faster.' }] }] },
+    { version: '0.4.3', date: '2026-12-19', visible: false },
+    { version: '0.4.2', date: '2026-12-18', visible: false },
+  ];
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+
+  it('新しい版が見つかったら、その版のリリースノートを 1 回だけ読んで notes に載せる（ダウンロード中・準備できたも保つ）', async () => {
+    const fetchNotes = vi.fn(async () => bundle);
+    const { flow, emit, seen } = makeFlow({ fetchNotes });
+    expect(flow.state().notes).toBeUndefined();
+    emit('update-available', { version: '0.5.0' });
+    expect(fetchNotes).toHaveBeenCalledWith('0.5.0');
+    // 読んでいる間は undefined（画面は「0.5.0 で変わること」の 1 行だけ）
+    expect(flow.state().notes).toBeUndefined();
+    await tick();
+    expect(flow.state().notes?.map((r) => r.version)).toEqual(['0.5.0', '0.4.3']);
+    expect(seen.at(-1)?.notes?.[0].title?.ja).toBe('速くしました');
+    emit('download-progress', { percent: 50 });
+    emit('update-downloaded', { version: '0.5.0' });
+    expect(flow.state()).toMatchObject({ phase: 'ready', version: '0.5.0' });
+    expect(flow.state().notes?.length).toBe(2);
+    expect(fetchNotes).toHaveBeenCalledTimes(1);
+  });
+
+  it('リリースノートを読めなければ notes は null（更新はそのまま進む）。版が無ければ載せない', async () => {
+    const fetchNotes = vi.fn(async () => { throw new Error('offline'); });
+    const { flow, emit, u } = makeFlow({ fetchNotes });
+    expect('notes' in flow.state()).toBe(false);
+    emit('update-available', { version: '0.5.0' });
+    await tick();
+    expect(flow.state().notes).toBeNull();
+    expect(u.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(flow.state().phase).toBe('downloading');
+  });
+
+  it('page でも見つかった版のリリースノートを読む。前の版（lastFrom）は状態が変わっても保つ', async () => {
+    const fetchNotes = vi.fn(async () => bundle);
+    const { flow } = makeFlow({ mode: 'page', updater: null, fetchLatest: vi.fn(async () => 'v0.5.0'), fetchNotes, initialLastFrom: '0.4.1' });
+    expect(flow.state().lastFrom).toBe('0.4.1');
+    await flow.check();
+    await tick();
+    expect(fetchNotes).toHaveBeenCalledWith('0.5.0');
+    expect(flow.state()).toMatchObject({ phase: 'available', lastFrom: '0.4.1' });
+    expect(flow.state().notes?.[0].version).toBe('0.5.0');
+  });
 });
