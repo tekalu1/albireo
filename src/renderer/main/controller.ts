@@ -116,7 +116,6 @@ export function startMain(root: HTMLElement): () => void {
       'ask.loginFail': '{site} にログインできませんでした',
       'ask.user': 'ユーザー名',
       'ask.pass': 'パスワード',
-      'steer.pending': '次の区切りで渡します',
       'toast.back.sub': '手が止まったら、また借ります',
       'composer.ph.stopped': '指示を変えて続ける',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
@@ -165,7 +164,6 @@ export function startMain(root: HTMLElement): () => void {
       'ask.loginFail': "Couldn't sign in to {site}",
       'ask.user': 'Username',
       'ask.pass': 'Password',
-      'steer.pending': 'Will pass to the AI at the next break',
       'toast.back.sub': "I'll borrow it again when you stop",
       'composer.ph.stopped': 'Change the instruction and continue',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
@@ -181,7 +179,7 @@ export function startMain(root: HTMLElement): () => void {
   const log = $('[data-log]'), reqEl = $('[data-req-p]');
   const charEl = $('[data-char]'), comp = $<HTMLFormElement>('[data-comp]'), mic = $('[data-mic]');
   const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]');
-  const brow = $('[data-brow]'), bslot = $('[data-bslot]'), bsteer = $('[data-bsteer]'), psteer = $('[data-steer]');
+  const brow = $('[data-brow]'), bslot = $('[data-bslot]');
   // 人に頼む欄（03-login・04-captcha）。ログインの欄は吹き出しとパネルに 1 つずつあり、値は両方に写す
   const askB = $('[data-ask]'), askP = $('[data-ask-p]'), bdone = $('[data-bdone]');
   const forms = [askB, askP].map((box) => box.querySelector<HTMLFormElement>('[data-lform]')!);
@@ -219,7 +217,6 @@ export function startMain(root: HTMLElement): () => void {
     hidBub: false, // 止めた後の吹き出しを、字幕が消える時間の後に閉じた
     t0: 0, // 作業を始めた時刻（経過時間の起点。0 は作業していない）
     frozen: 0, // 止めた時の経過時間（秒）。［続ける］・言い直しはここから数える
-    steers: new Set<string>(), // 足した頼みのうち、まだ AI に渡っていないもの（agent:steer の pending）
   };
   const capEl = () => $(S.panel ? '[data-cap-p]' : '[data-cap]');
   const whereEl = () => $(S.panel ? '[data-where-p]' : '[data-where]');
@@ -308,11 +305,11 @@ export function startMain(root: HTMLElement): () => void {
   function sync(instant = false) {
     if (S.panel) return;
     const text = !!capEl().textContent?.trim(), chip = shown.get(whereEl()) ?? !whereEl().hidden;
-    const row = bslotKinds().length > 0, steer = S.steers.size > 0;
+    const row = bslotKinds().length > 0;
     bubble.classList.toggle('has-row', row);
-    bubble.classList.toggle('no-text', !text && !steer);
+    bubble.classList.toggle('no-text', !text);
     brow.hidden = !(chip || row);
-    const on = !S.hidBub && (text || chip || row || steer || !!S.ask);
+    const on = !S.hidBub && (text || chip || row || !!S.ask);
     // 隠している間に吹き出しを出すときは、星を戻す（モックの setBubble）
     if (on && lay?.hidden) unhide();
     presence(bubble, on, instant);
@@ -476,14 +473,6 @@ export function startMain(root: HTMLElement): () => void {
       }
     }
     if (w0 !== w1 && !ui.reduce) { ui.animate(box, { width: w0 }, { duration: 0 }); ui.move(box, { width: w1 }, 'morph').then(() => { box.style.width = ''; }); }
-  }
-
-  // ---------- 足した頼みの「次の区切りで渡します」 ----------
-  function paintSteer(instant = false) {
-    const on = S.steers.size > 0;
-    presence(bsteer, on, instant);
-    presence(psteer, on, instant);
-    sync(instant);
   }
 
   /** 状態が変わったときに、札・ボタン・吹き出しをまとめて合わせる */
@@ -764,7 +753,6 @@ export function startMain(root: HTMLElement): () => void {
     if (S.stopped) return;
     S.frozen = S.t0 ? Math.max(0, Math.floor((Date.now() - S.t0) / SECOND)) : 0;
     S.stopped = true; S.hidBub = false;
-    S.steers.clear(); paintSteer();
     capEl().toggleAttribute('data-dim', S.cap?.who !== 'human');
   }
   function stopAll() {
@@ -814,7 +802,7 @@ export function startMain(root: HTMLElement): () => void {
     if (off) {
       S.base = 'on';
       endBorrow(true);
-      leaveStopped(); S.steers.clear(); paintSteer();
+      leaveStopped();
       void clearCap(); setWhere(null);
       ui.hide(comp, { y: ui.num('--sz-drop') });
       if (!silent) ui.sfx('off');
@@ -1268,11 +1256,6 @@ export function startMain(root: HTMLElement): () => void {
       closeList();
       setAtts(ratt, reqEl.hidden ? [] : sentPics);
       paintBatt();
-    }),
-    // 足した頼みの届き方（pending の間だけ「次の区切りで渡します」）
-    bridge.on('agent:steer', ({ id, state }) => {
-      if (state === 'pending' && !S.off) S.steers.add(id); else S.steers.delete(id);
-      paintSteer();
     }),
     bridge.on('win:mainMode', ({ mode }) => void setPanel(mode === 'panel', { fromMain: true })),
     bridge.on('win:layout', (l) => applyLayout(l)),

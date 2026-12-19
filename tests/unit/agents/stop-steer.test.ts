@@ -74,7 +74,7 @@ function slowTool(name = 'test_slow') {
   return { started, release: () => release() };
 }
 
-it('作業中に送った頼みは止めずに足し、道具の結果の後の区切りで人の発言として渡す', async () => {
+it('作業中に送った頼みは、走っている道具と応答を取り消してすぐ送り直す', async () => {
   const tool = slowTool();
   const mock = vi.fn()
     .mockResolvedValueOnce(stream(call('test_slow', '{"target":"会議室"}')))
@@ -83,49 +83,35 @@ it('作業中に送った頼みは止めずに足し、道具の結果の後の�
   const { turnId } = sendTurn({ text: '火曜で会議室をとって', via: 'text' });
   await tool.started;
   const res = sendTurn({ text: 'やっぱり水曜にして', via: 'text' });
-  // 同じ回に足す（新しい回を始めない・止めない）
   expect(res.turnId).toBe(turnId);
   expect(res.steer).toBeTruthy();
-  expect(steerEvents()).toEqual([{ id: res.steer, state: 'pending' }]);
-  // 読み上げへは user で知らせる（画面の agent:stream には流さない）
+  // 次の区切りを待たず、届いた印だけが同期で出る。停止の end は出さない
+  expect(steerEvents()).toEqual([{ id: res.steer, state: 'delivered' }]);
   expect(events.filter(e => e.type === 'user')).toEqual([{ type: 'user', turnId }]);
-  expect(vi.mocked(broadcast).mock.calls.some(([channel, e]) => channel === 'agent:stream' && (e as AgentStreamEvent).type === 'user')).toBe(false);
-  tool.release();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '水曜で探し直します' }));
   expect(events.filter(e => e.type === 'start')).toHaveLength(1);
-  // 道具の結果の後に、足した頼みが人の発言として入る
-  const second = body(mock, 1);
-  expect(second.messages.at(-2)).toMatchObject({ role: 'tool', tool_call_id: 'c-test_slow' });
-  expect(second.messages.at(-2).content).toContain('済みました');
-  expect(second.messages.at(-1)).toEqual({ role: 'user', content: 'やっぱり水曜にして' });
-  expect(steerEvents()).toEqual([{ id: res.steer, state: 'pending' }, { id: res.steer, state: 'delivered' }]);
-  expect(history().slice(-3).map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
+  expect(events.filter(e => e.type === 'end' && e.stopped)).toHaveLength(0);
+  expect(JSON.stringify(body(mock, 1).messages)).toContain('やっぱり水曜にして');
+  expect(history().filter(m => m.text).map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
 });
-
-it('作業中に声で続けて足した頼みは、置き換えず 1 件ずつ渡し、実行中の作業を止めない', async () => {
+it('作業中に声で続けて足した頼みは、置き換えず 1 件ずつ会話に残して送り直す', async () => {
   const first = slowTool('test_first');
-  const second = slowTool('test_second');
   const mock = vi.fn()
     .mockResolvedValueOnce(stream(call('test_first')))
-    .mockResolvedValueOnce(stream(call('test_second')))
-    .mockResolvedValueOnce(stream({ content: '閉じました' }));
+    .mockResolvedValue(stream({ content: '閉じました' }));
   vi.stubGlobal('fetch', mock);
   const { turnId } = sendTurn({ text: 'ペイントで絵を描いて', via: 'text' });
   await first.started;
   const one = sendTurn({ text: '一旦やっぱ読み上げようか。', via: 'voice' });
-  first.release();
-  await second.started;
   const two = sendTurn({ text: 'やめよう。', via: 'voice' });
   const three = sendTurn({ text: 'あのペイント閉じて。', via: 'voice' });
   expect([one.turnId, two.turnId, three.turnId]).toEqual([turnId, turnId, turnId]);
   expect(new Set([one.steer, two.steer, three.steer]).size).toBe(3);
-  second.release();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '閉じました' }));
-  expect(events.filter(e => e.turnId === turnId).map(e => e.type)).not.toContain('error');
-  expect(history().slice(-5).map(m => m.text)).toEqual(['ペイントで絵を描いて', '一旦やっぱ読み上げようか。', 'やめよう。', 'あのペイント閉じて。', '閉じました']);
-  expect(steerEvents().filter(e => e.id === three.steer).map(e => e.state)).toEqual(['pending', 'delivered']);
+  const userTexts = history().filter(m => m.role === 'user').map(m => m.text).slice(-4);
+  expect(userTexts).toEqual(['ペイントで絵を描いて', '一旦やっぱ読み上げようか。', 'やめよう。', 'あのペイント閉じて。']);
+  expect(steerEvents().filter(e => e.id === three.steer).map(e => e.state)).toEqual(['delivered']);
 });
-
 it('裏のシェルのジョブの終わりの知らせは、走っている回へ途中送信で渡し（画面には出さない）、空いていれば新しい回で渡す', async () => {
   const tool = slowTool();
   const mock = vi.fn()
@@ -147,25 +133,22 @@ it('裏のシェルのジョブの終わりの知らせは、走っている回�
   expect(body(mock, 2).messages.at(-1)).toEqual({ role: 'user', content: 'ジョブ sh-2 が終わりました（終了コード 0）' });
 });
 
-it('返事を書き終えるまでに足した頼みも、同じ回の中で続けて答える', async () => {
+it('返事を書いている途中に足した頼みは、その応答を取り消して同じ回で送り直す', async () => {
   const mock = vi.fn();
   vi.stubGlobal('fetch', mock);
   let steer: string | undefined;
   mock.mockImplementationOnce(async () => {
-    // 最初の返事を書いている間に頼みが足された
     steer = sendTurn({ text: 'あと、15 時も', via: 'voice' }).steer;
     return stream({ content: '10 時をとりました。' });
   }).mockResolvedValueOnce(stream({ content: '15 時もとりました。' }));
   const { turnId } = sendTurn({ text: '10 時をとって', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId }));
-  expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '10 時をとりました。15 時もとりました。' });
-  expect(body(mock, 1).messages.slice(-2)).toEqual([
-    { role: 'assistant', content: '10 時をとりました。' }, { role: 'user', content: 'あと、15 時も' },
-  ]);
-  expect(steerEvents().map(e => e.state)).toEqual(['pending', 'delivered']);
+  expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '15 時もとりました。' });
+  expect(events.filter(e => e.type === 'end')).toHaveLength(1);
+  expect(JSON.stringify(body(mock, 1).messages)).toContain('あと、15 時も');
+  expect(steerEvents().map(e => e.state)).toEqual(['delivered']);
   expect(steer).toBeTruthy();
 });
-
 it('止めたら途中までを記録し、次の回の始めに中断の記録を人の発言とは別に添える', async () => {
   const tool = slowTool('computer_click');
   const mock = vi.fn()
@@ -215,7 +198,7 @@ it('［続ける］は「続けてください」で続け、止めた回が無�
   expect(handlers.get('agent:resume')!()).toBeNull();
 });
 
-it('止めたときに渡っていなかった頼みは保留にし、［続ける］で先に渡す', async () => {
+it('送り直しの頼みが届いた後に止めても、保留に戻さず中断の記録を残す', async () => {
   const tool = slowTool();
   const mock = vi.fn()
     .mockResolvedValueOnce(stream(call('test_slow')))
@@ -224,16 +207,12 @@ it('止めたときに渡っていなかった頼みは保留にし、［続け�
   sendTurn({ text: '火曜にとって', via: 'text' });
   await tool.started;
   const { steer } = sendTurn({ text: 'やっぱり水曜', via: 'text' });
+  expect(steerEvents()).toEqual([{ id: steer, state: 'delivered' }]);
   handlers.get('agent:stop')!();
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true }));
-  expect(steerEvents()).toEqual([{ id: steer, state: 'pending' }, { id: steer, state: 'held' }]);
-  const res = handlers.get('agent:resume')!();
-  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: res.turnId, text: '水曜でとります' }));
-  expect(body(mock, 1).messages.at(-1)).toEqual({ role: 'user', content: 'やっぱり水曜' });
-  expect(steerEvents().at(-1)).toEqual({ id: steer, state: 'delivered' });
+  expect(steerEvents()).toEqual([{ id: steer, state: 'delivered' }]);
+  expect(history().some(m => m.role === 'user' && m.text === 'やっぱり水曜')).toBe(true);
 });
-
-// 承認済みモック 05-annotation の 05-3：頼みに付けた絵は、その作業が終わるまで AI に渡し続ける（記録にも残す）
 it('頼みに付けた絵は、止めて［続ける］の回にも渡し、作業が終わった後の新しい頼みには渡さない', async () => {
   const pic = 'data:image/png;base64,QUJD';
   const tool = slowTool();

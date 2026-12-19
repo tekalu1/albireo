@@ -31,11 +31,17 @@ import { onWorkspaceMove, registerWorkspaceTools, resetDelivered, workspacePromp
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit';
-/** 走っている回。steers は作業中に足した頼み（次の区切りで渡す） */
+/** 作業中の頼みで今の応答を取り消す印。人の停止とは分ける（中断の記録としては人の中断と同じく残す） */
+const REDIRECT = Object.freeze({ redirect: true });
+/** 走っている回。redirects は作業中に足された頼みで、今の応答を取り消してすぐ送り直すもの */
 let current: {
   turnId: string; controller: AbortController; steers: Steers;
   /** 添付のある頼み（区切りでは渡せないので、作業の後で送る） */
   after: SteerItem[];
+  /** すぐ送り直す頼み（人の発言。道具が走っていても待たない） */
+  redirects: SteerItem[];
+  /** 人・終了の停止が入った。送り直しの途中でも続けない */
+  userStopped: boolean;
 } | undefined;
 /**
  * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
@@ -65,11 +71,13 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
 function stop(reason: StopReason = 'user'): void {
   // 人が止めたら、離れた後の圧縮も止める
   stopCompaction();
+  if (current) current.userStopped = true;
   current?.controller.abort(reason);
 }
 
 /**
- * 作業中に送ったら、止めずに足す（Pleiad の途中送信）。次の区切りで AI に渡し、届き方は agent:steer で知らせる。
+ * 作業中に送ったら、AI の応答待ち・走っている道具をその場で取り消し、頼みを足して同じ回を送り直す。
+ * 次の区切りまで溜めない（届いたときだけ agent:steer の delivered を出す）。
  */
 export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turn = current;
@@ -77,27 +85,31 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
   if (turn) {
     const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
-    if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
-    broadcast('agent:steer', { id: item.id, state: 'pending' });
+    turn.redirects.push(item);
     // 声でも文字でも、足した発言は同じ回の続きになる。読み上げは今の音を止めて、この回のこれからの返事を読む
     emit({ type: 'user', turnId: turn.turnId });
+    // abort は同期で中断の処理に入るので、ここで送り直しが始まる。戻りの steer id は残し、届いた印にだけ使う
+    turn.controller.abort(REDIRECT);
     return { turnId: turn.turnId, steer: item.id };
   }
   return begin(req);
 }
 
-function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
-  const turnId = randomUUID();
-  const controller = new AbortController();
-  const steers = createSteers(item => {
-    // AI に渡った。会話の記録に足し、画面の「次の区切りで渡します」を消す
+function makeSteers(): Steers {
+  return createSteers(item => {
+    // AI に渡った。会話の記録に足す（裏のジョブの知らせは人の頼みではないので画面には出さない）
     try {
       item.recordId = appendMessage('user', item.text, item.via);
     } catch { /* 記録できなくても渡した頼みは止めない */ }
-    // 裏のジョブの知らせは人の頼みではないので、画面の「次の区切りで渡します」には出していない
     if (!item.notice) broadcast('agent:steer', { id: item.id, state: 'delivered' });
   });
-  current = { turnId, controller, steers, after: [] };
+}
+
+function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
+  const turnId = randomUUID();
+  const controller = new AbortController();
+  const steers = makeSteers();
+  current = { turnId, controller, steers, after: [], redirects: [], userStopped: false };
   void answer(req, turnId, controller.signal, steers, continuing);
   return { turnId };
 }
@@ -247,7 +259,7 @@ const withInput = (input: unknown) => {
   return kept ? { input: kept } : {};
 };
 
-async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false) {
+async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false, continued = false, freshUserCount = 1) {
   const settings = loadSettings();
   // この回に結ぶ AI の会話が属する作業場所。ターンの途中で workspace_move しても、結び直さないために開始時の場所を覚える
   const turnWorkspace = workDir();
@@ -261,7 +273,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function start() {
     if (started) return;
     started = true;
-    emit({ type: 'start', turnId, agentId });
+    // 送り直しの続きでは、画面の同じ回を終えずに続ける（start/end を出し直さない）
+    if (!continued) emit({ type: 'start', turnId, agentId });
   }
   const working = signal;
   // 返事の頭が [[no-reply]] の区切りは、字幕にも読み上げにも記録にも出さない（Pleiad の黙る印。silence.ts）
@@ -293,6 +306,28 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     saveNative(session && last?.id ? { ...session, through: last.id, ...(contextTokens ? { tokens: contextTokens } : {}) } : null);
   }
   function finish(event: AgentStreamEvent) {
+    const active = current?.turnId === turnId ? current : undefined;
+    // 作業中の頼みによる送り直し。人の停止ではないので end を出さず、終わった道具の結果を残した中断の記録のあと、
+    // 新しい頼みを会話へ足して同じ見た目の回のまま新しい応答を始める。走っていた道具は abort の signal で止まる
+    const redirecting = signal.aborted && signal.reason === REDIRECT && active && !active.userStopped && active.redirects.length > 0;
+    if (redirecting) {
+      const items = active.redirects.splice(0);
+      endComputerTurn(turnId);
+      steers.seal();
+      shellNotices.push(...steers.rest().filter(item => item.notice).map(item => item.text));
+      const attachments = items.flatMap(item => item.attachments ?? []);
+      for (const item of items) {
+        try { appendMessage('user', item.text, item.via, undefined, item.attachments); } catch { /* 記録できなくても頼みは止めない */ }
+        broadcast('agent:steer', { id: item.id, state: 'delivered' });
+      }
+      const merged = items.map(item => item.text).filter(Boolean).join('\n\n');
+      const controller = new AbortController();
+      const nextSteers = makeSteers();
+      Object.assign(active, { controller, steers: nextSteers, after: [], userStopped: false });
+      void answer({ text: merged, via: items.at(-1)?.via ?? req.via, ...(attachments.length ? { attachments } : {}) },
+        turnId, controller.signal, nextSteers, true, true, items.length);
+      return;
+    }
     endComputerTurn(turnId);
     // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
     steers.seal();
@@ -391,7 +426,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       appendMessage('user', item.text, item.via, undefined, item.attachments);
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
-    appendMessage('user', req.text, req.via, undefined, req.attachments);
+    // 送り直しの頼みは、中断の処理で 1 件ずつ会話に足し済み（ここで足すと重複する）
+    if (!continued) appendMessage('user', req.text, req.via, undefined, req.attachments);
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
     const sameWork = late || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
     const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
@@ -399,7 +435,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     workImages = [...earlier, ...fresh];
     // この回の新しい発言（保留とこの頼み）までの記録。続けるか引き継ぐかは、接続先ごとに native.ts で決める
     const record = readHistory().slice();
-    const freshCount = pending.length + 1;
+    const freshCount = pending.length + freshUserCount;
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     await beginComputerTurn(turnId, signal);
     const tools = [...listTools(), ...computerToolDefs()];

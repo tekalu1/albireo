@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import type { Settings } from '@shared/settings';
-import { voiceRequests } from '../../../src/main/voice/requests';
+import { isStopUtterance, voiceRequests } from '../../../src/main/voice/requests';
 import { replies } from '../../../src/main/voice/reply';
 
 function call() {
@@ -171,4 +171,14 @@ it.each(['reset', 'stop'] as const)('マイク切替や手動停止で保留を�
   requests.start(true);
   requests[action]();
   expect(hold).toHaveBeenLastCalledWith(false);
+});
+
+
+it('声の停止の言葉は文そのもののときだけ止める言葉と分かる', () => {
+  for (const text of ['止めて', '止めて。', 'やめてください', 'ストップ', 'stop', 'stop it!', 'cancel']) {
+    expect(isStopUtterance(text)).toBe(true);
+  }
+  for (const text of ['メモ帳を止めて', '止めてから保存して', '停止の仕方を教えて']) {
+    expect(isStopUtterance(text)).toBe(false);
+  }
 });

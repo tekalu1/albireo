@@ -244,6 +244,9 @@ export function registerComputer(): void {
   const stop = () => {
     asking.stop();
     host?.stopAll();
+    // 裏へ移ったシェルのジョブも止める（output の待ちだけでなく、start・run から裏へ移ったものも）。
+    // 止める処理は同期的に始まる。終わりは待たない（■・キー・声の停止をジョブの終了待ちにしない）
+    if (shellBridge) void shellBridge.stopSession(SESSION).catch(() => {});
     overlay.clear();
   };
   registerStopHandler('computer', stop);

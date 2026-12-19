@@ -4,7 +4,7 @@ import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
 import { setAppState } from '../app-ipc';
-import { registerStopHandler } from '../stop-all';
+import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
@@ -15,7 +15,7 @@ import { listen } from './listening';
 import { registerPreviews } from './preview';
 import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
-import { voiceRequests } from './requests';
+import { isStopUtterance, voiceRequests } from './requests';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
 /** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
@@ -129,6 +129,8 @@ export function registerVoice(): void {
             listening = false;
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
             if (answerHandoffByVoice(text)) return;
+            // 声の「止めて」は AI への頼みにせず、■・キーと同じ停止に合流する
+            if (isStopUtterance(text)) { stopAll(); return; }
             if (!requests.submit(text) && !reply.playing && !operating) idleState();
           },
         });

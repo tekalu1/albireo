@@ -54,15 +54,6 @@ function Ask(props: { attr: 'data-ask' | 'data-ask-p' }) {
   );
 }
 
-/** 足した頼みの「次の区切りで渡します」（Pleiad の chat.delivery.pending） */
-function Steer(props: { attr: 'data-steer' | 'data-bsteer' }) {
-  return (
-    <p className="steer" {...{ [props.attr]: '' }} hidden>
-      <span data-icon="u-spin" /><span data-i18n="steer.pending" />
-    </p>
-  );
-}
-
 export function MainApp() {
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => startMain(root.current!), []);
@@ -84,7 +75,6 @@ export function MainApp() {
             <p className="b-caption" data-cap aria-hidden="true" />
           </div>
           <Ask attr="data-ask" />
-          <Steer attr="data-bsteer" />
         </div>
         <button className="b-orb" type="button" data-orb data-press data-press-scale="--press-orb" data-tip data-tip-side="left"
           data-i18n-label="orb.open"><canvas data-cv /></button>
@@ -114,7 +104,6 @@ export function MainApp() {
                 <span className="atts" data-ratt />
                 <p className="p-req" data-req-p hidden />
               </div>
-              <Steer attr="data-steer" />
               {/* 人の頼みを字幕に出している間は、字幕の左に縮み絵（AI が話すと頼みの行へ移る。承認済みモック 05-annotation） */}
               <div className="cap-line">
                 <span className="atts" data-patt />
