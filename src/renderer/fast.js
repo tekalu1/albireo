@@ -1,8 +1,15 @@
 // 設定とオンボーディングで共通の決定モデルの状態。キーの値は保存の呼び出しにだけ渡す。
 const api = window.albireo;
-export function saveFast(fast) {
+let saving = false;
+export async function saveFast(fast) {
+  if (saving) return false;
+  saving = true;
   const way = fast.way === "or" ? "openrouter" : fast.way || undefined;
-  return api.invoke("settings:set", { fast: { enabled: fast.on, way } }).catch(() => {});
+  try {
+    await api.invoke("settings:set", { fast: { enabled: fast.on, way } });
+    return true;
+  } catch { return false; }
+  finally { saving = false; }
 }
 
 export async function verifyFast(value) {

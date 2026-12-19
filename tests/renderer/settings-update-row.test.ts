@@ -112,3 +112,23 @@ it('既存のエージェントの行を押すと編集欄が開く', async () =
   document.querySelector<HTMLElement>('[data-tierbody] .st-cand.is-edit')!.click();
   await vi.waitFor(() => expect(document.querySelector('form[data-aform]')).toBeTruthy());
 });
+
+it('保存に失敗したらスイッチも選択肢も切り替えない', async () => {
+  const { invoke } = await openSettings();
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  const toggle = () => document.querySelector<HTMLElement>('[data-sw="fast"]')!;
+  await vi.waitFor(() => expect(toggle()).toBeTruthy());
+  invoke.mockRejectedValueOnce(new Error('write'));
+  toggle().click();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('settings:set', expect.objectContaining({ fast: expect.anything() })));
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+  expect(document.querySelector('.st-fways')).toBeNull();
+  toggle().click();
+  await vi.waitFor(() => expect(document.querySelector('.st-fways')).toBeTruthy());
+  invoke.mockRejectedValueOnce(new Error('write'));
+  document.querySelector<HTMLElement>('[data-ch="fway"][data-v="local"]')!.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(document.querySelector('.st-fdl')).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith('onboarding:startDownload', expect.anything());
+});

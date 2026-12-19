@@ -503,7 +503,12 @@ function syncFastDl() {
 }
 function wireFast() {
   const s = q("[data-fsw]", fastg);
-  if (s) ui.switchEl(s, (on) => setFast(on));
+  if (s) {
+    const toggle = ui.switchEl(s, (on) => {
+      toggle.set(fast.on, true);
+      setFast(on);
+    });
+  }
   const ways = q(".fways", fastg);
   if (ways) {
     qa(".st-choice", ways).forEach((b) => b.addEventListener("click", () => pickWay(b)));
@@ -520,23 +525,24 @@ function wireFast() {
   wireDk();
 }
 /** ON にしたときは、すぐ使えるやり方を選んでおく（キーがある → OpenRouter、ダウンロード済み → この PC）。OFF にしたらダウンロードを止める（続きから取れる） */
-function setFast(on) {
-  fast.on = on; ui.sfx("tick");
-  if (on && !fast.way) fast.way = keyOf(DK).st === "ok" ? "or" : fast.dl.st === "ok" && fast.mem ? "local" : null;
+async function setFast(on) {
+  let way = fast.way;
+  if (on && !way) way = keyOf(DK).st === "ok" ? "or" : fast.dl.st === "ok" && fast.mem ? "local" : null;
+  if (!SHOT && !await saveFast({ on, way })) return;
+  Object.assign(fast, { on, way });
   if (!on) { dk.open = false; if (fast.dl.st === "run") fast.dl.st = "stop"; }
-  if (!SHOT) saveFast(fast);
   if (on && fast.mem && fast.way === "local" && !["run", "verify", "ok"].includes(fast.dl.st)) startFastDl();
   renderFast({ grow: true });
   renderRing();
   q("[data-fsw]", fastg)?.focus({ preventScroll: true });
 }
 /** やり方を選ぶ。この PC で動かす → そのままダウンロードを始める。OpenRouter → キーが無ければ欄を開く */
-function pickWay(b) {
+async function pickWay(b) {
   const v = b.dataset.way;
   if (b.getAttribute("aria-disabled") === "true" || fast.way === v) return;
+  if (!SHOT && !await saveFast({ on: fast.on, way: v })) return;
   if (fast.way === "local" && fast.dl.st === "run") fast.dl.st = "stop";
   fast.way = v; ui.sfx("tick");
-  if (!SHOT) saveFast(fast);
   dk.open = v === "or" && keyOf(DK).st !== "ok"; dk.err = null; dk.key = "";
   if (v === "local" && !["ok", "run", "verify"].includes(fast.dl.st)) fast.dl.st = "run";
   renderFast({ grow: true });

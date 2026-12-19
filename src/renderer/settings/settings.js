@@ -642,10 +642,9 @@ function wire(v, el) {
     n.focus(); pickChoice(n);
   }));
   qa("[data-seg]", el).forEach((s) => ui.segmented(s, (val) => onSeg(s.dataset.seg, val, s)));
-  qa("[data-sw]", el).forEach((s) => ui.switchEl(s, (on) => {
+  qa('[data-sw]:not([data-sw="fast"])', el).forEach((s) => ui.switchEl(s, (on) => {
     if (s.dataset.sw === "barge") saveCall({ barge: on });
     if (s.dataset.sw === "split") setSplit(on);
-    if (s.dataset.sw === "fast") setFast(on);
     if (s.dataset.sw === "mouse") { S.perm.mouse = on; save({ permissions: { ...base?.permissions, borrowMouse: on } }); }
     if (s.dataset.sw === "reduce") { S.prof.reduceMotion = on; saveChar(); prevCh?.setReduce?.(on); }
   }));
@@ -898,8 +897,11 @@ function wireAgents(el) {
 // fresh：まとまりだけ描き直したとき（スイッチと選ぶ行は、画面ごと描いたときは wire() がつなぐ）
 function wireFast(g, fresh = false) {
   if (!g) return;
+  const toggle = ui.switchEl(q('[data-sw="fast"]', g), (on) => {
+    toggle.set(S.fast.on, true);
+    setFast(on);
+  });
   if (fresh) {
-    qa("[data-sw]", g).forEach((s) => ui.switchEl(s, (on) => setFast(on)));
     qa(".st-choice", g).forEach((b) => b.addEventListener("click", () => pickChoice(b)));
     q(".st-fways", g)?.addEventListener("keydown", (e) => {
       if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
@@ -987,22 +989,23 @@ function syncFastDl() {
   if (dim) dim.textContent = f("st.fast.got", { a: gbs(d.got), b: gbs(FAST_BYTES) });
 }
 /** ON・OFF。ON にしたときは、すぐ使えるやり方があれば選んでおく（キーがある → OpenRouter、ダウンロード済み → この PC） */
-function setFast(on) {
+async function setFast(on) {
   const F = S.fast;
-  F.on = on;
-  if (on && !F.way) F.way = keyState(DK).st === "ok" && !keyState(DK).accountIssue ? "or" : F.dl.st === "ok" && F.mem ? "local" : null;
+  let way = F.way;
+  if (on && !way) way = keyState(DK).st === "ok" && !keyState(DK).accountIssue ? "or" : F.dl.st === "ok" && F.mem ? "local" : null;
+  if (!SHOT && !await saveFast({ on, way })) return;
+  Object.assign(F, { on, way });
   if (!on) { S.dk = null; if (F.dl.st === "run") F.dl.st = "stop"; }   // OFF にしたら止める（途中までのファイルは残し、次は続きから）
-  if (!SHOT) saveFast(F);
   if (on && F.mem && F.way === "local" && !["run", "verify", "ok"].includes(F.dl.st)) startFastDl();
   refreshFast('[data-sw="fast"]', { grow: true });
 }
 /** やり方を選ぶ。この PC で動かす → そのままダウンロードを始める。OpenRouter → キーが無ければ欄を開く */
 async function pickWay(v) {
   const F = S.fast;
+  if (!SHOT && !await saveFast({ on: F.on, way: v })) return;
   if (F.way === "local" && F.dl.st === "run") F.dl.st = "stop";
   F.way = v; S.dk = null;
   ui.sfx("tick");
-  if (!SHOT) saveFast(F);
   if (v === "local" && !["ok", "run", "verify"].includes(F.dl.st)) startFastDl();
   const needKey = v === "or" && keyState(DK).st === "unset";
   if (needKey) S.dk = { key: "", busy: false, err: null };
