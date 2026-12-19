@@ -94,6 +94,36 @@ class Automation {
 }
 
 const worker = new Automation();
+
+function ownedBy(api: ReturnType<typeof win32>, hwnd: number, owner: number) {
+  const seen = new Set<number>();
+  for (let current = hwnd; current && !seen.has(current);) {
+    if (current === owner) return true;
+    seen.add(current);
+    current = api.ownerOf?.(current) ?? 0;
+  }
+  return false;
+}
+
+function usableReceiver(info: ReturnType<ReturnType<typeof win32>['windowInfo']>) {
+  return info?.visible && !info.hung && !info.cloaked && !info.iconic && info.enabled !== false;
+}
+
+async function receiverWindow(win: WindowTarget): Promise<WindowTarget | null> {
+  try {
+    const api = win32();
+    const target = api.windowInfo(win.hwnd);
+    if (target.pid !== win.pid || !target.visible || target.hung || target.cloaked) return null;
+    const foreground = api.foreground();
+    if (!foreground) return null;
+    const hwnd = api.rootOf(foreground) || foreground;
+    if (hwnd !== win.hwnd && !ownedBy(api, hwnd, win.hwnd)) return null;
+    const info = api.windowInfo(hwnd);
+    if (!usableReceiver(info)) return null;
+    return { hwnd, pid: info.pid, title: info.title, ...(win.app ? { app: win.app } : {}), ...(info.rect ? { rect: info.rect } : {}) };
+  } catch { return null; }
+}
+
 export const windowsDesktop: Desktop = {
   windows,
   async elements(win, signal) {
@@ -103,23 +133,24 @@ export const windowsDesktop: Desktop = {
     return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode}, signal);
   },
   async isForegroundWindow(win) {
-    try {
-      const api = win32();
-      const info = api.windowInfo(win.hwnd);
-      if (info.pid !== win.pid || !info.visible || info.hung || info.cloaked) return false;
-      const hwnd = api.foreground();
-      return !!hwnd && (api.rootOf(hwnd) || hwnd) === win.hwnd;
-    } catch { return false; }
+    return await receiverWindow(win) !== null;
   },
+  keyboardReceiver: receiverWindow,
   async activateWindow(win, signal) {
     signal?.throwIfAborted();
     try {
       const api = win32();
       const info = api.windowInfo(win.hwnd);
       if (info.pid !== win.pid || !info.visible || info.hung || info.cloaked) return false;
-      if (!api.activate(win.hwnd)) return false;
+      let hwnd = win.hwnd;
+      const popup = api.lastActivePopup?.(win.hwnd) ?? 0;
+      if (popup && popup !== win.hwnd && ownedBy(api, popup, win.hwnd)) {
+        const popupInfo = api.windowInfo(popup);
+        if (usableReceiver(popupInfo)) hwnd = popup;
+      }
+      if (!api.activate(hwnd)) return false;
       await new Promise(resolve => setImmediate(resolve));
-      return await this.isForegroundWindow?.(win) === true;
+      return await receiverWindow(win) !== null;
     } catch { return false; }
   },
   close: () => worker.close(),

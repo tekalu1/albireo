@@ -15,10 +15,10 @@ export interface LocalTool {
   run(input: Record<string, unknown>, signal: AbortSignal): Promise<string | ToolResult>;
 }
 
-/** 要素で直接操作した窓。キーを送る前に前面化を試み、窓単位で確かめる口 */
+/** 要素で直接操作した窓。キーを送る前に前面化を試み、実際に受ける窓（本体かそのダイアログ）を窓単位で確かめる口 */
 export interface KeyboardWindowTarget extends WindowTarget {
   prepare(signal?: AbortSignal): Promise<boolean>;
-  isForeground(): Promise<boolean>;
+  receiver(): Promise<WindowTarget | null>;
 }
 
 const int = (description: string) => ({ type: 'integer', minimum: 1, description });
@@ -37,14 +37,20 @@ function positive(value: unknown, name: string) {
 export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['windows']>[0] = () => [],
   keyboardTarget?: (target: KeyboardWindowTarget | null) => void): { tools: LocalTool[]; reset(): void; close(): void } {
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
-  const targetFor = (win: WindowTarget): KeyboardWindowTarget => ({
-    ...win,
-    async prepare(signal) {
-      if (await desktop.isForegroundWindow?.(win)) return true;
-      return await desktop.activateWindow?.(win, signal) ?? false;
-    },
-    isForeground: async () => await desktop.isForegroundWindow?.(win) ?? false,
-  });
+  const targetFor = (win: WindowTarget): KeyboardWindowTarget => {
+    const receiver = async () => {
+      if (desktop.keyboardReceiver) return await desktop.keyboardReceiver(win);
+      return await desktop.isForegroundWindow?.(win) ? win : null;
+    };
+    return {
+      ...win,
+      async prepare(signal) {
+        if (await receiver()) return true;
+        return await desktop.activateWindow?.(win, signal) ?? false;
+      },
+      receiver,
+    };
+  };
   const apps = new Apps(desktop, win => keyboardTarget?.(targetFor(win)));
   const tools: LocalTool[] = [{
     name: 'computer_windows',

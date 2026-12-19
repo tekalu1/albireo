@@ -220,3 +220,14 @@ test('Mac の窓の前面化と照合は CGWindowID の窓単位でヘルパー�
   await expect(desktop.isForegroundWindow?.(win)).resolves.toBe(false);
   expect(call).toHaveBeenLastCalledWith('axIsFocusedWindow', { id: 11, pid: 200 });
 });
+
+test('Mac では対象の窓かそのダイアログのうち、ヘルパーが返す実際の受け手を渡す', async () => {
+  const call = vi.fn(async (op: string) => op === 'axIsFocusedWindow'
+    ? { focused: true, window: { id: 12, title: '名前を付けて保存' } }
+    : {});
+  const { backend } = fakeBackend({ call });
+  const desktop = createMacDesktop({ load: () => backend });
+  const win = { hwnd: 11, pid: 200, title: 'メモ' };
+  await expect(desktop.keyboardReceiver?.(win)).resolves.toEqual({ hwnd: 12, pid: 200, title: '名前を付けて保存' });
+  expect(call).toHaveBeenLastCalledWith('axIsFocusedWindow', { id: 11, pid: 200 });
+});

@@ -64,7 +64,9 @@ function createWin32(koffi) {
     GetClassNameW: user32.func('int __stdcall GetClassNameW(intptr_t hwnd, _Out_ uint8_t *buf, int max)'),
     GetWindowLongPtrW: user32.func('intptr_t __stdcall GetWindowLongPtrW(intptr_t hwnd, int index)'),
     IsWindowVisible: user32.func('bool __stdcall IsWindowVisible(intptr_t hwnd)'),
+    IsWindowEnabled: user32.func('bool __stdcall IsWindowEnabled(intptr_t hwnd)'),
     IsIconic: user32.func('bool __stdcall IsIconic(intptr_t hwnd)'),
+    GetLastActivePopup: user32.func('intptr_t __stdcall GetLastActivePopup(intptr_t hwnd)'),
     IsHungAppWindow: user32.func('bool __stdcall IsHungAppWindow(intptr_t hwnd)'),
     GetWindowRect: user32.func('bool __stdcall GetWindowRect(intptr_t hwnd, _Out_ ALB_CU_RECT *rc)'),
     GetTopWindow: user32.func('intptr_t __stdcall GetTopWindow(intptr_t hwnd)'),
@@ -140,7 +142,7 @@ function createWin32(koffi) {
     const rc = {};
     const rect = f.GetWindowRect(hwnd, rc) ? { left: rc.left, top: rc.top, right: rc.right, bottom: rc.bottom } : null;
     return { hwnd: num(hwnd), pid: pid[0], title, className, exStyle: Number(BigInt.asUintN(32, BigInt(f.GetWindowLongPtrW(hwnd, GWL_EXSTYLE)))),
-      visible: !!f.IsWindowVisible(hwnd), iconic: !!f.IsIconic(hwnd), cloaked: isCloaked, hung, rect };
+      visible: !!f.IsWindowVisible(hwnd), enabled: !!f.IsWindowEnabled(hwnd), iconic: !!f.IsIconic(hwnd), cloaked: isCloaked, hung, rect };
   }
 
   function walk(first, step) {
@@ -161,6 +163,8 @@ function createWin32(koffi) {
     windowAt: (x, y) => num(f.WindowFromPoint({ x, y })),
     rootOf: hwnd => num(f.GetAncestor(hwnd, 2)), // GA_ROOT
     foreground: () => num(f.GetForegroundWindow()),
+    ownerOf: hwnd => num(f.GetWindow(hwnd, 4)), // GW_OWNER
+    lastActivePopup: hwnd => num(f.GetLastActivePopup(hwnd)),
     /** 窓を前に出す 1 手。前に出たかは foreground() で確かめる。前面の制限を越えられる範囲で、今の前面のスレッドに入力処理をつないでから頼む */
     activate(hwnd) {
       const pid = [0];

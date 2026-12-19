@@ -258,7 +258,38 @@ enum Ax {
         throw HelperError(.notFound, "window \(id) has no accessible window")
     }
 
-    /** 指定した窓が、そのアプリの中でキー入力を受ける前面の窓か */
+    private static func isWithin(_ node: AXUIElement, ancestor: AXUIElement) -> Bool {
+        var current: AXUIElement? = node
+        for _ in 0..<32 {
+            guard let now = current else { return false }
+            if CFEqual(now, ancestor) { return true }
+            current = element(now, kAXParentAttribute as String)
+        }
+        return false
+    }
+
+    private static func acceptsKeyboard(_ focused: AXUIElement, target: AXUIElement) -> Bool {
+        if CFEqual(focused, target) { return true }
+        let role = string(focused, kAXRoleAttribute as String) ?? ""
+        let subrole = string(focused, kAXSubroleAttribute as String) ?? ""
+        if role == "AXSheet" {
+            if isWithin(focused, ancestor: target) { return true }
+            if let owner = element(focused, "AXWindow"), CFEqual(owner, target) { return true }
+            return false
+        }
+        return role == "AXDialog" || role == "AXSystemDialog" ||
+            subrole == "AXDialog" || subrole == "AXSystemDialog" || subrole == "AXApplicationAlertDialog"
+    }
+
+    private static func keyboardCandidate(for target: AXUIElement, pid: pid_t) -> AXUIElement {
+        let app = AXUIElementCreateApplication(pid)
+        if let focused = element(app, kAXFocusedWindowAttribute as String), !CFEqual(focused, target), acceptsKeyboard(focused, target: target) { return focused }
+        for child in children(target) where acceptsKeyboard(child, target: target) { return child }
+        for window in axWindows(pid: pid) where !CFEqual(window, target) && acceptsKeyboard(window, target: target) { return window }
+        return target
+    }
+
+    /** 指定した窓か、その窓に付いたシート・同じアプリのダイアログが、そのアプリの中でキー入力を受ける前面の窓か。受ける窓も返す */
     static func isFocusedWindow(_ args: [String: Any]) throws -> [String: Any] {
         try Permissions.requireAccessibility()
         guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {
@@ -267,21 +298,27 @@ enum Ax {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else { return ["focused": false] }
         let window = try axWindow(id: id, pid: pid_t(pid))
         let app = AXUIElementCreateApplication(pid_t(pid))
-        guard let focused = element(app, kAXFocusedWindowAttribute as String) else { return ["focused": false] }
-        return ["focused": CFEqual(focused, window)]
+        guard let focused = element(app, kAXFocusedWindowAttribute as String), acceptsKeyboard(focused, target: window) else { return ["focused": false] }
+        var receiver: [String: Any] = [:]
+        if let receiverId = cgWindowId(for: focused, pid: pid_t(pid)) { receiver["id"] = receiverId }
+        else if CFEqual(focused, window) { receiver["id"] = id }
+        guard receiver["id"] != nil else { return ["focused": false] }
+        if let title = string(focused, kAXTitleAttribute as String), !title.isEmpty { receiver["title"] = title }
+        return ["focused": true, "window": receiver]
     }
 
-    /** 指定した窓を前面に出し、アプリの前面化と窓の焦点を AX で確かめる。出せなければ失敗 */
+    /** 指定した窓を前面に出し、アプリの前面化と窓の焦点を AX で確かめる。対象の窓にダイアログがあればそちらを出す。出せなければ失敗 */
     static func activateWindow(_ args: [String: Any]) throws -> [String: Any] {
         try Permissions.requireAccessibility()
         guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {
             throw HelperError(.failed, "id and pid are required")
         }
-        let window = try axWindow(id: id, pid: pid_t(pid))
+        let target = try axWindow(id: id, pid: pid_t(pid))
+        let window = keyboardCandidate(for: target, pid: pid_t(pid))
         guard let running = NSRunningApplication(processIdentifier: pid_t(pid)) else {
             throw HelperError(.notFound, "process is not running")
         }
-        _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        _ = AXUIElementSetAttributeValue(target, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
         _ = running.unhide()
         guard running.activate() else { throw HelperError(.failed, "activate failed") }
         _ = AXUIElementPerformAction(window, "AXRaise" as CFString)

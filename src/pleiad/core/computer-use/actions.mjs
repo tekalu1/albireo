@@ -231,17 +231,19 @@ export function createActions({ driver, shots, access, askPermission, translate,
     if (!app?.id || (expected && app.id !== expected.id)) return changedForeground(ctx, expected, app);
     const { grant } = await authorize(ctx, app, L(ctx, 'whereForeground'));
     ctx.binding.keyboardTarget = app;
-    // 承認待ちの間や、繰り返しの途中でも前面が変わり得る。
+    let resultApp = app;
+    // 承認待ちの間や、繰り返しの途中でも前面が変わり得る。窓の指定があるときは、本体かその窓のダイアログのうち実際に受ける窓で照合する。
     for (let i = 0; i < count; i++) {
+      let receiver = null;
       if (targetWindow) {
-        let focused = false;
-        try { focused = await targetWindow.isForeground?.() === true; } catch { focused = false; }
-        if (!focused) fail('window_not_foreground', { app: targetWindow.app || nameOf(app) || '?', window: targetWindow.title || String(targetWindow.hwnd ?? '?') });
+        try { receiver = await targetWindow.receiver?.() ?? null; } catch { receiver = null; }
+        if (!Number.isInteger(receiver?.hwnd)) fail('window_not_foreground', { app: targetWindow.app || nameOf(app) || '?', window: targetWindow.title || String(targetWindow.hwnd ?? '?') });
       }
       const current = (await call(ctx, 'foreground', {})).app;
       if (current?.id !== app.id) return changedForeground(ctx, app, current);
+      resultApp = current ?? resultApp;
       try {
-        const r = await call(ctx, 'input', { actions: [action], expect: expectOf(current, targetWindow) });
+        const r = await call(ctx, 'input', { actions: [action], expect: expectOf(current, receiver ?? targetWindow) });
         activity(ctx, { cursor: r.cursor });
       } catch (e) {
         if (!(e instanceof ToolFail) || e.reason !== 'target_changed') throw e;
@@ -249,7 +251,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
         return changedForeground(ctx, app, (await call(ctx, 'foreground', {})).app);
       }
     }
-    return { app, grant };
+    return { app: resultApp, grant };
   }
 
   /** キー操作の結果の文に、実際に送った先と、アプリ内の結果を確かめていないことを添える */

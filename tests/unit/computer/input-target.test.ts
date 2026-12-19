@@ -34,3 +34,9 @@ test('キー入力は、前面の窓の番号が expect と同じときだけ送
   await expect(h.result).resolves.toMatchObject({ ok: true });
   expect(h.sent()).toBe(true);
 });
+
+test('キー入力は、対象の窓が出したダイアログの番号を expect にしたとき、そのダイアログが前面なら送る', async () => {
+  const h = inputResult({ pid: 1, hwnd: 43, elevated: false }, 43);
+  await expect(h.result).resolves.toMatchObject({ ok: true });
+  expect(h.sent()).toBe(true);
+});

@@ -261,6 +261,15 @@ export function createMacDesktop({ load = defaultLoad }: MacDesktopDeps = {}): D
         return (await b.helper.call('axIsFocusedWindow', { id: win.hwnd, pid: win.pid })).focused === true;
       } catch { return false; }
     },
+    async keyboardReceiver(win) {
+      const b = get();
+      try {
+        const data = await b.helper.call('axIsFocusedWindow', { id: win.hwnd, pid: win.pid });
+        const w = data?.window as { id?: number; title?: string } | undefined;
+        if (data?.focused !== true || !w || !Number.isInteger(w.id)) return null;
+        return { hwnd: Number(w.id), pid: win.pid, title: w.title || win.title, ...(win.app ? { app: win.app } : {}) };
+      } catch { return null; }
+    },
     async activateWindow(win, signal) {
       const b = get();
       try {

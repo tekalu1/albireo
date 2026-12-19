@@ -12,5 +12,7 @@ export interface Desktop {
   activateWindow?(win: WindowTarget, signal?: AbortSignal): Promise<boolean>;
   /** 指定した窓が今のキー入力の受け手（前面の窓）かを窓単位で確かめる */
   isForegroundWindow?(win: WindowTarget): Promise<boolean>;
+  /** 指定した窓か、その窓が持つダイアログが今のキー入力の受け手なら、実際に受ける窓。違えば null */
+  keyboardReceiver?(win: WindowTarget): Promise<WindowTarget | null>;
   close(): void;
 }
