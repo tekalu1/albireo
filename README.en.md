@@ -41,8 +41,8 @@ With your stargazing notes still open, ask it to add a red flashlight to your pa
 
 Download the file for your computer from the [latest release](https://github.com/tekalu1/albireo/releases/latest).
 
-- **Windows (x64)** — Run the installer ending in `-win-x64.exe`. Windows builds are unsigned.
-- **macOS** — Choose a signed and notarized Mac build from [Releases](https://github.com/tekalu1/albireo/releases). Open the file ending in `-mac-arm64.dmg` for Apple Silicon or `-mac-x64.dmg` for Intel and drag Albireo to Applications. Controlling Mac apps requires macOS 14 or later and permission for Accessibility and Screen Recording.
+- **Windows (x64)** — Run the installer ending in `-win-x64.exe`. Windows builds are unsigned. When SmartScreen shows a warning on first launch, select **More info** → **Run anyway**.
+- **macOS** — Mac builds are signed and notarized. Open the file ending in `-mac-arm64.dmg` for Apple Silicon or `-mac-x64.dmg` for Intel and drag Albireo to Applications. Controlling Mac apps requires macOS 14 or later and permission for Accessibility and Screen Recording.
 
 Albireo downloads updates automatically. When an update is ready, click **Restart to update** above the text field.
 
@@ -50,7 +50,7 @@ Albireo downloads updates automatically. When an update is ready, click **Restar
 
 Choose an agent during setup. If you're signed in to Claude Code, it's selected initially. You can change your choice later in **Settings** above the star.
 
-- **Agents** lets you use your existing Claude Code or Codex sign-in, or connect Pleiad Agent with an API key. Fireworks defaults to `deepseek-v4p1-flash-1214-ultrafast` and falls back to Nexus for keys that require it.
+- **Agents** lets you use your existing Claude Code or Codex sign-in, or connect Pleiad Agent with an API key. For Fireworks, Albireo defaults to `deepseek-v4p1-flash-1214-ultrafast` with a pay-as-you-go key and uses the Nexus router with a Nexus plan key.
 - **Faster responses** is optional. Turn it on after connecting your agent during setup or later in **Settings → Agents**. Download a model on a supported computer or use an OpenRouter API key.
 - **Secrets** lets you manage API keys and website logins.
 

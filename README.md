@@ -41,8 +41,8 @@ Albireo（アルビレオ）は、Windows と macOS のデスクトップに常�
 
 [最新のリリース](https://github.com/tekalu1/albireo/releases/latest)から、お使いの PC に合うファイルをダウンロードしてください。
 
-- **Windows（x64）** は `-win-x64.exe` で終わるインストーラーを実行します。Windows 版は未署名です。
-- **macOS** は[リリース一覧](https://github.com/tekalu1/albireo/releases)で署名・公証済みの版を選びます。Apple Silicon なら `-mac-arm64.dmg`、Intel なら `-mac-x64.dmg` を開き、Albireo を「アプリケーション」に移します。PC 操作には macOS 14 以降と「アクセシビリティ」「画面収録」の許可が必要です。
+- **Windows（x64）** は `-win-x64.exe` で終わるインストーラーを実行します。Windows 版は未署名のため、初回起動時に SmartScreen の警告が出ますが、「詳細情報」→「実行」で開けます。
+- **macOS** 版は署名・公証済みです。Apple Silicon なら `-mac-arm64.dmg`、Intel なら `-mac-x64.dmg` を開き、Albireo を「アプリケーション」に移します。PC 操作には macOS 14 以降と「アクセシビリティ」「画面収録」の許可が必要です。
 
 Albireo は新しい版を自動でダウンロードします。準備ができたら、入力欄の上の［再起動して更新］で適用できます。
 
@@ -50,7 +50,7 @@ Albireo は新しい版を自動でダウンロードします。準備ができ
 
 初回は使いたいエージェントを選びます。Claude Code にログイン済みなら、最初から選択されています。あとから星の上の「設定」で変更できます。
 
-- **エージェント** で、ログイン済みの Claude Code や Codex、API キーを使う Pleiad Agent などを選べます。Fireworks の既定モデルは `deepseek-v4p1-flash-1214-ultrafast` です。キーによっては Nexus を使います。
+- **エージェント** で、ログイン済みの Claude Code や Codex、API キーを使う Pleiad Agent などを選べます。Fireworks では、従量課金のキーなら既定で `deepseek-v4p1-flash-1214-ultrafast` を、Nexus プランのキーなら Nexus のルーターを使います。
 - **レスポンスを速くする** は、初期設定でエージェントを接続したあと、または「設定」→「エージェント」で有効にできます。対応する PC にモデルをダウンロードするか、OpenRouter の API キーを使います。
 - **秘密情報** で API キーやサイトのログイン情報を管理できます。
 
