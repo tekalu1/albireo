@@ -1,9 +1,0 @@
-{
-  "kind": "better",
-  "items": [
-    {
-      "ja": "議事録の録音中の帯を、録音の印と時間だけにしました。",
-      "en": "The meeting notes recording bar now shows only the recording mark and the time."
-    }
-  ]
-}

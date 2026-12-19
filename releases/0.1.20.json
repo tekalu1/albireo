@@ -1,0 +1,68 @@
+{
+  "version": "0.1.20",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "パネルをなくし、星と吹き出しだけで使えるようにしました",
+    "en": "The panel is gone: everything works from the star and speech bubbles"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "パネルをなくし、星にマウスを少しの間乗せると、設定ボタンと「休ませる」ボタン、入力欄が表示されるようにしました。",
+          "en": "The panel is gone. Hover over the star for a moment to see the settings and sleep buttons and the text box."
+        },
+        {
+          "ja": "作業中の表示を広げました。長い作業名は1行に収まるように省略し、マウスを乗せると全文を確認できます。",
+          "en": "The progress display is wider. Long task names fit on one line with an ellipsis. Hover over a name to read it in full."
+        },
+        {
+          "ja": "吹き出しの文字が入れ替わるときや、大きさが変わるときの動きを滑らかにしました。",
+          "en": "Speech bubbles now change size and switch between messages more smoothly."
+        },
+        {
+          "ja": "会話と画面の反応が速くなりました。",
+          "en": "Conversations and the screen respond faster."
+        },
+        {
+          "ja": "議事録の選択肢を畳みました。録音・要約・話者分けはいつも動きます。",
+          "en": "Meeting notes options are tucked away. Recording, summaries and speaker separation always run."
+        },
+        {
+          "ja": "議事録の録音中の帯を、録音の印と時間だけにしました。",
+          "en": "The meeting notes recording bar now shows only the recording mark and the time."
+        },
+        {
+          "ja": "明るい画面の上でも見えるように、星の後ろに黒い円を敷きました。",
+          "en": "The star now has a dark disc behind it, so it stays visible on light backgrounds."
+        },
+        {
+          "ja": "開いたページも、いつもダークの表示にそろえました。",
+          "en": "Opened pages now always use the dark look too."
+        },
+        {
+          "ja": "星にマウスを乗せたときに大きくなる動きをなくしました。",
+          "en": "The star no longer grows when you hover over it."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "議事録で、マイクと PC の音の途中の文が混ざることがあったのを直しました。",
+          "en": "Fixed in-progress lines from the mic and PC audio sometimes mixing in meeting notes."
+        },
+        {
+          "ja": "議事録の録音中に、要約のボタンを押せてしまうのを直しました。",
+          "en": "Fixed the summary button being pressable while a meeting is recording."
+        },
+        {
+          "ja": "話者分けのモデルを取れなかったときも、音声の準備が止まらないようにしました。",
+          "en": "Voice setup no longer stops when the speaker separation model fails to download."
+        }
+      ]
+    }
+  ]
+}
