@@ -103,6 +103,7 @@ final class HelperServer {
         case "windowRect": return try Ax.windowRect(args)
         case "moveWindowToDisplay": return try Ax.moveWindowToDisplay(args)
         case "axElements": return try Ax.elements(args)
+        case "axFocus": return try Ax.focus(args)
         case "axAct": return try Ax.act(args)
         default: throw HelperError(.failed, "unknown op: \(request.op)")
         }

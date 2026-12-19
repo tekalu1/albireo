@@ -33,6 +33,10 @@ function windows(): WindowTarget[] {
   });
 }
 
+function notForeground() {
+  return new Error('computer.notForeground: 対象の窓が背面です。computer_focus_window で前面に出し、computer_elements で取り直してください。');
+}
+
 class Automation {
   private worker?: ChildProcessWithoutNullStreams;
   private pending?: (reply?: string) => void;
@@ -78,6 +82,8 @@ class Automation {
         signal.removeEventListener('abort', cancel);
         try {
           const reply = line && JSON.parse(line);
+          if (reply?.background) return reject(notForeground());
+          if (reply?.stale) return reject(new Error('computer.windowChanged'));
           if (reply?.ok) return resolve(reply);
         } catch { this.close(); }
         reject(new Error('computer.uia'));
@@ -90,11 +96,26 @@ class Automation {
 const worker = new Automation();
 export const windowsDesktop: Desktop = {
   windows,
+  async focus(win, maximize) {
+    validWindow(win);
+    const api = win32();
+    if (api.foreground() !== win.hwnd) api.setForeground(win.hwnd);
+    if (api.foreground() !== win.hwnd) throw new Error('computer.notForeground: 前面化できません。computer_windows で対象を確認してください。');
+    if (maximize && !api.maximize(win.hwnd)) throw new Error('computer.maximize: 最大化できません。');
+  },
+  checkForeground(win, item) {
+    validWindow(win);
+    const expected = item.popup ?? win.hwnd;
+    if (win32().foreground() !== expected) {
+      throw notForeground();
+    }
+    return expected;
+  },
   async elements(win, signal) {
     return (await worker.request(win, {op: 'list'}, signal)).list ?? [];
   },
-  act(win, item, signal, text, mode) {
-    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode}, signal);
+  act(win, item, signal, text, mode, expectedForeground) {
+    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode, expectedForeground}, signal);
   },
   close: () => worker.close(),
 };

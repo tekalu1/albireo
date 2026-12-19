@@ -23,6 +23,12 @@ function guard({ surfaces = [PANEL, BUBBLE, SETTINGS], scale = 1, cursor = null,
 const click = (x: number, y: number) => ({ actions: [{ type: 'click', x, y }] });
 
 describe('座標の操作', () => {
+  test('断った部品名と拡大率を反映した論理座標の範囲を返す', async () => {
+    const panel = { ...PANEL, name: 'panel' };
+    const { g } = guard({ surfaces: [panel], scale: 2 });
+    await expect(g.check('input', click(3000, 800))).rejects.toThrow(/panel.*DIP.*1400, 300.*464.*680.*computer_elements/);
+  });
+
   test('パネル・吹き出し・ほかの窓の上の点は、appAt でも input でも断る', async () => {
     const { g } = guard();
     for (const p of [{ x: 1500, y: 500 }, { x: 1100, y: 830 }, { x: 300, y: 200 }]) {

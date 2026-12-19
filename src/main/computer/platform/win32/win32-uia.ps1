@@ -13,6 +13,7 @@ using System;
 using System.Text;
 using System.Runtime.InteropServices;
 public static class Memo {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] static extern bool IsChild(IntPtr root, IntPtr child);
   [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(
@@ -105,7 +106,10 @@ foreach ($p in 'Name','ControlType','BoundingRectangle','IsOffscreen','IsEnabled
 }
 $cache.Add([ValuePattern]::IsReadOnlyProperty)
 $items = @{}
-function inventory($root) {
+function checkForeground {
+  if ($q.expectedForeground -and [Memo]::GetForegroundWindow().ToInt64() -ne $q.expectedForeground) { throw 'background' }
+}
+function inventory($root,$popupHwnd) {
   if ($items.Count -ge 512) { return }
   $active = $cache.Activate()
   try {
@@ -120,6 +124,13 @@ function inventory($root) {
     # not discard the controls of the entire window.
     if (!$c.ControlType -or !$c.ControlType.ProgrammaticName) { continue }
     $role = $c.ControlType.ProgrammaticName.Substring(12)
+    # Remember the selected tabs during inventory, without walking the whole tree on each action.
+    if ($role -eq 'TabItem') {
+      $selection = $null
+      if ($e.TryGetCurrentPattern([SelectionItemPattern]::Pattern,[ref]$selection) -and $selection.Current.IsSelected) {
+        $selected.Add($selection)
+      }
+    }
     if ($role -eq 'TitleBar') { $caption = $b; continue }
     # A standard menu bar shares an edge with the caption. Rect.IntersectsWith
     # treats even that zero-height intersection as part of the title bar.
@@ -156,6 +167,7 @@ function inventory($root) {
       $n = $items.Count + 1
       $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
          rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
+      if ($popupHwnd) { $entry.popup = $popupHwnd.ToInt64() }
       if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
       if ($pattern -in 'NativeMenu','MenuBarItem' -and $e.GetCachedPropertyValue([AutomationElement]::IsExpandCollapsePatternAvailableProperty)) {
         $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'
@@ -221,19 +233,23 @@ while ($null -ne ($line = [Console]::ReadLine())) {
     $root = [AutomationElement]::FromHandle([IntPtr]([long]$q.hwnd))
     if (!$root -or $root.Current.ProcessId -ne $q.pid) { throw 'window' }
     if ($q.op -eq 'list') {
+      $selected = [Collections.Generic.List[object]]::new()
       $window = $q.hwnd
       $items.Clear()
       $rootHwnd = [IntPtr]([long]$q.hwnd)
       # Popups first: while a dialog is open, its controls are what the caller needs.
       $list = @()
       try {
-        foreach ($popup in @(ownedPopups $rootHwnd)) { $list += @(inventory $popup[0]) }
+        foreach ($popup in @(ownedPopups $rootHwnd)) { $list += @(inventory $popup[0] $popup[1]) }
       } catch {}
       $list += @(inventory $root)
       $reply = @{ok=$true; list=$list}
     } else {
       $it = $items[[int]$q.n]
       if ($window -ne $q.hwnd -or !$it) { throw 'stale' }
+      foreach ($tab in $selected) {
+        if (!$tab.Current.IsSelected) { throw 'stale' }
+      }
       $e = $it.element
       $c = $e.Current
       if (!$c.IsEnabled -or $c.IsOffscreen -or $c.IsPassword -or $c.Name -cne $it.name) { throw 'stale' }
@@ -255,6 +271,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
           $text = [Environment]::NewLine + $text
         }
         $expected = $before + $text
+        checkForeground
         $sent = $true
         if ($it.edit) {
           $text = $text -replace '\r\n?|\n',[Environment]::NewLine
@@ -278,6 +295,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
           } catch {}
         }
       } elseif ($q.op -eq 'click') {
+        checkForeground
         switch ($it.pattern) {
           'MenuBarItem' {
             $reply.menu = @(openMenuBarItem $root $e)
@@ -313,6 +331,7 @@ while ($null -ne ($line = [Console]::ReadLine())) {
         }
       } else { throw 'unsupported' }
     }
-  } catch { $reply = @{ok=$false} }
+  } catch [ElementNotAvailableException] { $reply = @{ok=$false; stale=$true} }
+    catch { $reply = @{ok=$false; background=($_.Exception.Message -eq 'background'); stale=($_.Exception.Message -in 'stale','window')} }
   [Console]::WriteLine(($reply | ConvertTo-Json -Depth 5 -Compress))
 }

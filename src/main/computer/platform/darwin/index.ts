@@ -43,6 +43,8 @@ const isBrowser = (w: RawMacWindow) =>
 export function macError(error: unknown, helper?: MacHelper): Error {
   if (error instanceof Error && /^computer\.\w+$/.test(error.message)) return error;
   const e = (error ?? {}) as { code?: string; permission?: string; message?: string };
+  if (e.message === 'stale') return new Error('computer.windowChanged');
+  if (e.message === 'not foreground') return new Error('computer.notForeground: computer_focus_window で前面に出し、computer_elements で取り直してください。');
   switch (e.code) {
     case 'permission': {
       // 非同期の道（withPermissionPrompt）は既に OS への確認とペインを開いている。同期の道（windows）はここで頼む。
@@ -232,6 +234,24 @@ export function createMacDesktop({ load = defaultLoad }: MacDesktopDeps = {}): D
       return list
         .filter(w => w.pid !== b.selfPid && w.title && !isBrowser(w))
         .map(w => ({ hwnd: w.id, pid: w.pid, title: w.title, ...(w.app ? { app: w.app } : {}) }));
+    },
+    async focus(win, maximize, signal) {
+      const { helper } = get();
+      const target = { id: win.hwnd, pid: win.pid };
+      try {
+        let bounds;
+        if (maximize) {
+          const rect = await helper.call('windowRect', target, { signal });
+          const { x, y, width, height } = rect;
+          if (typeof x !== 'number' || typeof y !== 'number' || typeof width !== 'number' || typeof height !== 'number') {
+            throw new Error('computer.windowChanged');
+          }
+          bounds = screen.getDisplayMatching({ x, y, width, height }).workArea;
+        }
+        const result = await helper.call('axFocus', { ...target, bounds }, { signal });
+        if (!result.focused) throw new Error('computer.notForeground');
+        if (maximize && !result.maximized) throw new Error('computer.maximize');
+      } catch (error) { throw macError(error); }
     },
     async elements(win, signal) {
       const b = get();

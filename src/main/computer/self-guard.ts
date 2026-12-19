@@ -30,9 +30,9 @@ export function inside(p: Point, r: Rect): boolean {
 }
 
 /** 断る文。AI が次にどうすればよいかまで書く */
-function refuse(what: 'point' | 'keyboard'): ComputerError {
-  return new ComputerError('failed', what === 'point'
-    ? 'その位置は Albireo 自身の窓（星・パネル・吹き出し・設定など）の上なので操作できません（エージェント自身は操作しません）。ほかのアプリの上の点を選んでください。'
+function refuse(hit?: Surface): ComputerError {
+  return new ComputerError('failed', hit
+    ? `その位置は Albireo 自身の窓（${hit.name ?? 'main'}）の上です。デスクトップの論理座標（DIP、撮影画像の画素とは異なる）で左上 (${hit.x}, ${hit.y})、幅 ${hit.width}、高さ ${hit.height}。画面を確認して範囲外を選ぶか、computer_elements で直接操作してください。`
     : '前面の窓が Albireo 自身なので、キー入力・文字入力はできません（エージェント自身は操作しません）。操作したいアプリの窓の上の点を先にクリックして、前面にしてください。');
 }
 
@@ -75,21 +75,21 @@ export function createSelfGuard(deps: SelfGuardDeps) {
       // 四角を聞くのは、点（またはカーソルで見る動作）があるときだけ。キーボードだけ・ほかの問い合わせでは聞かない
       if (points.length || atCursor) {
         const rects = await deps.surfaces();
-        const onSurface = (p: Point) => {
+        const checkPoint = (p: Point) => {
           const dip = deps.toDip(p);
           const hit = rects.find(r => inside(dip, r) && (!r.receives || r.receives(p)));
-          if (!hit) return false;
+          if (!hit) return;
           const { x, y, width, height, name = 'main' } = hit;
           deps.onBlocked?.({ op, name, boundsDip: { x, y, width, height }, pointDip: { x: dip.x, y: dip.y }, pointPx: { x: p.x, y: p.y } });
-          return true;
+          throw refuse(hit);
         };
-        if (points.some(onSurface)) throw refuse('point');
+        points.forEach(checkPoint);
         if (atCursor) {
           const at = await deps.cursor();
-          if (at && onSurface(at)) throw refuse('point');
+          if (at) checkPoint(at);
         }
       }
-      if (keyboard && await deps.foregroundIsSelf()) throw refuse('keyboard');
+      if (keyboard && await deps.foregroundIsSelf()) throw refuse();
     },
   };
 }
