@@ -18,6 +18,14 @@ it('say は鳴り終わったら true、止められたら false で返る', asy
   await expect(cancelled).resolves.toBe(false);
 });
 
+it('say は読み上げ中に割り込まれたら false で返る', async () => {
+  const reply = make();
+  const done = reply.say('おやすみなさい');
+  reply.meter(1, 0.5);
+  reply.interrupt();
+  await expect(done).resolves.toBe(false);
+});
+
 it('say は鳴らせなかった（合成の失敗）でも true で返る', async () => {
   const reply = make(async () => { throw new Error('tts'); });
   await expect(reply.say('バイバイ')).resolves.toBe(true);
