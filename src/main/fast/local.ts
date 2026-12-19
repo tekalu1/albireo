@@ -5,7 +5,7 @@ import { devices, pickDevice } from '../voice/stt-speech.mjs';
 import { speechPath } from '../voice/downloads';
 import { FAST_MIN_VRAM } from '@shared/execution-limits';
 import { installedModel, memoryEnough } from './downloads';
-import { projector, runtime, weights } from './model';
+import { projector, runtime, runtimeHash, weights } from './model';
 import { LocalServer } from './server';
 import { plugLocalDecisionRuntime } from './decision';
 
@@ -15,7 +15,7 @@ import { plugLocalDecisionRuntime } from './decision';
 export async function localDevice(): Promise<string | undefined> {
   const supported = process.platform === 'win32' && process.arch === 'x64'
     || process.platform === 'darwin' && process.arch === 'arm64';
-  if (!supported || !runtime.bytes || !runtime.sha256 || !memoryEnough()) return;
+  if (!supported || !runtimeHash || !runtime.bytes || !runtime.sha256 || !memoryEnough()) return;
   try {
     const executable = await speechPath();
     const device = executable && pickDevice(await devices(executable));
@@ -55,7 +55,7 @@ export function refreshLocal() {
   void Promise.all([installedModel(), localDevice()]).then(([dir, device]) => {
     if (generation !== id || !dir || !device) return;
     server = new LocalServer({
-      dir, device, zip: join(dir, runtime.file), model: join(dir, weights[0].file), projector: join(dir, projector.file),
+      dir, device, model: join(dir, weights[0].file), projector: join(dir, projector.file),
     });
     plugLocalDecisionRuntime(server);
     void server.start();

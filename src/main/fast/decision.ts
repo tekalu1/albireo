@@ -21,6 +21,7 @@ export type DecisionResult =
   | { ok: false; reason: 'off' | 'no-key' | 'unavailable' | 'network' | 'timeout' | 'http' | 'bad_response'; status?: number };
 
 export interface LocalDecisionRuntime {
+  available?(): boolean;
   decide(payload: DecisionPayload, signal?: AbortSignal): Promise<DecisionResult>;
 }
 
@@ -42,7 +43,7 @@ export function plugLocalDecisionRuntime(runtime: LocalDecisionRuntime | undefin
 export function decisionAvailable(): boolean {
   const fast = loadSettings().fast;
   if (!fast?.enabled || !fast.way) return false;
-  if (fast.way === 'local') return !!localRuntime;
+  if (fast.way === 'local') return localRuntime?.available?.() ?? !!localRuntime;
   return fast.way === 'openrouter' && !!getSecret('OPENROUTER_API_KEY');
 }
 

@@ -14,6 +14,7 @@ vi.mock('../../../src/main/fast/model', async importOriginal => {
   return { ...real, FAST_MODEL: { ...real.FAST_MODEL, files: real.FAST_MODEL.files.slice(0, 1) } };
 });
 
+vi.mock('../../../src/main/fast/runtime', () => ({ installRuntime: vi.fn() }));
 const env = vi.hoisted(() => ({ path: '', free: Infinity, key: false, send: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(), statfs: async () => ({ bavail: env.free, bsize: 1 }),

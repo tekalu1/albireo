@@ -8,12 +8,18 @@ import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 import type { FastDownloadState, FastDownloadStatus } from '@shared/fast';
 import { download, locate, valid } from '../voice/model-download';
 import { DOWNLOAD_PROGRESS_MS, FAST_MIN_RAM } from '@shared/execution-limits';
+import { installRuntime } from './runtime';
 import { FAST_BYTES, FAST_MODEL } from './model';
 
 export const FAST_DOWNLOAD_ID = 'fast';
 const modelRoot = () => join(app.getPath('userData'), 'models');
 const modelDir = () => join(modelRoot(), FAST_MODEL.dirName);
-export const installedModel = () => locate([modelRoot()], FAST_MODEL);
+export async function installedModel() {
+  const dir = await locate([modelRoot()], FAST_MODEL);
+  // 初回のみ、旧版で取得済みの ZIP も展開する。
+  if (dir) await installRuntime(dir);
+  return dir;
+}
 async function partSize() {
   let received = 0;
   for (const file of FAST_MODEL.files) {
@@ -34,7 +40,7 @@ function status(state: FastDownloadState, received = current.received, missing?:
 
 export async function fastDownloadStatus(): Promise<FastDownloadStatus> {
   if (running || current.state !== 'none') return current;
-  const dir = await installedModel();
+  const dir = await installedModel().catch(() => undefined);
   if (running) return current;
   if (dir) return current = status('ok', FAST_BYTES);
   const part = await partSize();
@@ -96,6 +102,7 @@ async function transfer(signal: AbortSignal, emit: (p: DownloadProgress) => void
         }, fetch, signal);
         completed += file.bytes;
       }
+      await installRuntime(modelDir());
     }
     current = status('ok', FAST_BYTES);
     emitProgress(emit, true);
