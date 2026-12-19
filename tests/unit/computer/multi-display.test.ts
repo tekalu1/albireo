@@ -76,3 +76,13 @@ describe('multi-display computer use', () => {
     expect(calls.map(c => c[0])).toEqual(['apps', 'moveWindowToDisplay', 'activate']);
   });
 });
+
+it('Mac の表示名・アプリ名・実行ファイル名の完全一致を実行中の部分一致より優先する', async () => {
+  const apps = createMacApps({ helper: { call: async () => ({
+    running: [{ name: 'Brush Pro', bundleId: 'org.brushplus', pid: 5 }],
+    installed: [{ name: 'Brush', bundleId: 'org.editor', bundlePath: '/Applications/Editor.app', executable: '/Applications/Editor.app/Contents/MacOS/BrushTool' }],
+  }) } });
+  for (const query of ['Brush', 'Editor.app', 'BrushTool']) {
+    expect((await apps.findApp(query))[0]?.bundleId).toBe('org.editor');
+  }
+});

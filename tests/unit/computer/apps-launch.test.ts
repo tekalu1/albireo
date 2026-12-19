@@ -71,3 +71,35 @@ test('display 指定では、動いている窓をそのディスプレイの中
   expect(moves[0][2]).toBeGreaterThan(0);
   expect(moves[0][3]).toBeGreaterThan(0);
 });
+
+test('実行ファイル名・表示名の完全一致をペイント 3D の部分一致より優先する', async () => {
+  const apps = createApps({ win32: fakeWin32(1).win32, listStartApps: async () => [
+    { name: 'ペイント 3D', appId: 'Microsoft.MSPaint_example!Microsoft.MSPaint', executable: 'PaintStudio.View.exe' },
+    { name: 'ペイント', appId: 'Microsoft.Paint_example!App', executable: 'mspaint.exe' },
+  ] });
+  for (const query of ['MSPaint.exe', 'ペイント']) {
+    const hits = await apps.findApp(query);
+    expect(hits[0]?.aumid).toBe('Microsoft.Paint_example!App');
+    expect(hits[1]?.name).toBe('ペイント 3D');
+  }
+});
+
+test('キーを送る直前に前面のプロセスが変わったら入力しない', async () => {
+  const { createComputerService } = require('../../../src/pleiad/desktop/computer/service.cjs');
+  let sent = false;
+  const result = await new Promise(resolve => {
+    const service = createComputerService({
+      post: resolve,
+      backend: {
+        listDisplays: () => [],
+        desktop: { check: () => ({ locked: false }) },
+        apps: { inspectForeground: () => ({ pid: 2 }) },
+        input: { validate() {}, perform() { sent = true; }, releaseAll: () => [] },
+      },
+    });
+    service.handleMessage({ type: 'computer-call', id: 1, op: 'input',
+      args: { actions: [{ type: 'key', combo: 'a' }], expect: { pid: 1 } } });
+  });
+  expect(result).toMatchObject({ ok: false, error: { code: 'target_changed', done: 0 } });
+  expect(sent).toBe(false);
+});

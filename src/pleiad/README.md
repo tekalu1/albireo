@@ -6,7 +6,7 @@
 | 組 | Pleiad の commit | 差し込み口 |
 | --- | --- | --- |
 | コンテンツの窓（プレビュー） | `fa5c77882` | `src/main/content/pleiad-host.ts`・`src/renderer/pleiad-adapter/` |
-| PC 操作（computer use）とブラウザー（agent-browser） | `8310b60` | `src/main/computer/pleiad-host.ts`（下の「PC 操作とブラウザーの写し」） |
+| PC 操作（computer use）とブラウザー（agent-browser） | `8310b60` ＋ 入力先の確認とアプリ検索 `3920985d7` | `src/main/computer/pleiad-host.ts`（下の「PC 操作とブラウザーの写し」） |
 | AI の会話の引き継ぎと、離れた後の圧縮の予約 | `473b14700` | `src/main/agents/native.ts`・`src/main/agents/compaction.ts`（下の「会話の引き継ぎと圧縮の写し」） |
 | 議事録（ノートテイカー）※移植 | `fa5c77882` | `src/main/notes/index.ts`（下の「議事録（ノートテイカー）の移植」） |
 
@@ -94,7 +94,7 @@ Windows の PC 操作の部品の由来は `desktop/computer/LICENSE-windows-com
 - `core/chrome`: downloads.mjs・handoff.mjs
 - `core/computer-use`: actions.mjs・apps.mjs・coords.mjs・decider.mjs・display.mjs・driver.mjs・lock.mjs・policy.mjs・settle.mjs・shots.mjs・tools.mjs
 - `desktop`: computer-overlay.cjs・i18n.cjs・process.cjs
-- `desktop/computer`: LICENSE-windows-computer-use.md・apps.cjs・capture.cjs・desktop-state.cjs・displays.cjs・errors.cjs・input.cjs・keymap.cjs・service.cjs・win32.cjs
+- `desktop/computer`: LICENSE-windows-computer-use.md・app-search.cjs・apps.cjs・capture.cjs・desktop-state.cjs・displays.cjs・errors.cjs・input.cjs・keymap.cjs・service.cjs・win32.cjs
 - `locales`: en.json・ja.json
 - `tests/lib`: computer-harness.mjs・fake-openrouter.mjs
 - `tests/unit`: computer-bridge.mjs・computer-driver.mjs・computer-lock.mjs・computer-policy.mjs・computer-wait-until.mjs

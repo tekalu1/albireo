@@ -15,8 +15,7 @@ const START_APPS_TTL_MS = 5 * 60_000;
 const LAUNCH_WAIT_MS = 8000;
 
 const normalizePath = p => p.toLowerCase().replace(/\\/g, '/');
-const norm = s => String(s ?? '').normalize('NFKC').toLowerCase().trim();
-const exeBase = p => (p ? path.win32.basename(p).replace(/\.exe$/i, '').toLowerCase() : '');
+const { rankApps } = require('./app-search.cjs');
 
 /** Get-StartApps の AppID にある既知のフォルダー（GUID）の展開先 */
 function knownFolders(env) {
@@ -37,13 +36,31 @@ function knownFolders(env) {
 
 /** スタートメニューのアプリの一覧（Get-StartApps）。COM を使わずに済ませる。失敗したら空 */
 async function defaultListStartApps() {
-  const script = "[Console]::OutputEncoding=[Text.Encoding]::UTF8; Get-StartApps | Select-Object Name,AppID | ConvertTo-Json -Compress";
+  // Get-StartApps のパッケージ ID に実行ファイル名は含まれない。起動には従来どおり ID を使う。
+  const script = `
+    [Console]::OutputEncoding=[Text.Encoding]::UTF8
+    $apps = Get-StartApps
+    $files = @{}
+    try {
+      $families = @{}
+      foreach ($a in $apps) { if ($a.AppID -like '*!*') { $families[$a.AppID.Split('!')[0]] = $true } }
+      foreach ($p in Get-AppxPackage) {
+        if (!$families[$p.PackageFamilyName]) { continue }
+        try {
+          $manifest = Get-AppxPackageManifest -Package $p.PackageFullName -ErrorAction Stop
+          foreach ($entry in $manifest.Package.Applications.Application) {
+            $files[$p.PackageFamilyName + '!' + $entry.Id] = [IO.Path]::GetFileName($entry.Executable)
+          }
+        } catch {}
+      }
+    } catch {}
+    $apps | Select-Object Name,AppID,@{Name='Executable';Expression={$files[$_.AppID]}} | ConvertTo-Json -Compress`;
   const result = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script],
     { timeoutMs: 8000, windowsHide: true, maxOutputChars: 8 * 1024 * 1024 });
   if (result.startError || result.exitCode !== 0) return [];
   try {
     const parsed = JSON.parse(String(result.stdout).replace(/^\uFEFF/, '').trim() || '[]');
-    return (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e?.Name && e?.AppID).map(e => ({ name: String(e.Name), appId: String(e.AppID) }));
+    return (Array.isArray(parsed) ? parsed : [parsed]).filter(e => e?.Name && e?.AppID).map(e => ({ name: String(e.Name), appId: String(e.AppID), executable: e.Executable }));
   } catch { return []; }
 }
 
@@ -140,7 +157,7 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
     return [...found.values()];
   }
 
-  function startEntry({ name, appId }) {
+  function startEntry({ name, appId, executable }) {
     let exePath = null;
     const guid = /^\{([0-9a-f-]{36})\}\\(.+)$/i.exec(appId);
     if (guid && folders[guid[1].toLowerCase()]) exePath = path.win32.join(folders[guid[1].toLowerCase()], guid[2]);
@@ -148,7 +165,7 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
     if (exePath && /\.exe$/i.test(exePath)) {
       return { id: `exe:${normalizePath(exePath)}`, kind: 'exe', name, path: exePath, elevated: false, self: !!selfExe && normalizePath(exePath) === normalizePath(selfExe) };
     }
-    return { id: `aumid:${appId}`, kind: 'aumid', name, aumid: appId, elevated: false, self: false };
+    return { id: `aumid:${appId}`, kind: 'aumid', name, aumid: appId, executable, elevated: false, self: false };
   }
 
   async function startApps() {
@@ -158,18 +175,6 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
       startCache = { at: now(), apps: entries.map(startEntry) };
     }
     return startCache.apps;
-  }
-
-  function score(app, query) {
-    const name = norm(app.name), base = exeBase(app.path), aumid = norm(app.aumid);
-    const q = query.replace(/\.exe$/i, '');
-    if (q === name || q === base || q === aumid || query === norm(app.id)) return 100;
-    if (name.startsWith(q)) return 80;
-    if (base && base.startsWith(q)) return 75;
-    if (name.includes(q)) return 60;
-    if (base && base.includes(q)) return 55;
-    if (aumid && aumid.includes(q)) return 40;
-    return 0;
   }
 
   const publicApp = ({ _hwnd, ...app }) => app;
@@ -201,17 +206,7 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
 
   /** 動いているものとスタートメニューのアプリから、名前（表示名・exe 名・AUMID）に当たるものを強い順に */
   async function findApp(name) {
-    const query = norm(name);
-    if (!query) return [];
-    const running = await runningApps();
-    const known = new Set(running.map(a => a.id));
-    const candidates = [...running.map(a => ({ app: a, bonus: 5 })), ...(await startApps()).filter(a => !known.has(a.id)).map(a => ({ app: a, bonus: 0 }))];
-    return candidates
-      .map(({ app, bonus }) => ({ app, score: score(app, query) + (score(app, query) ? bonus : 0) }))
-      .filter(c => c.score > 0)
-      .sort((a, b) => b.score - a.score)
-      .slice(0, 10)
-      .map(c => publicApp(c.app));
+    return rankApps(name, await runningApps(), await startApps(), path.win32.basename, /\.exe$/).map(publicApp);
   }
 
   function launchTarget(app) {
@@ -244,11 +239,10 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
     // Albireo の変更: スタートメニューの AUMID で起こしても、窓は exe のアプリとして見えることがある（Office など。プロセスに AUMID が無い）。
     // id だけで探すと窓が出ても LAUNCH_WAIT_MS を待ち切る（実機の Excel で約 9 秒）。起動の後に新しく出たアプリで、名前が当たるものも起動した窓とする
     const known = new Set(before.map(a => a.id));
-    const query = norm(app.name);
     for (let waited = 0; waited < LAUNCH_WAIT_MS; waited += 250) { // 窓が出るまで待つ（出ない常駐アプリもある）
       await sleep(250);
       const after = await runningApps();
-      const hit = after.find(a => a.id === app.id) ?? after.find(a => !known.has(a.id) && query && score(a, query) > 0);
+      const hit = after.find(a => a.id === app.id) ?? rankApps(app.name, after.filter(a => !known.has(a.id)), [], path.win32.basename, /\.exe$/)[0];
       if (hit) {
         let moved = false;
         if (display) { try { moved = moveWindowToDisplay(hit._hwnd, display); win32.activate(hit._hwnd); } catch { moved = false; } }
