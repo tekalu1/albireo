@@ -196,8 +196,7 @@ input, textarea { font: inherit; color: inherit; }
   outline: none; cursor: pointer;
 }
 .b-orb canvas {
-  --art-size: calc(2 * (var(--sz-orb) + var(--h) * (var(--sz-orb-hover) - var(--sz-orb))));
-  position: absolute; left: 50%; top: 50%; width: var(--art-size); height: var(--art-size); transform: translate(-50%, -50%); pointer-events: none;
+  position: absolute; left: 50%; top: 50%; width: 200%; height: 200%; transform: translate(-50%, -50%); pointer-events: none;
   filter: var(--sh-orb-art);
 }
 
@@ -232,8 +231,7 @@ input, textarea { font: inherit; color: inherit; }
 .b-wins ~ .b-ghost { z-index: 80; }
 
 /* 手前に固定したボタン（aria-pressed）：人が決めた印のサファイア */
-.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
-.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human-hi); --ink-b: var(--c-human-hi); }
+.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human-hi); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
 
 /* WindowFrame：AI が出す窓の枠（中身は後の子） */
 .b-win {

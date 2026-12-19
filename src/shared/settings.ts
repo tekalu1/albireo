@@ -37,7 +37,6 @@ export interface OnboardingProgress {
 export interface Settings {
   version: 1;
   lang: Lang;
-  theme: 'dark';
   /** 状態の変わり目の小さな音（Q-05 既定 ON） */
   sound: boolean;
   onboarded: boolean;
