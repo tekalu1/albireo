@@ -7,10 +7,6 @@ import '../../pleiad/web/controls/base.css';
 import '../../pleiad/web/pages/content.css';
 import '../../pleiad/web/ui/read-only-pages/page.css';
 import { createRoot } from 'react-dom/client';
-import { reportLoad, reportMedia } from './load';
-
-document.addEventListener('load', reportMedia, true);
-document.addEventListener('error', reportMedia, true);
 
 const root = document.getElementById('content')!;
 if (parent !== window) parent.postMessage({ type: 'pleiad:page-state', state: 'loading' }, location.origin);
@@ -19,7 +15,6 @@ try {
   installPageDownloads();
   createRoot(root).render(<ContentPage container={root} />);
 } catch (error) {
-  reportLoad(error);
   const { text, reportPageState } = await import('../../pleiad/web/pages/bridge.mjs');
   root.textContent = text('errors.read-failed');
   root.setAttribute('role', 'alert');

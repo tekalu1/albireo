@@ -20,7 +20,6 @@ import { Preview, type PreviewFile, type PreviewHandle, type PreviewHost } from 
 import { HtmlFrame } from '../../pleiad/web/ui/read-only-pages/Media';
 import type { PageFile } from '../../pleiad/web/ui/read-only-pages/model';
 import type { SideToolsTranslation } from '../../pleiad/web/ui/side-tools/translations';
-import { embedsExternalPage, reportLoad } from './load';
 import { CONTENT_CHANNEL, SCOPE } from './scope';
 
 /** main の api/content の形（src/main/content/pleiad-host.ts） */
@@ -95,11 +94,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   const [source, setSource] = useState(query.get('view') === 'source');
   const touched = useRef(false);
   const changeSource = useCallback((next: boolean) => { setSource(next); reportPageView(next ? 'source' : 'preview'); }, []);
-  const failure = useRef<unknown>(null);
-  const finish = useCallback((e?: unknown) => {
-    failure.current = e;
-    setState(e ? 'failed' : 'ready');
-  }, []);
+  const finish = useCallback((e?: unknown) => setState(e ? 'failed' : 'ready'), []);
   // 以下の reread と command は Pleiad の web/ui/read-only-pages/entry.tsx（fa5c77882）の ReadOnlyPage と同じ。
   // 見せているファイルが変わった（main の pleiad-host.ts の pageChanged が 'changed' を届ける）: 人が触っていなければ読み直し、
   // 触っていれば「更新を表示」を出す
@@ -134,11 +129,6 @@ export function ContentPage({ container }: { container: HTMLElement }) {
     const { signal } = controller;
     void (async () => {
       const value = await api('content', { path: id }, signal) as Content;
-      if (signal.aborted) return;
-      if (value.coarse === 'html' && value.text && embedsExternalPage(value.text)) {
-        setError('ERR_BLOCKED_BY_CSP');
-        return;
-      }
       // PDF はバイト列で渡す（Pleiad の FilePage と同じ）。画像は同じ origin の URL で読む
       const bytes = value.coarse === 'pdf'
         ? new Uint8Array(await (await fetch(rawUrl(value), { cache: 'no-store', signal })).arrayBuffer()) : undefined;
@@ -151,13 +141,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   useEffect(() => {
     container.setAttribute('aria-busy', String(state === 'loading'));
     reportPageState(error ? 'failed' : state);
-    const reason = error || failure.current;
-    if (reason) {
-      reportLoad(reason);
-    } else if (state === 'ready' && content && content.value.coarse !== 'html' && content.value.coarse !== 'image') {
-      reportLoad();
-    }
-  }, [container, state, error, content]);
+  }, [container, state, error]);
   if (error) return <p className="page-error" role="alert">{text('errors.read-failed')}</p>;
   return <>
     {ready && content && <ContentPreview key={`${languageRevision}:${content.value.version}`} content={content.value} bytes={content.bytes}

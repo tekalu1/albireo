@@ -10,8 +10,8 @@ import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
-import { externalPage } from './load';
-import { openTab, addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { embedsExternalPage, externalPage } from './external';
+import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -113,14 +113,9 @@ export async function openContent(input: OpenInput): Promise<string> {
   } catch (e) {
     return `窓を出せませんでした: ${(e as Error).message}`;
   }
-  if (body.coarse === 'html' && /^\s*(?:https?:)?\/\/[^\s<>]+\s*$/i.test(body.text ?? '')) return externalPage;
+  if (body.coarse === 'html' && body.text && (/^\s*(?:https?:)?\/\/[^\s<>]+\s*$/i.test(body.text) || embedsExternalPage(body.text))) return externalPage;
   const s = addShown({ id, kind, title, openedAt: Date.now(), ...body });
-  const reason = await openTab(s);
-  if (reason) {
-    forgetShown(id);
-    closeTab(id);
-    return 'プレビューを表示できませんでした。' + reason;
-  }
+  if (!showTab(s)) { forgetShown(id); return '窓を出せませんでした（主の窓がまだありません）。'; }
   starFx();
   return `窓にタブを出しました（id: ${id}・${kind}）。`;
 }
@@ -189,7 +184,7 @@ const MARK_SCHEMA = {
 function registerTools(): void {
   registerTool({
     name: 'content_open',
-    description: '既存のプレビューを前に出すには id だけを渡す。新しいタブを出すには kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝単体の HTML（外部ページは専用ブラウザーで agent-browser open <URL> を使う） / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
+    description: '既存のプレビューを前に出すには id だけを渡す。新しいタブを出すには kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝単体の HTML（外部ページはシェルで agent-browser open <URL> を実行し、専用ブラウザーで開く） / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
     inputSchema: {
       type: 'object',
       properties: {
