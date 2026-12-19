@@ -5,14 +5,14 @@ import { createActions } from '../../../src/pleiad/core/computer-use/actions.mjs
 import { FAKE_APPS, fakeComputerDriver } from '../../../src/pleiad/core/computer-use/driver.mjs';
 import { SETTLE } from '../../../src/pleiad/core/computer-use/settle.mjs';
 
-function fixture() {
+function fixture(decider = {}) {
   const driver = fakeComputerDriver();
-  const actions = createActions({ driver, shots: {}, access: {}, askPermission: vi.fn(), translate: vi.fn() });
+  const actions = createActions({ driver, decider, shots: {}, access: {}, askPermission: vi.fn(), translate: vi.fn() });
   const ctx = { turnId: 'turn', binding: { display: 2 }, t: {}, locale: 'en' };
   return { driver, ctx, actions };
 }
 
-it('自動添付は通常の撮影と同じ制限を受け、ファイルを残さない', async () => {
+it.each([FAKE_APPS.terminal, null])('前面が %j でも自動添付でき、ファイルを残さない', async app => {
   const driver = fakeComputerDriver();
   const save = vi.fn();
   const bridge = createComputerBridge({ driver, lock: createComputerLock(), shots: { save },
@@ -21,9 +21,8 @@ it('自動添付は通常の撮影と同じ制限を受け、ファイルを残�
   const connection = bridge.open({ origin: '', locale: 'en', agent: { label: 'test' },
     delivery: {}, token: undefined, owner: async () => ({ turnId: 'turn', sessionId: 'test', signal: new AbortController().signal }) });
   try {
+    driver.setForeground(app);
     expect(await connection.captureScreen()).toMatchObject({ isError: false, content: [{ type: 'text' }, { type: 'image' }] });
-    driver.setForeground(FAKE_APPS.terminal);
-    expect(await connection.captureScreen()).toMatchObject({ isError: true, content: [{ type: 'text' }] });
     expect(save).not.toHaveBeenCalled();
   } finally { connection.close(); }
 });
@@ -42,10 +41,26 @@ it.each(['wait', 'wait_until'])('%s は変化した最初のコマで待機を�
   } finally { vi.useRealTimers(); }
 });
 
-it('選択画面の座標を更新し、禁止アプリの画面を返さない', async () => {
+it.each([true, false])('条件付きの待機は画面が止まってから判定する（キーあり %s）', async enabled => {
+  vi.useFakeTimers();
+  try {
+    const ask = vi.fn(async () => ({ ok: true, p: 1 }));
+    const { driver, ctx, actions } = fixture({ key: async () => enabled ? 'test' : null, ask });
+    driver.setFrames((n: number) => n ? 255 : 0);
+    const result = actions.perform(ctx, 'wait_until', { until: 'Ready?', timeout: 2 });
+    await vi.advanceTimersByTimeAsync(SETTLE.intervalMs);
+    expect(ask).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(SETTLE.stillMs);
+    expect(await result).toMatchObject({ wait: enabled
+      ? { status: 'success', answer: 'yes', checks: 1 }
+      : { status: 'unverified', reason: 'no_key', checks: 0 } });
+    expect(ask).toHaveBeenCalledTimes(enabled ? 1 : 0);
+  } finally { vi.useRealTimers(); }
+});
+
+it.each([FAKE_APPS.terminal, null])('前面が %j でも手動撮影でき、選択画面の座標を更新する', async app => {
   const { driver, ctx, actions } = fixture();
-  expect(await actions.perform(ctx, 'screenshot', {})).toMatchObject({ display: 2 });
+  driver.setForeground(app);
+  expect(await actions.perform(ctx, 'screenshot', {})).toMatchObject({ display: 2, image: { jpeg: expect.anything() } });
   expect(ctx.binding).toMatchObject({ shot: { turnId: 'turn', display: 2 } });
-  driver.setForeground(FAKE_APPS.terminal);
-  await expect(actions.perform(ctx, 'screenshot', {})).rejects.toMatchObject({ reason: 'forbidden' });
 });

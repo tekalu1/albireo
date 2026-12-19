@@ -247,16 +247,8 @@ export function createActions({ driver, shots, access, askPermission, translate,
   }
 
   // ---- 画像 ----------------------------------------------------------------------------
-  // 送信用の画像は撮影の前後で前面を確認する。差分用の灰色のコマは端末内だけで使う。
-  async function checkScreen(ctx) {
-    const { app } = await call(ctx, 'foreground', {});
-    if (!app || isForbiddenApp(app)) fail('forbidden', { app: nameOf(app) });
-  }
-
   async function capture(ctx, args) {
-    if (!args.gray) await checkScreen(ctx);
     const data = await call(ctx, 'screenshot', { quality: SHOT_LIMITS.quality, maxPixels: SHOT_LIMITS.maxPixels, maxEdge: SHOT_LIMITS.maxEdge, ...args });
-    if (!args.gray) await checkScreen(ctx);
     checkStopped(ctx);
     return data;
   }
