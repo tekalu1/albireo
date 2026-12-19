@@ -5,7 +5,6 @@
 import type { AgentProfile } from './agent';
 
 export type Lang = 'ja' | 'en';
-export type Theme = 'dark' | 'light' | 'system';
 export type ContextSource = 'claude' | 'codex';
 
 /** キャラの見た目（3 色。O-14） */
@@ -38,7 +37,7 @@ export interface OnboardingProgress {
 export interface Settings {
   version: 1;
   lang: Lang;
-  theme: Theme;
+  theme: 'dark';
   /** 状態の変わり目の小さな音（Q-05 既定 ON） */
   sound: boolean;
   onboarded: boolean;

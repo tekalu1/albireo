@@ -48,10 +48,11 @@ export async function runUpdateShots(dir: string): Promise<void> {
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     const move = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
 
-    for (const theme of ['dark', 'light'] as const) {
+    {
+      const theme = 'dark';
       // 前の回の字幕（更新後の一言）を消してから撮る
       await js(`${M}.stopAll()`);
-      await js(`${M}.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
+      await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       // 最新・ダウンロード中：見出しには何も出さない（モックの決まり）
       await idle();
       broadcast('update:state', base({}));
@@ -93,7 +94,7 @@ export async function runUpdateShots(dir: string): Promise<void> {
     }
 
     // ホバー・フォーカス（ダーク）
-    await js(`${M}.stopAll(); ${M}.theme('dark')`);
+    await js(`${M}.stopAll(); `);
     await idle();
     broadcast('update:state', base(NEW));
     await sleep(800);

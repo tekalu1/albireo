@@ -139,14 +139,9 @@ window.addEventListener('pleiad:page-result', event => receiveResult(event.detai
 export function size(value) { return value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KB` : `${(value / 1024 / 1024).toFixed(1)} MB`; }
 export function date(value) { const d = new Date(value); return Number.isNaN(+d) ? '' : d.toLocaleString(document.documentElement.lang, { month:'short', day:'numeric', hour:'2-digit', minute:'2-digit' }); }
 
-const media = matchMedia('(prefers-color-scheme: dark)');
-let theme = 'auto';
 async function applyEnv(env) {
   if (env.lang && ['ja', 'en'].includes(env.lang)) { await setLanguage(env.lang); document.documentElement.lang = env.lang; }
-  if (env.theme != null) theme = ['light', 'dark'].includes(env.theme) ? env.theme : 'auto';
-  document.documentElement.dataset.theme = theme === 'auto' ? media.matches ? 'dark' : 'light' : theme;
 }
-media.addEventListener('change', () => { if (theme === 'auto') document.documentElement.dataset.theme = media.matches ? 'dark' : 'light'; });
 /** @param {AbortSignal} [signal] */
 export async function initializeEnv(signal) {
   const env = await api('env', {}, signal); await applyEnv(env);

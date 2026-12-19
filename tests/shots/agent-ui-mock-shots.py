@@ -44,7 +44,7 @@ def ab(*args):
 
 
 ab('set', 'viewport', '1400', '1000')
-for theme in ('dark', 'light'):
+for theme in ('dark',):
     for name, page, state, desk in PLAN:
         ab('open', f'{BASE}/{page}/index.html?state={state}&shot=1&theme={theme}')
         time.sleep(3)

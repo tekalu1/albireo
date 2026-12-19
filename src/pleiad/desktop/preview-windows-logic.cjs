@@ -87,8 +87,8 @@ function chromeMessage(message) {
  * 窓の option。Windows の最大化・半分に寄せる（スナップ）・縁の拡大は THICKFRAME と MAXIMIZEBOX に頼る。
  * resizable:false・maximizable:false・thickFrame:false・frame:false を入れると外れるので、ここへは書かない（試験が見張る）。
  */
-function windowOptions({ platform, dark, bounds, icon, preload, additionalArguments = [], show = false }) {
-  const colors = dark ? { color: '#121318', symbolColor: '#dfe3f2' } : { color: '#eceef4', symbolColor: '#1c2247' };
+function windowOptions({ platform, bounds, icon, preload, additionalArguments = [], show = false }) {
+  const colors = { color: '#121318', symbolColor: '#dfe3f2' };
   const bar = platform === 'darwin'
     ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: STRIP_HEIGHT / 2 - 6 } }
     : { titleBarStyle: 'hidden', titleBarOverlay: { ...colors, height: STRIP_HEIGHT } };

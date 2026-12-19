@@ -130,6 +130,7 @@ function writeSettings(path: string, settings: Settings): void {
 export function mergeSettings(base: Settings, patch: Partial<Settings>): Settings {
   const out: any = structuredClone(base);
   for (const [k, v] of Object.entries(patch ?? {})) {
+    if (k === 'theme') continue;
     if (v && typeof v === 'object' && !Array.isArray(v) && typeof out[k] === 'object') out[k] = { ...out[k], ...v };
     else if (v !== undefined) out[k] = v;
   }

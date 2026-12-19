@@ -8,9 +8,8 @@ import { loadPage, secureWebPreferences } from '../windows/pages';
 /** js：撮る前にページで走らせる（下まで送るなど。人の入力は使わない） */
 type Shot = { name: string; page: 'onboarding' | 'settings'; query: Record<string, string>; wait?: number; width?: number; height?: number; js?: string };
 const PREFS = `(async () => {
-  document.querySelector('.pt-th').click();
   document.querySelector('.pt-lg [data-v="en"]').click();
-  localStorage.removeItem('albireo.theme'); localStorage.removeItem('albireo.lang');
+  localStorage.removeItem('albireo.lang');
   await new Promise((r) => setTimeout(r, 900));
 })()`;
 const BOTTOM = (id: string) => `(() => { const e = document.getElementById(${JSON.stringify(id)}); if (e) e.scrollTop = e.scrollHeight; })()`;
@@ -37,8 +36,6 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-05b-agent-failed-login', page: 'onboarding', query: { state: 'agent-failed', ag: 'cc', fail: 'login' }, js: BOTTOM('body') },
   { name: 'ob-06-agent-done', page: 'onboarding', query: { state: 'agent-done' } },
   { name: 'ob-07-agent-edit', page: 'onboarding', query: { state: 'agent-edit' } },
-  { name: 'ob-20-agent-light', page: 'onboarding', query: { state: 'agent', ag: 'pa' }, js: `document.documentElement.dataset.theme = 'light'` },
-  { name: 'ob-21-agent-done-light', page: 'onboarding', query: { state: 'agent-done' }, js: `document.documentElement.dataset.theme = 'light'` },
   { name: 'ob-09-char', page: 'onboarding', query: { state: 'char' } },
   { name: 'ob-10-trust', page: 'onboarding', query: { state: 'trust' } },
   { name: 'ob-11-trust-mac', page: 'onboarding', query: { state: 'trust', os: 'mac' }, js: BOTTOM('body') },
@@ -53,7 +50,6 @@ const ONBOARDING: Shot[] = [
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
 const VIEW_BOTTOM = (v: string) => `(() => { const e = document.querySelector('.st-view[data-view="${v}"]'); if (e) e.scrollTop = e.scrollHeight; })()`;
 const set = (name: string, state: string, extra: Partial<Shot> = {}): Shot => ({ name: `set-${name}`, page: 'settings', query: { state }, width: 480, height: 720, ...extra });
-const LIGHT = `document.documentElement.dataset.theme = 'light'`;
 // 本物の IPC で開き（分けた userData・キー無し）、名前を変えて保存まで届くかを確かめる（届かなければ NG）
 const SAVE_NAME = `(async () => {
   const w = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,7 +76,6 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('04h-agents-agent-menu', 'agents-agent'),
   set('04i-agents-split', 'agents-split'),
   set('04j-agents-noclaude', 'agents-noclaude'),
-  set('04k-agents-light', 'agents-pa', { js: LIGHT }),
   set('04l-agents-narrow', 'agents-edit', { width: 420 }),
   set('07-perm', 'perm'),
   set('08-perm-mac', 'perm-mac'),
@@ -88,14 +83,10 @@ export const SETTINGS_SHOTS: Shot[] = [
   set('10-secret-add', 'secret-add'),
   set('11-char', 'char'),
   set('18-char-look', 'char-look', { js: VIEW_BOTTOM('char') }),
-  // ライト（モックの s-char-light）と、いちばん狭い窓（windows.ts の minWidth 420）
-  set('19-char-light', 'char', { js: LIGHT }),
   set('23-root-prefs', 'root', { js: PREFS }),
   // アップデートの行（モック mockups/update の 8 つの状態。?state=root&up=… は settings.js の見本）
   ...['current', 'checking', 'downloading', 'ready', 'waiting', 'restarting', 'after', 'error', 'page'].map((up) =>
     set(`up-${up}`, 'root', { query: { state: 'root', up } })),
-  set('up-ready-light', 'root', { query: { state: 'root', up: 'ready' }, js: LIGHT }),
-  set('up-downloading-light', 'root', { query: { state: 'root', up: 'downloading' }, js: LIGHT }),
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

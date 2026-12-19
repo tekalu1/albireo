@@ -65,7 +65,7 @@ def table(title, cols, rows, out, h=None):
     print(out, sheet.size)
 
 
-for theme in ('dark', 'light'):
+for theme in ('dark',):
     # 01 吹き出し（パネルを閉じているとき）：モック 06 の 8 つ
     states = ['operating', 'stop-hover', 'stop-press', 'stopped', 'go-hover', 'go-press', 'resumed', 'steer']
     names = ['作業中', '■ にホバー', '■ を押した瞬間', '止めた後', '［続ける］にホバー', '［続ける］を押した瞬間', '続けた直後', '作業中に頼みを足した']
@@ -92,7 +92,7 @@ for theme in ('dark', 'light'):
           f'04-panel-{theme}-vs-mockup.png')
 
 # 05 表示倍率：同じ状態を 100・150・200% で（拡げずに等倍で並べ、字のにじみを見る）
-for theme in ('dark', 'light'):
+for theme in ('dark',):
     for name, crop in (('orb-stopped', 'orb'), ('panel-typed', 'comp'), ('orb-toast-back', 'toast')):
         table(f'表示倍率 {theme} {name}（各倍率の実寸）', ['100%', '150%', '200%'],
               [(name, [app(f'{theme}-{name}', s, crop) for s in (100, 150, 200)])],

@@ -5,7 +5,7 @@
 :root {
   --sz-set-mk: 32px;        /* 接続先の 2 文字の印（FW・AN・OR・OA） */
   --sz-set-sw: 32px;        /* 見た目の色の丸（設定の行の中。オンボーディングは大きい .is-lg で --sz-swatch） */
-  --set-sw-hi: 255 255 255; /* 色の丸の照り（ライト・ダークとも同じ） */
+  --set-sw-hi: 255 255 255; /* 色の丸の照り */
   --sz-set-use: 48px;       /* 使用率の棒の長さ */
   --sz-set-use-h: 4px;      /* 使用率の棒の太さ */
   --sz-set-tag: 18px;       /* 「既定」の札の高さ */
@@ -25,7 +25,6 @@
   --sz-brand: 18px;         /* 選択肢の行・つながった行のアイコン */
   --sz-brand-mark: 20px;    /* 32px の印（.st-mk）の中のアイコン */
   --brand-claude: #D97757;  /* Claude（claude.ai の公式の色） */
-  --brand-or-light: #7624F4; /* OpenRouter（ライトの地） */
   --brand-or-dark: #C8FF00;  /* OpenRouter（ダークの地） */
   --brand-fw-bg: #f9f7f5;   /* Fireworks のアイコンの地 */
   --brand-fw-fg: #280016;   /* Fireworks のアイコンの印 */
@@ -36,15 +35,5 @@
   --brand-pleiad-ink-on: #1c2247;
   --brand-pleiad-blue-on: #3a499e;
   --brand-pleiad-pri-on: #3a499e;
-}
-[data-theme="light"] {
-  --c-scroll: rgb(0 0 0 / .1);
-  --c-scroll-hi: rgb(0 0 0 / .34);
-  --brand-pleiad-ink: #1c2247;
-  --brand-pleiad-blue: #3a499e;
-  --brand-pleiad-pri: #3a499e;
-  --brand-pleiad-ink-on: #dfe3f2;
-  --brand-pleiad-blue-on: #9eabde;
-  --brand-pleiad-pri-on: #5665cd;
 }
 :root { --sz-brand-sm: 14px; }
