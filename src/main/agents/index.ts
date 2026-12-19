@@ -36,6 +36,7 @@ type Redirect = { redirect: true; jobs: { jobId: string; command: string }[] };
 let current: {
   turnId: string;
   steers: Steers;
+  started: boolean;
   redirects: SteerItem[];
   interrupt?: (reason: StopReason | Redirect) => void;
 } | undefined;
@@ -99,7 +100,7 @@ function makeSteers(): Steers {
 
 function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turnId = randomUUID();
-  current = { turnId, steers: makeSteers(), redirects: [] };
+  current = { turnId, steers: makeSteers(), started: false, redirects: [] };
   void answer(req, current);
   return { turnId };
 }
@@ -249,17 +250,16 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
   const turnWorkspace = workDir();
   const nativeBefore = readNative()?.id;
   let reply = '';
-  let started = false;
   let committed = false;
   let dispatched = false;
   let speaking = false;
   let agentId = '';
   let accountFailure: AgentError | undefined;
   function start() {
-    if (started) return;
-    started = true;
-    // 送り直しの続きでは、画面の同じ回を終えずに続ける（start/end を出し直さない）
-    if (!continued) emit({ type: 'start', turnId, agentId });
+    // 準備中に送り直すと最初の応答ではまだ開始を知らせていないことがある。
+    if (active.started) return;
+    active.started = true;
+    emit({ type: 'start', turnId, agentId });
   }
   const working = signal;
   // 返事の頭が [[no-reply]] の区切りは、字幕にも読み上げにも記録にも出さない（Pleiad の黙る印。silence.ts）
@@ -321,8 +321,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     if (signal.aborted) return;
     // 応答と道具へ先に取り消しを届ける。run が裏へ移したジョブの番号もここで揃う。
     controller.abort(reason);
-    // 送り直す準備中の停止では、元の中断記録（裏へ移したジョブを含む）を残す。
-    if (continued && !dispatched) {
+    // 送信前は中断記録を作らない。初回だけ元の頼みを列の先頭へ戻す。
+    if (!dispatched) {
+      if (!continued) active.redirects.unshift({ ...req, id: randomUUID() });
       finish({ type: 'end', turnId, text: '', stopped: true });
       return;
     }
@@ -337,7 +338,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       return { ...stop, jobId: job.jobId };
     });
     for (const job of unmatchedShell) tools.push({ ...toolStop('run', { command: job.command }), jobId: job.jobId });
-    const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const, tools };
+    const stopped = { at: Date.now(), reason: typeof reason === 'string' ? reason : 'redirect' as const, tools };
     try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });
@@ -410,13 +411,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     const note = previous?.role === 'assistant' && previous.stopped
       ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
-    const pending = held.splice(0);
-    for (const item of pending) {
-      appendMessage('user', item.text, item.via, undefined, item.attachments);
-      broadcast('agent:steer', { id: item.id, state: 'delivered' });
-    }
-    // 送り直しの頼みは接続先と画像の準備が済むまで保留できるようにする
-    if (!continued) appendMessage('user', req.text, req.via, undefined, req.attachments);
+    const pending = held.slice();
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
     const sameWork = continued || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
     const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
@@ -424,11 +419,13 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     workImages = [...earlier, ...fresh];
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     await beginComputerTurn(turnId, signal);
+    signal.throwIfAborted();
     const tools = [...listTools(), ...computerToolDefs()];
     const { character, routing } = settings;
     const order = await select(settings, req.text, working);
     signal.throwIfAborted();
     const contextPrompt = await workspacePrompt(settings.lang);
+    signal.throwIfAborted();
     agentId = order[0].id;
     if (order.length === 1) start();
     // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
@@ -439,14 +436,17 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     ];
     // 続けるときは、結んだ会話がまだ知らない発言の絵だけを渡す（前の作業の絵は、その会話に残っている）
     signal.throwIfAborted();
-    const items = continued ? active.redirects.splice(0) : [];
+    // 保留分も初回の頼みも、送れるところまで準備してから一度だけ記録する。
+    const items = held.splice(0);
+    if (continued) items.push(...active.redirects.splice(0));
     for (const item of items) {
       appendMessage('user', item.text, item.via, undefined, item.attachments);
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
+    if (!continued) appendMessage('user', req.text, req.via, undefined, req.attachments);
     dispatched = true;
     const record = readHistory().slice();
-    const freshCount = pending.length + (continued ? items.length : 1);
+    const freshCount = items.length + (continued ? 0 : 1);
     const plans = new Map(order.map(agent => [agent.id, plan(agent.id, record, freshCount, settings.lang)]));
     const resumeImages = new Map<string, string>();
     for (const path of new Set([...plans.values()].flatMap(p => p.resume?.attachments ?? []))) {

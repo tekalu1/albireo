@@ -75,3 +75,13 @@ it('中断の記録は Pleiad の文の形で、止めた道具を並べる。�
   expect(resumePrompt('en')).toBe('Please continue.');
   expect(toolStop('x'.repeat(100), {}).tool).toHaveLength(81);
 });
+
+it('送り直しは利用者の停止と区別し、追加した言葉から取り消しか判断させる', () => {
+  const stopped = { at: 1, reason: 'redirect' as const, tools: [] };
+  const ja = interruptionNote('ja', stopped);
+  expect(ja).toContain('前の頼みが取り消されたかどうかは、追加された言葉から判断');
+  expect(ja).not.toContain('利用者が中断した');
+  const en = interruptionNote('en', stopped);
+  expect(en).toContain('Use the added message to decide whether the user cancelled the earlier request');
+  expect(en).not.toContain('the user stopped it');
+});

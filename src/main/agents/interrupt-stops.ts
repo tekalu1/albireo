@@ -48,6 +48,8 @@ const TEXT = {
   ja: {
     heading: '[Albireo 中断の記録]\n前のターンが止まったとき（{reason}）、Albireo は次のものを止めました。これは利用者の発言ではなく、Albireo からのお知らせです。',
     headingNone: '[Albireo 中断の記録]\n前のターンは途中で止まりました（{reason}）。返事は途中までです。これは利用者の発言ではなく、Albireo からのお知らせです。',
+    redirect: '[Albireo 中断の記録]\n作業中に利用者が言葉を足したため、Albireo が応答を区切りました。前の頼みが取り消されたかどうかは、追加された言葉から判断してください。',
+    background: '裏へ移したコマンド（再実行せず output で確認）',
     reason: { user: '利用者が中断した', quit: 'Albireo を終了するために中断した' },
     tools: '実行中だったので止めたツール（結果は戻りません）:\n',
     footer: '中断前の操作は一部が完了している可能性があります。現在の状態は画面とツールで確かめられます。',
@@ -56,6 +58,8 @@ const TEXT = {
   en: {
     heading: '[Albireo interruption record]\nWhen the previous turn stopped ({reason}), Albireo stopped the following. This is a notice from Albireo, not a message from the user.',
     headingNone: '[Albireo interruption record]\nThe previous turn stopped partway ({reason}). The reply is incomplete. This is a notice from Albireo, not a message from the user.',
+    redirect: '[Albireo interruption record]\nAlbireo paused the response because the user added a message during the task. Use the added message to decide whether the user cancelled the earlier request.',
+    background: 'Background commands (check output before retrying)',
     reason: { user: 'the user stopped it', quit: 'stopped to quit Albireo' },
     tools: 'Tools that were running and were stopped (their results will not come back):\n',
     footer: 'Some operations before the interruption may already be complete. The current state is available from the screen and the tools.',
@@ -77,9 +81,9 @@ export function interruptionNote(lang: 'ja' | 'en', stopped: ChatMessage['stoppe
   const halted = tools.filter(x => !x.jobId);
   const running = tools.filter(x => x.jobId);
   const sections = halted.length ? [t.tools + halted.map(x => toolItem(x, lang)).join('\n')] : [];
-  if (running.length) sections.push((lang === 'ja' ? '裏へ移したコマンド（再実行せず output で確認）' : 'Background commands (check output before retrying)') +
-    '\n' + running.map(x => toolItem(x, lang)).join('\n'));
-  const heading = (halted.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
+  if (running.length) sections.push(t.background + '\n' + running.map(x => toolItem(x, lang)).join('\n'));
+  const heading = stopped.reason === 'redirect' ? t.redirect
+    : (halted.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
   const body = [heading, ...sections, t.footer].join('\n\n');
   return `${OPEN}\n${body}\n${CLOSE}\n\n`;
 }

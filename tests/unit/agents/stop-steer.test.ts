@@ -167,6 +167,8 @@ it('送り直しの準備中に止めたら、続けるで保留と裏のジョ�
   handlers.get('agent:resume')!();
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認します' }));
   const messages = body(mock, 1).messages;
+  expect(messages.at(-2).content).toContain('裏へ移したコマンド');
+  expect(messages.at(-2).content).toContain('追加された言葉から判断');
   expect(messages.at(-2).content).toContain('jobId: sh-test');
   expect(messages.at(-1).content).toBe('出力も確認して');
   expect(history().filter(m => m.text === '出力も確認して')).toHaveLength(1);
@@ -283,4 +285,45 @@ it('相づちだけの発話は、作業を止めず足しもしない', async (
   expect(steerEvents()).toEqual([]);
   tool.release();
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '済み' }));
+});
+
+it.each(['直後', 'PC 操作の準備中'])('初回の送信%sに足した声は元の頼みと一緒に渡し、中断を記録しない', async timing => {
+  const computer = await import('../../../src/main/computer');
+  const mock = vi.fn().mockResolvedValue(stream({ content: '表示しました' }));
+  vi.stubGlobal('fetch', mock);
+  const offset = history().length;
+  let markReady!: () => void;
+  const ready = new Promise<void>(resolve => { markReady = resolve; });
+  let release!: () => void;
+  const waiting = new Promise<void>(resolve => { release = resolve; });
+  if (timing === 'PC 操作の準備中') {
+    vi.mocked(computer.beginComputerTurn).mockImplementationOnce(async () => {
+      markReady();
+      await waiting;
+    });
+  }
+  sendTurn({ text: '表を開いて', via: 'voice' });
+  if (timing === 'PC 操作の準備中') await ready;
+  sendTurn({ text: '合計を表示して', via: 'voice' });
+  release();
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '表示しました' }));
+  expect(mock).toHaveBeenCalledOnce();
+  expect(body(mock, 0).messages.at(-1).content).toContain('表を開いて\n\n合計を表示して');
+  expect(history().slice(offset).map(m => m.text)).toEqual(['表を開いて', '合計を表示して', '表示しました']);
+  expect(events.filter(e => e.type === 'start')).toHaveLength(1);
+});
+
+it('初回の準備中に停止したら最初の頼みを保留し、次の送信で先に渡す', async () => {
+  const mock = vi.fn().mockResolvedValue(stream({ content: '集計しました' }));
+  vi.stubGlobal('fetch', mock);
+  const offset = history().length;
+  sendTurn({ text: '表を集計して', via: 'voice' });
+  handlers.get('agent:stop')!();
+  expect(steerEvents().map(e => e.state)).toEqual(['held']);
+  expect(history()).toHaveLength(offset);
+  sendTurn({ text: '列ごとに', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '集計しました' }));
+  expect(mock).toHaveBeenCalledOnce();
+  expect(body(mock, 0).messages.at(-1).content).toContain('表を集計して\n\n列ごとに');
+  expect(history().slice(offset).map(m => m.text)).toEqual(['表を集計して', '列ごとに', '集計しました']);
 });
