@@ -9,6 +9,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
+import { createEnroll } from "../foundation/setup/voice-enroll.js";
 import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
@@ -51,6 +52,7 @@ function blank() {
     perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null, secEdit: null,
+    voice: { registered: false }, veArm: false,   // voice：覚えた自分の声の有無（voice:profile）。veArm：「消す」を 1 回押した
     prof: { name: "Albireo", voice: "soft", persona: "polite", note: "", size: "m", look: "gold", reduceMotion: false },
   };
 }
@@ -86,6 +88,7 @@ function fixture() {
   s.perm = { ax: true, screen: false, mic: false, mouse: true };
   s.secrets = [{ n: "BOOKING_API_KEY" }, { n: "MAIL_TOKEN" }];
   s.logins = [{ site: "rooms.example.com", user: "user@example.com" }];
+  s.voice = { registered: true, at: new Date(2026, 11, 12).getTime() };
   return s;
 }
 S = blank();
@@ -316,13 +319,61 @@ function vCall() {
     + item(t("st.spk"), `${ibtn("sound", t("st.spk.test"), 'data-act="spk"')}${selBtn("spk", t("st.spk"), devLabel("spk", c.spk))}`))
     + group(
       item(t("st.speed"), seg("speed", [["slow", t("st.speed.slow")], ["mid", t("st.speed.mid")], ["fast", t("st.speed.fast")]], c.speed))
-      + item(t("st.barge"), sw("barge", c.barge, t("st.barge"))))
+      + item(t("st.barge"), sw("barge", c.barge, t("st.barge")))
+      + veRow() + '<div class="st-ve" data-enroll hidden></div>')
     + sec(t("st.stt"), group(
       (S.sttGpu ? choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.mac.gpu.name") })
         : S.os === "mac" ? "" : choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: t("st.stt.nogpu"), dis: true }))
       + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'))
     + vNotes();
 }
+// 自分の声を覚え直す（1 行だけ。スイッチは置かない）。覚えている間は、行の下に読む文の欄が開く（foundation/setup/voice-enroll.js）
+const enroll = createEnroll({
+  deviceId: () => S.call.mic, shot: SHOT,
+  onUpdate: () => paintVeRow(),
+  onEnd: (ok) => { if (ok) say(t("pt.ve.done")); },
+});
+const veDate = (ms) => new Intl.DateTimeFormat(A.i18n.lang, { month: "short", day: "numeric" }).format(new Date(ms));
+function veRow() {
+  const v = S.voice, busy = enroll.active();
+  const sub = v.registered ? f("st.ve.on", { when: v.at ? veDate(v.at) : "" }) : t("st.ve.off");
+  const del = v.registered && !busy ? `<span class="st-del">${S.veArm ? tb(t("st.ve.del"), 'data-act="vedel2"', "danger")
+    : ibtn("trash", t("st.ve.del.label"), 'data-act="vedel1"')}</span>` : "";
+  const go = busy ? "" : tb(t("pt.ve.start"), 'data-act="ve"', "");
+  return `<div data-ve-row>${item(t("st.ve"), go + del, esc(sub))}</div>`;
+}
+function paintVeRow(focus = "") {
+  const el = viewEl("call"), row = el && q("[data-ve-row]", el);
+  if (!row) return;
+  row.outerHTML = veRow();
+  const now = q("[data-ve-row]", el);
+  ui.mount(now); wireVe(now);
+  if (focus) q(focus, now)?.focus({ preventScroll: true });
+}
+function wireVe(row) {
+  q('[data-act="ve"]', row)?.addEventListener("click", () => { S.veArm = false; ui.sfx("tick"); void enroll.start(); });
+  q('[data-act="vedel1"]', row)?.addEventListener("click", () => {
+    S.veArm = true; paintVeRow('[data-act="vedel2"]');
+    const b = q('[data-act="vedel2"]', viewEl("call"));
+    if (!b) return;
+    if (!ui.reduce) { ui.animate(b, { opacity: 0, scale: .9 }, { duration: 0 }); ui.move(b, { opacity: 1, scale: 1 }, "pop"); }
+    const back = () => { if (S.veArm) { S.veArm = false; paintVeRow('[data-act="vedel1"]'); } };
+    b.addEventListener("blur", () => requestAnimationFrame(back));
+    b.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); } });
+  });
+  q('[data-act="vedel2"]', row)?.addEventListener("mousedown", (e) => e.preventDefault());   // 押す前に blur で戻らないように
+  q('[data-act="vedel2"]', row)?.addEventListener("click", async () => {
+    S.veArm = false;
+    if (!SHOT) S.voice = await api.invoke("voice:forget", undefined).catch(() => S.voice);
+    void enroll.close();
+    paintVeRow('[data-act="ve"]'); say(t("st.ve.removed")); ui.sfx("close");
+  });
+}
+function onVoiceProfile(v) {
+  S.voice = v || { registered: false };
+  if (S.view === "call" && !S.veArm) paintVeRow();
+}
+
 // 議事録（Issue #12）：PC の音・マイク・画面収録の許可（macOS）・止めたら要約・話者を分ける
 function vNotes() {
   const n = S.call.notes, p = S.perm;
@@ -567,6 +618,8 @@ function wire(v, el) {
   }));
   if (v === "call") {
     startMeter(q(".mic-meter", el));
+    wireVe(q("[data-ve-row]", el));
+    enroll.mount(q("[data-enroll]", el));
     q('[data-act="spk"]', el)?.addEventListener("click", (e) => { void testSpeaker(S.call.spk); ui.bulge(e.currentTarget); });
     qa('[data-act="grant"]', el).forEach((b) => b.addEventListener("click", () => grant(b.dataset.k)));
   }
@@ -1354,7 +1407,7 @@ function backSlot(on, instant) {
 async function go(v, { back = false, hl = null, instant = false } = {}) {
   if (v === S.view) { if (hl) highlight(v, hl); return; }
   closeMenu(true);
-  if (S.view === "call") stopMeter();
+  if (S.view === "call") { stopMeter(); if (v !== "call") { S.veArm = false; void enroll.close(); } }
   const id = ++S.nav, from = S.view, oldEl = viewEl(from);
   // 長い画面へは滑る前に窓を伸ばし、短い画面へは滑り終えてから縮める
   fitHold = instant || ui.reduce ? 0 : needH(from);
@@ -1406,7 +1459,7 @@ let closing = false;
 async function closeWin() {
   if (closing || SHOT) return;
   closing = true;
-  closeMenu(true); stopMeter(); S.speech?.stop();
+  closeMenu(true); stopMeter(); S.speech?.stop(); void enroll.close();
   clearTimeout(saveT);
   if (Object.keys(pending).length) { const p = pending; pending = {}; await api.invoke("settings:set", p).catch(() => {}); }
   ui.sfx("close");
@@ -1494,6 +1547,7 @@ async function boot() {
     api.invoke("secrets:list").catch(() => []),
     loadDevices(),
     api.invoke("update:state").catch(() => null),
+    api.invoke("voice:profile", undefined).then(onVoiceProfile, () => {}),
   ]);
   up = upState;
   S.os = env.platform === "darwin" ? "mac" : "win";
@@ -1516,6 +1570,7 @@ async function boot() {
   CONNS.filter((c) => keyState(c).st === "ok").forEach((c) => testKey(c, true));
   readUsage();
   api.on("update:state", onUpdate);
+  api.on("voice:profile", onVoiceProfile);
   api.on("agent:fireworksIssue", (issue) => {
     const k = keyState("fw");
     if (k.st === "unset" || k.st === "testing" || (!issue && !k.accountIssue)) return;
@@ -1538,7 +1593,7 @@ async function boot() {
 // agents：並び 2 行。agents-one：1 行だけ。agents-edit：1 行目の編集の欄。agents-model：モデルの一覧を開いた形。
 // agents-pa：Pleiad Agent · Fireworks の編集の欄。agents-add：足す欄。agents-login：OpenCode を足す欄（未ログイン）。
 // agents-split：仕事ごとに分けた形。agents-noclaude：Claude Code が無い PC の既定
-const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look"];
+const STATES = ["root", "call", "call-nogpu", "call-venone", "call-verec", "call-vedone", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look"];
 async function preset(v) {
   S = fixture();
   up = fixtureUp(UP_STATE || "current");
@@ -1554,7 +1609,10 @@ async function preset(v) {
   setLook(mod === "look" ? "amber" : S.prof.look, true);
   if (mod === "look") S.prof.look = "amber";
   render("root", false); setTitle("root", true); backSlot(false, true);
+  if (mod === "venone") S.voice = { registered: false };
   if (b !== "root") await go(b, { instant: true });
+  if (mod === "verec") enroll.show("rec", 1);
+  if (mod === "vedone") { S.voice = { registered: true, at: new Date(2026, 11, 19).getTime() }; paintVeRow(); enroll.show("done", 3); }
   if (b !== "agents") return;
   if (mod === "edit" || mod === "model") await openEdit(0, { instant: true });
   if (mod === "pa") await openEdit(1, { instant: true });

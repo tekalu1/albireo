@@ -90,6 +90,14 @@
             <div class="b-setrow pm" data-k="mic"><span class="ic" data-icon="mic"></span><span class="tx"><span class="lb" data-i18n="ob.mac.mic"></span><span class="sub" data-i18n="ob.mac.mic.sub"></span></span><span class="rt"></span></div>
           </div>
         </div>
+        <!-- 自分の声を覚える（任意。飛ばしても始められる）。読む文の欄は foundation/setup/voice-enroll.js -->
+        <div class="blk" id="vblk">
+          <h3 class="lab" data-i18n="ob.ve.h"></h3>
+          <div class="b-group">
+            <div class="b-setrow pm ve-row" data-s="no"><span class="ic" data-icon="user"></span><span class="tx"><span class="lb" data-i18n="ob.ve.lb"></span><span class="sub" data-i18n="ob.ve.sub"></span></span><span class="rt" id="ve-rt"></span></div>
+            <div class="ob-ve" id="ve" hidden></div>
+          </div>
+        </div>
       </section>
     </div>
 

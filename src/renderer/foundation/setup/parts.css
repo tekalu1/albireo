@@ -198,3 +198,19 @@
 .st-choice .ck .ico { width: var(--sz-icon); height: var(--sz-icon); }
 .st-choice[aria-checked="false"] .ck { opacity: 0; }
 .st-choice[aria-disabled="true"] { opacity: .38; cursor: default; }
+
+/* 自分の声を覚える欄（voice-enroll.js）：何文目・音量の棒・読む文・案内・進み具合・ボタン */
+.ve { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--r-md); background: var(--c-field); }
+.ve-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ve-step { font-size: var(--fs-2); color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
+.ve-meter { color: var(--c-human); }
+.ve-line { margin: 0; font-size: var(--fs-5); font-weight: var(--fw-medium); line-height: var(--lh-snug); color: var(--c-ink); }
+.ve-hint { margin: 0; font-size: var(--fs-2); color: var(--c-ink-3); }
+.ve-hint[data-s="warn"] { color: var(--c-warn); }
+.ve-bar { display: block; height: var(--sz-ve-bar); border-radius: var(--r-pill); background: var(--c-btn); overflow: hidden; }
+.ve-bar i { display: block; height: 100%; border-radius: inherit; background: var(--c-ai); transform-origin: left center; transform: scaleX(var(--p, 0)); }
+.ve-acts { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+.ve-msg { display: flex; align-items: flex-start; gap: var(--sp-1); margin: 0; font-size: var(--fs-2); color: var(--c-warn); }
+.ve-msg .ico { flex: none; }
+.ve[data-phase="save"], .ve[data-phase="done"] { padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
+.ve[data-phase="done"] .st-stat { white-space: normal; }
