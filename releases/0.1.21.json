@@ -1,0 +1,27 @@
+{
+  "version": "0.1.21",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "「レスポンスを速くする」設定と、更新で変わることを読める画面を足しました",
+    "en": "A setting for faster responses, and a screen showing what changes in each update"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "設定で「レスポンスを速くする」を選べるようになりました。この PC で動かすか、OpenRouter のキーを使えます。",
+          "en": "You can now speed up responses in Settings. Choose to run locally on your computer or use an OpenRouter key."
+        },
+        {
+          "ja": "設定の「アップデート」を開くと、新しい版で変わることと、これまでのバージョンで変わったことを読めます。",
+          "en": "Open Update in Settings to read what changes in the new version and what changed in past versions."
+        },
+        {
+          "ja": "更新したあとの吹き出しに、その版で変わったことの題も出します。",
+          "en": "After an update, the speech bubble also shows the headline of what changed."
+        }
+      ]
+    }
+  ]
+}
