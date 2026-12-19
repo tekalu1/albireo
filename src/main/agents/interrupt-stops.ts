@@ -74,8 +74,12 @@ export function interruptionNote(lang: 'ja' | 'en', stopped: ChatMessage['stoppe
   if (!stopped) return null;
   const t = TEXT[lang] ?? TEXT.ja;
   const tools = stopped.tools ?? [];
-  const sections = tools.length ? [t.tools + tools.map(x => toolItem(x, lang)).join('\n')] : [];
-  const heading = (tools.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
+  const halted = tools.filter(x => !x.jobId);
+  const running = tools.filter(x => x.jobId);
+  const sections = halted.length ? [t.tools + halted.map(x => toolItem(x, lang)).join('\n')] : [];
+  if (running.length) sections.push((lang === 'ja' ? '裏へ移したコマンド（再実行せず output で確認）' : 'Background commands (check output before retrying)') +
+    '\n' + running.map(x => toolItem(x, lang)).join('\n'));
+  const heading = (halted.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
   const body = [heading, ...sections, t.footer].join('\n\n');
   return `${OPEN}\n${body}\n${CLOSE}\n\n`;
 }

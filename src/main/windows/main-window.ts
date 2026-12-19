@@ -274,8 +274,6 @@ function pollPointer(): void {
 
 function applyHit(): void {
   // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）。
-  // AI が操作の呼び出しを走らせている間は、人のポインターの位置によらず全部下へ通す（星・パネルの上の点は
-  // computer/self-guard.ts が先に断るので、AI の入力が Albireo に入らず、下のアプリにだけ届く）
   // AI の入力の呼び出しの間は、透明な所へ打つ AI のクリックを Albireo が拾わないよう下へ通す。
   // ただし止める部品（■・キャラ）の上だけは人のクリックを受ける。AI がその部品を狙う操作は self-guard が先に断る
   const on = !!drag || (isAiCalling() ? pageStopHit : (pageHit || nearHit));

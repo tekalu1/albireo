@@ -1,11 +1,11 @@
 // Pleiad の pleiad_shell（core/shell-bridge.mjs）を Albireo の薄い process.mjs で動かす確かめ。
 // 実物のシェルで、run が待ちを過ぎたら止めずに裏へ移ること・output・stop・list・終わりの知らせを確かめる。
 import { createServer } from 'node:http';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { createShellBridge, SHELL_TOOL_NAMES, shellTools } from '../../../src/pleiad/core/shell-bridge.mjs';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-async function open() {
+async function open(signal = new AbortController().signal) {
   const ends: any[] = [];
   const bridge = (createShellBridge as any)({
     askPermission: async () => ({ allow: true }),
@@ -13,7 +13,7 @@ async function open() {
   });
   const port = bridge.open({
     origin: '', locale: 'ja',
-    owner: async () => ({ sessionId: 'albireo', cwd: process.cwd(), mode: { scope: 'full', autonomy: 'never' }, signal: new AbortController().signal, env: {} }),
+    owner: async () => ({ sessionId: 'albireo', cwd: process.cwd(), mode: { scope: 'full', autonomy: 'never' }, signal, env: {} }),
   });
   const server = createServer((req, res) => { void bridge.handle(req, res); });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -30,6 +30,22 @@ async function open() {
   }
   return { bridge, call, ends, close: () => { void bridge.closeAll(); server.close(); } };
 }
+
+test.each([true, false])('run は送り直しなら裏へ移し、人が止めれば終了する redirect=%s', async redirect => {
+  const controller = new AbortController();
+  const { bridge, call, close } = await open(controller.signal);
+  try {
+    const pending = call('run', { command: 'node -e "require(process.argv[1]).createServer().listen(0,process.argv[2])" net localhost' });
+    await vi.waitFor(() => expect(bridge.jobs('albireo')).toHaveLength(1));
+    const [job] = bridge.jobs('albireo');
+    const jobs: unknown[] = [];
+    controller.abort(redirect ? { redirect: true, jobs } : 'user');
+    if (redirect) expect(jobs).toEqual([{ jobId: job.jobId, command: job.command }]);
+    const result = await pending;
+    expect(bridge.job('albireo', job.jobId)).toMatchObject({ running: redirect, kind: redirect ? 'start' : 'run' });
+    if (redirect) expect(result.text).toContain(job.jobId);
+  } finally { close(); }
+});
 
 test('シェルの道具は run・start・output・stop・list の 5 つで、スキーマが読める', () => {
   expect(SHELL_TOOL_NAMES).toEqual(['run', 'start', 'output', 'stop', 'list']);

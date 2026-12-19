@@ -48,9 +48,6 @@ html, body { background: transparent; overflow: hidden; }
 /* 聞き取りの途中の字幕（controller の liveCap）：新しい語を --sz-rise だけ下から浮かせる分を、字幕の中の下に取っておく（外へは負の余白で返し、見た目の位置は変えない）。
    取っていないと、浮いている語が「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
 .shell .b-caption[data-live] { padding-bottom: var(--sz-rise); margin-bottom: calc(var(--sz-rise) * -1); }
-/* 足した頼みの「次の区切りで渡します」（回る輪は更新の確認中と同じ u-spin） */
-.steer { display: inline-flex; align-items: center; gap: var(--sp-1); margin: 0; font-size: var(--fs-2); color: var(--c-ink-3); }
-.steer .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
 /* ［続ける］（吹き出しは小さく、入力欄は送るボタンと同じ高さ。形はパネルの見出しの .up-chip と同じ） */
 .go {
   --h: 0; --p: 0; --f: 0;

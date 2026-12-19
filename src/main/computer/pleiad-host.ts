@@ -195,14 +195,16 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
         throw new ComputerError('failed', BROWSER_HINT);
       }
       // AI の操作の間は印を付ける（メインの窓の焦点が外れても、人がほかのアプリを押したのと分ける。windows/ai-acting.ts）
+      const signal = current()?.signal;
       const end = beginAiAct();
       try {
         if (op === 'screenshot' || op === 'foreground' || op === 'appAt' || op === 'input') focus?.start(owner);
         // 点が Albireo 自身の見えている UI の上、またはキー入力の前面が Albireo 自身なら断る（foreground の問い合わせは断らない）
         if (op === 'appAt' || op === 'input') await selfGuard(owner).check(op, args);
+        signal?.throwIfAborted();
         if (op !== 'input') return await driver.call(owner, op, args);
-        const turn = current();
-        await notice(owner, turn?.signal);
+        await notice(owner, signal);
+        signal?.throwIfAborted();
         busy++;
         try { return await driver.call(owner, op, args); }
         finally { busy--; settled(); }
@@ -236,16 +238,16 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
     },
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {
+      // Windows の releaseAll だけでは進行中のドラッグは止まらない。Esc と同じく入力も取り消す。
+      if (current()?.signal.aborted) service.escape({ owner: turnId, notify: false });
       if (lock.endTurn(turnId)) driver.turnEnded(turnId);
-      // 送り直しで操作の途中に切ったときも、押したままのボタン・キーを残さない
-      service.releaseAll();
       if (notified === turnId) notified = undefined;
       returned();
     },
     /** 止めるキー・星・キャラの「止める」: 走っている操作を全部止め、押したままを離す */
     stopAll() {
       lock.stopAll('stop');
-      service.releaseAll();
+      service.escape({ notify: false });
       returned();
     },
     dispose() {

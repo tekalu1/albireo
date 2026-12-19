@@ -89,12 +89,14 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
 
   const aborted = signal => { if (signal?.aborted) throw new ComputerError('stopped', 'stopped'); };
 
+  // Albireo の変更: 移動中に取り消されたら、解放した後で押し直さない。
   async function click(action, signal) {
     const button = action.button ?? 'left';
     if (!BUTTON_DOWN[button]) throw new ComputerError('failed', `unknown button: ${button}`);
     const count = Math.min(3, Math.max(1, action.count ?? 1));
     const mods = modifierKeys(action.modifiers);
     if (action.x !== undefined) await moveTo(action.x, action.y);
+    aborted(signal);
     try {
       keysDown(mods);
       for (let i = 0; i < count; i++) {
@@ -113,6 +115,7 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
   async function drag(action, signal) {
     const { from, to } = action;
     await moveTo(from.x, from.y);
+    aborted(signal);
     try {
       buttonDown('left');
       await sleep(60);
@@ -127,8 +130,9 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
     } finally { if (pressedButtons.has('left')) buttonUp('left'); }
   }
 
-  async function scroll(action) {
+  async function scroll(action, signal) {
     await moveTo(action.x, action.y);
+    aborted(signal);
     const amount = Math.min(MAX_SCROLL, Math.max(1, Math.round(action.amount ?? 1)));
     const horizontal = action.direction === 'left' || action.direction === 'right';
     const positive = action.direction === 'up' || action.direction === 'right';
@@ -196,6 +200,7 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
       case 'click': return click(action, signal);
       case 'down': {
         if (action.x !== undefined) await moveTo(action.x, action.y);
+        aborted(signal);
         return buttonDown(action.button ?? 'left');
       }
       case 'up': {
@@ -203,7 +208,7 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
         return buttonUp(action.button ?? 'left');
       }
       case 'drag': return drag(action, signal);
-      case 'scroll': return scroll(action);
+      case 'scroll': return scroll(action, signal);
       case 'text': return typeText(action.text, signal);
       case 'key': return key(action, signal);
       case 'keyDown': return keyDown(action);

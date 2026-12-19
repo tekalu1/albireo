@@ -1,7 +1,7 @@
 // 案 A：角の星（orb）・横の吹き出し・押すと開くメインの画面（panel）・借りる知らせ。持ち主：単位 A。
 // 見た目と動きの正は mockups/main/desk.html（?layout=a）と main.html。React は形を 1 回描くだけで、
 // 動き・状態は controller.ts が DOM を直に動かす（モックと同じ書き方で、ばねと字幕をそのまま写すため）。
-// 止める仕組み（■・［続ける］・経過時間・次の区切りで渡す行）は承認済みのモック docs/mockups/stop.html（2026-12-17）の ToBe。
+// 止める仕組み（■・［続ける］・経過時間）は承認済みのモック docs/mockups/stop.html（2026-12-17）の ToBe。
 import { useEffect, useRef } from 'react';
 import { MainNotes } from '../pleiad-adapter/MainNotes';
 import { startMain } from './controller';

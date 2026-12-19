@@ -5,7 +5,7 @@
 //   Esc 単独で止まるのは、この窓に焦点があるときと、本物のマウスを借りる知らせが出ている間だけ。
 //   星を押したら、作業中でも開く（止めない）。キャラを押したときは、作業中なら止める・そうでなければ ON/OFF。
 //   止めた後は途中までの字幕を薄く残し、札を「止めました」と止まった時間に替え、［続ける］を出す。
-//   作業中に足した頼み（打っても話しても）は止めずに次の区切りで AI に渡す（Pleiad の途中送信）。
+//   作業中に足した頼み（打っても話しても）は応答を取り消してすぐ送り直す。
 //   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, MainLayout, OperatingWhere } from '@shared/app';
 import type { ComputerAsk } from '@shared/computer';
@@ -680,7 +680,7 @@ export function startMain(root: HTMLElement): () => void {
   }
 
   // ---------- 入力欄の送る・止める・続ける（モックの slotKinds） ----------
-  // 作業中は ■。打てば ■ と ↑ を並べる（送っても止めず、次の区切りで渡す）。止めた後は［続ける］、打てば ↑。
+  // 作業中は ■。打てば ■ と ↑ を並べる。止めた後は［続ける］、打てば ↑。
   function slotKinds(): string[] {
     const typed = !!inp.value.trim();
     // ロボットの確認を頼んでいる間は、［終わった］を ■ の左に置く（04 のパネル）
@@ -758,8 +758,7 @@ export function startMain(root: HTMLElement): () => void {
   function stopAll() {
     const working = S.running || !!S.borrow;
     clearHold();
-    call(bridge.invoke('agent:stop', undefined));
-    call(bridge.invoke('voice:stopSpeaking', undefined));
+    // 本体の共通停止で PC 操作、応答、読み上げを順に止める
     call(bridge.invoke('computer:stop', undefined));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); wv.set(0); mic.style.setProperty('--lv', '0');
     endBorrow(true);
@@ -1042,7 +1041,7 @@ export function startMain(root: HTMLElement): () => void {
     ui.sfx('send');
     // 前の頼みの縮み絵は下げる。この頼みで送った絵は content:sent で届く
     sentPics = [];
-    // 作業中なら止めずに足す（本体が次の区切りで AI に渡す。Pleiad の途中送信）。
+    // 作業中なら本体が頼みを足して送り直す。
     // パネルでは足した頼みを上に出し、AI の字幕はそのまま残す（モックの steer）。
     // 前の返事を読み上げているだけ（頼みは終わっている）なら新しい頼みなので、前の返事の字幕を頼みに替える
     if ((busy() && S.view !== 'speaking') || S.running || S.borrow) { last.req = text; setReq(text); }

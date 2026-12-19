@@ -66,11 +66,6 @@ export function setShellEndHandler(fn: (prompt: string) => void): void {
   shellEndHandler = fn;
 }
 
-/** 作業中の頼みで送り直す前に、まだ表で待っている run を裏のジョブへ移す（止めない）。中断の記録に渡す jobId を返す */
-export function promoteShellRunsForRedirect(): { jobId: string; command: string; title?: string }[] {
-  return shellBridge?.redirectRuns(SESSION) ?? [];
-}
-
 /** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
 export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };

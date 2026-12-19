@@ -61,6 +61,27 @@ function start() {
   return { host, controller, input, phases };
 }
 
+test('送り直しは押したままのキーとボタンを離し、移動中の押下も取り消す', async () => {
+  const { controller, host } = start();
+  const { createInput } = await import('../../../src/pleiad/desktop/computer/input.cjs');
+  const win32 = { mapVirtualKey: () => 0, sendInput: (events: unknown[]) => ({ sent: events.length }) };
+  const input = (createInput as any)({ win32, virtualBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }) });
+  const action = new AbortController();
+  h.escape.mockImplementation(() => { action.abort(); input.releaseAll(); });
+  await input.perform({ type: 'keyDown', combo: 'Enter' }, action.signal);
+  await input.perform({ type: 'down' }, action.signal);
+  expect(input.pressed().buttons).toEqual(['left']);
+  expect(input.pressed().keys).toHaveLength(1);
+  const moving = input.perform({ type: 'down', x: 1, y: 1 }, action.signal);
+  controller.abort({ redirect: true });
+  host.endTurn('t1');
+  expect(input.pressed()).toEqual({ keys: [], buttons: [] });
+  const stopped = expect(moving).rejects.toMatchObject({ code: 'stopped' });
+  await vi.runAllTimersAsync();
+  await stopped;
+  expect(input.pressed()).toEqual({ keys: [], buttons: [] });
+});
+
 test('数えずにすぐ借りる。借りている間に人が動かしたら、マウスだけ返して止めない。次の入力は手が止まってから借り直す', async () => {
   const { host, input, phases } = start();
   const first = input();

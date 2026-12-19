@@ -160,7 +160,7 @@ export interface ChatMessage {
    * 人が止めた返事（途中まで）。止めたときに走っていた道具を添える。
    * 次の回の始めに、中断の記録として AI に伝える（Pleiad の core/interrupt-stops.mjs）
    */
-  stopped?: { at: number; reason: 'user' | 'quit'; tools: { tool: string; target: string; jobId?: string; leftRunning?: boolean }[] };
+  stopped?: { at: number; reason: 'user' | 'quit'; tools: { tool: string; target: string; jobId?: string }[] };
   /** 頼みに付けた絵のパス（userData に残したもの）。同じ作業が続く間は、次の回にも AI に渡す */
   attachments?: string[];
   /**
@@ -171,12 +171,8 @@ export interface ChatMessage {
   toolCalls?: { name: string; at: number; endAt?: number; input?: unknown; result?: { text: string } }[];
 }
 
-/**
- * 作業中に足した頼み（Pleiad の途中送信）の届き方。pending は次の区切りを待っている、delivered は AI に渡った、
- * late はこの作業に間に合わず、作業の後に続けて渡す（Pleiad の chat.delivery.late）、held は止めたので保留にした
- * （次に送るか［続ける］で、先に渡す。Pleiad の中断で保留になった未送信と同じ）
- */
-export interface AgentSteerEvent { id: string; state: 'pending' | 'delivered' | 'late' | 'held' }
+/** 作業中に足した頼みを渡したか、停止で保留したか */
+export interface AgentSteerEvent { id: string; state: 'delivered' | 'held' }
 
 /** 返事の流れ（ストリーム）。1 回の頼みごと（turnId）ごとに start → delta… → (tool…) → end */
 export type AgentStreamEvent =
@@ -196,7 +192,7 @@ export type AgentInvoke = {
       via: 'voice' | 'text';
       attachments?: string[];
     };
-    /** 作業中に送ったら止めずに足す（steer はその頼みの id。届き方は agent:steer で来る） */
+    /** 作業中に送ったら今の応答を取り消して送り直す（steer はその頼みの id。届き方は agent:steer で来る） */
     res: { turnId: string; steer?: string };
   };
   'agent:stop': { req: void; res: void };
@@ -232,7 +228,7 @@ export type AgentInvoke = {
 
 export type AgentEvents = {
   'agent:stream': AgentStreamEvent;
-  /** 作業中に足した頼みの届き方（画面は pending の間だけ「次の区切りで渡します」を出す） */
+  /** 作業中に足した頼みの届き方 */
   'agent:steer': AgentSteerEvent;
   /** 別の候補で応答できたときも、開いている設定の状態を更新する。 */
   'agent:fireworksIssue': FireworksIssue | null;

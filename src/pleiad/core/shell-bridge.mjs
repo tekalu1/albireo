@@ -264,6 +264,9 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
     if (name === 'run' || name === 'start') {
       const plan = prepare(owner, args, lng);
       await gate(owner, plan, lng, signal);
+      // Albireo の変更: 直列化・承認の待ちの間に取り消されたコマンドを起動しない
+      owner.signal?.throwIfAborted();
+      signal?.throwIfAborted();
       if (name === 'start') {
         const job = launch(owner.sessionId, plan, { timeoutMs: JOB_TIMEOUT_MS, kind: 'start' });
         return agentT(lng, 'shell.started', { jobId: job.id, shell: plan.shell, cwd: plan.cwd });
@@ -276,7 +279,10 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
       // MCP の HTTP の切断には理由が乗らないので、ターンの signal の reason で見分ける
       const abort = () => {
         if (owner.signal?.aborted && owner.signal.reason?.redirect === true) {
-          if (job.endedAt == null && job.kind === 'run') { job.redirected = true; promote(job); }
+          if (job.endedAt == null && job.kind === 'run') {
+            promote(job);
+            owner.signal.reason.jobs.push({ jobId: job.id, command: job.command });
+          }
           return;
         }
         job.stoppedBy ??= 'turn';
@@ -284,15 +290,20 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
       };
       signal?.addEventListener?.('abort', abort, { once: true });
       owner.signal?.addEventListener?.('abort', abort, { once: true });
-      let waitTimer = null, listedTimer = null;
+      let listedTimer = null;
       try {
         // 少し走ったら裏の一覧に出す（人が 1 本だけ止められるように）。短い run ではちらつかせない
         listedTimer = setTimeout(() => { if (job.endedAt == null && job.kind === 'run') { job.listed = true; onJobChange(owner.sessionId, viewOf(job)); } }, listedAfterMs);
         listedTimer.unref?.();
-        const outcome = await Promise.race([job.done.then(() => 'done'), new Promise((resolve) => { waitTimer = setTimeout(() => resolve('wait'), waitMs); })]);
-        if (outcome === 'wait' && job.endedAt == null) { promote(job); return { text: resultText(job, lng, { moved: true }), isError: false }; }
+        // Albireo の変更: 送り直しでも待ちを解き、次の run を待たせない
+        await waitForJob(job, waitMs, [owner.signal, signal]);
+        if (job.ac.signal.aborted) await job.done;
+        if (job.endedAt == null) {
+          if (job.kind === 'run') promote(job);
+          return { text: resultText(job, lng, { moved: true }), isError: false };
+        }
       } finally {
-        clearTimeout(waitTimer); clearTimeout(listedTimer);
+        clearTimeout(listedTimer);
         signal?.removeEventListener?.('abort', abort); owner.signal?.removeEventListener?.('abort', abort);
       }
       return { text: resultText(job, lng), isError: job.exitCode !== 0 };
@@ -384,17 +395,6 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
   const api = {
     ...bridge,
     jobs: (sessionId) => [...(sessions.get(sessionId)?.values() ?? [])].map(viewOf),
-    /** Albireo の変更: 送り直しの前に、待っている run を全部裏のジョブへ移し、その jobId を返す（止めない） */
-    redirectRuns(sessionId) {
-      const out = [];
-      for (const job of sessions.get(sessionId)?.values() ?? []) {
-        if (job.endedAt != null || job.kind !== 'run') continue;
-        job.redirected = true;
-        promote(job);
-        out.push(viewOf(job));
-      }
-      return out;
-    },
     job: (sessionId, jobId) => { const job = sessions.get(sessionId)?.get(jobId); return job ? { ...viewOf(job), output: job.out.tail(OUTPUT_RETURN) } : null; },
     async stop(sessionId, jobId) {
       const job = sessions.get(sessionId)?.get(jobId);

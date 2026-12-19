@@ -240,9 +240,9 @@ export async function runPleiad(turn: Turn) {
     }],
   ];
   for (const [type, fn] of handlers) session.events.on(type, fn);
-  // 止めたら、その時点までの会話を残してから止める（次の回はこの続きから。途中までの道具の結果も見える）。
+  // 止めたら、応答の取り消しを先に伝えてから会話を残す（次の回はこの続きから。途中までの道具の結果も見える）。
   // 止めた後に実行が片付くのは待たない（続けてすぐ送っても、ここで残した会話で続く。結果の戻らなかった道具は Pleiad Agent が埋める）
-  const abort = () => { writeAgentSession(sessionId, session.messages); session.abort(); };
+  const abort = () => { session.abort(); writeAgentSession(sessionId, session.messages); };
   signal.addEventListener('abort', abort, { once: true });
   try {
     signal.throwIfAborted();

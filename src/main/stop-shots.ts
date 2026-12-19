@@ -44,13 +44,14 @@ function fakeAgent(win: BrowserWindow) {
   const f = { running: false, turn: 0, steer: 0 };
   const send = <C extends EventChannel>(c: C, p: IpcEventMap[C]) => broadcast(c, p);
   const swap = (channel: string, fn: (...a: unknown[]) => unknown) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, (_e, req) => fn(req)); };
-  swap('agent:stop', () => {
+  const stop = () => {
     if (!f.running) return;
     f.running = false;
     send('agent:stream', { type: 'end', turnId: String(f.turn), text: TX.cap, stopped: true });
     setAppState({ state: 'on', where: null });
-  });
-  swap('computer:stop', () => void win.webContents.executeJavaScript('window.__albireoMain.onBorrow(null)'));
+  };
+  swap('agent:stop', stop);
+  swap('computer:stop', () => { stop(); void win.webContents.executeJavaScript('window.__albireoMain.onBorrow(null)'); });
   swap('agent:resume', () => {
     f.running = true;
     send('agent:stream', { type: 'start', turnId: String(++f.turn), agentId: 'shots' });
@@ -60,7 +61,7 @@ function fakeAgent(win: BrowserWindow) {
   swap('content:send', () => {
     if (f.running) {
       const steer = `s${++f.steer}`;
-      send('agent:steer', { id: steer, state: 'pending' });
+      send('agent:steer', { id: steer, state: 'delivered' });
       return { turnId: String(f.turn), steer };
     }
     f.running = true;
@@ -182,11 +183,10 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
       await reset();
       await working();
       broadcast('voice:transcript', { text: TX.req2, final: true });
-      broadcast('agent:steer', { id: 'v1', state: 'pending' });
+      broadcast('agent:steer', { id: 'v1', state: 'delivered' });
       await sleep(SETTLE);
       want = SEC.steer;
       await shot(`${p}-orb-steer`);
-      broadcast('agent:steer', { id: 'v1', state: 'delivered' });
       // マウスを借りる知らせ
       await reset();
       await working('app');
@@ -224,7 +224,6 @@ export async function runStopShots(win: BrowserWindow, dir: string): Promise<voi
       await away();
       want = SEC.steer;
       await shot(`${p}-panel-steer`);
-      broadcast('agent:steer', { id: `s${fake.steer}`, state: 'delivered' });
       await sleep(SETTLE);
       await click('[data-stop]');
       await away();

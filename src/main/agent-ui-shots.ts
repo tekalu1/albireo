@@ -57,13 +57,14 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
   const send = <C extends EventChannel>(c: C, p: IpcEventMap[C]) => broadcast(c, p);
   const swap = (channel: string, fn: (...a: unknown[]) => unknown) => { ipcMain.removeHandler(channel); ipcMain.handle(channel, (_e, req) => fn(req)); };
   let turn = 0, running = false;
-  swap('agent:stop', () => {
+  const stop = () => {
     if (!running) return;
     running = false;
     send('agent:stream', { type: 'end', turnId: String(turn), text: TX.cap, stopped: true });
     setAppState({ state: 'on', where: null });
-  });
-  swap('computer:stop', () => void js(`${M}.onBorrow(null)`));
+  };
+  swap('agent:stop', stop);
+  swap('computer:stop', () => { stop(); void js(`${M}.onBorrow(null)`); });
   swap('content:send', () => {
     running = true;
     send('agent:stream', { type: 'start', turnId: String(++turn), agentId: 'shots' });

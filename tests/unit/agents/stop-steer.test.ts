@@ -1,4 +1,4 @@
-// 作業中に足した頼み（次の区切りで渡す）・中断の記録・［続ける］（承認済み 2026-12-17。Pleiad の途中送信・中断の記録・再開の写し）
+// 作業中に足した頼み（すぐ送り直す）・中断の記録・［続ける］（承認済み 2026-12-17。Pleiad の途中送信・中断の記録・再開の写し）
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,10 +18,9 @@ const dir = mkdtempSync(join(tmpdir(), 'albireo-stop-'));
 vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
-  beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
+  beginComputerTurn: vi.fn(async () => {}), endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
   computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}),
   setShellEndHandler: (fn: (prompt: string) => void) => { shellEnd.fn = fn; },
-  promoteShellRunsForRedirect: () => [],
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),
@@ -86,8 +85,7 @@ it('作業中に送った頼みは、走っている道具と応答を取り消�
   const res = sendTurn({ text: 'やっぱり水曜にして', via: 'text' });
   expect(res.turnId).toBe(turnId);
   expect(res.steer).toBeTruthy();
-  // 次の区切りを待たず、届いた印だけが同期で出る。停止の end は出さない
-  expect(steerEvents()).toEqual([{ id: res.steer, state: 'delivered' }]);
+  await vi.waitFor(() => expect(steerEvents()).toEqual([{ id: res.steer, state: 'delivered' }]));
   expect(events.filter(e => e.type === 'user')).toEqual([{ type: 'user', turnId }]);
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '水曜で探し直します' }));
   expect(events.filter(e => e.type === 'start')).toHaveLength(1);
@@ -101,16 +99,18 @@ it('作業中に声で続けて足した頼みは、置き換えず 1 件ずつ�
     .mockResolvedValueOnce(stream(call('test_first')))
     .mockResolvedValue(stream({ content: '閉じました' }));
   vi.stubGlobal('fetch', mock);
-  const { turnId } = sendTurn({ text: 'ペイントで絵を描いて', via: 'text' });
+  const { turnId } = sendTurn({ text: '資料を開いて', via: 'text' });
   await first.started;
-  const one = sendTurn({ text: '一旦やっぱ読み上げようか。', via: 'voice' });
-  const two = sendTurn({ text: 'やめよう。', via: 'voice' });
-  const three = sendTurn({ text: 'あのペイント閉じて。', via: 'voice' });
+  const one = sendTurn({ text: '表を探して', via: 'voice' });
+  const two = sendTurn({ text: '探索をやめて', via: 'voice' });
+  const three = sendTurn({ text: '資料を閉じて', via: 'voice' });
   expect([one.turnId, two.turnId, three.turnId]).toEqual([turnId, turnId, turnId]);
   expect(new Set([one.steer, two.steer, three.steer]).size).toBe(3);
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '閉じました' }));
   const userTexts = history().filter(m => m.role === 'user').map(m => m.text).slice(-4);
-  expect(userTexts).toEqual(['ペイントで絵を描いて', '一旦やっぱ読み上げようか。', 'やめよう。', 'あのペイント閉じて。']);
+  expect(userTexts).toEqual(['資料を開いて', '表を探して', '探索をやめて', '資料を閉じて']);
+  const sent = JSON.stringify(body(mock, 1).messages);
+  for (const text of userTexts.slice(1)) expect(sent).toContain(text);
   expect(steerEvents().filter(e => e.id === three.steer).map(e => e.state)).toEqual(['delivered']);
 });
 it('裏のシェルのジョブの終わりの知らせは、走っている回へ途中送信で渡し（画面には出さない）、空いていれば新しい回で渡す', async () => {
@@ -150,6 +150,40 @@ it('返事を書いている途中に足した頼みは、その応答を取り�
   expect(steerEvents().map(e => e.state)).toEqual(['delivered']);
   expect(steer).toBeTruthy();
 });
+it('送り直しの準備中に止めたら、続けるで保留と裏のジョブ番号を一度だけ渡す', async () => {
+  const tool = slowTool('run');
+  const mock = vi.fn().mockResolvedValueOnce(stream(call('run', '{"command":"build"}')))
+    .mockResolvedValueOnce(stream({ content: '確認します' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: 'ビルドして', via: 'text' });
+  await tool.started;
+  const computer = await import('../../../src/main/computer');
+  const signal = vi.mocked(computer.beginComputerTurn).mock.lastCall![1];
+  signal.addEventListener('abort', () => signal.reason.jobs.push({ command: 'build', jobId: 'sh-test' }));
+  const { steer } = sendTurn({ text: '出力も確認して', via: 'voice' });
+  handlers.get('agent:stop')!();
+  expect(steerEvents()).toEqual([{ id: steer, state: 'held' }]);
+  expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true });
+  handlers.get('agent:resume')!();
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認します' }));
+  const messages = body(mock, 1).messages;
+  expect(messages.at(-2).content).toContain('jobId: sh-test');
+  expect(messages.at(-1).content).toBe('出力も確認して');
+  expect(history().filter(m => m.text === '出力も確認して')).toHaveLength(1);
+});
+
+it('停止処理が戻るまでにモデルの HTTP 要求を取り消す', async () => {
+  const mock = vi.fn().mockImplementation((_url, init) => new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(init.signal.reason));
+  }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認して', via: 'text' });
+  await vi.waitFor(() => expect(mock).toHaveBeenCalled());
+  handlers.get('agent:stop')!();
+  expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true });
+});
+
 it('止めたら途中までを記録し、次の回の始めに中断の記録を人の発言とは別に添える', async () => {
   const tool = slowTool('computer_click');
   const mock = vi.fn()
@@ -177,7 +211,7 @@ it('止めたら途中までを記録し、次の回の始めに中断の記録�
   mock.mockResolvedValueOnce(stream({ content: 'はい' }));
   const again = sendTurn({ text: 'ありがとう', via: 'text' });
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId: again.turnId }));
-  expect(JSON.stringify(body(mock, 2).messages).match(/<albireo-interruption>/g)).toHaveLength(1);
+  expect(JSON.stringify(body(mock, 2).messages).match(/- computer_click: 予約する/g)).toHaveLength(1);
 });
 
 it('［続ける］は「続けてください」で続け、止めた回が無ければ何もしない', async () => {
@@ -203,11 +237,14 @@ it('送り直しの頼みが届いた後に止めても、保留に戻さず中�
   const tool = slowTool();
   const mock = vi.fn()
     .mockResolvedValueOnce(stream(call('test_slow')))
-    .mockResolvedValueOnce(stream({ content: '水曜でとります' }));
+    .mockImplementationOnce((_url, init) => new Promise((_resolve, reject) => {
+      init.signal.addEventListener('abort', () => reject(init.signal.reason));
+    }));
   vi.stubGlobal('fetch', mock);
   sendTurn({ text: '火曜にとって', via: 'text' });
   await tool.started;
   const { steer } = sendTurn({ text: 'やっぱり水曜', via: 'text' });
+  await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(2));
   expect(steerEvents()).toEqual([{ id: steer, state: 'delivered' }]);
   handlers.get('agent:stop')!();
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true }));

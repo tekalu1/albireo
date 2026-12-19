@@ -167,6 +167,10 @@ it('AI の操作の呼び出しの間は、ポインターがパネルの上で�
   vi.advanceTimersByTime(60); // ポインターを見る間隔が回っても、受ける形に戻さない
   setMainHit(true);
   expect(last(ignores(win))).toBe(true);
+  setMainHit(true, true); // 操作が続いていても ■ の上で即座に受ける
+  expect(last(ignores(win))).toBe(false);
+  setMainHit(true);
+  expect(last(ignores(win))).toBe(true);
   end();
   expect(last(ignores(win))).toBe(false); // 終われば、ポインターの位置どおりに受ける
   setMainHit(false);
