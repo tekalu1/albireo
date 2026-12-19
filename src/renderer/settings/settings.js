@@ -1110,7 +1110,7 @@ function bindRow(row, onClick = () => toggleEdit(+row.dataset.row)) {
 }
 function wireList() {
   const body = q("[data-tierbody]", viewEl("agents")); if (!body) return;
-  qa(".st-cand.is-edit", body).forEach(bindRow);
+  qa(".st-cand.is-edit", body).forEach((row) => bindRow(row));
   qa('[data-act="edit"]', body).forEach((b) => b.addEventListener("click", () => toggleEdit(+b.dataset.i)));
   qa('[data-act="add"]', body).forEach((b) => b.addEventListener("click", () => openAdd()));
   qa("[data-cli]", body).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); cliAct(b.dataset.cli, b.dataset.a, b); }));

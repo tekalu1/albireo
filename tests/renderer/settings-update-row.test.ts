@@ -1,6 +1,7 @@
 // 設定の最初の画面にあるアップデートの行：状態が変わって中身を描き直したあともボタンが効く
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { DEFAULT_AGENT } from '../../src/shared/agent';
 import type { UpdateState } from '../../src/shared/update';
 
 vi.mock('../../src/renderer/voice/preview', () => ({
@@ -13,7 +14,9 @@ const updateState = (patch: Partial<UpdateState>): UpdateState => ({
   enabled: true, mode: 'auto', waiting: false, restarting: false, updated: null, ...patch,
 });
 
-it('ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ', async () => {
+async function openSettings() {
+  vi.resetModules();
+  // ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ
   window.history.replaceState(null, '', '/settings.html?reduce=1');
   document.documentElement.dataset.theme = 'dark';
   document.body.dataset.look = 'gold';
@@ -51,7 +54,9 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   });
 
   const listeners = new Map<string, (payload: unknown) => void>();
+  Element.prototype.scrollIntoView = vi.fn();
   const invoke = vi.fn((channel: string) => {
+    if (channel === 'settings:get') return Promise.resolve({ agents: [DEFAULT_AGENT] });
     if (channel === 'settings:env') return Promise.resolve({ platform: 'win32', gpu: true });
     if (channel === 'settings:macPerms') return Promise.resolve({ acc: true, scr: true, mic: true });
     if (channel === 'secrets:list') return Promise.resolve([]);
@@ -86,6 +91,11 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   await import('../../src/renderer/settings/settings.js');
   await vi.waitFor(() => expect(document.querySelector('[data-uprow] .up-row')).not.toBeNull());
 
+  return { invoke, listeners };
+}
+
+it('更新が完了したら再起動できる', async () => {
+  const { invoke, listeners } = await openSettings();
   expect(document.querySelector('[data-uprow] .up-row')?.getAttribute('data-up')).toBe('downloading');
   listeners.get('update:state')?.(updateState({ phase: 'ready', version: '0.5.0', percent: 100 }));
   const install = document.querySelector<HTMLButtonElement>('[data-uprow] [data-act="install"]');
@@ -93,4 +103,12 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   install!.click();
 
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('update:install', undefined));
+});
+
+it('既存のエージェントの行を押すと編集欄が開く', async () => {
+  await openSettings();
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-tierbody] .st-cand.is-edit')).toBeTruthy());
+  document.querySelector<HTMLElement>('[data-tierbody] .st-cand.is-edit')!.click();
+  await vi.waitFor(() => expect(document.querySelector('form[data-aform]')).toBeTruthy());
 });
