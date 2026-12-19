@@ -3,7 +3,7 @@
   "productName": "Albireo",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Albireo",
   "main": "out/main/index.js",
   "engines": {
