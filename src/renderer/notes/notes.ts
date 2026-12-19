@@ -4,7 +4,6 @@
 // - 広め（2 列）と細め（タブ）は窓の幅で切り替わる（@container）。切り替えのボタンは本体に窓の幅を頼む（notes:layout）。
 // - 要約と AI の参照では、文字起こしが接続先の AI に送られる（要約の欄の下に常に書く）。
 import type { Note, NoteBrief, NoteRow, NotesState, NoteSummaryItem } from '@shared/notes';
-import type { Settings } from '@shared/settings';
 import { Albireo } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { readSplit, SPLIT_DEFAULT, SPLIT_KEY, SPLIT_MAX, SPLIT_MIN, splitColumn, splitFromKey, splitFromPointer, splitPercent } from './split';
@@ -44,10 +43,9 @@ export function startNotes(root: HTMLElement): void {
   let pinned = false;
   let delArm: string | null = null;
   let meterSet: ((v: number) => void) | null = null;
-  let settings: Settings | null = null;
   let split = readSplit(localStorage.getItem(SPLIT_KEY));
 
-  liveSettings({ onApply: (s) => { settings = s; } });
+  liveSettings();
 
   // ---------- 形（1 回だけ描く。中身は節ごとに描き直す） ----------
   root.innerHTML = `
@@ -61,7 +59,7 @@ export function startNotes(root: HTMLElement): void {
       <button class="ui-btn" type="button" data-size="sm" data-act="list" data-icon="list" data-i18n-label="n.list" aria-expanded="false" data-tip data-tip-side="bottom"></button>
       <input class="n-title" data-title data-i18n-label="n.title" spellcheck="false" autocomplete="off">
       <span class="n-date" data-date></span>
-      <button class="nb" type="button" data-act="export" data-press data-press-scale="--press-chip" aria-haspopup="menu"><span data-icon="download"></span><span class="t" data-i18n="n.export"></span></button>
+      <button class="ui-btn" type="button" data-size="sm" data-act="export" data-icon="download" data-i18n-label="n.export" aria-haspopup="menu" data-tip data-tip-side="bottom"></button>
     </div>
     <div class="n-back" data-back hidden><span data-icon="rec"></span><span data-i18n="n.back"></span><button class="nb" type="button" data-act="back" data-press data-press-scale="--press-chip"><span data-icon="back"></span><span data-i18n="n.back.go"></span></button></div>
     <div class="n-rec" data-rec hidden></div>
@@ -160,11 +158,11 @@ export function startNotes(root: HTMLElement): void {
     box.innerHTML = `
       <span class="lbx${st.paused ? ' paused' : ''}"><span data-icon="${st.paused ? 'pause' : 'rec'}"></span><span>${esc(t(st.paused ? 'n.paused' : 'n.rec'))}</span><span class="tm" data-tm>${clock(elapsed())}</span></span>
       <span class="ui-meter" data-meter aria-hidden="true"></span>
-      <span class="src"><span data-icon="mic"></span><span class="t">${esc(t('n.src.mic'))}</span></span>
-      <span class="src${sysOff ? ' off' : ''}"><span data-icon="${sysOff ? 'alert' : 'sound'}"></span><span class="t">${esc(sysText)}</span></span>
+      <span class="src" aria-label="${esc(t('n.src.mic'))}" data-tip data-tip-side="bottom"><span data-icon="mic"></span></span>
+      <span class="src${sysOff ? ' off' : ''}" aria-label="${esc(sysText)}" data-tip data-tip-side="bottom"><span data-icon="${sysOff ? 'alert' : 'sound'}"></span></span>
       <span class="acts">
-        <button class="nb" type="button" data-act="${st.paused ? 'resume' : 'pause'}" data-press data-press-scale="--press-chip"><span data-icon="${st.paused ? 'play' : 'pause'}"></span><span>${esc(t(st.paused ? 'n.resume' : 'n.pause'))}</span></button>
-        <button class="nb stop" type="button" data-act="stop" data-press data-press-scale="--press-chip"><span data-icon="stop"></span><span>${esc(t('n.stop'))}</span></button>
+        <button class="ui-btn" type="button" data-size="sm" data-act="${st.paused ? 'resume' : 'pause'}" data-icon="${st.paused ? 'play' : 'pause'}" aria-label="${esc(t(st.paused ? 'n.resume' : 'n.pause'))}" data-tip data-tip-side="bottom"></button>
+        <button class="ui-btn" type="button" data-size="sm" data-act="stop" data-icon="stop" aria-label="${esc(t('n.stop'))}" data-tip data-tip-side="bottom"></button>
       </span>`;
     ui.mount(box);
     const set = ui.meter(box.querySelector('[data-meter]')!) as (v: number) => void;
@@ -245,14 +243,13 @@ export function startNotes(root: HTMLElement): void {
       const err = note.summaryError;
       box.innerHTML = err
         ? `<p class="sm-err"><span data-icon="alert"></span><span>${esc(t(`n.sum.err.${err}`))}</span></p>`
-        : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(isRecordingThis() && settingsSummary() ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
+        : `<div class="n-empty"><span data-icon="sparkle"></span><span>${esc(t(isRecordingThis() ? 'n.sum.auto' : 'n.sum.none'))}</span></div>`;
     }
     const at = sm && !making ? `<span class="sum-note">${esc(f('n.sum.at', { when: new Intl.DateTimeFormat(A.i18n.lang, { hour: '2-digit', minute: '2-digit' }).format(new Date(sm.at)) }))}</span>` : '';
     const btn = making ? '' : `<button class="nb${sm ? ' ghost' : ' pri'}" type="button" data-act="summarize" data-press data-press-scale="--press-chip"><span data-icon="${sm ? 'replay' : 'sparkle'}"></span><span>${esc(t(sm || note.summaryError ? 'n.sum.remake' : 'n.sum.make'))}</span></button>`;
-    foot.innerHTML = `<span class="sum-note">${esc(t('n.sum.note'))}</span>${at}${btn}`;
+    foot.innerHTML = `${at}${btn}`;
     ui.mount(box); ui.mount(foot);
   }
-  const settingsSummary = () => settings?.call?.notes?.summary !== false;
 
   // ---------- 文字起こしと要約の幅（広めの 2 列だけ。掴みを引くか矢印キーで替え、ダブルクリックか Enter で初めに戻す） ----------
   const grip = $('[data-grip]')!;

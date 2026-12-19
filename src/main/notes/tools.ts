@@ -29,7 +29,7 @@ export function registerNotesTools(): void {
   });
   registerTool({
     name: 'notes_stop',
-    description: '録音中の議事録を止める。人が自分の言葉で止めるよう頼んだときだけ使う。止めると、設定に従って要約を作る。',
+    description: '録音中の議事録を止める。人が自分の言葉で止めるよう頼んだときだけ使う。止めると要約を作る。',
     inputSchema: { type: 'object', properties: {} },
     async run() {
       const before = notesState();

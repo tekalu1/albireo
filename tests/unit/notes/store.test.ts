@@ -1,9 +1,8 @@
-// 議事録の置き場所（src/main/notes/store.ts）と、議事録の設定の既定
+// 議事録の置き場所（src/main/notes/store.ts）
 import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NOTES_DEFAULTS, notesSettings } from '../../../src/shared/settings';
 import { addRow, newNote } from '../../../src/main/notes/record';
 import { createNoteStore } from '../../../src/main/notes/store';
 
@@ -34,10 +33,4 @@ describe('議事録の置き場所', () => {
     expect(() => store.save({ ...newNote('a/b', 'ja', 0) })).toThrow();
   });
 
-  it('設定の既定は PC の音・自動要約・話者分けがすべて ON', () => {
-    expect(NOTES_DEFAULTS).toEqual({ system: true, summary: true, split: true });
-    const call = { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true } as const;
-    expect(notesSettings({ call })).toEqual(NOTES_DEFAULTS);
-    expect(notesSettings({ call: { ...call, notes: { system: false, summary: true, split: false } } })).toMatchObject({ system: false, split: false });
-  });
 });

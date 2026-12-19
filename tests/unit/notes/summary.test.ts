@@ -126,14 +126,12 @@ describe('要約', () => {
     return { ...note, durationMs: 7_200_000 };
   };
 
-  it('止めたときは、短い会議も長い会議も自動で要約し、空のときと設定で切っているときだけ作らない', () => {
-    expect(autoSummaryPlan(meeting(), true)).toBe('run');
-    expect(autoSummaryPlan({ ...meeting(), durationMs: 5_000 }, true)).toBe('run');
-    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS), true)).toBe('run');
-    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS * 2), true)).toBe('run');
-    expect(autoSummaryPlan(newNote('n', 'ja', 0), true)).toBe('none');
-    expect(autoSummaryPlan(meeting(), false)).toBe('none');
-    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS * 2), false)).toBe('none');
+  it('止めたときは、短い会議も長い会議も自動で要約し、空のときだけ作らない', () => {
+    expect(autoSummaryPlan(meeting())).toBe('run');
+    expect(autoSummaryPlan({ ...meeting(), durationMs: 5_000 })).toBe('run');
+    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS))).toBe('run');
+    expect(autoSummaryPlan(sized(SUMMARY_CHUNK_CHARS * 2))).toBe('run');
+    expect(autoSummaryPlan(newNote('n', 'ja', 0))).toBe('none');
   });
 
   it('6 万字を超える文字起こしは、既定の分け方で部分ごとに要約してから 1 つにまとめる', async () => {

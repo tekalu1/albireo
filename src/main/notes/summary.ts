@@ -19,9 +19,9 @@ export function summaryBlocker(note: Note): NoteSummaryError | null {
   return note.rows.some(r => r.text.trim()) ? null : 'empty';
 }
 
-/** 録音を止めたときに自動で要約するか（設定で切っていなければ、文字の入った行が 1 つでもあれば作る。長い会議は分けて要約する） */
-export function autoSummaryPlan(note: Note, enabled: boolean): 'run' | 'none' {
-  return enabled && !summaryBlocker(note) ? 'run' : 'none';
+/** 録音を止めたときに自動で要約するか（文字の入った行が 1 つでもあれば作る。長い会議は分けて要約する） */
+export function autoSummaryPlan(note: Note): 'run' | 'none' {
+  return !summaryBlocker(note) ? 'run' : 'none';
 }
 
 type Call = (system: string, text: string, signal: AbortSignal) => Promise<string>;

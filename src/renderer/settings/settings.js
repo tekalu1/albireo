@@ -39,7 +39,7 @@ function blank() {
   return {
     view: "root", nav: 0, speech: null,
     os: "win", gpu: true, sttGpu: true,
-    call: { mic: "", spk: "", speed: "mid", barge: true, stt: "cohere", notes: { system: true, mic: "", summary: true, split: true } },
+    call: { mic: "", spk: "", speed: "mid", barge: true, stt: "cohere" },
     devs: { mic: [], spk: [] },
     // conns：Pleiad Agent の接続先ごとのキーの状態（キーの末尾は持たない）。custom：カスタムの接続先（鍵の名前 → 名前・URL）
     // cli：CLI のエージェントの状態（agent:cli。届くまでは null）。pending：ログイン・状態の確認を待っているエージェント
@@ -79,7 +79,7 @@ function fixture() {
   };
   s.custom = { [DEMO_CUSTOM]: { name: "社内の API", url: "https://llm.example.com/v1" } };
   s.conns = { fw: { st: "ok", ms: 610, accountIssue: null }, [DEMO_CUSTOM]: { st: "ok", ms: 720, accountIssue: null } };
-  s.call = { mic: "builtin", spk: "builtin", speed: "mid", barge: true, stt: "cohere", notes: { system: true, mic: "", summary: true, split: true } };
+  s.call = { mic: "builtin", spk: "builtin", speed: "mid", barge: true, stt: "cohere" };
   s.devs = { mic: ["builtin", "headset", "usb"].map((v) => ({ v, key: "st.mic." + v })), spk: ["builtin", "headset"].map((v) => ({ v, key: "st.spk." + v })) };
   s.usage = { FIREWORKS_API_KEY: 18, [DEMO_CUSTOM]: 0 };
   s.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: "fw", m: "" }];
@@ -132,15 +132,16 @@ function save(patch) {
     try { base = await api.invoke("settings:set", p); } catch { /* 次に変えたときにまた書く */ }
   }, ui.sec("--dur-fast") * 1000);
 }
-const saveCall = (part) => { Object.assign(S.call, part); save({ call: { ...base?.call, ...callOut() } }); };
+const saveCall = (part) => {
+  Object.assign(S.call, part);
+  const call = { ...base?.call, ...callOut() };
+  delete call.notes;
+  save({ call });
+};
 function callOut() {
   const c = S.call;
-  const n = c.notes;
-  return { speed: c.speed, barge: c.barge, stt: c.stt === "cohere" ? "cohere-gpu" : "cohere-nano", micId: c.mic || undefined, speakerId: c.spk || undefined,
-    notes: { system: n.system, micId: n.mic || undefined, summary: n.summary, split: n.split } };
+  return { speed: c.speed, barge: c.barge, stt: c.stt === "cohere" ? "cohere-gpu" : "cohere-nano", micId: c.mic || undefined, speakerId: c.spk || undefined };
 }
-/** 議事録の設定（通話の節の「議事録」。Issue #12） */
-const saveNotes = (part) => { Object.assign(S.call.notes, part); save({ call: { ...base?.call, ...callOut() } }); };
 const saveChar = () => save({ character: { ...base?.character, ...S.prof, name: nm() } });
 // 並び（分けないときの 1 つ・段ごと）から、設定に書く AgentProfile と routing を作る。同じ組は同じ id
 function saveAgents() {
@@ -320,24 +321,8 @@ function vCall() {
     + sec(t("st.stt"), group(
       (S.sttGpu ? choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.mac.gpu.name") })
         : S.os === "mac" ? "" : choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: t("st.stt.nogpu"), dis: true }))
-      + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'))
-    + vNotes();
+      + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'));
 }
-// 議事録（Issue #12）：PC の音・マイク・画面収録の許可（macOS）・止めたら要約・話者を分ける
-function vNotes() {
-  const n = S.call.notes, p = S.perm;
-  const scr = S.os !== "mac" || !n.system ? ""
-    : item(t("st.notes.scr"), p.screen ? stat("ok", t("st.perm.granted"))
-      : p.screen === null ? stat("busy", t("st.perm.wait"))
-      : `${stat("warn", t("st.perm.denied"))}${tb(t("st.perm.grant"), 'data-act="grant" data-k="screen"')}`);
-  return sec(t("st.notes"), group(
-    item(t("st.notes.system"), sw("nsys", n.system, t("st.notes.system")), esc(t("st.notes.system.sub")))
-    + scr
-    + item(t("st.notes.mic"), selBtn("nmic", t("st.notes.mic"), n.mic ? devLabel("mic", n.mic) : t("st.notes.mic.def")))
-    + item(t("st.notes.summary"), sw("nsum", n.summary, t("st.notes.summary")), esc(t("st.notes.summary.sub")))
-    + item(t("st.notes.split"), sw("nsplit", n.split, t("st.notes.split")), esc(t("st.notes.split.sub")))), "data-notes");
-}
-
 // ---------- エージェント（並び・仕事ごとに分ける・飛ばす使用率）。モック agent-settings の ToBe ----------
 const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled" };
 const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: e.a === PA ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a] });
@@ -558,9 +543,6 @@ function wire(v, el) {
   qa("[data-seg]", el).forEach((s) => ui.segmented(s, (val) => onSeg(s.dataset.seg, val, s)));
   qa("[data-sw]", el).forEach((s) => ui.switchEl(s, (on) => {
     if (s.dataset.sw === "barge") saveCall({ barge: on });
-    if (s.dataset.sw === "nsys") { saveNotes({ system: on }); if (S.os === "mac") rerender("call", '[data-sw="nsys"]'); }
-    if (s.dataset.sw === "nsum") saveNotes({ summary: on });
-    if (s.dataset.sw === "nsplit") saveNotes({ split: on });
     if (s.dataset.sw === "split") setSplit(on);
     if (s.dataset.sw === "mouse") { S.perm.mouse = on; save({ permissions: { ...base?.permissions, borrowMouse: on } }); }
     if (s.dataset.sw === "reduce") { S.prof.reduceMotion = on; saveChar(); prevCh?.setReduce?.(on); }
@@ -568,7 +550,6 @@ function wire(v, el) {
   if (v === "call") {
     startMeter(q(".mic-meter", el));
     q('[data-act="spk"]', el)?.addEventListener("click", (e) => { void testSpeaker(S.call.spk); ui.bulge(e.currentTarget); });
-    qa('[data-act="grant"]', el).forEach((b) => b.addEventListener("click", () => grant(b.dataset.k)));
   }
   if (v === "agents") wireAgents(el);
   if (v === "perm") qa('[data-act="grant"]', el).forEach((b) => b.addEventListener("click", () => grant(b.dataset.k)));
@@ -663,7 +644,6 @@ function selDef(id) {
   const devOpts = (kind) => [{ v: "", label: t("st.dev.def") }, ...S.devs[kind].map((d) => ({ v: d.v, label: d.key ? t(d.key) : d.label }))];
   if (id === "mic") return { cur: S.call.mic, opts: devOpts("mic"), pick: (v) => { saveCall({ mic: v }); if (S.view === "call") startMeter(q(".mic-meter", viewEl("call"))); } };
   if (id === "spk") return { cur: S.call.spk, opts: devOpts("spk"), pick: (v) => saveCall({ spk: v }) };
-  if (id === "nmic") return { cur: S.call.notes.mic, opts: [{ v: "", label: t("st.notes.mic.def") }, ...devOpts("mic").slice(1)], pick: (v) => { saveNotes({ mic: v }); rerender("call", '[data-sel="nmic"]'); } };
   if (id === "skip") return { cur: S.skipAt, opts: [80, 85, 90, 95].map((v) => ({ v, label: f("st.skipat.v", { p: v }) })), pick: (v) => { S.skipAt = v; saveAgents(); rerenderList(); } };
   const d = S.edit ? D() : null;
   if (!d) return null;
@@ -1178,8 +1158,7 @@ async function setSplit(on) {
 
 // ---------- 操作の権限：macOS の許可 ----------
 async function grant(k) {
-  // 権限の節と、通話の議事録の節（画面収録）の両方から呼ぶ。開いている節を描き直す
-  const pv = () => (S.view === "call" ? "call" : "perm");
+  const pv = () => "perm";
   S.perm[k] = null; rerender(pv()); ui.sfx("tick");
   if (SHOT) return;
   const MK = { ax: "acc", screen: "scr", mic: "mic" };
@@ -1188,13 +1167,13 @@ async function grant(k) {
     await wait("--dur-beat", 2);
     const got = await api.invoke("settings:macPerms").catch(() => null);
     if (got?.[MK[k]]) {
-      S.perm[k] = true; if (S.view === "perm" || S.view === "call") rerender(pv());
-      const st = S.view === "call" ? null : qa("[data-os] .st-stat", viewEl("perm"))[["ax", "screen", "mic"].indexOf(k)];
+      S.perm[k] = true; if (S.view === "perm") rerender(pv());
+      const st = qa("[data-os] .st-stat", viewEl("perm"))[["ax", "screen", "mic"].indexOf(k)];
       st && ui.bulge(st, 1.12); ui.sfx("done");
       return;
     }
   }
-  if (S.perm[k] === null) { S.perm[k] = false; if (S.view === "perm" || S.view === "call") rerender(pv()); }
+  if (S.perm[k] === null) { S.perm[k] = false; if (S.view === "perm") rerender(pv()); }
 }
 
 // ---------- 秘密情報：足す・2 回押して消す ----------
@@ -1450,8 +1429,7 @@ function readSettings(s) {
   applyTheme(s);
   const c = s.call || {};
   S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false,
-    stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.sttGpu ? "cohere" : "nano",
-    notes: { system: c.notes?.system !== false, mic: c.notes?.micId || "", summary: c.notes?.summary !== false, split: c.notes?.split !== false } };
+    stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.sttGpu ? "cohere" : "nano" };
   if (!S.sttGpu) S.call.stt = "nano";
   S.skipAt = s.routing?.skipAt ?? 85;
   readAgents(s);

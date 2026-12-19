@@ -97,8 +97,6 @@ body { background: var(--c-bg); color: var(--c-ink); font-family: var(--font); f
 }
 @container (max-width: 460px) {
   .n-date { display: none; }
-  .n-head .nb .t { display: none; }
-  .n-rec .src .t { display: none; }
 }
 
 /* 文字起こしの行 */

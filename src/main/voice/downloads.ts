@@ -8,6 +8,7 @@ import { loadSettings } from '../store/settings';
 import { STT_2B_MODEL, STT_MODEL, STT_NANO_MODEL } from './stt-model.mjs';
 import { TTS_FILES } from './tts-model.mjs';
 import { download, locate, valid, type Model } from './model-download';
+import { VOICE_MODEL } from '../notes/voiceprint-model';
 
 const win = process.platform === 'win32' && process.arch === 'x64';
 // Windows の CPU は Nano Q8 GGUF（speech.cpp の CPU）。Intel Mac は Metal 版が無いので ONNX の Nano int4 のまま。
@@ -89,7 +90,7 @@ function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0)
 function item(model: Model): DownloadItem {
   return {
     id: 'stt', owner: 'voice', label: model === gpu ? 'Cohere Transcribe 2.0' : 'Cohere Transcribe 2.0 Nano',
-    bytes: bytes(model) + bytes(tts) + (usesSpeech(model) ? archive.bytes : 0),
+    bytes: bytes(model) + bytes(tts) + VOICE_MODEL.bytes + (usesSpeech(model) ? archive.bytes : 0),
   };
 }
 
@@ -113,8 +114,10 @@ async function install(model: Model, report: (n: number) => void) {
   preparingVoice = installModel(tts, report);
   try { await preparingVoice; } finally { preparingVoice = undefined; }
   const offset = bytes(tts);
-  await installModel(model, n => report(offset + n));
-  const done = offset + bytes(model);
+  await download(root(), VOICE_MODEL, n => report(offset + n));
+  const voiceDone = offset + VOICE_MODEL.bytes;
+  await installModel(model, n => report(voiceDone + n));
+  const done = voiceDone + bytes(model);
   if (!usesSpeech(model) || await speechPath()) return;
   const dir = bin();
   const zip = await download(dir, archive, n => report(done + n));

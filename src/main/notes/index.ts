@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { app, dialog, Notification, systemPreferences } from 'electron';
 import { NOTES_SILENCE_STOP_MS, NOTES_SUMMARY_PER_NOTE } from '@shared/execution-limits';
 import type { Note, NotesStartResult, NotesState, NoteSummaryError } from '@shared/notes';
-import { notesSettings } from '@shared/settings';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { setNotesBusy, voiceEngine, voiceWindow } from '../voice';
@@ -99,8 +98,7 @@ function capture(on: boolean, paused = false) {
   const win = voiceWindow();
   if (!win) return;
   const settings = loadSettings();
-  const ns = notesSettings(settings);
-  sendTo(win, 'notes:capture', { epoch, on, paused, micId: ns.micId || settings.call.micId, system: ns.system && systemAudioSupported() });
+  sendTo(win, 'notes:capture', { epoch, on, paused, micId: settings.call.micId, system: systemAudioSupported() });
 }
 
 async function micAllowed(): Promise<boolean> {
@@ -117,13 +115,12 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
   try {
     if (!(await micAllowed())) return { ok: false, reason: 'mic' };
     const settings = loadSettings();
-    const ns = notesSettings(settings);
     try { await engine.openStt(settings.lang); } catch { return { ok: false, reason: 'stt' }; }
-    if (ns.split) voiceprint ??= createVoiceprint(join(app.getPath('userData'), 'models'));
+    voiceprint ??= createVoiceprint(join(app.getPath('userData'), 'models'));
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const made = createSession({
       id, language: settings.lang, title: title?.slice(0, NOTE_LIMITS.title), engine,
-      voiceprint: ns.split ? voiceprint : null, system: ns.system,
+      voiceprint, system: true,
       hooks: {
         changed: note => { if (session === made) changed(note); },
         partial: (source, text) => broadcast('notes:partial', text ? { id, source, text } : null),
@@ -131,7 +128,7 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
     });
     session = made;
     silenceShown = 0; silenceMinutes = 0;
-    if (ns.system && !systemAudioSupported()) made.setSystem('unsupported');
+    if (!systemAudioSupported()) made.setSystem('unsupported');
     setNotesBusy(true);
     epoch++;
     capture(true);
@@ -192,7 +189,7 @@ export async function stopNotes(): Promise<NotesState> {
     broadcast('notes:changed', { id: note.id, note: null });
   } else changed(note, true);
   emitState();
-  const plan = note.rows.length ? autoSummaryPlan(note, notesSettings(loadSettings()).summary) : 'none';
+  const plan = note.rows.length ? autoSummaryPlan(note) : 'none';
   if (plan === 'run') void runSummary(note.id);
   return notesState();
 }

@@ -12,16 +12,9 @@ import { STALL_LIMIT_MS, VOICEPRINT_EMBED_MS, VOICEPRINT_LOAD_MS } from '@shared
 import { childOptions } from '../voice/stt-speech.mjs';
 import { unit } from './diarize';
 import workerPath from './voiceprint-worker.mjs?modulePath';
+import { VOICE_MODEL } from './voiceprint-model';
+export { VOICE_MODEL } from './voiceprint-model';
 
-export const VOICE_MODEL = Object.freeze({
-  id: 'campplus-zh-en-16k-advanced',
-  file: '3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
-  // k2-fsa/sherpa-onnx のリリースの添付（タグ名の綴りは出どころのまま）
-  url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx',
-  sha256: '53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b',
-  maxBytes: 64 * 1024 * 1024,
-  dim: 192,
-});
 /** 使えなかったら、しばらくは試し直さない（Pleiad の RETRY_AFTER_MS） */
 const RETRY_AFTER_MS = 10 * 60_000;
 /** 使わない間は子を止める（モデルを読んだままメモリーを持たない。Pleiad の IDLE_MS） */
