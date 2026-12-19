@@ -2,7 +2,7 @@
 // wait_until（docs/specs/desktop.md）。
 // 待ち方（settle）は仮想の時計で、決定モデルへの問い（askDecider）は偽の OpenRouter（tests/lib/fake-openrouter.mjs）で、
 // 橋越しの動き（キーが無い・前面が禁止のアプリ・聞けなかった・キーが出ない）は偽の driver で確かめる。本物の OpenRouter・画面には触れない。
-import { createHarness, sleep } from '../lib/computer-harness.mjs';
+import { createHarness, until } from '../lib/computer-harness.mjs';
 import { startFakeOpenRouter } from '../lib/fake-openrouter.mjs';
 import { FAKE_APPS } from '../../core/computer-use/driver.mjs';
 import { computerDisplay } from '../../core/computer-use/display.mjs';
@@ -206,18 +206,19 @@ export default async function (t) {
     const t0 = Date.now();
     const r1 = await a.call('wait_until', { title: '読み込みを待つ', timeout: 10 });
     const m1 = mark(r1);
-    t.ok('問いなし: 変化してから静止で返す（success・stable・none、p_yes と reason は無い）。画像は返さない', m1.state === 'ok' && m1.tool === 'wait_until'
-      && JSON.stringify(Object.keys(m1.wait)) === '["status","screen","answer","checks","waited_ms"]' && m1.wait.status === 'success' && m1.wait.screen === 'stable' && m1.wait.answer === 'none' && m1.wait.checks === 0
-      && r1.content.length === 1 && !m1.shot && body(r1).includes('画面が動いた後、止まりました') && Date.now() - t0 < 5000, JSON.stringify(m1.wait) + ' ' + body(r1));
+    t.ok('問いなし: 最初の変化で返す（success・changing・none、p_yes と reason は無い）。画像は返さない', m1.state === 'ok' && m1.tool === 'wait_until'
+      && JSON.stringify(Object.keys(m1.wait)) === '["status","screen","answer","checks","waited_ms"]' && m1.wait.status === 'success' && m1.wait.screen === 'changing' && m1.wait.answer === 'none' && m1.wait.checks === 0
+      && r1.content.length === 1 && !m1.shot && body(r1).includes('画面が変わりました') && Date.now() - t0 < 5000, JSON.stringify(m1.wait) + ' ' + body(r1));
     t.ok('人に読む文は会話の言語の 1 文（「終わった: …」の行は無い）。固定の語は [pleiad_computer] の印の行の wait に 1 行の JSON で入る',
       !body(r1).includes('\n') && !body(r1).includes('終わった') && r1.content[0].text.split('\n').at(-1).startsWith('[pleiad_computer] {') && r1.content[0].text.split('\n').length === 2, r1.content[0].text);
     const shots = h.driver.calls.filter(c => c.op === 'screenshot');
-    t.ok('比べるコマは今の対象のディスプレイを灰色・長辺 320 で撮る（JPEG を作らない）', shots.length >= 7 && shots.every(c => c.args.gray === true && c.args.maxEdge === 320 && c.args.display === 'fake-1'));
+    t.ok('比べるコマは今の対象のディスプレイを灰色・長辺 320 で撮る（JPEG を作らない）', shots.length === 4 && shots.every(c => c.args.gray === true && c.args.maxEdge === 320 && c.args.display === 'fake-1'));
     t.ok('ロックを取る（持ち主はターン）', h.lock.holder()?.turnId === a.turnId);
 
     h.driver.setFrames(() => 90);
-    const r2 = await a.call('wait_until', { title: 'x' });
-    t.ok('最初から静止: 「画面は最初から止まっていました」（約 1 秒）', mark(r2).wait.status === 'success' && body(r2).includes('最初から止まっていました') && mark(r2).wait.waited_ms >= 900 && mark(r2).wait.waited_ms < 3000, body(r2));
+    const r2 = await a.call('wait_until', { title: 'x', timeout: 1.2 });
+    t.ok('最初から静止: 変化がないまま期限に達する', mark(r2).wait.status === 'timeout' && mark(r2).wait.screen === 'stable'
+      && body(r2).includes('変化がありませんでした') && mark(r2).wait.waited_ms >= 1200 && mark(r2).wait.waited_ms < 3000, body(r2));
 
     h.driver.calls.length = 0;
     h.driver.setFrames(settling);
@@ -229,25 +230,28 @@ export default async function (t) {
 
     h.driver.setFrames(n => (n % 2 ? 0 : 255));
     const r4 = await a.call('wait_until', { title: 'x', timeout: 1.2 });
-    t.ok('止まらない画面: 「画面は止まりませんでした」・timeout・changing（state は ok）', mark(r4).state === 'ok' && mark(r4).wait.status === 'timeout' && mark(r4).wait.screen === 'changing'
-      && !('reason' in mark(r4).wait) && body(r4).includes('止まりませんでした') && !body(r4).includes('終わった'), body(r4));
+    t.ok('止まらない画面: 最初の変化で success・changing（state は ok）', mark(r4).state === 'ok' && mark(r4).wait.status === 'success' && mark(r4).wait.screen === 'changing'
+      && !('reason' in mark(r4).wait) && body(r4).includes('画面が変わりました') && !body(r4).includes('終わった'), body(r4));
 
     t.ok('引数の形が違えば invalid（timeout 0・until が文字でない）', mark(await a.call('wait_until', { title: 'x', timeout: 0 })).reason === 'invalid' && mark(await a.call('wait_until', { title: 'x', until: 5 })).reason === 'invalid');
     h.driver.setFrames(() => 90);
+    h.driver.setFrames(settling);
     const r5 = await a.call('wait_until', { timeout: 100 });
     t.ok('title が無ければ「画面が落ち着くまで待つ（最長 30 秒）」（上限を超える timeout は 30 秒に丸める）', mark(r5).title === '画面が落ち着くまで待つ（最長 30 秒）', mark(r5).title);
 
     a.newTurn('u1-turn2');
     const en = h.connect({ sessionId: 'u-en', locale: 'en' });
+    h.driver.setFrames(() => 90);
     const r6 = await en.call('wait_until', { title: 'x', until: 'Is it done?' });
-    const r7 = await en.call('wait_until', { title: 'x' });
-    t.ok('英語の会話では英語の文。印の固定の語は言語によらず同じ', body(r6).includes('no key is chosen') && body(r7).includes('already still')
-      && mark(r6).wait.status === 'unverified' && mark(r6).wait.reason === 'no_key' && mark(r7).wait.status === 'success', body(r6) + ' / ' + body(r7));
+    const r7 = await en.call('wait_until', { title: 'x', timeout: 1.2 });
+    t.ok('英語の会話では英語の文。印の固定の語は言語によらず同じ', body(r6).includes('no key is chosen') && body(r7).includes('No change detected')
+      && mark(r6).wait.status === 'unverified' && mark(r6).wait.reason === 'no_key' && mark(r7).wait.status === 'timeout', body(r6) + ' / ' + body(r7));
     en.end();
 
-    h.driver.setFrames(n => (n % 2 ? 0 : 255));
+    h.driver.calls.length = 0;
+    h.driver.setFrames(() => 90);
     const long = a.call('wait_until', { title: 'x', timeout: 20 });
-    await sleep(300);
+    await until(() => h.driver.calls.some(c => c.op === 'screenshot' && c.args.gray));
     h.driver.pressEscape(a.turnId);
     const t1 = Date.now();
     const cut = await long;
@@ -268,6 +272,10 @@ export default async function (t) {
     const callB = async args => { const r = await b.call('wait_until', { title: 'x', ...args }); all.push(r); return r; };
 
     h2.driver.setFrames(() => 90);
+    const unchanged = await callB({ timeout: 1.2 });
+    t.ok('問いなしで変化がなくてもキーを読まず、何も送らない（timeout）', keyCalls.length === 0 && or.records.decisions.length === 0
+      && mark(unchanged).wait.status === 'timeout' && mark(unchanged).wait.answer === 'none');
+    h2.driver.setFrames(settling);
     const r0 = await callB({});
     t.ok('問いが無ければキーを読まず、何も送らない（success）', keyCalls.length === 0 && or.records.decisions.length === 0 && mark(r0).wait.status === 'success' && mark(r0).wait.answer === 'none');
 

@@ -19,7 +19,7 @@ export default async function(t) {
     const status = async (method, token) => { let code; await h.bridge.handle({ method, headers: { authorization: token, host: 'x' }, [Symbol.asyncIterator]: async function* () { yield Buffer.from('{}'); } }, { writeHead(s) { code = s; }, end() {} }); return code; };
     t.ok('トークンの違う呼び出しは 401。GET は 405', await status('POST', 'Bearer ' + 'f'.repeat(64)) === 401 && await status('POST', undefined) === 401 && await status('GET', a.binding.headers.Authorization) === 405);
     const init = (await a.rpc('initialize', {})).body.result;
-    t.ok('initialize: serverInfo は pleiad_computer。instructions は返さない（append だけで渡す）。open の instructions は指示文（ja）', init.serverInfo.name === 'pleiad_computer' && init.instructions === undefined && a.binding.instructions.includes("screenshot") && init.capabilities.tools);
+    t.ok('initialize: serverInfo は pleiad_computer。instructions は返さない（append だけで渡す）。open の instructions は指示文（ja）', init.serverInfo.name === 'pleiad_computer' && init.instructions === undefined && a.binding.instructions.includes('座標は自動添付を含む直近の全画面画像の画素で指定する') && init.capabilities.tools);
     const list = (await a.rpc('tools/list', {})).body.result.tools;
     t.ok('tools/list: ツールは契約の 24 個（request_access・list_granted_applications・screenshot・zoom・switch_display・list_displays・cursor_position・mouse_move・5 種のクリック・drag・down/up・scroll・type・key・hold_key・wait・wait_until・open_application・computer_batch）',
       list.length === 24 && COMPUTER_TOOL_NAMES.every(n => list.some(x => x.name === n)) && ['left_click', 'double_click', 'triple_click', 'right_click', 'middle_click', 'left_click_drag', 'left_mouse_down', 'left_mouse_up'].every(n => list.some(x => x.name === n)));
@@ -313,7 +313,9 @@ export default async function(t) {
     try {
       const x = hw.connect({ sessionId: 'w1' });
       const waited = await x.call('wait', { duration: 0.1, title: 'x' });
-      t.ok('wait: ロックを取らず、待って返す（10 秒を超える指定は 10 秒に丸める）', body(waited).includes('0.1 秒待ちました') && hw.lock.holder() === null && mark(await x.call('wait', { duration: 0.01, title: 'x' })).state === 'ok');
+      t.ok('wait: ロックを取って画面を比較し、変化がなければ指定時間まで待つ', mark(waited).state === 'ok'
+        && body(waited).includes('秒待ちました') && parseFloat(body(waited)) >= 0.1
+        && hw.lock.holder()?.turnId === x.turnId && hw.driver.calls.some(c => c.op === 'screenshot' && c.args.gray) && mark(await x.call('wait', { duration: 0.01, title: 'x' })).state === 'ok');
       const long = x.call('wait', { duration: 10, title: 'x' });
       await sleep(80);
       hw.driver.pressEscape(hw.lock.holder()?.turnId ?? 'none');
@@ -568,7 +570,11 @@ export default async function(t) {
       const y = hq.connect({ sessionId: 'q2' });
       const busy = await y.call('screenshot', { title: 'x' });
       t.ok('上限（テストでは 150ms）を過ぎたら busy（stopped）。文に今の持ち主の会話のタイトル', busy.isError && mark(busy).reason === 'busy' && mark(busy).state === 'stopped' && body(busy).includes('先の会話'));
-      t.ok('取らないツール（request_access・list_granted_applications・wait・cursor_position）は、別の会話が操作中でも待たない', mark(await y.call('list_granted_applications', { title: 'x' })).state === 'ok' && mark(await y.call('wait', { duration: 0.01, title: 'x' })).state === 'ok');
+      t.ok('別の会話が操作中でも一覧とカーソル位置はロックを待たない（未撮影なら no_shot）', mark(await y.call('list_granted_applications', { title: 'x' })).state === 'ok'
+        && mark(await y.call('cursor_position', { title: 'x' })).reason === 'no_shot');
+      const waiting = await y.call('wait', { duration: 0.01, title: 'x' });
+      t.ok('wait は別の会話が操作中なら撮影せず busy を返す', mark(waiting).reason === 'busy'
+        && hq.driver.calls.filter(c => c.op === 'screenshot').length === 1);
       x.end(); y.end();
     } finally { await hq.close(); }
     const hs = await createHarness({ waitMs: 5000, prefs: { computerUse: { allowAllApps: true } } });
