@@ -744,10 +744,13 @@ export function startMain(root: HTMLElement): () => void {
   function look() {
     const m = S.view, v: CharacterState = S.ask && m === 'operating' ? 'listening' : m;
     chs.forEach((c) => c.setState(v));
-    // 光の縁はパネルの入力欄にだけある。パネルを閉じている間は回さない（見えない所で動かし続けない）
-    if (v === 'off') { sh.stop(); sh.set({ gl: 0 }); }
-    else if (!S.panel) sh.stop();
-    else { const s = SHINE[v]; if (s) { sh.set(s); sh.speed(s.sp); } }
+    // 光の縁はパネルの入力欄にだけある。パネルを閉じている間は回さない（見えない所で動かし続けない）。
+    // 色・光量は閉じている間も合わせておく（開いた瞬間に古い色から移り変わらないように）
+    if (v === 'off') { sh.stop(); sh.set({ gl: 0 }); return; }
+    const s = SHINE[v];
+    if (s) sh.set(s);
+    if (!S.panel) { sh.stop(); return; }
+    if (s) sh.speed(s.sp);
   }
   function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
 

@@ -31,13 +31,21 @@ it('画面に出したコード・表・ログの決まり文句は自動で足�
   expect(lines).toEqual(['見てください。']);
 });
 
-it('1 文目は句読点が来なくても 40 字で切り、最初の音を早く出す', () => {
+it('1 文目は 40 字を超えたら切れ目（空白・読点）で切り、語の途中では切らない', () => {
+  // 空白のある文は 40 字を超えたところで直前の空白に戻って切る（最初の音を早く）
   const lines: string[] = [];
   const reader = createReplyReader({ say: text => lines.push(text), phrases });
-  reader.push('あ'.repeat(50));
-  expect(lines).toEqual(['あ'.repeat(40)]);
+  reader.push('hello world ' + 'x'.repeat(50));
+  expect(lines).toEqual(['hello world']);
   reader.end();
-  expect(lines).toEqual(['あ'.repeat(40), 'あ'.repeat(10)]);
+  expect(lines).toEqual(['hello world', 'x'.repeat(50)]);
+  // 句読点も空白も無い日本語は 40 字では切らず、従来どおり文の終わり（最大 80 字）まで待つ
+  const ja: string[] = [];
+  const readerJa = createReplyReader({ say: text => ja.push(text), phrases });
+  readerJa.push('あ'.repeat(50));
+  expect(ja).toEqual([]);
+  readerJa.end();
+  expect(ja).toEqual(['あ'.repeat(50)]);
 });
 
 it('取り込みは 48 → 16 kHz、読み上げは 44.1 → 24 kHz にし、音量と符号を保つ', () => {
