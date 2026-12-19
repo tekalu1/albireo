@@ -1,7 +1,7 @@
 import type { UiElement } from '@shared/computer';
 
 export interface WindowTarget { hwnd: number; pid: number; title: string; app?: string; rect?: { left: number; top: number; right: number; bottom: number } }
-export type Element = UiElement & { fillable: boolean; automationId?: string; expanded?: boolean; empty?: boolean };
+export type Element = UiElement & { fillable: boolean; expanded?: boolean; empty?: boolean };
 export type InputMode = 'append' | 'newLine' | 'replace';
 export type ActionResult = { matched?: boolean; appended?: boolean; menu?: string[]; delivered?: boolean };
 export interface Desktop {

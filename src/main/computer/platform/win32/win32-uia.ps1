@@ -150,15 +150,12 @@ function inventory($root) {
         $editRoot = [Memo]::RootOf([IntPtr]([long]$q.hwnd),$edit)
         $fill = $editRoot -ne [IntPtr]::Zero -and [Memo]::Writable($editRoot,$edit)
       }
-      if (!$pattern -and !$fill -and $c.AutomationId -ne 'CalculatorResults') { continue }
+      if (!$pattern -and !$fill) { continue }
       $name = $c.Name
       if (!$name -and !$fill) { continue }
       $n = $items.Count + 1
       $entry = @{ n=$n; name=$name; role=$role; actionable=[bool]$pattern; fillable=$fill
          rect=@{x=[int]$b.X;y=[int]$b.Y;w=[int]$b.Width;h=[int]$b.Height} }
-      if ($c.AutomationId -match '^(CalculatorResults|num[0-9]Button|plusButton|minusButton|multiplyButton|divideButton|equalButton|SystemSettings_Display_)') {
-        $entry.automationId = $c.AutomationId
-      }
       if ($edit -and $fill) { $entry.empty = [Memo]::Empty($edit) }
       if ($pattern -in 'NativeMenu','MenuBarItem' -and $e.GetCachedPropertyValue([AutomationElement]::IsExpandCollapsePatternAvailableProperty)) {
         $entry.expanded = $e.GetCurrentPattern([ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState -eq 'Expanded'

@@ -30,7 +30,7 @@
     "middle_click": "Middle-click coordinate: [x, y]. If coordinate is omitted, it acts on the current cursor position instead of a given point (the result states that position).",
     "double_click": "Double-click coordinate: [x, y]. If coordinate is omitted, it acts on the current cursor position instead of a given point (the result states that position).",
     "triple_click": "Triple-click coordinate: [x, y]. If coordinate is omitted, it acts on the current cursor position instead of a given point (the result states that position).",
-    "left_click_drag": "Drag with the left button from start_coordinate [x, y] (omit it to use the current cursor position) to coordinate [x, y]. Draw curves, handwriting and outlines in one call with path [[x,y],…] (at least two points in order). Never script mouse input in the shell.",
+    "left_click_drag": "Drag with the left button from start_coordinate [x, y] (omit it to use the current cursor position) to coordinate [x, y]. For a drag through multiple points, use path [[x,y],…] (at least two points in order, including both endpoints). Never script mouse input in the shell.",
     "left_mouse_down": "Press the left button. If coordinate [x, y] is omitted, it acts on the current cursor position (the result states that position). Call left_mouse_up to release it.",
     "left_mouse_up": "Release the left button. If coordinate [x, y] is omitted, it acts on the current cursor position (the result states that position).",
     "scroll": "Scroll at coordinate: [x, y]. scroll_direction is up, down, left or right; scroll_amount is the number of steps.",
@@ -103,7 +103,7 @@
     "invalid": "The arguments are not valid.",
     "foreground_unknown": "Input stopped because the foreground app could not be identified. Select the intended app before retrying.",
     "foreground_changed": "The foreground app changed from {{from}} to {{app}}. Input stopped. Check the screen and select the intended app before retrying.",
-    "drag_yielded": "The user took the mouse, so the drag was interrupted. The last move was sent to {{place}}. lastPathIndex is the zero-based index of the last original point sent. Take a fresh screenshot. If the app, tool or screen changed, check the situation before drawing anything. To continue, pass only remainingPath as path. Do not redraw from the start. If only one point remains, no drawing is needed.",
+    "drag_yielded": "The user took the mouse, so the drag was interrupted. The last move was sent to {{place}}. lastPathIndex is the zero-based index of the last original point sent. Take a fresh screenshot. Check that the target is still the same. To continue, pass only remainingPath as path. If only one point remains, no further drag is needed.",
     "drag_batch_stopped": "No subsequent computer_batch actions were run.",
     "point_changed": "Nothing was sent because the target window changed just before the press.",
     "missed": "The input was sent, but the cursor is at {{actual}}, not {{target}}. The input result has not been confirmed.",
@@ -235,27 +235,20 @@
    }
   },
   "browser": {
-   "instructions": "This conversation has a dedicated Chrome window on this PC (the person can see it too). Operate it with agent-browser from the shell. The connection and window are already configured; do not pass --cdp or launch Chrome yourself. Examples: agent-browser open <url>, agent-browser snapshot -i, agent-browser click @e1, agent-browser fill @e2 \"text\", agent-browser get text body, agent-browser screenshot. On Windows, the agent-browser daemon can hold the output handle so a command whose output goes through a pipe may not return; write the output to a file instead. To enter a registered login, pass its name to fill_secret of albireo_computer; it fills the field on the current page (focused, or chosen with selector) and the value is never returned to you. Start a download by clicking a link or button with agent-browser click, then check its state and saved path with list_downloads of albireo_computer. close_browser_window closes the dedicated Chrome window; the next agent-browser command opens a new one.",
-   "profile": {
-    "choose": "list_browser_profiles returns the available profiles and the current profile (current). Each profile has a display name, folder name and the user's note. Chrome login state differs by profile. A use_browser_profile change takes effect from the next window opened; the profile of an already open window does not change.",
-    "list": "Chrome profiles you may use (display name [folder name to pass to use_browser_profile] · note): {{list}}",
-    "item": "{{name}} [{{dir}}]{{note}}",
-    "note": " · {{note}}",
-    "separator": ", "
-   },
+   "instructions": "This conversation has a dedicated browser window on this PC (the person can see it too). Operate it with agent-browser from the shell. The connection and window are already configured; do not pass --cdp or launch the browser yourself. Examples: agent-browser open <url>, agent-browser snapshot -i, agent-browser click @e1, agent-browser fill @e2 \"text\", agent-browser get text body, agent-browser screenshot. On Windows, the agent-browser daemon can hold the output handle so a command whose output goes through a pipe may not return; write the output to a file instead. To enter a registered login, pass its name to fill_secret of albireo_computer; it fills the field on the current page (focused, or chosen with selector) and the value is never returned to you. Start a download by clicking a link or button with agent-browser click, then check its state and saved path with list_downloads of albireo_computer. close_browser_window closes the dedicated browser window; the next agent-browser command opens a new one.",
    "readonlyInstructions": "agent-browser needs to write daemon files even to read a page, so it is unavailable in read-only mode."
   },
   "browserBridge": {
    "fillSecret": {
-    "description": "Fills a registered login (an Albireo secret saved with a user name) into a field on the current page of the dedicated Chrome window. The value is never returned to you. Target the focused field, or pass a CSS selector in selector.",
+    "description": "Fills a registered login (an Albireo secret saved with a user name) into a field on the current page of the dedicated browser window. The value is never returned to you. Target the focused field, or pass a CSS selector in selector.",
     "item": "The name of the login (as listed in Albireo settings under keys).",
     "field": "username or password",
     "selector": "CSS selector of the field (omit to use the focused field)",
     "notFound": "Login {{item}} is not saved. Check the id with secrets.list.",
     "notLogin": "{{label}} is not a login.",
-    "noTab": "This conversation has no Chrome page. Open one with agent-browser open first.",
+    "noTab": "This conversation has no browser page. Open one with agent-browser open first.",
     "noOrigin": "Could not read the origin of the current page.",
-    "outside": "The current page is in a window of a Chrome profile outside the range the user allowed in Settings, so nothing was entered. Open a new tab with agent-browser open first (it opens in an allowed profile).",
+    "outside": "The current page is in a window of a browser profile outside the range the user allowed in Settings, so nothing was entered. Open a new tab with agent-browser open first (it opens in an allowed profile).",
     "missing": "No element matches {{selector}}.",
     "mismatch": "{{label}} cannot be entered with fill_secret because the saved site does not match the current page ({{origin}}; saved sites: {{sites}}).",
     "frame": "The field is inside an iframe, which fill_secret cannot reach.",
@@ -269,10 +262,10 @@
    "invalidTool": "Invalid albireo_computer tool name or arguments.",
    "off": "Browser use is set to \"Don't use\" in the user's settings.",
    "closeWindow": {
-    "description": "Closes the dedicated Chrome window. The next agent-browser command opens a new one.",
-    "closed": "Chrome window closed. A new window opens when you use the browser again.",
-    "none": "This conversation has no open Chrome window.",
-    "failed": "Chrome window could not be closed.",
+    "description": "Closes the dedicated browser window. The next agent-browser command opens a new one.",
+    "closed": "Browser window closed. A new window opens when you use the browser again.",
+    "none": "This conversation has no open browser window.",
+    "failed": "Browser window could not be closed.",
     "busy": {
      "waiting": "The window cannot be closed while a request to the user (hand_to_user) is waiting for an answer. Call again after it is answered.",
      "human": "The window cannot be closed while the user has taken it over. Call again after the user hands it back."
@@ -281,27 +274,17 @@
    "closeWindowTask": {
     "description": "",
     "argument": "The taskId of a child directly delegated from this conversation. Omit to close this conversation's window.",
-    "none": "The specified child has no open Chrome window.",
+    "none": "The specified child has no open browser window.",
     "refused": {
      "invalid": "Set task to the taskId of a delegated child, as a string.",
      "notChild": "The specified task is not a child delegated directly from this conversation on this PC. You can't close the windows of grandchildren, other conversations' children, or children on another host.",
      "changed": "The specified task's ownership has changed, so the window was not closed."
     }
    },
-   "connectWait": "The user was asked to get Chrome ready or to allow the connection (a confirmation card was shown). Call albireo_computer hand_to_user (reason: other, message: the situation) to wait, then run agent-browser again once connected. If you can proceed without Chrome, you may do so.",
-   "downloadDenied": "In this Chrome, the commands that choose where a download is saved (agent-browser download, wait --download) are not available. Start the download by pressing the link or button with agent-browser click, then check its state and saved path with list_downloads in albireo_computer (pass seconds as wait). Files are saved to the usual download folder of the person's Chrome.",
-   "listProfiles": {
-    "description": "List the Chrome profiles on this PC that the user lets agents use (display name, folder name, and the note the user wrote) and this conversation's current profile. Call it when the site you need depends on which account is signed in (work, personal, and so on), and pick the profile whose note fits."
-   },
-   "useProfile": {
-    "description": "Switch the Chrome profile this conversation's windows open in, to one from list_browser_profiles. Windows that are already open stay; the new profile applies from the next window. Refused while Chrome is being operated, a request to the user is waiting, or the user has taken over the window. The switch is recorded in the conversation, where the user sees it.",
-    "profileDescription": "The profile's folder name (dir, for example Default or Profile 1) or display name (name).",
-    "browserDescription": "The browser (chrome or edge). Omit to search all. Only chrome for now.",
-    "done": "Switched the Chrome profile to \"{{name}}\" ({{dir}}). Windows already open stay as they are; the next window opens in this profile.",
-    "same": "This conversation already uses \"{{name}}\" ({{dir}})."
-   },
+   "connectWait": "The user was asked to get the browser ready or to allow the connection (a confirmation card was shown). Call albireo_computer hand_to_user (reason: other, message: the situation) to wait, then run agent-browser again once connected. If you can proceed without the browser, you may do so.",
+   "downloadDenied": "In this browser, the commands that choose where a download is saved (agent-browser download, wait --download) are not available. Start the download by pressing the link or button with agent-browser click, then check its state and saved path with list_downloads in albireo_computer (pass seconds as wait). Files are saved to the usual download folder of the person's browser.",
    "listDownloads": {
-    "description": "Lists downloads started in the dedicated Chrome window, newest first: state (downloading, completed, canceled, failed, unknown), file name, received and total bytes, saved path (completed only), and the page URL. Pass wait in seconds to wait until running downloads finish or the time passes.",
+    "description": "Lists downloads started in the dedicated browser window, newest first: state (downloading, completed, canceled, failed, unknown), file name, received and total bytes, saved path (completed only), and the page URL. Pass wait in seconds to wait until running downloads finish or the time passes.",
     "waitDescription": "Seconds to wait for downloads in progress to finish (0-120). Omit to return right away."
    },
    "requestLogin": {
@@ -319,10 +302,10 @@
     "description": "Use only when a robot check (CAPTCHA, e.g. \"I'm not a robot\") appears. Asks the user and waits. Albireo shows your one-line request and a [Done] button next to its star and brings the background browser window to the front. This call returns when the user finishes and presses [Done]; then look at the page to confirm it passed. If not, call it again to ask again. For sign-in use fill_secret (request_login if nothing is saved); handle verification codes (email, SMS) yourself. \"Still waiting\" means the user has not finished.",
     "messageDescription": "Your one-line request to the user (shown next to the star, e.g. A robot check appeared before booking. Could you take care of it?).",
     "resumed": "The user pressed [Done] ({{detail}}). It is not yet known whether the robot check passed. Look at the page with agent-browser snapshot -i to confirm, and if not, ask again with hand_to_user.",
-    "connected": "Chrome is connected. Run agent-browser again.",
+    "connected": "The browser is connected. Run agent-browser again.",
     "waiting": "Still waiting ({{minutes}} min). The user has not finished yet. Call hand_to_user again to keep waiting.",
     "declined": "The user declined this browser operation.",
-    "skipped": "The user chose to continue this work without Chrome.",
+    "skipped": "The user chose to continue this work without the browser.",
     "aborted": "Stopped waiting (the conversation was stopped).",
     "withdrawn": "The request to the user was withdrawn because Albireo is updating (restarting). It was not declined.",
     "none": "No request is waiting.",

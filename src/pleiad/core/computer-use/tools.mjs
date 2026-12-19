@@ -133,7 +133,7 @@ export function argProblems(name, args, { batchItem: inBatch = false } = {}) {
 /** 正しい呼び方の例（title を除く引数。誤りの文に付けて、スキーマを見ていない呼び出しも 1 回で直せるようにする。argProblems を通る形に保つ） */
 const CLICK_EXAMPLE = { coordinate: [412, 238] };
 const EXAMPLES = {
-  request_access: { apps: ['Notepad'], reason: 'Edit a document' },
+  request_access: { apps: ['<app name>'], reason: 'Edit a document' },
   list_granted_applications: {},
   screenshot: { display: 1 },
   list_displays: {},
@@ -155,7 +155,7 @@ const EXAMPLES = {
   hold_key: { text: 'shift', duration: 2 },
   wait: { duration: 2 },
   wait_until: { until: 'The page has finished loading', timeout: 15 },
-  open_application: { app: 'notepad', display: 1 },
+  open_application: { app: '<app name>', display: 1 },
   computer_batch: { actions: [{ action: 'left_click', coordinate: [412, 238] }, { action: 'key', text: 'Return' }] },
 };
 export const argExample = name => EXAMPLES[name] ?? null;

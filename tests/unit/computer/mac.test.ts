@@ -7,7 +7,6 @@ const paths = vi.hoisted(() => ({ root: '', app: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => paths.root, getAppPath: () => paths.app } }));
 
 import { browserExecutable, localPath, supported, total, url, verified } from '../../../src/main/computer/helper';
-import { browserCandidates, browserPath } from '../../../src/main/computer/browser';
 import { helperEnvironment, sessionEnvironment } from '../../../src/main/computer/env';
 
 const root = mkdtempSync(join(tmpdir(), 'albireo-mac-'));
@@ -48,27 +47,6 @@ test('Mac の同梱版・取得済み版は中身を照合してから使う', (
   expect(verified(arm, 'darwin', 'arm64')).toBe(false);
   expect(browserExecutable('darwin', 'arm64')).toBeUndefined();
   expect(browserExecutable('linux', 'x64')).toBeUndefined();
-});
-
-test('Mac では Chrome と Edge を /Applications と ~/Applications で探す', () => {
-  const home = '/Users/tester';
-  expect(browserCandidates({}, 'darwin', home)).toEqual([
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    join(home, 'Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'),
-  ]);
-  // Mac では Windows の環境変数（ProgramFiles など）を見ない
-  expect(browserCandidates({ ProgramFiles: 'C:\\Program Files' }, 'darwin', home))
-    .toEqual(browserCandidates({}, 'darwin', home));
-});
-
-test('ProgramFiles が無い環境でも落ちない', () => {
-  expect(() => browserCandidates({}, 'win32', 'C:\\Users\\tester')).not.toThrow();
-  expect(browserCandidates({}, 'win32', 'C:\\Users\\tester')).toEqual([]);
-  expect(browserCandidates({ LOCALAPPDATA: 'C:\\Users\\tester\\AppData\\Local' }, 'win32', 'C:\\Users\\tester'))
-    .toEqual([join('C:\\Users\\tester\\AppData\\Local', 'Google/Chrome/Application/chrome.exe')]);
-  expect(browserPath({}, 'win32', 'C:\\Users\\tester')).toBeUndefined();
 });
 
 test('補助プロセスへ Mac の変数を通し、鍵などは通さない', () => {

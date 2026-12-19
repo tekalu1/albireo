@@ -1,9 +1,8 @@
 // ブラウザー: Pleiad と同じく、エージェントがシェルから agent-browser の CLI を直接使う（core/agent-browser.mjs）。
 // Pleiad は PC の Chrome へ中継（CDP）でつなぐ。Albireo には中継が無いので、agent-browser が専用のプロファイル（<userData>/chrome）で
-// 窓のある Chrome を自分で起こす（設定ファイルに headed・profile・executablePath を書く）。人が見たいときは、その窓をそのまま前に出す。
+// 窓のある Chrome を自分で起こす（設定ファイルに headed・profile を書く）。人が見たいときは、その窓をそのまま前に出す。
 // albireo_computer の close_browser_window・list_downloads・fill_secret（core/browser-bridge.mjs）の中身は、その Chrome に CDP でつないで行う。
 import { existsSync, statSync, copyFileSync, mkdirSync, readFileSync, watch as watchDir, type FSWatcher } from 'node:fs';
-import { homedir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import { agentT, browserConfigFile, browserEnvironment, browserInstruction, createChromeDownloads, createSecretFill, normalizeSite, settleBrowserEnvironment, siteMatches, stopBrowserDaemon } from './pleiad-host';
@@ -18,26 +17,8 @@ type Any = any;
 export const SESSION = 'albireo';
 const AGENT_BROWSER_VERSION = '0.39.1';
 
-/** 専用の窓に使う Chrome / Edge の候補。Mac は /Applications と ~/Applications を見る。 */
-export function browserCandidates(env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) {
-  if (platform === 'darwin') return [
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-    join(home, 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'),
-    '/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge',
-    join(home, 'Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'),
-  ];
-  return [
-    env.ProgramFiles && join(env.ProgramFiles, 'Google/Chrome/Application/chrome.exe'),
-    env['ProgramFiles(x86)'] && join(env['ProgramFiles(x86)'], 'Microsoft/Edge/Application/msedge.exe'),
-    env.LOCALAPPDATA && join(env.LOCALAPPDATA, 'Google/Chrome/Application/chrome.exe'),
-  ].filter((path): path is string => !!path);
-}
-
-export const browserPath = (env: NodeJS.ProcessEnv = process.env, platform = process.platform, home = homedir()) =>
-  browserCandidates(env, platform, home).find(existsSync);
-
 /**
- * 専用 Chrome の窓（browser のプロセス pid の、見えていて題のある最上位の Chrome_WidgetWin_1）を、焦点を取らずに一番上へ置く
+ * 専用ブラウザーのプロセスに属する、表示中で題のある最上位の窓を、焦点を取らずに一番上へ置く
  * （承認済み 2026-12-17 の 04-captcha の 04-1）。最前面に置いてすぐ外す（Pleiad の win32.cjs の setTopmost。SWP_NOACTIVATE）
  */
 function raiseWithoutFocus(pid: number) {
@@ -45,7 +26,7 @@ function raiseWithoutFocus(pid: number) {
     const api = win32();
     for (const hwnd of api.topLevelWindows()) {
       const w = api.windowInfo(hwnd);
-      if (w.pid !== pid || w.className !== 'Chrome_WidgetWin_1' || !w.visible || w.iconic || !w.title) continue;
+      if (w.pid !== pid || !w.visible || w.iconic || !w.title) continue;
       api.setTopmost(hwnd, true);
       api.setTopmost(hwnd, false);
     }
@@ -118,7 +99,7 @@ export function createBrowser({ userData, locale }: { userData: string; locale: 
   const bridge = {
     pinTab: true,
     endpoint: async () => null,
-    config: () => ({ headed: true, profile, ...(browserPath() && { executablePath: browserPath() }) }),
+    config: () => ({ headed: true, profile }),
   };
 
   /** ターンの初めに: agent-browser の設定を書き、Windows はデーモンを先に起こす。エージェントのシェルに渡す環境を返す */
