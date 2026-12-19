@@ -48,12 +48,21 @@ const ONBOARDING: Shot[] = [
   { name: 'ob-17-hello-prefs', page: 'onboarding', query: { state: 'hello' }, wait: 4500, js: PREFS },
   // Fireworks のアカウント停止（412）。キーは保存して「利用停止中」の行で残し、［編集］でほかのエージェントを選ぶ
   { name: 'ob-18-agent-stopped', page: 'onboarding', query: { state: 'agent-stopped', fail: 'billing' } },
+  // 自分の声を覚える（任意。操作の権限の手順の下）：始める前・読んでいる途中（2 / 3）・覚えた
+  { name: 'ob-voice-1-before', page: 'onboarding', query: { state: 'trust' }, js: BOTTOM('body') },
+  { name: 'ob-voice-2-reading', page: 'onboarding', query: { state: 'trust-ve' }, js: BOTTOM('body') },
+  { name: 'ob-voice-3-done', page: 'onboarding', query: { state: 'trust-vedone' }, js: BOTTOM('body') },
 ];
 
 /** 設定の画面の状態。窓は板 432 ＋影の余白 24×2（windows.ts の sheetBounds と同じ） */
 const VIEW_BOTTOM = (v: string) => `(() => { const e = document.querySelector('.st-view[data-view="${v}"]'); if (e) e.scrollTop = e.scrollHeight; })()`;
 const set = (name: string, state: string, extra: Partial<Shot> = {}): Shot => ({ name: `set-${name}`, page: 'settings', query: { state }, width: 480, height: 720, ...extra });
 const LIGHT = `document.documentElement.dataset.theme = 'light'`;
+// 英語にして撮る（言葉のボタンを押し、覚えた言葉は消す。描き直しは撮る前の待ちの間に終わる）
+const EN = `(() => {
+  document.querySelector('.pt-lg [data-v="en"]').click();
+  localStorage.removeItem('albireo.lang');
+})()`;
 // 本物の IPC で開き（分けた userData・キー無し）、名前を変えて保存まで届くかを確かめる（届かなければ NG）
 const SAVE_NAME = `(async () => {
   const w = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -96,6 +105,13 @@ export const SETTINGS_SHOTS: Shot[] = [
     set(`up-${up}`, 'root', { query: { state: 'root', up } })),
   set('up-ready-light', 'root', { query: { state: 'root', up: 'ready' }, js: LIGHT }),
   set('up-downloading-light', 'root', { query: { state: 'root', up: 'downloading' }, js: LIGHT }),
+  // 通話の「声を覚え直す」の行：まだ覚えていない・覚えている・覚え直している途中（2 / 3）・覚えた
+  set('voice-1-none', 'call-venone'),
+  set('voice-2-registered', 'call'),
+  set('voice-3-reading', 'call-verec'),
+  set('voice-4-done', 'call-vedone'),
+  set('voice-5-reading-light', 'call-verec', { js: LIGHT }),
+  set('voice-6-reading-en', 'call-verec', { js: EN }),
 ];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
