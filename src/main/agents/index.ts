@@ -7,7 +7,7 @@ import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
-import { getSecret } from '../store/secrets';
+import { decide } from '../fast/decision';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
@@ -168,7 +168,7 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
   // 仕事ごとに分けないときは、どの段も同じ並び。同じ順なら判定のために本文を送る必要はない。
   if (!routing.split) return light;
   // 分けるときは、PC 操作の依頼なら PC 操作の段（routing.pc）、ほかは難しさの段の並び
-  return splitOrder(agents, status, routing, light, judge => judgeTask(text, getSecret('OPENROUTER_API_KEY'), signal, judge));
+  return splitOrder(agents, status, routing, light, judge => judgeTask(text, decide, signal, judge));
 }
 
 /**

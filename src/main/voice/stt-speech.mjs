@@ -148,7 +148,7 @@ export function pickCpu(devices) {
   return devices.find(d => d.kind === 'cpu');
 }
 
-async function devices(executable) {
+export async function devices(executable) {
   const { stdout } = await promisify(execFile)(executable, ['devices', '--json'], { ...childOptions(), timeout: 5000 });
   return JSON.parse(stdout).devices;
 }

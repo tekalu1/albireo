@@ -33,7 +33,7 @@ export { matchesGlobs } from '../../pleiad/core/context-settings.mjs';
 export { redactForPeer } from '../../pleiad/core/redact.mjs';
 import { broadcast } from '../ipc/handle';
 import { beginAiAct } from '../windows/ai-acting';
-import { getSecret } from '../store/secrets';
+import { screenDecider } from './screen-decision';
 import { macBackend } from './platform/darwin';
 import { createSelfGuard } from './self-guard';
 import { panelFocus } from './foreground';
@@ -234,7 +234,7 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     // 全許可なので呼ばれない。万一呼ばれたら断る（人に聞く画面が無い）
     askPermission: async () => ({ allow: false }),
     translate: (key: string) => key,
-    decider: { key: async () => getSecret('OPENROUTER_API_KEY') ?? null },
+    decider: screenDecider,
   });
 
   return {

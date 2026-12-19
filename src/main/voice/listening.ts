@@ -3,6 +3,7 @@ import type { Engines } from './engines';
 import { rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
 import { CALL_CUT, createTranscriber } from './stt.mjs';
 import { BUSY_MAX_MS, createTurnHold } from './turn-hold.mjs';
+import { decide } from '../fast/decision';
 import { judgeVoiceEnd } from './end-decision';
 
 type Recognition =
@@ -20,6 +21,7 @@ interface Callbacks {
 }
 
 interface EndDecisionOptions {
+  available?: () => boolean;
   key?: string | (() => string | undefined);
   judge?: (text: string, key: string, signal: AbortSignal) => Promise<boolean>;
 }
@@ -45,13 +47,13 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     const transcript = text.trim();
     const source = decision.key;
     const key = typeof source === 'function' ? source() : source;
-    if (!transcript || !key) return;
+    if (!transcript || (!key && !decision.available?.())) return;
     invalidateDecision();
     const generation = decisionGeneration;
     const controller = new AbortController();
     decisionAbort = controller;
     const judge = decision.judge ?? judgeVoiceEnd;
-    void judge(transcript, key, controller.signal).then(complete => {
+    void (key ? judge(transcript, key, controller.signal) : judgeVoiceEnd(transcript, decide, controller.signal)).then(complete => {
       if (!complete || generation !== decisionGeneration || controller.signal.aborted) return;
       const view = hold.view(Date.now());
       if (!view.active || view.voicing || view.text.trim() !== transcript) return;

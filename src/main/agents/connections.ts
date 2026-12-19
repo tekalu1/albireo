@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { API_PROVIDERS, CLI_KINDS, DEFAULT_AGENT, defaultModels, isDefaultModel, probeModel, type AgentProfile } from '@shared/agent';
 import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
+import { loadSettings } from '../store/settings';
 import { getSecret } from '../store/secrets';
 import { AgentError, checkResponseError, modelId } from './turn';
 import type { Availability } from './routing';
@@ -237,7 +238,10 @@ let lastRouterCheck: { id: string; until: number; pending: Promise<void> } | und
 
 // キーに設定した週ごとの上限だけを使う。月ごとの上限や組織全体の残高とは比較できない。
 export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void> {
-  if (agents && !agents.some(a => account(a) === routerRef)) return;
+  if (agents && !agents.some(a => account(a) === routerRef)) {
+    const fast = loadSettings().fast;
+    if (!fast?.enabled || fast.way !== 'openrouter') return;
+  }
   const key = getSecret(routerRef);
   if (!key) return;
   const id = keyId(key);
@@ -268,6 +272,11 @@ export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void>
 const ROUTER_USAGE_WAIT_MS = 150;
 export async function refreshRouterUsageWithin(agents?: AgentProfile[]): Promise<void> {
   const pending = refreshRouterUsage(agents);
+  // 判断にしか使わないキーの使用率は、今回の候補の選択には影響しない。
+  if (agents && !agents.some(a => account(a) === routerRef)) {
+    void pending.catch(() => {});
+    return;
+  }
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([pending, new Promise<void>(resolve => { timer = setTimeout(resolve, ROUTER_USAGE_WAIT_MS); timer.unref?.(); })]);

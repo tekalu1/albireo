@@ -13,7 +13,7 @@ const user = resolve('temporary/shots-user');
 rmSync(user, { recursive: true, force: true });
 
 const only = process.argv[2] ?? '';
-const p = spawn(electron, ['.', `--user-data-dir=${user}`], {
+const p = spawn(electron, ['.', ...(only.startsWith('fast') ? ['--force-device-scale-factor=1'] : []), `--user-data-dir=${user}`], {
   stdio: 'inherit',
   env: { ...process.env, ALBIREO_SHOT_DIR: out, ALBIREO_SHOT_ONLY: only },
 });

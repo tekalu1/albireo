@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 import { loadSettings } from '../store/settings';
+import { DOWNLOAD_PROGRESS_MS } from '@shared/execution-limits';
 import { STT_2B_MODEL, STT_MODEL, STT_NANO_MODEL } from './stt-model.mjs';
 import { TTS_FILES } from './tts-model.mjs';
 import { download, locate, valid, type Model } from './model-download';
@@ -65,7 +66,7 @@ export async function speechPath(): Promise<string | undefined> {
 const PROBE_MS = 5000;
 
 let nvidia: boolean | undefined;
-function hasNvidia(): boolean {
+export function hasNvidia(): boolean {
   if (process.platform !== 'win32' || process.arch !== 'x64') return false;
   if (nvidia === undefined) {
     try {
@@ -110,6 +111,12 @@ async function installModel(spec: Model, report: (n: number) => void) {
 let preparingVoice: Promise<void> | undefined;
 export const waitForVoice = () => preparingVoice;
 
+export async function extractRuntime(zip: string, staging: string, files: string[] = []) {
+  await mkdir(staging, { recursive: true });
+  if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
+  else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, ...files], { windowsHide: true });
+}
+
 async function install(model: Model, report: (n: number) => void) {
   preparingVoice = installModel(tts, report);
   try { await preparingVoice; } finally { preparingVoice = undefined; }
@@ -120,9 +127,7 @@ async function install(model: Model, report: (n: number) => void) {
     const dir = bin();
     const zip = await download(dir, archive, n => report(modelDone + n));
     const staging = join(dir, 'extract');
-    await mkdir(staging, { recursive: true });
-    if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
-    else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, speech.file], { windowsHide: true });
+    await extractRuntime(zip, staging, [speech.file]);
     const exe = join(staging, speech.file);
     if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
     await rename(exe, join(dir, speech.file));
@@ -154,7 +159,7 @@ export function startVoiceDownload(id: string, onProgress: Listener): Promise<vo
   };
   running = install(model, n => {
     received = n;
-    if (Date.now() - updated < 150) return;
+    if (Date.now() - updated < DOWNLOAD_PROGRESS_MS) return;
     updated = Date.now();
     emit(false);
   }).then(() => {

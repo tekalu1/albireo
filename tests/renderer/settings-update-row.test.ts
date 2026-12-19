@@ -1,6 +1,7 @@
 // 設定の最初の画面にあるアップデートの行：状態が変わって中身を描き直したあともボタンが効く
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest';
+import { DEFAULT_AGENT } from '../../src/shared/agent';
 import type { UpdateState } from '../../src/shared/update';
 
 vi.mock('../../src/renderer/voice/preview', () => ({
@@ -13,7 +14,9 @@ const updateState = (patch: Partial<UpdateState>): UpdateState => ({
   enabled: true, mode: 'auto', waiting: false, restarting: false, updated: null, ...patch,
 });
 
-it('ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ', async () => {
+async function openSettings(shared = false, accelerator = 'nvidia') {
+  vi.resetModules();
+  // ダウンロード中から準備できた表示に替わっても［再起動して更新］で update:install を呼ぶ
   window.history.replaceState(null, '', '/settings.html?reduce=1');
   document.documentElement.dataset.theme = 'dark';
   document.body.dataset.look = 'gold';
@@ -51,7 +54,20 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   });
 
   const listeners = new Map<string, (payload: unknown) => void>();
+  Element.prototype.scrollIntoView = vi.fn();
   const invoke = vi.fn((channel: string) => {
+    if (shared) {
+      if (channel === 'settings:get') return Promise.resolve({
+        agents: [{ ...DEFAULT_AGENT, secretRef: 'OPENROUTER_API_KEY', baseUrl: 'https://openrouter.ai/api/v1', model: '' }],
+        fast: { enabled: true, way: 'openrouter' },
+      });
+      if (channel === 'secrets:list') return Promise.resolve([{ name: 'OPENROUTER_API_KEY' }]);
+      if (channel === 'fast:state') return Promise.resolve({ hasKey: true, download: { state: 'none' } });
+      if (channel === 'fast:testKey') return Promise.resolve({ ok: false, error: 'model' });
+      if (channel === 'secrets:test') return Promise.resolve({ ok: true, ms: 123 });
+    }
+    if (channel === 'fast:state') return Promise.resolve({ memoryEnough: true, accelerator, download: { state: 'none' } });
+    if (channel === 'settings:get') return Promise.resolve({ agents: [DEFAULT_AGENT] });
     if (channel === 'settings:env') return Promise.resolve({ platform: 'win32', gpu: true });
     if (channel === 'settings:macPerms') return Promise.resolve({ acc: true, scr: true, mic: true });
     if (channel === 'secrets:list') return Promise.resolve([]);
@@ -86,6 +102,11 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   await import('../../src/renderer/settings/settings.js');
   await vi.waitFor(() => expect(document.querySelector('[data-uprow] .up-row')).not.toBeNull());
 
+  return { invoke, listeners };
+}
+
+it('更新が完了したら再起動できる', async () => {
+  const { invoke, listeners } = await openSettings();
   expect(document.querySelector('[data-uprow] .up-row')?.getAttribute('data-up')).toBe('downloading');
   listeners.get('update:state')?.(updateState({ phase: 'ready', version: '0.5.0', percent: 100 }));
   const install = document.querySelector<HTMLButtonElement>('[data-uprow] [data-act="install"]');
@@ -93,4 +114,57 @@ it('ダウンロード中から準備できた表示に替わっても［再起�
   install!.click();
 
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('update:install', undefined));
+});
+
+it('既存のエージェントの行を押すと編集欄が開く', async () => {
+  await openSettings();
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-tierbody] .st-cand.is-edit')).toBeTruthy());
+  document.querySelector<HTMLElement>('[data-tierbody] .st-cand.is-edit')!.click();
+  await vi.waitFor(() => expect(document.querySelector('form[data-aform]')).toBeTruthy());
+});
+
+it('保存に失敗したらスイッチも選択肢も切り替えない', async () => {
+  const { invoke } = await openSettings();
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  const toggle = () => document.querySelector<HTMLElement>('[data-sw="fast"]')!;
+  await vi.waitFor(() => expect(toggle()).toBeTruthy());
+  invoke.mockRejectedValueOnce(new Error('write'));
+  toggle().click();
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledWith('settings:set', expect.objectContaining({ fast: expect.anything() })));
+  expect(toggle().getAttribute('aria-checked')).toBe('false');
+  expect(document.querySelector('.st-fways')).toBeNull();
+  toggle().click();
+  await vi.waitFor(() => expect(document.querySelector('.st-fways')).toBeTruthy());
+  invoke.mockRejectedValueOnce(new Error('write'));
+  document.querySelector<HTMLElement>('[data-ch="fway"][data-v="local"]')!.click();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(document.querySelector('.st-fdl')).toBeNull();
+  expect(invoke).not.toHaveBeenCalledWith('onboarding:startDownload', expect.anything());
+});
+
+it('決定モデルだけが使えないときも通常の接続状態を保つ', async () => {
+  const { invoke, listeners } = await openSettings(true);
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-dkrow]')).toBeTruthy());
+  expect(invoke).toHaveBeenCalledWith('fast:testKey', expect.anything());
+  expect(invoke).toHaveBeenCalledWith('secrets:test', expect.anything());
+  const agent = () => document.querySelector('[data-tierbody] .st-cand')?.textContent;
+  expect(agent()).toContain('つながっています');
+  expect(document.querySelector('[data-dkrow]')?.textContent).not.toContain('つながっています');
+  listeners.get('fast:openRouterIssue')?.('payment');
+  expect(agent()).toContain('つながっています');
+});
+
+it('対応する GPU が無いときは手元を選べず、キーの案内を出す', async () => {
+  const { invoke } = await openSettings(false, 'cpu');
+  document.querySelector<HTMLElement>('[data-go="agents"]')!.click();
+  await vi.waitFor(() => expect(document.querySelector('[data-sw="fast"]')).toBeTruthy());
+  document.querySelector<HTMLElement>('[data-sw="fast"]')!.click();
+  const local = () => document.querySelector<HTMLElement>('[data-ch="fway"][data-v="local"]')!;
+  await vi.waitFor(() => expect(local()?.getAttribute('aria-disabled')).toBe('true'));
+  expect(local().textContent).toContain('OpenRouter のキー');
+  local().click();
+  expect(invoke).not.toHaveBeenCalledWith('onboarding:startDownload', expect.anything());
 });

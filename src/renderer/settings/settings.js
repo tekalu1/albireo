@@ -1,3 +1,4 @@
+import { loadFast, saveFast, verifyFast } from "../fast.js";
 // 設定の画面（S-05）。持ち主：単位 F。モックの最終版（mockups/agents-v2/ 12/17 11:47 承認）の動きを写し、中身を本物の IPC に替えた。
 // 開き方は案 A：角の星 → パネル → 設定のボタン（A が win:open('settings') を呼ぶ）。この窓はパネルの左に置く（src/main/settings/windows.ts）。
 // 最初の画面は 5 つの節：通話・接続先・操作の権限・秘密情報・キャラ（名前。既定 Albireo）。
@@ -9,7 +10,7 @@
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -48,6 +49,10 @@ function blank() {
     // list：分けないときの並び。split：仕事ごとに分ける。tiers：段ごとの並び（初めて分けるまでは null。OFF に戻しても持っておく）
     list: [], split: false, tiers: null, tier: "normal",
     edit: null,   // 開いている編集の欄（足すときも同じ欄）
+    dk: null,     // OpenRouter のキーの欄（{ key, busy, err }。閉じているときは null）
+    // レスポンスを速くする。on：ON・OFF（既定 OFF）。way：local（この PC で動かす）・or（OpenRouter で動かす）・null（まだ選んでいない）
+    // mem：この PC のメモリで動かせるか。dl：ダウンロードの状態（none・run・verify・stop・space・ok）と受け取った大きさ・足りない空き容量
+    fast: { on: false, way: null, mem: true, dl: { st: "none", got: 0, need: 0 } },
     perm: { ax: true, screen: true, mic: true, mouse: true },
     secrets: [], logins: [],
     secForm: null, delArm: null, secEdit: null,
@@ -98,7 +103,8 @@ const connName = (c) => connNameOf(c, S.custom);
 const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const keyState = (c) => (S.conns[c] ??= blankConn());
-const keyShown = (c) => { const k = keyState(c); return k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k; };
+const shown = (k) => k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k;
+const keyShown = (c) => shown(keyState(c));
 /** 使える行か（ログイン中・キーがつながっている）。CLI の状態が届く前は使える扱い（並びの札がちらつかないように） */
 const usable = (e) => e.a === PA ? keyState(e.c).st === "ok" && !keyState(e.c).accountIssue : ["on", "checking"].includes(cliSt(e.a));
 const secretOf = (e) => PROV[e.c]?.secret || e.c;
@@ -185,11 +191,26 @@ function agentsSum() {
       if (cliSt(e.a) === "missing") return ["warn", f("st.err.notInstalled", { agent: AGENT_NAME[e.a] })];
       return ["warn", f("st.sum.conn.login", { name: AGENT_NAME[e.a] })];
     }
-    return ["", list.length > 1 ? f("st.sum.more", { name: nameOf(ok[0]), n: list.length - 1 }) : nameOf(ok[0])];
+    return dkSum() || ["", list.length > 1 ? f("st.sum.more", { name: nameOf(ok[0]), n: list.length - 1 }) : nameOf(ok[0])];
   }
   const all = uniq(TABS.flatMap((k) => S.tiers[k]));
   if (TABS.some((k) => !S.tiers[k].some(usable))) return ["warn", f("st.sum.char.bad", { n: all.filter((e) => !usable(e)).length })];
-  return ["", f("st.sum.n", { n: all.length })];
+  return dkSum() || ["", f("st.sum.n", { n: all.length })];
+}
+// レスポンスを速くする：エージェントが使えるときだけ、ON にしたのに使えない困りごとを要約に出す。
+// OFF のままは出さない（任意の設定）。ただし仕事を分けているときは、すべて軽い仕事に回るので出す
+function dkSum() {
+  const F = S.fast;
+  if (F.on && F.way === "or") {
+    const k = decisionKey;
+    if (k.accountIssue) return ["danger", t("st.sum.fast.stopped")];
+    if (k.st === "failed") return ["danger", t("st.sum.fast.failed")];
+    if (k.st === "unset") return ["warn", t("st.sum.fast.unset")];
+  }
+  if (F.on && F.way === "local" && ["stop", "checksum"].includes(F.dl.st)) return ["warn", t("st.sum.fast.stop")];
+  if (F.on && F.way === "local" && F.dl.st === "space") return ["warn", t("st.sum.fast.space")];
+  if (S.split && ["off", "bad"].includes(fastState())) return ["warn", t("st.sum.fast.split")];
+  return null;
 }
 function sums() {
   const permMiss = S.os === "mac" && (!S.perm.ax ? "ax" : !S.perm.screen ? "screen" : !S.perm.mic ? "mic" : null);
@@ -357,9 +378,92 @@ function listBody() {
 const tierBar = () => (S.split ? `<div class="st-tierbar" data-tierbar>${seg("tier", TABS.map((k) => [k, t("pt.tier." + k)]), S.tier, "st-tiers")}</div>` : "");
 const needSkip = () => allLists().some((l) => l.length > 1);
 const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat"), f("st.skipat.v", { p: S.skipAt }))), "data-skipg");
+// ---------- レスポンスを速くする。ON・OFF と、やり方 2 つ ----------
+// この PC で動かす：判断のモデルをダウンロードして動かす（GPU か CPU かは Albireo が決める。人は選ばない）。
+// OpenRouter で動かす：OpenRouter のキー（OPENROUTER_API_KEY）。Pleiad Agent · OpenRouter と同じキー。中のモデルの名前は出さない
+const DK = "or";
+const decisionKey = blankConn();
+let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
+const dkShared = () => allLists().some((l) => l.some((e) => e.a === PA && e.c === DK));
+/** この PC で動かすときの場所：gpu（NVIDIA）・mac（Apple GPU）・cpu */
+const fastWhere = () => ({ nvidia: "gpu", metal: "mac", cpu: "cpu" })[S.fast.accelerator] || (S.os === "mac" ? (S.sttGpu ? "mac" : "cpu") : S.gpu ? "gpu" : "cpu");
+const WHERE_KEY = { gpu: "st.gpu.name", mac: "st.mac.gpu.name", cpu: "st.fast.cpu" };
+const gbs = (n) => (n / 1e9).toFixed(1);
+/** 使えるか：ok・busy（ダウンロード中・確かめ中）・bad（止まった・キーが無い・違う）・off（OFF・やり方を選んでいない） */
+function fastState() {
+  const F = S.fast;
+  if (!F.on || !F.way) return "off";
+  if (F.way === "local") return !F.mem ? "bad" : F.dl.st === "ok" ? "ok" : ["run", "verify"].includes(F.dl.st) ? "busy" : "bad";
+  const k = decisionKey;
+  return k.st === "ok" && !k.accountIssue ? "ok" : k.st === "testing" ? "busy" : "bad";
+}
+const splitNote = () => {
+  const s = S.split ? fastState() : "";
+  return s === "off" ? stat("warn", t("st.fast.split.off")) : s === "bad" ? stat("warn", t("st.fast.split.bad")) : "";
+};
+const splitGroup = () => group(item(t("st.split"), sw("split", S.split, t("st.split")), splitNote()), "data-splitg");
+function dkRowHTML() {
+  const k = decisionKey, open = !!S.dk, unset = k.st === "unset";
+  const btn = tb(t(unset ? "st.dk.add" : "st.c.edit"), `data-act="dkedit" aria-expanded="${open}"`, "");
+  return `<div class="st-cand is-edit is-solo${open ? " is-open" : ""}" data-dkrow>${mark(DK)}
+    <span class="bd"><span class="l1"><span class="nm">${esc(connName(DK))}</span></span><span class="l3">${keyLine(shown(decisionKey), connName(DK))}</span></span>${btn}</div>`;
+}
+/** この PC で動かす：選ぶ行の 2 行目（大きさと動く場所。メモリが足りないときは選べない） */
+const fastLocalSub = () => {
+  if (S.fast.accelerator === "cpu") return t(api.platform === "darwin" ? "st.fast.macUnavailable" : "st.fast.cpu");
+  return S.fast.mem ? `${f("st.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fastWhere()])}` : t("st.fast.mem");
+};
+/** ダウンロードの行（設定の「アップデート」の行と同じ、割合と輪・確かめ中の回る輪・要るときだけのボタン 1 つ） */
+function fastDlRow() {
+  const d = S.fast.dl, p = Math.max(0, Math.min(100, Math.round((d.got / FAST_BYTES) * 100)));
+  const got = `<span class="dim">${esc(f("st.fast.got", { a: gbs(d.got), b: gbs(FAST_BYTES) }))}</span>`;
+  let sub = "", ctl = "";
+  if (d.st === "run") {
+    sub = `<span class="st-stl">${got}</span>`;
+    ctl = `<span class="pct" data-pct>${p}%</span><span class="ring" data-ring role="progressbar" aria-label="${esc(t("st.fast.dl"))}" aria-valuenow="${p}">${ringSVG(p)}</span>`;
+  } else if (d.st === "verify") {
+    sub = `<span class="st-stl">${stat("busy", t("st.fast.verify"))}</span>`;
+    ctl = `<span class="ring">${ic("u-spin")}</span>`;
+  } else if (d.st === "stop" || d.st === "checksum") {
+    sub = `<span class="st-stl">${stat("danger", t("st.fast.stop"))}${sep}${got}</span>`;
+    ctl = tb(t(d.st === "checksum" ? "st.fast.retry" : "st.fast.resume"), 'data-act="fresume"', "");
+  } else if (d.st === "space") {
+    sub = `<span class="st-stl">${stat("danger", f("st.fast.space", { n: gbs(d.need) }))}</span>`;
+    ctl = tb(t("st.fast.retry"), 'data-act="fresume"', "");
+  } else if (d.st === "ok") {
+    sub = `<span class="st-stl">${stat("ok", t("st.fast.ready"))}</span>`;
+  }
+  return `<div class="st-item st-fdl" data-fdl="${d.st}"><span class="tx"><span class="lb">${esc(t("st.fast.dl"))}</span><span class="sub">${sub}</span></span><span class="ctl">${ctl}</span></div>`;
+}
+function fastBody() {
+  const F = S.fast;
+  let h = item(t("st.fast"), sw("fast", F.on, t("st.fast")), esc(t("st.fast.sub")));
+  if (F.on) {
+    h += `<div class="st-fways" role="radiogroup" aria-label="${esc(t("st.fast"))}">`
+      + choice("fway", "local", t("st.fast.local"), F.way, { sub: fastLocalSub(), dis: !F.mem })
+      + (F.mem && F.way === "local" ? fastDlRow() : "")
+      + choice("fway", "or", t("st.fast.or"), F.way, { sub: dkShared() ? t("st.fast.or.shared") : "" })
+      + (F.way === "or" ? `<div class="st-li">${dkRowHTML()}${S.dk ? dkFormHTML() : ""}</div>` : "")
+      + `</div>`;
+  }
+  return h;
+}
+function dkFormHTML() {
+  const d = S.dk, k = decisionKey, saved = k.st !== "unset";
+  let h = "";
+  if (saved) h += `<div class="st-fld is-stat">${keyLine(shown(decisionKey), connName(DK))}${k.st === "testing" ? "" : tb(t("pt.key.test"), 'data-act="dktest"', "")}</div>`;
+  h += `<div class="st-fld mk-wide has-link"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-dkf value="${esc(d.key)}" aria-label="${esc(f("st.key.field", { name: connName(DK) }))}" placeholder="${esc(t(saved ? "pt.key.keep" : "pt.key.ph"))}" autocomplete="off" spellcheck="false">`
+    + `<a class="st-link" href="${esc(PROV[DK].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ic("external", "sm")}</a></div>`;
+  if (d.err) h += `<p class="st-err">${stat("danger", d.err === "stopped" ? stoppedText(k.accountIssue, connName(DK)) : errText(d.err, { a: PA, c: DK, m: "" }))}</p>`;
+  const off = !d.key.trim() || d.busy;
+  return `<form class="st-form" data-dkform autocomplete="off">${h}
+    <div class="acts">${tb(t("st.key.cancel"), 'data-act="dkcancel"', "")}${tb(d.busy ? t("pt.testing") : t("st.c.saveVerify"), `data-act="dksave" type="submit"${off ? ' aria-disabled="true"' : ""}`, "pri")}</div></form>`;
+}
+const fastGroup = () => group(fastBody(), "data-fastg");
 function vAgents() {
   return group(`${tierBar()}<div class="st-tierbody" data-tierbody>${listBody()}</div>`, "data-listg")
-    + group(item(t("st.split"), sw("split", S.split, t("st.split"))), "data-splitg")
+    + splitGroup()
+    + fastGroup()
     + (needSkip() ? skipGroup() : "")
     + group(item(t("st.perm.context"), seg("contextSource", [["claude", t("st.perm.context.claude")], ["codex", t("st.perm.context.codex")]], S.perm.contextSource)));
 }
@@ -406,6 +510,7 @@ function formHTML() {
     } else {
       h += `<div class="st-fld mk-wide has-link"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-af="key" value="${esc(d.key)}" aria-label="${esc(f("st.key.field", { name: connName(d.c) }))}" placeholder="${keyPh}" autocomplete="off" spellcheck="false">`
         + `<a class="st-link" href="${esc(PROV[d.c].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ic("external", "sm")}</a></div>`;
+      if (d.c === DK && S.fast.on && S.fast.way === "or") h += `<p class="st-sub">${esc(t("st.c.alsoDk"))}</p>`;
     }
   }
   h += `<div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span>${selBtn("am", t("st.c.model"), modelShown(dEntry()))}</div>`;
@@ -506,6 +611,7 @@ function needH(v) {
   return Math.ceil(sheet.offsetTop * 2 + $("views").offsetTop + b + parseFloat(getComputedStyle(el).paddingBottom));
 }
 function fitLater() {
+  if (SHOT && new URLSearchParams(location.search).has("fixed")) return;
   cancelAnimationFrame(fitT);
   fitT = requestAnimationFrame(() => {
     const h = Math.max(needH(S.view), fitHold);
@@ -541,7 +647,7 @@ function wire(v, el) {
     n.focus(); pickChoice(n);
   }));
   qa("[data-seg]", el).forEach((s) => ui.segmented(s, (val) => onSeg(s.dataset.seg, val, s)));
-  qa("[data-sw]", el).forEach((s) => ui.switchEl(s, (on) => {
+  qa('[data-sw]:not([data-sw="fast"])', el).forEach((s) => ui.switchEl(s, (on) => {
     if (s.dataset.sw === "barge") saveCall({ barge: on });
     if (s.dataset.sw === "split") setSplit(on);
     if (s.dataset.sw === "mouse") { S.perm.mouse = on; save({ permissions: { ...base?.permissions, borrowMouse: on } }); }
@@ -559,6 +665,7 @@ function wire(v, el) {
 function pickChoice(b) {
   if (b.getAttribute("aria-disabled") === "true" || b.getAttribute("aria-checked") === "true") return;
   const g = b.dataset.ch, v = b.dataset.v;
+  if (g === "fway") { pickWay(v); return; }
   qa(`.st-choice[data-ch="${g}"]`, b.parentElement).forEach((x) => {
     const on = x === b; x.setAttribute("aria-checked", String(on)); x.tabIndex = on ? 0 : -1;
   });
@@ -789,20 +896,232 @@ function bindSel(b) {
 }
 function wireAgents(el) {
   wireList();
-  void el;
+  wireFast(q("[data-fastg]", el));
 }
-function bindRow(row) {
+// ---------- レスポンスを速くする：スイッチ・やり方・ダウンロードの行・キーの行と欄（動きはエージェントの行の［編集］と同じ） ----------
+// fresh：まとまりだけ描き直したとき（スイッチと選ぶ行は、画面ごと描いたときは wire() がつなぐ）
+function wireFast(g, fresh = false) {
+  if (!g) return;
+  const toggle = ui.switchEl(q('[data-sw="fast"]', g), (on) => {
+    toggle.set(S.fast.on, true);
+    setFast(on);
+  });
+  if (fresh) {
+    qa(".st-choice", g).forEach((b) => b.addEventListener("click", () => pickChoice(b)));
+    q(".st-fways", g)?.addEventListener("keydown", (e) => {
+      if (!["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      const bs = qa('.st-choice:not([aria-disabled="true"])', g), i = bs.indexOf(document.activeElement);
+      if (i < 0) return;
+      e.preventDefault();
+      const n = bs[(i + (e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : bs.length - 1)) % bs.length];
+      n.focus(); pickChoice(n);
+    });
+  }
+  // まだ選んでいないときは、選べる最初の行に Tab で届くように
+  const ways = q(".st-fways", g);
+  if (ways && !q('.st-choice[aria-checked="true"]', ways)) { const b = q('.st-choice:not([aria-disabled="true"])', ways); if (b) b.tabIndex = 0; }
+  q('[data-act="fresume"]', g)?.addEventListener("click", () => { ui.sfx("tick"); startFastDl(); });
+  const row = q("[data-dkrow]", g);
+  if (row) bindRow(row, () => toggleDk());
+  q('[data-act="dkedit"]', g)?.addEventListener("click", () => toggleDk());
+  const form = q("form[data-dkform]", g);
+  if (!form) return;
+  form.addEventListener("input", (e) => {
+    if (!e.target.matches("[data-dkf]")) return;
+    S.dk.key = e.target.value; S.dk.err = null;
+    const ok = q('[data-act="dksave"]', form);
+    ok.setAttribute("aria-disabled", String(!S.dk.key.trim() || S.dk.busy));
+    q(".st-err", form)?.remove();
+  });
+  form.addEventListener("submit", (e) => { e.preventDefault(); dkSave(); });
+  form.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeDk(); } });
+  qa("[data-act]", form).forEach((b) => b.addEventListener("click", (e) => {
+    const a = b.dataset.act;
+    if (a === "dkcancel") { e.preventDefault(); closeDk(); }
+    if (a === "dktest") testKey(DK, false, true);
+  }));
+}
+/** レスポンスを速くするのまとまりだけ描き直す。grow：まとまりの高さを寄せる（開く・閉じる・やり方を替えた）。
+ *  キーの欄は欄の高さだけ寄せる。仕事を分ける行の注記・最初の画面も合わせる */
+function refreshFast(focusSel, { grow = false } = {}) {
+  const el = viewEl("agents"), g = el && q("[data-fastg]", el);
+  if (!g) return null;
+  const had = g.contains(document.activeElement);
+  const gh0 = g.offsetHeight;
+  const f0 = q("form[data-dkform]", g), h0 = f0 ? f0.offsetHeight : 0;
+  g.innerHTML = fastBody();
+  ui.mount(g);
+  qa('[data-s="busy"] .ico', g).forEach(spin);
+  spinUp(g);
+  wireFast(g, true);
+  const f1 = q("form[data-dkform]", g);
+  if (grow && !ui.reduce) {
+    const gh1 = g.offsetHeight;
+    if (gh1 !== gh0) {
+      g.style.overflow = "hidden";
+      ui.animate(g, { height: gh0 }, { duration: 0 });
+      ui.move(g, { height: gh1 }, "morph").then(() => { g.style.height = ""; g.style.overflow = ""; });
+      if (gh1 > gh0) qa(".st-fways > *", g).forEach((x) => { ui.animate(x, { opacity: 0 }, { duration: 0 }); ui.fade(x, { opacity: 1 }, "--dur-base"); });
+    }
+  } else if (f1 && h0 && !ui.reduce) {
+    const h1 = f1.offsetHeight;
+    if (h1 !== h0) { ui.animate(f1, { height: h0 }, { duration: 0 }); ui.move(f1, { height: h1 }, "morph").then(() => { f1.style.height = ""; }); }
+  }
+  syncSplitNote();
+  rerenderRootLater();
+  if (had && focusSel) q(focusSel, g)?.focus({ preventScroll: true });
+  return g;
+}
+const refreshDk = (focusSel) => refreshFast(focusSel);
+/** ダウンロードの行だけ、割合と輪と受け取った大きさを直す（行の状態が変わったら行を描き直す） */
+function syncFastDl() {
+  const g = q("[data-fastg]", viewEl("agents")), row = g && q(".st-fdl", g);
+  if (!row) return;
+  const d = S.fast.dl;
+  if (row.dataset.fdl !== d.st) {
+    row.outerHTML = fastDlRow();
+    const nr = q(".st-fdl", g); ui.mount(nr); spinUp(nr); qa('[data-s="busy"] .ico', nr).forEach(spin);
+    q('[data-act="fresume"]', nr)?.addEventListener("click", () => { ui.sfx("tick"); startFastDl(); });
+    if (!ui.reduce) { ui.animate(nr, { opacity: 0 }, { duration: 0 }); ui.fade(nr, { opacity: 1 }, "--dur-fast"); }
+    syncSplitNote(); rerenderRootLater();
+    return;
+  }
+  if (d.st !== "run") return;
+  const p = Math.max(0, Math.min(100, Math.round((d.got / FAST_BYTES) * 100)));
+  const pc = q("[data-pct]", row), rg = q("[data-ring]", row), dim = q(".sub .dim", row);
+  if (pc) pc.textContent = `${p}%`;
+  if (rg) { rg.innerHTML = ringSVG(p); rg.setAttribute("aria-valuenow", String(p)); }
+  if (dim) dim.textContent = f("st.fast.got", { a: gbs(d.got), b: gbs(FAST_BYTES) });
+}
+/** ON・OFF。ON にしたときは、すぐ使えるやり方があれば選んでおく（キーがある → OpenRouter、ダウンロード済み → この PC） */
+async function setFast(on) {
+  const F = S.fast;
+  let way = F.way;
+  if (on && !way) way = decisionKey.st === "ok" && !decisionKey.accountIssue ? "or" : F.dl.st === "ok" && F.mem ? "local" : null;
+  if (!SHOT && !await saveFast({ on, way })) return;
+  Object.assign(F, { on, way });
+  if (!SHOT && on && way === "or") testKey(DK, true, true);
+  if (!on) { S.dk = null; if (F.dl.st === "run") F.dl.st = "stop"; }   // OFF にしたら止める（途中までのファイルは残し、次は続きから）
+  if (on && F.mem && F.way === "local" && !["run", "verify", "ok"].includes(F.dl.st)) startFastDl();
+  refreshFast('[data-sw="fast"]', { grow: true });
+}
+/** やり方を選ぶ。この PC で動かす → そのままダウンロードを始める。OpenRouter → キーが無ければ欄を開く */
+async function pickWay(v) {
+  const F = S.fast;
+  if (!SHOT && !await saveFast({ on: F.on, way: v })) return;
+  if (F.way === "local" && F.dl.st === "run") F.dl.st = "stop";
+  F.way = v; S.dk = null;
+  if (!SHOT && v === "or") testKey(DK, true, true);
+  ui.sfx("tick");
+  if (v === "local" && !["ok", "run", "verify"].includes(F.dl.st)) startFastDl();
+  const needKey = v === "or" && decisionKey.st === "unset";
+  if (needKey) S.dk = { key: "", busy: false, err: null };
+  const g = refreshFast(`.st-choice[data-v="${v}"]`, { grow: true });
+  const ck = g && q(`.st-choice[data-v="${v}"] .ckin`, g);
+  if (ck && !ui.reduce) { ui.animate(ck, { opacity: 0, scale: .5 }, { duration: 0 }); ui.move(ck, { opacity: 1, scale: 1 }, "pop"); }
+  if (needKey) q("[data-dkf]", g)?.focus({ preventScroll: true });
+  // 開いた欄・行が下に隠れないように、伸びきってから見える所まで送る
+  wait("--dur-base").then(() => q(".st-fways > :last-child", g)?.scrollIntoView({ block: "nearest", behavior: ui.reduce ? "auto" : "smooth" }));
+}
+/** ダウンロード（画面写しでは見本の速さで進める。本物は onboarding:startDownload と同じ口・onboarding:progress と同じ知らせ） */
+let fastRun = 0;
+async function startFastDl() {
+  const d = S.fast.dl, id = ++fastRun, alive = () => id === fastRun && S.fast.on && S.fast.way === "local";
+  d.st = "run"; d.need = 0;
+  syncFastDl();
+  if (!SHOT) { api.invoke("onboarding:startDownload", { id: "fast" }).catch(() => {}); return; }
+  const step = FAST_BYTES / 48;
+  while (alive() && d.st === "run" && d.got < FAST_BYTES) {
+    await wait("--dur-fast");
+    if (!alive() || d.st !== "run") return;
+    d.got = Math.min(FAST_BYTES, d.got + step);
+    syncFastDl();
+  }
+  if (!alive() || d.st !== "run") return;
+  d.st = "verify"; syncFastDl();
+  await wait("--dur-beat", 2);
+  if (!alive()) return;
+  d.st = "ok"; syncFastDl(); ui.sfx("done"); say(t("st.fast.ready"));
+  flash(q(".st-fdl", viewEl("agents")));
+}
+/** 仕事を分ける行の注記（レスポンスを速くするが使えないと、すべて軽い仕事に振り分ける） */
+function syncSplitNote() {
+  const tx = q("[data-splitg] .st-item .tx", viewEl("agents")); if (!tx) return;
+  const html = splitNote();
+  let sub = q(".sub", tx);
+  if (!html) { if (sub) { if (ui.reduce) sub.remove(); else ui.fade(sub, { opacity: 0 }, "--dur-fast").then(() => sub.remove()); } return; }
+  const fresh = !sub;
+  if (fresh) { tx.insertAdjacentHTML("beforeend", '<span class="sub"></span>'); sub = q(".sub", tx); }
+  sub.innerHTML = html; ui.mount(sub);
+  if (fresh && !ui.reduce) { ui.animate(sub, { opacity: 0, y: -ui.num("--sz-rise") }, { duration: 0 }); ui.move(sub, { opacity: 1, y: 0 }, "pop"); }
+}
+async function openDk({ instant = false } = {}) {
+  if (S.edit) await closeEdit();
+  S.dk = { key: "", busy: false, err: null };
+  const g = refreshDk();
+  const form = g && q("form[data-dkform]", g);
+  if (instant) return;
+  await growIn(form);
+  q("[data-dkf]", g)?.focus({ preventScroll: true });
+  form?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+async function closeDk() {
+  if (!S.dk) return;
+  const form = q("form[data-dkform]", viewEl("agents"));
+  if (form && !ui.reduce) await ui.move(form, { height: 0, opacity: 0 }, "morph", "--dur-fast");
+  S.dk = null;
+  refreshDk('[data-act="dkedit"]');
+  q('[data-act="dkedit"]', viewEl("agents"))?.focus({ preventScroll: true });
+}
+const toggleDk = () => (S.dk ? closeDk() : openDk());
+// 確かめて保存：新しいキーを OpenRouter で確かめてから保存する。画面写しは打った値で結果を決める（bad → キーが違います、stop → 利用停止中）
+async function dkSave() {
+  const d = S.dk; if (!d || d.busy) return;
+  const value = d.key.trim(); if (!value) return;
+  const g = q("[data-fastg]", viewEl("agents")), form = q("form[data-dkform]", g), ok = q('[data-act="dksave"]', form);
+  d.busy = true; d.err = null;
+  ok.textContent = t("pt.testing"); ok.setAttribute("aria-disabled", "true");
+  qa("input", form).forEach((x) => { x.readOnly = true; });
+  say(t("pt.testing"));
+  let r;
+  if (SHOT) {
+    await wait("--dur-beat", 2);
+    r = /bad/i.test(value) ? { ok: false, error: "key" } : /stop/i.test(value) ? { ok: false, error: "key", issue: "billing" } : { ok: true, ms: 380 };
+  } else r = await verifyFast(value);
+  d.busy = false; d.key = "";   // 値を画面に残さない
+  if (S.dk !== d) return;
+  if (!r.ok && !r.issue) {
+    d.err = r.error || "net";
+    const ng = refreshDk();
+    shake(q("form[data-dkform] .st-err .st-stat", ng));
+    ui.sfx("off"); say(errText(d.err, { a: PA, c: DK, m: "" }));
+    q("[data-dkf]", ng)?.focus({ preventScroll: true });
+    return;
+  }
+  Object.assign(decisionKey, r.ok ? { st: "ok", ms: r.ms ?? null, accountIssue: null } : { st: "failed", ms: null, accountIssue: r.issue });
+  if (!SHOT && dkShared()) testKey(DK, true);
+  const form1 = q("form[data-dkform]", g);
+  if (form1 && !ui.reduce) await ui.move(form1, { height: 0, opacity: 0 }, "morph", "--dur-fast");
+  S.dk = null;
+  const ng = refreshDk();
+  rerenderList();
+  flash(q("[data-dkrow]", ng));
+  if (r.ok) { say(t("st.dk.saved")); ui.sfx("done"); }
+  else { say(stoppedText(r.issue, connName(DK))); ui.sfx("off"); }
+  q('[data-act="dkedit"]', ng)?.focus({ preventScroll: true });
+}
+function bindRow(row, onClick = () => toggleEdit(+row.dataset.row)) {
   // 行のほかの所を押しても編集を開く（中のボタン・つまみ・リンクは除く）。ホバー・押す・光らせるは .st-row と同じ変数
   const inner = (e) => e.target.closest("button, a, input");
   row.addEventListener("pointerenter", () => ui.fade(row, { "--h": 1 }, "--dur-fast"));
   row.addEventListener("pointerleave", () => { ui.fade(row, { "--h": 0, "--p": 0 }, "--dur-base"); ui.move(row, { scale: 1 }, "press"); });
   row.addEventListener("pointerdown", (e) => { if (inner(e) || e.button !== 0) return; ui.fade(row, { "--p": 1 }, "--dur-fast"); ui.move(row, { scale: ui.num("--press-row") }, "press"); });
   row.addEventListener("pointerup", () => { ui.fade(row, { "--p": 0 }, "--dur-base"); ui.move(row, { scale: 1 }, "press"); });
-  row.addEventListener("click", (e) => { if (inner(e)) return; toggleEdit(+row.dataset.row); });
+  row.addEventListener("click", (e) => { if (inner(e)) return; onClick(); });
 }
 function wireList() {
   const body = q("[data-tierbody]", viewEl("agents")); if (!body) return;
-  qa(".st-cand.is-edit", body).forEach(bindRow);
+  qa(".st-cand.is-edit", body).forEach((row) => bindRow(row));
   qa('[data-act="edit"]', body).forEach((b) => b.addEventListener("click", () => toggleEdit(+b.dataset.i)));
   qa('[data-act="add"]', body).forEach((b) => b.addEventListener("click", () => openAdd()));
   qa("[data-cli]", body).forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); cliAct(b.dataset.cli, b.dataset.a, b); }));
@@ -849,6 +1168,7 @@ function rerenderList(focusSel) {
   wireList();
   syncSkip();
   rerenderRootLater();
+  if (!S.dk && q("[data-fastg]", el)) refreshDk();   // Pleiad Agent · OpenRouter のキーは「OpenRouter で動かす」と同じ
   if (had && focusSel) q(focusSel, el)?.focus({ preventScroll: true });
   return body;
 }
@@ -890,6 +1210,7 @@ async function shrinkOut(instant) {
 const formOf = (e) => Object.assign({ key: "", name: "", url: "" }, clone(e), e.a === PA && S.custom[e.c] ? { name: S.custom[e.c].name, url: S.custom[e.c].url } : {});
 async function openEdit(i, { instant = false } = {}) {
   if (S.edit) { closeMenu(true); await shrinkOut(true); }
+  if (S.dk) { S.dk = null; refreshDk(); }
   const e = cur()[i]; if (!e) return;
   S.edit = { i, add: false, busy: false, err: null, from: clone(e), d: formOf(e) };
   const body = rerenderList();
@@ -908,6 +1229,7 @@ function defaultAdd() {
 }
 async function openAdd({ instant = false, d = null } = {}) {
   if (S.edit) { closeMenu(true); await shrinkOut(true); }
+  if (S.dk) { S.dk = null; refreshDk(); }
   const d0 = { ...formOf(defaultAdd()), ...(d || {}) };
   S.edit = { add: true, busy: false, err: null, from: clone(d0), d: d0 };
   const body = rerenderList();
@@ -949,6 +1271,7 @@ async function saveEdit() {
     if (ok) { ok.textContent = t("pt.testing"); ok.setAttribute("aria-disabled", "true"); }
     qa("input", form).forEach((x) => { x.readOnly = true; });
     say(t("pt.testing"));
+    const changedKey = st.pa && c === DK && !!d.key?.trim();
     const r = await verifyEntry(st);
     E.busy = false; d.key = "";   // 値を画面に残さない
     if (S.edit !== E) return;
@@ -960,6 +1283,7 @@ async function saveEdit() {
       return;
     }
     c = r.c ?? c;
+    if (changedKey && S.fast.on && S.fast.way === "or") testKey(DK, true, true);
     if (st.pa) Object.assign(keyState(c), r.ok ? { st: "ok", ms: r.ms ?? keyState(c).ms, accountIssue: null } : { st: "failed", ms: null, accountIssue: r.issue });
   }
   d.key = "";
@@ -992,13 +1316,15 @@ async function removeCand() {
   say(f("st.c.removed", { name: nameOf(gone) })); ui.sfx("close");
 }
 // 保存してあるキーを確かめ直す（キーの値は画面に来ない）。quiet は裏で確かめるとき（変わったときだけ描き直す）
-async function testKey(c, quiet = false) {
-  const k = keyState(c);
+async function testKey(c, quiet = false, decision = false) {
+  const k = decision ? decisionKey : keyState(c);
   if (k.st === "testing" || k.st === "unset") return;
   const prev = { ...k };
-  if (!quiet) { k.st = "testing"; S.edit ? refreshForm('form [data-act="test"]') : rerenderList(); }
+  if (!quiet) { k.st = "testing"; S.edit ? refreshForm('form [data-act="test"]') : rerenderList(); if (c === DK) refreshDk('[data-act="dktest"]'); }
   let r;
-  if (SHOT) { await wait("--dur-beat"); r = { ok: true, ms: prev.ms || 470 }; }
+  // 画面写し：使えなくなったキー・止まっているキーは、確かめ直しても同じ結果
+  if (SHOT) { await wait("--dur-beat", 2); r = prev.accountIssue ? { ok: false, error: "key", issue: prev.accountIssue } : prev.st === "failed" ? { ok: false, error: "key" } : { ok: true, ms: prev.ms || 470 }; }
+  else if (decision) r = await verifyFast();
   else if (isCustomConn(c)) r = await testAgent(profileOf({ a: PA, c, m: "" }, S.custom));
   else {
     const raw = await api.invoke("secrets:test", { name: PROV[c].secret, model: PROV[c].test || undefined }).catch(() => ({ ok: false, error: "net" }));
@@ -1009,10 +1335,10 @@ async function testKey(c, quiet = false) {
   if (quiet && r.error === "net" && !issue) { Object.assign(k, prev); return; }
   Object.assign(k, { st: r.ok ? "ok" : "failed", ms: r.ok ? r.ms ?? prev.ms : prev.ms, accountIssue: issue });
   if (quiet && prev.st === k.st && prev.accountIssue === issue) return;
-  if (S.view === "agents") { if (S.edit) refreshForm('form [data-act="test"]'); else rerenderList(); }
+  if (S.view === "agents") { if (S.edit) refreshForm('form [data-act="test"]'); else rerenderList(); if (c === DK) refreshDk('[data-act="dktest"]'); }
   if (S.view === "root") render("root");
   if (quiet) return;
-  const stEl = q("form[data-aform] .st-fld.is-stat .st-stat", viewEl("agents"));
+  const stEl = q("form[data-aform] .st-fld.is-stat .st-stat", viewEl("agents")) || (c === DK ? q("form[data-dkform] .st-fld.is-stat .st-stat", viewEl("agents")) : null);
   if (r.ok) { if (stEl) ui.bulge(stEl, 1.12); ui.sfx("done"); say(t("pt.ok")); }
   else { shake(stEl); ui.sfx("off"); say(issue ? stoppedText(issue, connName(c)) : errText(r.error, { a: PA, c, m: "" })); }
 }
@@ -1144,6 +1470,7 @@ async function setSplit(on) {
   qa('[data-seg="tier"]', g).forEach((s) => ui.segmented(s, (val) => swapTier(val)));
   qa('[data-s="busy"] .ico', g).forEach(spin);
   wireList(); syncSkip(); rerenderRootLater(); watchFit(el);
+  refreshDk();   // 判断モデルが使えないときの注記と、未設定の見え方（分けているときだけ黄色）
   ui.sfx("tick");
   if (ui.reduce) return;
   const h1 = g.offsetHeight;
@@ -1480,6 +1807,17 @@ async function boot() {
   S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr; S.perm.mic = !!perms.mic;
   if (settings) readSettings(settings);
   readSecrets(secrets);
+  FAST_BYTES = await loadFast(S.fast, settings?.fast, (deviceChanged) => {
+    if (deviceChanged && S.view === "agents" && !S.dk) refreshFast();
+    syncFastDl();
+    if (S.view === "root" && S.fast.dl.st !== "run") render("root");
+  }, (issue) => {
+    const k = decisionKey;
+    if (k.st === "testing") return;
+    Object.assign(k, { st: issue ? "failed" : "ok", accountIssue: issue === "key" ? null : issue });
+    if (S.view === "agents" && !S.dk) refreshDk();
+    if (S.view === "root") render("root");
+  }) || FAST_BYTES;
   setLook(S.prof.look, true);
   render("root", false); setTitle("root", true); backSlot(false, true);
   showSheet();
@@ -1491,7 +1829,9 @@ async function boot() {
     else if (S.view === "agents") { if (S.edit) refreshForm(); else rerenderList(); }
   });
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
-  CONNS.filter((c) => keyState(c).st === "ok").forEach((c) => testKey(c, true));
+  CONNS.filter((c) => keyState(c).st === "ok" && (c !== DK || dkShared()))
+    .forEach((c) => testKey(c, true));
+  if (S.fast.on && S.fast.way === "or") testKey(DK, true, true);
   readUsage();
   api.on("update:state", onUpdate);
   api.on("agent:fireworksIssue", (issue) => {
@@ -1503,6 +1843,8 @@ async function boot() {
   });
   api.on("secrets:changed", (list) => {
     readSecrets(list); readUsage();
+    if (keyState(DK).st === "unset") Object.assign(decisionKey, blankConn());
+    else if (decisionKey.st === "unset") decisionKey.st = "ok";
     if (S.view === "secret" && !S.secForm && !S.delArm && S.secEdit === null) render("secret");
     if (S.view === "root") render("root");
   });
@@ -1516,7 +1858,15 @@ async function boot() {
 // agents：並び 2 行。agents-one：1 行だけ。agents-edit：1 行目の編集の欄。agents-model：モデルの一覧を開いた形。
 // agents-pa：Pleiad Agent · Fireworks の編集の欄。agents-add：足す欄。agents-login：OpenCode を足す欄（未ログイン）。
 // agents-split：仕事ごとに分けた形。agents-noclaude：Claude Code が無い PC の既定
-const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look"];
+// レスポンスを速くする（agents は OFF の既定）：
+//   fon（ON・まだ選んでいない）・fdl（この PC・ダウンロード中）・fcpu（対応する GPU が無い PC）・fverify（確かめ中）・fstop（途中で止まった）・
+//   fspace（空き容量が足りない）・fok（準備できた・GPU）・fmem（メモリが足りない）・
+//   for（OpenRouter・キーの欄を開いた形）・forbad（打ったキーが違う）・forok・forshared（Pleiad Agent · OpenRouter と同じキー）・forstop（利用停止中）・
+//   fpa（Pleiad Agent · OpenRouter の編集の欄）・fsplit（仕事を分けていて OFF）。
+//   root-forstop・root-fdlstop・root-fsplit は最初の画面の要約
+const F_MODS = ["fon", "fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa", "fsplit"];
+const STATES = ["root", "call", "call-nogpu", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look",
+  ...F_MODS.map((m) => "agents-" + m), "root-forstop", "root-fdlstop", "root-fsplit"];
 async function preset(v) {
   S = fixture();
   up = fixtureUp(UP_STATE || "current");
@@ -1529,6 +1879,21 @@ async function preset(v) {
   if (mod === "one") S.list = [{ a: "cc", m: "claude-opus-5-5" }];
   if (mod === "noclaude") { S.cli["claude-code"] = { installed: false, installUrl: S.cli["claude-code"].installUrl }; S.list = [{ a: PA, c: "fw", m: "" }]; }
   if (mod === "split") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
+  const dkk = decisionKey, F = S.fast, part = Math.round(FAST_BYTES * .42);
+  if (F_MODS.includes(mod) && !["fsplit"].includes(mod)) F.on = true;
+  if (["fdl", "fverify", "fstop", "fspace", "fok"].includes(mod)) F.way = "local";
+  if (["fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa"].includes(mod)) F.way = "or";
+  if (mod === "fcpu") Object.assign(F, { accelerator: "cpu", mem: false });
+  if (mod === "fdl") Object.assign(F.dl, { st: "run", got: part });
+  if (mod === "fverify") Object.assign(F.dl, { st: "verify", got: FAST_BYTES });
+  if (mod === "fstop" || v === "root-fdlstop") Object.assign(F, { on: true, way: "local", dl: { st: "stop", got: part, need: 0 } });
+  if (mod === "fspace") Object.assign(F.dl, { st: "space", got: 0, need: 1.2e9 });
+  if (mod === "fok") Object.assign(F.dl, { st: "ok", got: FAST_BYTES });
+  if (mod === "fmem") F.mem = false;
+  if (["forok", "forshared", "fpa"].includes(mod)) Object.assign(dkk, { st: "ok", ms: 380, accountIssue: null });
+  if (mod === "forstop") Object.assign(dkk, { st: "failed", ms: null, accountIssue: "billing" });
+  if (["forshared", "fpa"].includes(mod)) { Object.assign(keyState(DK), dkk); S.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: DK, m: "" }]; S.usage.OPENROUTER_API_KEY = 12; }
+  if (mod === "fsplit" || v === "root-fsplit") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
   setLook(mod === "look" ? "amber" : S.prof.look, true);
   if (mod === "look") S.prof.look = "amber";
   render("root", false); setTitle("root", true); backSlot(false, true);
@@ -1540,6 +1905,13 @@ async function preset(v) {
   if (mod === "login" || mod === "agent") await openAdd({ instant: true, d: { a: "oc" } });
   if (mod === "model") openMenu(q('form [data-sel="am"]', viewEl("agents")));
   if (mod === "agent") openMenu(q('form [data-sel="aa"]', viewEl("agents")));
+  if (mod === "fpa") await openEdit(1, { instant: true });
+  if (mod === "for" || mod === "forbad" || mod === "fmem") {
+    await openDk({ instant: true });
+    if (mod === "forbad") { S.dk.err = "key"; refreshDk(); }
+  }
+  // レスポンスを速くするの状態は、まとまりを見える所まで巻く
+  if (F_MODS.includes(mod) && mod !== "fpa") requestAnimationFrame(() => q(S.dk ? "form[data-dkform]" : "[data-fastg]", viewEl("agents"))?.scrollIntoView({ block: "end" }));
 }
 
 if (SHOT && STATES.includes(STATE)) preset(STATE);

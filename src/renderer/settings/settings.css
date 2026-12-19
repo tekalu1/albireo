@@ -216,6 +216,16 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-fld.is-stat { grid-template-columns: minmax(0, 1fr) auto; }
 .st-fld.is-stat > :first-child { justify-self: start; }
 
+/* ============ レスポンスを速くする：スイッチ・やり方 2 つ・選んだやり方の行 ============ */
+/* 選んだやり方のすぐ下に、そのやり方の行（ダウンロードの行・キーの行）。字の左端は選ぶ行にそろう */
+.st-fways { display: grid; gap: var(--sp-0); }
+.st-fways > .st-fdl { min-height: 0; padding-top: 0; }
+.st-fdl .ctl { min-height: var(--sz-btn-sm); }
+.st-fdl .sub .st-stl { padding-top: var(--sp-0); }
+/* 仕事を分ける行の注記は長いので、狭い窓では折り返す */
+[data-splitg] .st-item .sub .st-stat { white-space: normal; align-items: flex-start; text-wrap: pretty; }
+[data-splitg] .st-item .sub .st-stat .ico { flex: none; margin-top: var(--sp-0); }
+
 /* ============ 名前・声・見た目 ============ */
 /* 色の丸は共通の .st-looks（parts.css）。選んだ輪の内側はまとまりの地の色 */
 .st-look { --sw-gap: var(--c-set-group); }

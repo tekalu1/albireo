@@ -9,7 +9,7 @@ export interface DownloadItem {
   owner: 'voice' | 'computer' | 'agent';
 }
 
-export type DownloadProgress = { id: string; received: number; total: number; done: boolean; error?: string };
+export type DownloadProgress = { id: string; received: number; total: number; done: boolean; error?: string; missing?: number };
 
 export type OnboardingInvoke = {
   /** again = 2 回目から（エージェントが使えないときだけ開く。O-22） */
