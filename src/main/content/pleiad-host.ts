@@ -383,8 +383,6 @@ export function windowsSummary() {
 export const hasNotes = () => !!notes && (notes.notes.length > 0 || notes.pictures.length > 0);
 
 export function registerPleiadHost(): void {
-  // OS の枠と、配色を自動判定する埋め込み文書も同じ色にする。
-  nativeTheme.themeSource = 'dark';
   protocol.handle('http', serve);
   // 終わるときは見張りを全部畳む（Pleiad の core/server.mjs の終わりの pageWatch.close() と同じ）
   app.on('will-quit', () => pageWatch.close());

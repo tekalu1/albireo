@@ -23,12 +23,10 @@ const { deleteSecret, getSecret, hasSecret, listSecrets, markSecretUsed, setSecr
 const { classify, testKey } = await import('../../../src/main/settings/keytest');
 const { hasUsableAgent } = await import('../../../src/main/settings/index');
 
-it.each(['light', 'system'])('旧テーマ %s を読み込まず、言語は維持する', theme => {
+it('ライトモードを保存した古い設定ファイルから言語を読み込める', () => {
   const path = join(dir, 'settings.json');
-  writeFileSync(path, JSON.stringify({ theme, lang: 'en' }));
-  const settings = loadSettings(path);
-  expect(settings.theme).toBe('dark');
-  expect(settings.lang).toBe('en');
+  writeFileSync(path, JSON.stringify({ theme: 'light', lang: 'en' }));
+  expect(loadSettings(path).lang).toBe('en');
 });
 
 let dir = '';
