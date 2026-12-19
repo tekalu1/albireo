@@ -53,6 +53,10 @@ function postWindow(frame: HTMLIFrameElement, window: { max: boolean | null }) {
 /** 窓の中の画面が窓へ頼めること（allowlist）。タブの閉じる・右パネルへ・最大化の切り替えだけ */
 const WINDOW_ACTIONS = new Set(['toPanel', 'max', 'close']);
 
+function readTheme() { try { return localStorage.getItem('pleiad-theme') ?? 'auto'; } catch { return 'auto'; } }
+function postEnv(frame: HTMLIFrameElement, env: { theme: string }) {
+  try { frame.contentWindow?.postMessage({ type: 'pleiad:env', env }, new URL(frame.src).origin); } catch { /* 読み込み前 */ }
+}
 const label = (tab: PreviewTab) => tab.title || (() => {
   try { return new URL(tab.url).pathname.split('/').filter(Boolean).pop() || new URL(tab.url).host; } catch { return tab.url; }
 })();
@@ -148,6 +152,7 @@ export function PreviewWindow({ host }: { host: HTMLElement }) {
     if (sync) flushSync(apply); else apply();
   }
 
+  // ---- 明暗（本体が localStorage に書く。別の窓の変更は storage で届く）----
   function paintBar() {
     if (!desktop) return;
     requestAnimationFrame(() => {
@@ -159,6 +164,13 @@ export function PreviewWindow({ host }: { host: HTMLElement }) {
       if (color && symbolColor) bridge!.titleBar({ color, symbolColor });
     });
   }
+  function applyTheme(mode: string) {
+    const root = host.closest<HTMLElement>(':root');
+    if (root) { if (mode === 'light' || mode === 'dark') root.dataset.theme = mode; else delete root.dataset.theme; }
+    paintBar();
+    for (const frame of frames.current.values()) postEnv(frame, { theme: mode });
+  }
+
   // ---- 移ってきたタブの状態（スクロール・拡大・動画の位置）は、読み込みが終わり、枠が見えるようになってから戻す（隠れた枠は配置されず、スクロールが効かない）----
   function settleState(id: string, left = 40) {
     const frame = frames.current.get(id), state = pendingState.current.get(id);
@@ -249,6 +261,7 @@ export function PreviewWindow({ host }: { host: HTMLElement }) {
         if (desktop) bridge!.tabInfo({ id: tab.id, title, url: frame.contentWindow!.location.href });
       }
     } catch { /* 隔離の origin は読めない */ }
+    postEnv(frame, { theme: readTheme() });
     postWindow(frame, { max: maxRef.current });
     if (desktop) renderedSoon();
   }
@@ -287,6 +300,14 @@ export function PreviewWindow({ host }: { host: HTMLElement }) {
   useEffect(() => {
     host.closest(':root')?.classList.toggle('desktop', desktop);
     document.title = t('tabs:address.windowTitle');
+    applyTheme(readTheme());
+    const onStorage = (e: StorageEvent) => { if (e.key === 'pleiad-theme') applyTheme(readTheme()); };
+    const onChannel = (e: MessageEvent) => { if (e.data?.type === 'env' && e.data.env?.theme) applyTheme(e.data.env.theme); };
+    const dark = matchMedia('(prefers-color-scheme: dark)');
+    const onScheme = () => { if (readTheme() === 'auto') applyTheme('auto'); };
+    window.addEventListener('storage', onStorage);
+    channel?.addEventListener('message', onChannel);
+    dark.addEventListener('change', onScheme);
 
     const observer = new ResizeObserver(report);
     observer.observe(stripRef.current!); observer.observe(paneRef.current!);
@@ -377,6 +398,9 @@ export function PreviewWindow({ host }: { host: HTMLElement }) {
       bridge!.ready();
     }
     return () => {
+      window.removeEventListener('storage', onStorage);
+      channel?.removeEventListener('message', onChannel);
+      dark.removeEventListener('change', onScheme);
       observer.disconnect();
       window.removeEventListener('resize', report);
       removeEventListener('focus', front); removeEventListener('blur', front);

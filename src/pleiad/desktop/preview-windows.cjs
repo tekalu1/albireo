@@ -16,7 +16,7 @@ const SHOW_FALLBACK_MS = 1500;
 const MAX_TABS = 40;
 
 function createPreviewWindows(deps) {
-  const { BrowserWindow, WebContentsView, screen, ipcMain, trust, session, getMain, origin, external, icon,
+  const { BrowserWindow, WebContentsView, screen, ipcMain, nativeTheme, trust, session, getMain, origin, external, icon,
     platform = process.platform, log = () => {}, remoteOrigin = () => null, partitionFor = () => null,
     setTimeout: later = setTimeout, clearTimeout: cancel = clearTimeout,
     setInterval: every = setInterval, clearInterval: stopEvery = clearInterval, now = Date.now } = deps;
@@ -25,6 +25,7 @@ function createPreviewWindows(deps) {
   let spare = null, spareTimer = null, panelStrip = null, drag = null, closing = false;
   const requests = new Map();  // reqId -> resolve（窓の画面から状態を取る）
 
+  const dark = () => Boolean(nativeTheme?.shouldUseDarkColors);
   const main = () => { const w = getMain(); return w && !w.isDestroyed() ? w : null; };
   const alive = entry => entry && !entry.win.isDestroyed();
   const pageUrl = () => origin() + PAGE;
@@ -70,7 +71,7 @@ function createPreviewWindows(deps) {
     const area = screen.getDisplayMatching(main()?.getBounds() ?? { x: 0, y: 0, width: 1, height: 1 }).workArea;
     const start = bounds ?? placeBeside(main()?.getBounds() ?? area, area, L.DEFAULT_SIZE);
     const win = new BrowserWindow(L.windowOptions({
-      platform, bounds: start, icon,
+      platform, dark: dark(), bounds: start, icon,
       preload: path.join(__dirname, 'preview-window-preload.cjs'),
       additionalArguments: ['--pleiad-preview-window=' + id],
     }));
