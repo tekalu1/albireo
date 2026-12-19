@@ -9,6 +9,7 @@
 //  4. 送る口。Pleiad の web/composer/chat-delivery.mjs が送る時にコメントと書き込みを足すのと同じことを、Albireo の sendTurn の前で行う。
 //  5. 右パネル。Albireo に右パネルは無いので、窓の ⋮ の「右パネルに入れる」は同じタブを窓へ戻す。
 //  6. 開いたファイルの変化の見張り（Pleiad の core/page-watch.mjs を写して使う。知らせ方は core/browser-unify-ws.mjs の pageChanged）。
+import { reportLoad, waitForLoad } from './load';
 import { app, BrowserWindow, WebContentsView, ipcMain, nativeTheme, net, protocol, screen, session, shell, type WebFrameMain } from 'electron';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
@@ -170,6 +171,10 @@ function theme(): string {
 function api(name: string, q: URLSearchParams): Response {
   if (name === 'env') return json({ lang: loadSettings().lang, theme: theme() });
   const s = shown.get(q.get('path') ?? '');
+  if (name === 'load-result' && s) {
+    reportLoad(s.id, q.get('error') ?? '');
+    return json({});
+  }
   if (name === 'content') {
     if (!s) return missing();
     // 開いたファイルを見張る（Pleiad の core/pages-routes.mjs の api/preview と同じ。持ち主はページの URL の watchOwner）
@@ -294,11 +299,20 @@ function previewWindows(): PreviewWindows | null {
 }
 
 /** 窓にタブを出す（Pleiad と同じく、ピン無しの窓へ足す。同じものは前に出す） */
-export function showTab(s: Shown): boolean {
+export function showTab(s: Shown) {
   const w = previewWindows();
-  const ok = !!w?.open({ tabs: [{ url: tabUrl(s.id), title: s.title || s.name }] });
+  const windowId = w?.open({ tabs: [{ url: tabUrl(s.id), title: s.title || s.name }] });
   changed();
-  return ok;
+  return windowId ? w?.entries.get(windowId) : undefined;
+}
+
+export async function openTab(s: Shown): Promise<string> {
+  const entry = showTab(s);
+  if (!entry) return 'プレビューの窓を開けませんでした。';
+  const url = tabUrl(s.id);
+  return waitForLoad(entry.win.webContents, s.id, url, closed => onTabsChange(() => {
+    if (!entry.tabs.some(tab => tab.url === url)) closed();
+  }));
 }
 export function focusContent(id: string) {
   return focusTab(windows?.entries.values() ?? [], tabUrl(id));
