@@ -169,7 +169,8 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
     await new Promise<void>((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', () => r()) : r()));
     await sleep(LOAD);
     await js(`${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true })`);
-    for (const theme of ['dark'] as const) {
+    {
+      const theme = 'dark';
       await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       const p = theme;
 

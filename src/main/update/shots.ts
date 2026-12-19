@@ -48,7 +48,8 @@ export async function runUpdateShots(dir: string): Promise<void> {
       return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
     const move = (x: number, y: number) => win.webContents.sendInputEvent({ type: 'mouseMove', x, y });
 
-    for (const theme of ['dark'] as const) {
+    {
+      const theme = 'dark';
       // 前の回の字幕（更新後の一言）を消してから撮る
       await js(`${M}.stopAll()`);
       await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);

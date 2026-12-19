@@ -9,5 +9,4 @@
   --sz-n-bar: 40px;     /* 録音の帯・メモの欄の高さ */
   --sz-n-skel: 10px;    /* 要約を作っている間の仮の行 */
 }
-:root, [data-theme="dark"] { --c-sp-a: #5fc9bf; --c-sp-b: #ec9cc4; --c-sp-c: #c9cd72; }
-[data-theme="light"] { --c-sp-a: #17766e; --c-sp-b: #a6346b; --c-sp-c: #5f6510; }
+:root { --c-sp-a: #5fc9bf; --c-sp-b: #ec9cc4; --c-sp-c: #c9cd72; }

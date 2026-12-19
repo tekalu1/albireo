@@ -11,7 +11,7 @@
 // エージェント・接続先の表・アイコン・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
 import {
-  addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyTheme,
+  addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyLanguage,
   PROV, CONNS, CUSTOM, PA, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, isCustomConn, connName as connNameOf, connIcon, hostOf,
   idOf, entryName, entryOf, profileOf, modelText, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine,
   verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
@@ -988,17 +988,17 @@ addEventListener("albireo:lang", () => {
   renderAgents(); renderChar(); renderTrust(); renderSteps(true);
   if (S.phase === "done") sayNow(S.again ? t("ob.say.ready") : t("ob.say.done"), bcap);
 });
-// 明暗・言葉（あいさつの画面の右上。デモを英語で始められるように）。画面写しでは書かない
+// 言葉（あいさつの画面の右上。デモを英語で始められるように）。画面写しでは書かない
 $("prefs").innerHTML = prefs();
 wirePrefs($("prefs"), (p) => { if (!SHOT) api.invoke("settings:set", p).then((s) => { S.settings = s; }).catch(() => {}); });
-api.on("settings:changed", (s) => { if (!SHOT) applyTheme(s); });   // 設定の窓で変えた明暗・言葉もここに効かせる
+api.on("settings:changed", (s) => { if (!SHOT) applyLanguage(s); });   // 設定の窓で変えた言葉もここに効かせる
 // 字の形（Web フォント）が後から来ると手順の幅が変わる。印を置き直す
 document.fonts?.ready.then(() => renderSteps(true));
 new ResizeObserver(() => { if (!flow.hidden) renderSteps(true); }).observe(steps.querySelector("ol"));
 
 function applyLook(s) {
   if (!s) return;
-  applyTheme(s);
+  applyLanguage(s);
   S.name = s.character?.name || "Albireo";
   S.voice = s.character?.voice || "soft";
   S.look = s.character?.look || "gold";

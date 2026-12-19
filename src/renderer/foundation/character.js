@@ -5,7 +5,7 @@
 //   ch.setState("speaking"); ch.setLevel(0.6) /* 再生中の音量 0〜1 */; ch.setMic(0.3) /* マイクの音量 */;
 //   ch.setLook(x, y) /* -1〜1。操作している場所の向き */; ch.destroy();
 // 状態：on / off / listening / thinking / speaking / operating / muted
-// 色は tokens.css の --art-* を読む（ライト/ダークの切り替えに追いつく）。
+// 色は tokens.css の --art-* を読む。
 // file:// で開けるよう、モジュールにせず window.Albireo に載せる。先に motion の UMD（window.Motion）を読むこと。
 (function () {
 const { animate } = window.Motion;
@@ -66,8 +66,8 @@ precision highp float;
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec4 aSeed;
 layout(location=2) in float aType;
-uniform float uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
-uniform float uRingTilt, uRingLevel, uPx, uMode, uPhRot, uPhSwirl, uPhOrbit, uPhComp;
+uniform float uBreath, uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
+uniform float uRingTilt, uRingLevel, uPx, uPhRot, uPhSwirl, uPhOrbit, uPhComp;
 uniform float uMeteorP, uBurstP;
 uniform vec2 uMeteorA, uMeteorB, uBurstDir, uLook;
 uniform vec3 uTopaz, uSapph, uWhite, uOff;
@@ -94,7 +94,7 @@ void main(){
     d = vec3(cos(la) * cos(lon), sin(la), cos(la) * sin(lon));
     d = rotX(.3) * d;
     float ang = acos(clamp(d.z, -1., 1.));
-    float r = 1. + .012 * sin(t * 1.6);
+    float r = uBreath;
     r += uRipple * (.25 + uMic) * .075 * sin(ang * 10. - t * 7.) * smoothstep(1.7, 0., ang);
     r += uLevel * .1 * (.55 + .45 * sin(aSeed.x * 40. + t * 18.)) * smoothstep(-.4, 1., d.z);
     r = mix(r, .36 + .05 * aSeed.y, uCollapse);
@@ -139,7 +139,7 @@ void main(){
     q = rotY(uPhRot * .15) * q;
     p = q;
     col = aSeed.z > .72 ? uSapph : uTopaz;
-    alpha *= (uMode > .5 ? .16 : .34) * (1. - uCollapse * .7);
+    alpha *= .34 * (1. - uCollapse * .7);
     baseSize = 1.4;
   } else if (aType < 4.5) {
     // 流星：一粒の頭と細い尾。uMeteorP が 0〜1 の間だけ見える
@@ -172,7 +172,7 @@ void main(){
     vec3 rd = toP / max(tP, .0001);
     float tc = dot(-cam, rd);
     float d = length(cam + rd * tc);
-    float R = uScale * mix(1., .38, uCollapse);
+    float R = uScale * mix(uBreath, .38, uCollapse);
     float sil = 1. - smoothstep(R - .04, R + .04, d);
     float entry = tc - sqrt(max(R * R - d * d, 0.));
     float behind = smoothstep(entry - .08, entry + .08, tP);
@@ -224,8 +224,9 @@ void main(){ gl_Position = vec4(P[gl_VertexID], 0., 1.); }`;
 
 const FS_FACE = `#version 300 es
 precision highp float;
+uniform vec4 uDisc;
 uniform vec2 uRes, uLook, uPointer;
-uniform float uTime, uScale, uCollapse, uLevel, uMic, uHue, uGlow, uWire, uDim, uMode, uGoo, uScan;
+uniform float uBreath, uTime, uScale, uCollapse, uLevel, uMic, uHue, uGlow, uWire, uDim, uGoo, uScan;
 uniform float uEyeW, uEyeH, uEyeCurve, uEyeVis, uBlink, uMouthW, uMouthCurve, uMouthOpen, uMouthVis;
 uniform float uThink, uListen, uSpeak, uOp, uPhRot, uLens;
 uniform vec3 uTopaz, uSapph, uWhite, uOff;
@@ -266,7 +267,9 @@ float faceI(vec2 q, float aa, out float wave){
 }
 void main(){
   vec2 p = (gl_FragCoord.xy / uRes) * 2. - 1.;
-  float Rsph = .441 * uScale * mix(1., .38, uCollapse);
+  // 頂点側と同じカメラから球へ引いた接線を画面に投影する。
+  float radius = uScale * mix(uBreath, .38, uCollapse);
+  float Rsph = 1.8 * radius / sqrt(4.2 * 4.2 - radius * radius);
   float Rface = .441 * uScale * mix(1., .56, uCollapse);
   vec2 qs = p / Rsph;
   float rr = length(qs);
@@ -279,7 +282,6 @@ void main(){
   float core = exp(-rr * 2.2) * .2 * uGlow * (1. + uLevel * .9 * uSpeak) * (1. - uDim * .5);
   vec3 coreC = mix(uTopaz, uSapph, uHue * .6);
   coreC = mix(coreC, uOff, uDim);
-  core *= uMode > .5 ? .55 : 1.;
   col += coreC * core; A += core;
 
   // 縁（ガラスの輪。色がずれる）
@@ -388,7 +390,10 @@ void main(){
   col *= 1. + gr;
 
   A = clamp(A, 0., 1.);
-  o = vec4(col, uMode > .5 ? A : min(A, 1.));
+  // 球と同じ半径で背景を合成する。縁の 1 画素だけをなめらかにする。
+  float halfPixel = 1. / (uRes.x * Rsph);
+  float disc = uDisc.a * (1. - smoothstep(1. - halfPixel, 1. + halfPixel, rr));
+  o = vec4(col + uDisc.rgb * disc, max(disc, min(A, 1.)));
 }`;
 
 function compile(gl, type, src) {
@@ -454,7 +459,7 @@ function readArt(el) {
   const v = (n) => cs.getPropertyValue(n).trim().split(/\s+/).map((x) => Number(x) / 255);
   return {
     topaz: v("--art-topaz"), sapph: v("--art-sapphire"), white: v("--art-white"), off: v("--art-off"),
-    mode: Number(cs.getPropertyValue("--art-mode").trim() || 0),
+    disc: cs.getPropertyValue("--art-disc").trim() ? [...v("--art-disc"), 1] : [0, 0, 0, 0],
     spr: { duration: Number(cs.getPropertyValue("--spr-state")) || .9, bounce: Number(cs.getPropertyValue("--spr-state-b")) || .1 },
     blink: parseFloat(cs.getPropertyValue("--dur-blink")) / 1000 || .14,
   };
@@ -526,8 +531,6 @@ function createCharacter(canvas, opts = {}) {
     else if (!raf && !dead) raf = requestAnimationFrame(tick);
   });
   io.observe(canvas);
-  const mo = new MutationObserver(() => { art = readArt(canvas); });
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
 
   function onMove(e) {
     const r = canvas.getBoundingClientRect();
@@ -694,8 +697,10 @@ function createCharacter(canvas, opts = {}) {
     gl.clearColor(0, 0, 0, 0);
     gl.clear(gl.COLOR_BUFFER_BIT);
     gl.enable(gl.BLEND);
-    if (art.mode > .5) gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); else gl.blendFunc(gl.ONE, gl.ONE);
+    gl.blendFunc(gl.ONE, gl.ONE);
+    const breath = 1 + .012 * Math.sin(t * 1.6);
     const common = (u) => {
+      gl.uniform1f(u.uBreath, breath);
       gl.uniform1f(u.uTime, t);
       gl.uniform1f(u.uScale, scale);
       gl.uniform1f(u.uCollapse, P.collapse);
@@ -705,7 +710,6 @@ function createCharacter(canvas, opts = {}) {
       gl.uniform1f(u.uGlow, P.glow);
       gl.uniform1f(u.uWire, P.wire);
       gl.uniform1f(u.uDim, P.dim);
-      gl.uniform1f(u.uMode, art.mode);
       gl.uniform1f(u.uPhRot, ph.rot);
       gl.uniform2f(u.uLook, look.x, look.y);
       gl.uniform3fv(u.uTopaz, art.topaz); gl.uniform3fv(u.uSapph, art.sapph);
@@ -732,6 +736,7 @@ function createCharacter(canvas, opts = {}) {
     gl.useProgram(face.p);
     const f = face.u;
     common(f);
+    gl.uniform4fv(f.uDisc, art.disc);
     gl.uniform2f(f.uRes, canvas.width, canvas.height);
     gl.uniform2f(f.uPointer, pointer.x, pointer.y);
     gl.uniform1f(f.uGoo, P.goo); gl.uniform1f(f.uScan, P.scan);
@@ -768,7 +773,7 @@ function createCharacter(canvas, opts = {}) {
     },
     refreshTheme() { art = readArt(canvas); },
     destroy() {
-      dead = true; stopLoop(); ro.disconnect(); io.disconnect(); mo.disconnect(); mq.removeEventListener("change", onReduceChange);
+      dead = true; stopLoop(); ro.disconnect(); io.disconnect(); mq.removeEventListener("change", onReduceChange);
       pt.removeEventListener("pointermove", onMove); pt.removeEventListener("pointerleave", onLeave);
     },
   };

@@ -8,23 +8,14 @@ const bridge = window.albireo;
 const ghost = document.querySelector<HTMLElement>('#gh')!;
 const light = document.querySelector<HTMLElement>('#hl')!;
 const params = new URLSearchParams(location.search);
-const media = matchMedia('(prefers-color-scheme: light)');
-let theme: Settings['theme'] = 'dark';
 let generation = 0;
 
 ghost.innerHTML = ui.ghostSVG() + '<span class="tag"><span data-icon="sparkle"></span><span data-i18n="tag.ai"></span></span>';
 ui.mount();
-function applyTheme() {
-  document.documentElement.dataset.theme = params.get('theme') ||
-    (theme === 'system' ? (media.matches ? 'light' : 'dark') : theme);
-}
 function configure(s:Settings) {
-  theme = s.theme;
-  applyTheme();
   ui.setSound(s.sound);
   i18n.setLang(params.get('lang') === 'en' ? 'en' : params.get('lang') === 'ja' ? 'ja' : s.lang);
 }
-media.addEventListener('change',applyTheme);
 bridge.on('settings:changed',configure);
 void bridge.invoke('settings:get',undefined).then(configure);
 

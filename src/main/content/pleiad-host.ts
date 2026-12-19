@@ -163,12 +163,8 @@ const htmlKeys = new Map<string, string>();
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const missing = (code = 'not-found') => json({ error: { code } }, 404);
 const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
-function theme(): string {
-  const t = loadSettings().theme;
-  return t === 'system' ? 'auto' : t;
-}
 function api(name: string, q: URLSearchParams): Response {
-  if (name === 'env') return json({ lang: loadSettings().lang, theme: theme() });
+  if (name === 'env') return json({ lang: loadSettings().lang, theme: 'dark' });
   const s = shown.get(q.get('path') ?? '');
   if (name === 'content') {
     if (!s) return missing();

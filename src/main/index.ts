@@ -1,6 +1,6 @@
 // Albireo の本体の入口。窓を作り、各単位の register を呼ぶだけ。
 // 各単位は自分のフォルダーの index.ts の register 関数の中身を育てる（このファイルは親だけが直す）。
-import { app, BrowserWindow } from 'electron';
+import { app, BrowserWindow, nativeTheme } from 'electron';
 import { registerAgent } from './agents';
 import { registerApp } from './app-ipc';
 import { registerComputer } from './computer';
@@ -19,6 +19,7 @@ if (!app.requestSingleInstanceLock()) app.quit();
 enableSystemAudioFeatures();
 
 app.whenReady().then(async () => {
+  nativeTheme.themeSource = 'dark';
   // メニューバーの常駐アプリとして使う（Mac では Dock に出さない）
   if (process.platform === 'darwin') app.dock?.hide();
   registerApp();

@@ -563,18 +563,6 @@
   }
   const ghostSVG = () => `<svg viewBox="0 0 22 22"><circle class="c-ring" cx="4" cy="3" r="9"/><path class="c-fill" d="M3 2.2l14.6 7.4-6.3 2.1-2.2 6.4z"/></svg>`;
 
-  // ---------- テーマ ----------
-  function initTheme() {
-    const t = params.get("theme") || localStorage.getItem("albireo.theme") || "dark";
-    root.dataset.theme = t === "light" ? "light" : "dark";
-  }
-  function setTheme(t) {
-    localStorage.setItem("albireo.theme", t);
-    const go = () => { root.dataset.theme = t; };
-    if (document.startViewTransition && !reduce) document.startViewTransition(go); else go();
-    dispatchEvent(new CustomEvent("albireo:theme", { detail: t }));
-  }
-
   // ---------- まとめて付ける ----------
   function mount(scope = document) {
     sprite();
@@ -603,8 +591,7 @@
     bar.innerHTML = `<a class="home" href="${home}">${icon("back", "sm")}<span>目次</span></a><span class="ttl"></span>
       ${states.length ? `<div class="ui-seg st">${states.map((s) => `<button type="button" data-v="${s.v}" aria-pressed="${s.v === current}">${s.label}</button>`).join("")}</div>` : ""}
       <span class="gap"></span><span class="ex"></span>
-      <div class="ui-seg lg"><button type="button" data-v="ja" aria-pressed="${window.Albireo.i18n?.lang === "ja"}">ja</button><button type="button" data-v="en" aria-pressed="${window.Albireo.i18n?.lang === "en"}">en</button></div>
-      <button class="ui-btn th" type="button" aria-label="ライト/ダーク" data-tip data-tip-side="bottom"></button>`;
+      <div class="ui-seg lg"><button type="button" data-v="ja" aria-pressed="${window.Albireo.i18n?.lang === "ja"}">ja</button><button type="button" data-v="en" aria-pressed="${window.Albireo.i18n?.lang === "en"}">en</button></div>`;
     bar.querySelector(".ttl").textContent = title;
     document.body.append(bar);
     const ex = bar.querySelector(".ex");
@@ -612,10 +599,6 @@
       const b = document.createElement("button"); b.type = "button"; b.className = "ui-btn"; b.dataset.icon = e.icon;
       b.setAttribute("aria-label", e.label); b.dataset.tip = ""; b.dataset.tipSide = "bottom"; b.addEventListener("click", e.onClick); ex.append(b);
     }
-    const th = bar.querySelector(".th");
-    const setThIcon = () => { th.dataset.icon = root.dataset.theme === "light" ? "moon" : "sun"; mount(bar); };
-    setThIcon();
-    th.addEventListener("click", () => { setTheme(root.dataset.theme === "light" ? "dark" : "light"); setThIcon(); swapIcon(th, th.dataset.icon); });
     mount(bar);
     let stSeg = null;
     if (states.length) stSeg = segmented(bar.querySelector(".st"), (v) => {
@@ -627,13 +610,12 @@
     return { bar, pickState: (v) => stSeg?.pick(v, true) };
   }
 
-  initTheme();
   window.Albireo = Object.assign(window.Albireo || {}, {
     ui: {
       params, get reduce() { return reduce; }, set reduce(on) { reduce = systemReduce || on; }, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
       show, hide, bulge, swapIcon, shine, segmented, switchEl, meter, caption, clearCaption, scrollArea, speak, words, wave,
       emerge, retract, rel, spot, unspot, ghostTo, ghostClick, ghostSVG, sfx, setSound, get soundOn() { return soundOn; },
-      setTheme, mockBar, clamp01, lerp, animate, stagger,
+      mockBar, clamp01, lerp, animate, stagger,
     },
   });
 })();
