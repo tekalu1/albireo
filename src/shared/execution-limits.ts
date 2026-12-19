@@ -197,3 +197,12 @@ export const DOWNLOAD_PROGRESS_MS = limit('DOWNLOAD_PROGRESS_MS', 150, {
   protects: '取得中に画面への進捗通知が集中しないこと',
   shown: false, lastResort: false,
 });
+
+export const SCREEN_DECISION_TIMEOUT_MS = limit('SCREEN_DECISION_TIMEOUT_MS', 6_000, {
+  protects: '画面の条件の判定が応答しないときに待ち続けないこと',
+  shown: false, lastResort: true,
+});
+export const DECISION_RESPONSE_CHARS = limit('DECISION_RESPONSE_CHARS', 64 * 1024, {
+  protects: '決定モデルから想定外に長い応答が届いたときに解析しないこと',
+  shown: false, lastResort: true,
+});

@@ -49,6 +49,8 @@ describe('実行の上限の台帳', () => {
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
       JUDGE_TIMEOUT_MS: 'src/main/fast/decision.ts',
+      SCREEN_DECISION_TIMEOUT_MS: 'src/main/computer/screen-decision.ts',
+      DECISION_RESPONSE_CHARS: 'src/main/fast/decision.ts',
       FAST_MIN_RAM: 'src/main/fast/downloads.ts',
       DOWNLOAD_PROGRESS_MS: 'src/main/fast/downloads.ts',
       REQUEST_IMAGES: 'src/main/agents/pleiad.ts',

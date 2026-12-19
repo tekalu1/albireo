@@ -141,3 +141,20 @@ it('判断専用の週の使用量は取得が終わる前に振り分けへ進�
     expect(done).toHaveBeenCalledOnce();
   } finally { vi.useRealTimers(); }
 });
+
+it('画面の判断で時間切れ・通信失敗・長すぎる応答を区別する', async () => {
+  setup();
+  env.key = true;
+  const { screenDecider } = await import('../../../src/main/computer/screen-decision');
+  const { DECISION_RESPONSE_CHARS } = await import('../../../src/shared/execution-limits');
+  const request = vi.fn()
+    .mockRejectedValueOnce(new DOMException('', 'TimeoutError'))
+    .mockRejectedValueOnce(new Error())
+    .mockResolvedValueOnce(new Response(new ReadableStream({ start(c) { c.error(new DOMException('', 'AbortError')); } })))
+    .mockResolvedValueOnce(new Response(' '.repeat(DECISION_RESPONSE_CHARS) + '{}'));
+  vi.stubGlobal('fetch', request);
+  for (const code of ['timeout', 'network', 'timeout']) {
+    expect(await screenDecider.ask({ jpeg: new Uint8Array(), until: 'ready' })).toEqual({ ok: false, code });
+  }
+  expect(await decide({ model: '', state: [], questions: {} })).toMatchObject({ reason: 'bad_response' });
+});

@@ -1,7 +1,7 @@
 // 決定モデルを呼ぶ 1 か所の口。行き先（OpenRouter／この PC）はここでだけ分ける。
 // 手元の実行系は plugLocalDecisionRuntime に差し込む。いまは入っていないので local は unavailable を返す。
 import { connectionIssue } from '@shared/agent';
-import { CHECK_TIMEOUT_MS, JUDGE_TIMEOUT_MS } from '@shared/execution-limits';
+import { CHECK_TIMEOUT_MS, DECISION_RESPONSE_CHARS, JUDGE_TIMEOUT_MS } from '@shared/execution-limits';
 import type { KeyTestResult } from '@shared/settings';
 import { broadcast } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
@@ -18,7 +18,7 @@ export interface DecisionPayload {
 
 export type DecisionResult =
   | { ok: true; json: unknown; ms: number }
-  | { ok: false; reason: 'off' | 'no-key' | 'unavailable' | 'network' | 'http' | 'bad-response'; status?: number };
+  | { ok: false; reason: 'off' | 'no-key' | 'unavailable' | 'network' | 'timeout' | 'http' | 'bad_response'; status?: number };
 
 export interface LocalDecisionRuntime {
   decide(payload: DecisionPayload, signal?: AbortSignal): Promise<DecisionResult>;
@@ -46,6 +46,11 @@ export function decisionAvailable(): boolean {
   return fast.way === 'openrouter' && !!getSecret('OPENROUTER_API_KEY');
 }
 
+function timedOut(error: unknown) {
+  const name = (error as Error | null)?.name;
+  return name === 'TimeoutError' || name === 'AbortError';
+}
+
 async function openRouterDecision(payload: DecisionPayload, key: string, signal: AbortSignal | undefined,
   fetchImpl: typeof fetch, timeoutMs: number, tell = true): Promise<DecisionResult> {
   const started = Date.now();
@@ -57,10 +62,19 @@ async function openRouterDecision(payload: DecisionPayload, key: string, signal:
       signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs),
       body: JSON.stringify(payload),
     });
-  } catch {
-    return { ok: false, reason: 'network' };
+  } catch (error) {
+    return { ok: false, reason: timedOut(error) ? 'timeout' : 'network' };
   }
-  const text = await response.text().catch(() => '');
+  let text = '';
+  try {
+    text = await response.text();
+  } catch (error) {
+    if (response.ok) return { ok: false, reason: timedOut(error) ? 'timeout' : 'bad_response' };
+  }
+  if (text.length > DECISION_RESPONSE_CHARS) {
+    if (response.ok) return { ok: false, reason: 'bad_response' };
+    text = '';
+  }
   if (!response.ok) {
     if (tell && response.status === 401) reportIssue('key');
     if (tell && response.status === 402) reportIssue(connectionIssue('OPENROUTER_API_KEY', response.status, text) ?? 'payment');
@@ -70,7 +84,7 @@ async function openRouterDecision(payload: DecisionPayload, key: string, signal:
   try {
     return { ok: true, json: JSON.parse(text), ms: Date.now() - started };
   } catch {
-    return { ok: false, reason: 'bad-response' };
+    return { ok: false, reason: 'bad_response' };
   }
 }
 
