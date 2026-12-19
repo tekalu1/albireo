@@ -3,6 +3,7 @@
 // 追加した AX の操作（windows・axElements・axAct）へ頼む。窓の番号 hwnd は CGWindowID。
 import { app, screen, shell } from 'electron';
 import { existsSync } from 'node:fs';
+import { isPreviewNativeWindow } from '../../../content/preview-window-registry';
 import type { ActionResult, Desktop, Element, WindowTarget } from '../types';
 import { helperCandidates, loadMac } from './mac.cjs';
 import { callOnce, callSync } from './mac-helper.cjs';
@@ -227,11 +228,15 @@ export function createMacDesktop({ load = defaultLoad }: MacDesktopDeps = {}): D
       const b = get();
       let data: Record<string, unknown>;
       try {
-        data = b.callSync('windows', { excludePid: b.selfPid, ...(b.selfBundleId ? { excludeBundleId: b.selfBundleId } : {}) });
+        data = b.callSync('windows', { excludePid: 0 });
       } catch (error) { throw macError(error, b.helper); }
       const list = (data?.windows as RawMacWindow[] | undefined) ?? [];
       return list
-        .filter(w => w.pid !== b.selfPid && w.title && !isBrowser(w))
+        .filter(w => {
+          if (!w.title || isBrowser(w)) return false;
+          if (w.pid === b.selfPid) return isPreviewNativeWindow(w.id);
+          return !b.selfBundleId || (w.bundleId !== b.selfBundleId && !w.bundleId?.startsWith(b.selfBundleId + '.'));
+        })
         .map(w => ({ hwnd: w.id, pid: w.pid, title: w.title, ...(w.app ? { app: w.app } : {}) }));
     },
     async elements(win, signal) {

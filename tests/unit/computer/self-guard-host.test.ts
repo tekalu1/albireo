@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   surfaces: [] as { x: number; y: number; width: number; height: number }[],
   foreground: { app: { name: 'Paint', self: false } } as any,
   cursor: { x: 0, y: 0 },
+  previewFocus: false,
 }));
 
 vi.mock('electron', () => ({
@@ -21,6 +22,7 @@ vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: vi.fn(), handle: vi.
 vi.mock('../../../src/main/store/secrets', () => ({ getSecret: () => null }));
 vi.mock('../../../src/main/computer/platform/darwin', () => ({ macBackend: () => { throw new Error('no'); } }));
 vi.mock('../../../src/main/computer/self-surfaces', () => ({ selfSurfaces: () => h.surfaces }));
+vi.mock('../../../src/main/content/preview-window-registry', () => ({ previewWindowFocused: () => h.previewFocus }));
 vi.mock('../../../src/pleiad/desktop/computer/win32.cjs', () => ({ loadWin32: () => ({ cursor: () => ({ ...h.cursor }) }) }));
 vi.mock('../../../src/pleiad/desktop/computer/service.cjs', () => ({ attachComputerService: () => ({ releaseAll() {}, escape() {} }) }));
 vi.mock('../../../src/pleiad/desktop/computer-overlay.cjs', () => ({ attachComputerOverlay: () => ({ suspendEscape: () => () => {} }) }));
@@ -44,6 +46,7 @@ function start() {
   vi.useFakeTimers(); // 人の手の見張りの setInterval を進めない
   h.surfaces = [{ x: 700, y: 150, width: 232, height: 340 }]; // DIP。画素では (1400, 300) から 464×680
   h.foreground = { app: { name: 'Paint', self: false } };
+  h.previewFocus = false;
   h.driverCall = vi.fn(async (_owner: string, op: string) => {
     if (op === 'foreground') return h.foreground;
     if (op === 'cursor') return { ...h.cursor };
@@ -74,13 +77,21 @@ test('foreground の問い合わせは、前面が Albireo 自身でもそのま
 test('前面が Albireo 自身のときは、キー入力・文字入力を断る。座標の動作は通る', async () => {
   const { call, sent } = start();
   h.foreground = { app: { name: 'Albireo', self: true } };
-  await expect(call('input', { actions: [{ type: 'text', text: 'あ' }] })).rejects.toThrowError(/前面の窓が Albireo 自身/);
-  await expect(call('input', { actions: [{ type: 'key', combo: 'Enter' }] })).rejects.toThrowError(/前面の窓が Albireo 自身/);
+  await expect(call('input', { actions: [{ type: 'text', text: 'あ' }] })).rejects.toThrowError(/前面の窓が Albireo の星・設定など/);
+  await expect(call('input', { actions: [{ type: 'key', combo: 'Enter' }] })).rejects.toThrowError(/前面の窓が Albireo の星・設定など/);
   expect(sent().filter((op: string) => op === 'input')).toEqual([]);
   await expect(call('input', { actions: [{ type: 'click', x: 900, y: 500 }] })).resolves.toEqual({ ok: 'input' });
   // ほかのアプリが前面なら入力できる
   h.foreground = { app: { name: 'Paint', self: false } };
   await expect(call('input', { actions: [{ type: 'text', text: 'あ' }] })).resolves.toEqual({ ok: 'input' });
+});
+
+test('前面がプレビューの窓なら、Albireo のアプリでもキー入力・文字入力を通す', async () => {
+  const { call } = start();
+  h.foreground = { app: { name: 'Albireo', self: true } };
+  h.previewFocus = true;
+  await expect(call('input', { actions: [{ type: 'text', text: 'あ' }] })).resolves.toEqual({ ok: 'input' });
+  await expect(call('input', { actions: [{ type: 'key', combo: 'Enter' }] })).resolves.toEqual({ ok: 'input' });
 });
 
 test('座標の無い click は、いまのカーソルがパネルの上なら断る', async () => {

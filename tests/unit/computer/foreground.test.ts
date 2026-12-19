@@ -1,6 +1,9 @@
 import type { BrowserWindow } from 'electron';
 import { expect, test, vi } from 'vitest';
 import { panelFocus } from '../../../src/main/computer/foreground';
+import { isPreviewNativeWindow } from '../../../src/main/content/preview-window-registry';
+
+vi.mock('../../../src/main/content/preview-window-registry', () => ({ isPreviewNativeWindow: vi.fn() }));
 
 function setup() {
   const info = { pid: process.pid + 1, visible: true, iconic: false, cloaked: false, hung: false };
@@ -19,6 +22,18 @@ function setup() {
   open();
   return { focus, api, info, open };
 }
+
+test('Albireo の窓はパネルを開いたときと操作開始時の両方でプレビューなら前に戻す', () => {
+  for (const registered of [[false, true], [true, false], [true, true]]) {
+    const { focus, api, info, open } = setup();
+    info.pid = process.pid;
+    vi.mocked(isPreviewNativeWindow).mockReturnValue(registered[0]);
+    open();
+    vi.mocked(isPreviewNativeWindow).mockReturnValue(registered[1]);
+    focus.start('a');
+    expect(api.setForeground).toHaveBeenCalledTimes(registered.every(Boolean) ? 1 : 0);
+  }
+});
 
 test('パネルを押す直前の窓だけを操作開始時に前に戻す', () => {
   const { focus, api, open } = setup();

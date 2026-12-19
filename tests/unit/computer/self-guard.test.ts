@@ -91,9 +91,9 @@ describe('キーボードの入力', () => {
 
   test('前面が Albireo 自身なら、text・key・keyDown を断る', async () => {
     const { g } = guard({ foregroundSelf: true });
-    await expect(g.check('input', typed)).rejects.toThrowError(/前面の窓が Albireo 自身/);
-    await expect(g.check('input', press)).rejects.toThrowError(/前面の窓が Albireo 自身/);
-    await expect(g.check('input', { actions: [{ type: 'keyDown', combo: 'Shift' }] })).rejects.toThrowError(/前面の窓が Albireo 自身/);
+    await expect(g.check('input', typed)).rejects.toThrowError(/前面の窓が Albireo の星・設定など/);
+    await expect(g.check('input', press)).rejects.toThrowError(/前面の窓が Albireo の星・設定など/);
+    await expect(g.check('input', { actions: [{ type: 'keyDown', combo: 'Shift' }] })).rejects.toThrowError(/前面の窓が Albireo の星・設定など/);
   });
 
   test('前面がほかのアプリなら通す。離す動作（keyUp）は前面を見ない', async () => {

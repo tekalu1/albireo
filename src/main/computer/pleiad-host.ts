@@ -39,6 +39,7 @@ import { macBackend } from './platform/darwin';
 import { createSelfGuard } from './self-guard';
 import { panelFocus } from './foreground';
 import { selfSurfaces } from './self-surfaces';
+import { previewWindowFocused } from '../content/preview-window-registry';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
 type Any = any;
@@ -191,7 +192,10 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     },
     toDip: p => process.platform === 'win32' ? screen.screenToDipPoint(p) : p,
     cursor: async () => (await driver.call(owner, 'cursor', {})) ?? null,
-    foregroundIsSelf: async () => (await driver.call(owner, 'foreground', {}))?.app?.self === true,
+    foregroundIsSelf: async () => {
+      const foreground = (await driver.call(owner, 'foreground', {}))?.app;
+      return foreground?.self === true && !previewWindowFocused();
+    },
   });
   const focus = win32 ? panelFocus(win32, BROWSER) : undefined;
   const guarded: Any = {

@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron';
+import { isPreviewNativeWindow } from '../content/preview-window-registry';
 
 type Native = {
   foreground(): number;
@@ -22,7 +23,7 @@ export function panelFocus(api: Native, browser: RegExp) {
         const hwnd = other.readUInt32LE();
         if (!hwnd) return;
         const { pid } = api.windowInfo(hwnd);
-        if (pid && pid !== process.pid) previous = { panel, hwnd, pid };
+        if (pid && (pid !== process.pid || isPreviewNativeWindow(hwnd))) previous = { panel, hwnd, pid };
       });
     },
     start(owner: string) {
@@ -34,6 +35,7 @@ export function panelFocus(api: Native, browser: RegExp) {
       if (api.foreground() !== panel) return;
       const w = api.windowInfo(hwnd);
       if (w.pid !== pid || !w.visible || w.iconic || w.cloaked || w.hung) return;
+      if (pid === process.pid && !isPreviewNativeWindow(hwnd)) return;
       const path = api.processPath(pid);
       if (path && !browser.test(path) && api.foreground() === panel) api.setForeground(hwnd);
     },

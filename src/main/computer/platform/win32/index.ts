@@ -3,6 +3,7 @@ import { basename, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import koffi from 'koffi';
 import { helperEnvironment } from '../../env';
+import { isPreviewNativeWindow } from '../../../content/preview-window-registry';
 import type { ActionResult, Desktop, Element, WindowTarget } from '../types';
 import { createWin32 } from './win32.cjs';
 import script from './win32-uia.ps1?raw';
@@ -15,8 +16,9 @@ export const win32 = () => native ??= createWin32(koffi);
 
 export function validWindow(target: WindowTarget, refreshTitle = false) {
   const w = win32().windowInfo(target.hwnd);
-  if (target.pid === process.pid || target.pid !== w.pid || (!refreshTitle && w.title !== target.title) ||
+  if (target.pid !== w.pid || (!refreshTitle && w.title !== target.title) ||
     !w.visible || w.iconic || w.hung || w.cloaked || !w.rect) throw new Error('computer.windowChanged');
+  if (w.pid === process.pid && !isPreviewNativeWindow(target.hwnd)) throw new Error('computer.windowChanged');
   // タブで題だけ変わった窓は、要素を取り直すときに限って新しい題を覚える。
   if (refreshTitle) target.title = w.title;
   return w.rect;
@@ -26,7 +28,8 @@ function windows(): WindowTarget[] {
   const api = win32();
   return api.topLevelWindows().flatMap(hwnd => {
     const w = api.windowInfo(hwnd);
-    if (!w.visible || w.cloaked || w.hung || w.iconic || !w.title || !w.pid || w.pid === process.pid ||
+    if (!w.visible || w.cloaked || w.hung || w.iconic || !w.title || !w.pid ||
+      (w.pid === process.pid && !isPreviewNativeWindow(hwnd)) ||
       !w.rect || ['Progman','WorkerW','Shell_TrayWnd'].includes(w.className)) return [];
     // 人が使うブラウザーを UIA や実マウスで操作しない。Web は専用のセッションだけにする。
     const exe = api.processPath(w.pid);

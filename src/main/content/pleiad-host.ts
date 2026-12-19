@@ -25,6 +25,7 @@ import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
 import { focusTab } from './focus';
 import { APP_ORIGIN, HTML_ORIGIN } from './origin';
+import { trackPreviewWindowTrust } from './preview-window-registry';
 
 export { APP_ORIGIN };
 
@@ -279,7 +280,7 @@ function previewWindows(): PreviewWindows | null {
     if (tab) setImmediate(() => { windows?.open({ tabs: [{ url: tab.url, title: tab.title }] }); changed(); });
   });
   windows = createPreviewWindows({
-    BrowserWindow, WebContentsView, screen, ipcMain, nativeTheme, session, trust: createWindowTrust(),
+    BrowserWindow, WebContentsView, screen, ipcMain, nativeTheme, session, trust: trackPreviewWindowTrust(createWindowTrust()),
     getMain: getMainWindow, origin: () => APP_ORIGIN, external: (url: string) => void shell.openExternal(url),
     log: (m: string) => console.warn('[preview]', m),
   }) as PreviewWindows;

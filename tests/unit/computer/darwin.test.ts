@@ -5,6 +5,12 @@ import {
 } from '../../../src/main/computer/platform/darwin';
 import { helperCandidates, PERMISSION_PANES } from '../../../src/main/computer/platform/darwin/mac.cjs';
 import { callOnce, callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
+import { trackPreviewWindowTrust } from '../../../src/main/content/preview-window-registry';
+
+function markPreview(id: number) {
+  const win = { getMediaSourceId: () => `window:${id}:0`, once: vi.fn(), isDestroyed: () => false, isFocused: () => false };
+  trackPreviewWindowTrust({ register: (_window: Electron.BrowserWindow, _data: { kind?: string }) => ({}) }).register(win as never, { kind: 'preview' });
+}
 
 function fakeBackend(overrides: Partial<MacBackend> & { call?: MacHelper['call'] } = {}) {
   const helper: MacHelper = {
@@ -24,12 +30,15 @@ function fakeBackend(overrides: Partial<MacBackend> & { call?: MacHelper['call']
   return { backend, helper };
 }
 
-test('Mac の窓の一覧は CGWindowID を hwnd に入れ、自分とブラウザーと題の無い窓を外す', () => {
+test('Mac の窓の一覧は CGWindowID を hwnd に入れ、ブラウザーと題の無い窓を外し、自分はプレビューだけ残す', () => {
+  markPreview(12);
   const { backend } = fakeBackend({
     callSync: vi.fn(() => ({
       windows: [
         { id: 11, pid: 200, title: 'メモ', app: 'TextEdit', bundleId: 'com.apple.TextEdit' },
-        { id: 12, pid: 100, title: 'Albireo', app: 'Electron', bundleId: 'dev.albireo.desktop' },
+        { id: 12, pid: 100, title: 'Albireo preview', app: 'Electron', bundleId: 'dev.albireo.desktop' },
+        { id: 17, pid: 100, title: 'Albireo settings', app: 'Electron', bundleId: 'dev.albireo.desktop' },
+        { id: 18, pid: 101, title: 'Helper', bundleId: 'dev.albireo.desktop.helper' },
         { id: 13, pid: 300, title: 'Google Chrome', app: 'Google Chrome', bundleId: 'com.google.Chrome' },
         { id: 14, pid: 400, title: 'Safari', app: 'Safari', bundleId: 'com.apple.Safari' },
         { id: 15, pid: 500, title: '', app: 'Finder', bundleId: 'com.apple.finder' },
@@ -40,9 +49,10 @@ test('Mac の窓の一覧は CGWindowID を hwnd に入れ、自分とブラウ�
   const desktop = createMacDesktop({ load: () => backend });
   expect(desktop.windows()).toEqual([
     { hwnd: 11, pid: 200, title: 'メモ', app: 'TextEdit' },
+    { hwnd: 12, pid: 100, title: 'Albireo preview', app: 'Electron' },
     { hwnd: 16, pid: 600, title: '電卓', app: 'Calculator' },
   ]);
-  expect(backend.callSync).toHaveBeenCalledWith('windows', { excludePid: 100, excludeBundleId: 'dev.albireo.desktop' });
+  expect(backend.callSync).toHaveBeenCalledWith('windows', { excludePid: 0 });
 });
 
 test('要素の一覧と操作を Desktop の型に合わせる。入力は mode を渡し、結果の matched/appended/menu をそのまま返す', async () => {

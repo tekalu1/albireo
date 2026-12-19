@@ -1,11 +1,10 @@
 // AI の PC 操作が、Albireo 自身（星・開いたパネル・吹き出し・知らせ・設定やノートなどの窓）へ入らないようにする。
-// 差し込み口は pleiad-host.ts の包み（Pleiad の写しは変えない）。Windows と Mac で同じ判定にする。
+// Albireo が開いたプレビューの窓は操作できるので、この判定から外す。差し込み口は pleiad-host.ts の包み（Pleiad の写しは変えない）。Windows と Mac で同じ判定にする。
 //   - 座標の操作（appAt の問い合わせ・input の move/click/down/up/drag/scroll）: その点が Albireo の見えている UI の上なら断る。
 //     メインの窓だけは、ポインターの位置しだいでクリックを通す・通さないを切り替える
-//     （main-window.ts の pollPointer）ので、問い合わせた時点のカーソルの位置で答えが変わり、当てにならない。Mac の appAt は
-//     自分の pid を除いて答えるので、そもそも self が返らない。そのため Albireo 自身の形（見えている UI の四角）で決める。
+//     （main-window.ts の pollPointer）ので、問い合わせた時点のカーソルの位置で答えが変わり、当てにならない。そのため Albireo 自身の形（見えている UI の四角）で決める。
 //   - 座標の無い click・down・up は、いまのカーソルの位置で判定する。
-//   - キーボードの入力（text・key・keyDown）: 前面の窓が Albireo 自身なら断る。foreground の問い合わせ自体は断らない
+//   - キーボードの入力（text・key・keyDown）: 前面の窓が Albireo 自身なら断る。前面がプレビューの窓なら通す。foreground の問い合わせ自体は断らない
 //     （wait_until が画面を送ってよいかを見るために呼ぶだけ）。
 // それ以外の点は、AI が操作している間、メインの窓がクリックを下へ通す（main-window.ts の applyHit）ので、下のアプリへ届く。
 import { ComputerError } from '../../pleiad/core/computer-use/driver.mjs';
@@ -33,7 +32,7 @@ export function inside(p: Point, r: Rect): boolean {
 function refuse(hit?: Surface): ComputerError {
   return new ComputerError('failed', hit
     ? `その位置は Albireo 自身の窓（${hit.name ?? 'main'}）の上です。デスクトップの論理座標（DIP、撮影画像の画素とは異なる）で左上 (${hit.x}, ${hit.y})、幅 ${hit.width}、高さ ${hit.height}。画面を確認して範囲外を選ぶか、computer_elements で直接操作してください。`
-    : '前面の窓が Albireo 自身なので、キー入力・文字入力はできません（エージェント自身は操作しません）。操作したいアプリの窓の上の点を先にクリックして、前面にしてください。');
+    : '前面の窓が Albireo の星・設定などなので、キー入力・文字入力はできません。Albireo が開いたプレビューの窓を操作するときは、その窓を先にクリックして前面にしてください。');
 }
 
 /** op と args から、座標の点（物理画素）・いまのカーソルで見る動作があるか・キーボードの動作があるかを取り出す */
