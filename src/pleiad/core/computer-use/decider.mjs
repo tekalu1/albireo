@@ -1,10 +1,10 @@
 // Albireo: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0）の core/computer-use/decider.mjs を写したもの（commit 8310b60）。
-// wait_until の問いを決定モデル（perplexity/pplx-decider-v1.2、OpenRouter の decisions）に 1 回聞く。
+// wait_until の問いを決定モデル（typesafe/jev-1.13、OpenRouter の decisions）に 1 回聞く。
 // 送るのは撮った画面（JPEG）と問いだけ。キーは設定 › API キーの割り当て computer:decider。
 // 失敗は決まった code（timeout / network / http_<status> / bad_response）だけで返し、キー・応答の本文は文にもログにも出さない。
 // 応答の読み方は 1 か所（parseDecision）。形は委譲先の自動選択（core/delegation-judges.mjs の askJudge）と同じ answers.<名前>.noul。
 
-export const DECIDER_MODEL = 'perplexity/pplx-decider-v1.2';
+export const DECIDER_MODEL = 'typesafe/jev-1.13';
 /** 1 回の往復の上限（検証の中央値は 898ms） */
 export const DECIDER_TIMEOUT_MS = 6000;
 /** 送る画面の上限（検証は 1440×900。それより小さいと正答率が 2〜7 ポイント落ちた） */

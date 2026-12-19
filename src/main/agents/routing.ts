@@ -1,5 +1,6 @@
 import type { AgentProfile } from '@shared/agent';
 import type { Settings, Tier } from '@shared/settings';
+import { JUDGE_TIMEOUT_MS } from '@shared/execution-limits';
 
 type Level = AgentProfile['level'];
 const primary = ['diagnose', 'choose', 'long_procedure', 'many_parts'] as const;
@@ -20,9 +21,6 @@ export function difficulty(scores: Scores): Level {
   if (scores.writes_shared >= 0.5 || primary.some(k => scores[k] >= 0.3)) return 2;
   return 1;
 }
-
-/** 難しさの判定 1 回の期限。過ぎたら軽い段として続ける。Pleiad の core/delegation-judges.mjs の JUDGE_TIMEOUT_MS と同じ */
-const JUDGE_TIMEOUT_MS = 3000;
 
 /** 難しさの 6 項目と同じ 1 回の呼び出しで聞く、PC 操作の項目。答えが無い・壊れていれば PC 操作ではない扱い（段の判定は変えない） */
 const computerQuestion = 'Does the task require operating desktop applications with the mouse, keyboard or screenshots?';

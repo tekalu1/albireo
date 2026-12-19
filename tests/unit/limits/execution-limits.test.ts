@@ -31,6 +31,7 @@ describe('実行の上限の台帳', () => {
     expect(ledger.SYNTHESIS_TIMEOUT_MS).toBe(30_000);
     expect(ledger.STALL_LIMIT_MS).toBe(60_000);
     expect(ledger.JOB_TIMEOUT_MS).toBe(24 * 60 * 60_000);
+    expect(ledger.JUDGE_TIMEOUT_MS).toBe(3_000);
     // Pleiad の desktop/main.cjs の更新の確認（起動の 15 秒後と、起動中の 30 分おき）
     expect(ledger.STARTUP_CHECK_MS).toBe(15_000);
     expect(ledger.UPDATE_CHECK_INTERVAL_MS).toBe(30 * 60_000);
@@ -47,6 +48,7 @@ describe('実行の上限の台帳', () => {
       CHECK_TIMEOUT_MS: 'src/main/settings/keytest.ts',
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
+      JUDGE_TIMEOUT_MS: 'src/main/voice/end-decision.ts',
       REQUEST_IMAGES: 'src/main/agents/pleiad.ts',
       COMPACTION_MIN_TOKENS: 'src/main/agents/compaction.ts',
       IDLE_COMPACTION_CLAUDE_MS: 'src/main/agents/compaction.ts',

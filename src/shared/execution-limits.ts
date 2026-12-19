@@ -71,6 +71,11 @@ export const LOGIN_TIMEOUT_MS = limit('LOGIN_TIMEOUT_MS', 10 * 60_000, {
   protects: 'ログインを始めたまま人が戻らないとき、CLI の待ち受けと状態の見張りがいつまでも残らないこと',
   shown: false, lastResort: true,
 });
+/** 決定モデルの判定 1 回の上限。Pleiad の core/delegation-judges.mjs の JUDGE_TIMEOUT_MS（3 秒）に合わせた */
+export const JUDGE_TIMEOUT_MS = limit('JUDGE_TIMEOUT_MS', 3_000, {
+  protects: '決定モデルが応答しないまま、振り分けや声の区切りの補助判定がいつまでも残らないこと',
+  shown: false, lastResort: true,
+});
 /**
  * プレビューの窓に出したファイルの変化を、まとめてから知らせる幅。同じファイルへの連続の書き込みは 1 回にまとめる。
  * Pleiad の core/page-watch.mjs の DEBOUNCE_MS（250）と同じ。写しの src/pleiad/core/page-watch.mjs が使う
