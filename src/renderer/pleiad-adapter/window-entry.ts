@@ -4,6 +4,8 @@ import '../../pleiad/web/tokens.css';
 import '../../pleiad/web/preview-window.css';
 import { PAGE_PREFIX } from './scope';
 
+// Pleiad は起動時と各タブへの環境通知時にこの値を読む。古い設定もここで置き換える。
+try { localStorage.setItem('pleiad-theme', 'dark'); } catch { /* 保存できないときも Electron の配色はダーク */ }
 const env = await fetch(`${PAGE_PREFIX}api/env`, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})) as { lang?: string };
 if (env.lang) document.documentElement.lang = env.lang;
 const { mountPreviewWindow } = await import('../../pleiad/web/ui/data/preview-window-mount.mjs');
