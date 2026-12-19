@@ -58,7 +58,7 @@ it('途中の字幕を出す。言葉の切れ目を待って一度だけ確定�
   expect(transcript).toHaveBeenCalledWith('こんにちは。', false);
   expect(start).toHaveBeenCalledTimes(1);
   await vi.advanceTimersByTimeAsync(750);
-  expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true);
+  expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true, expect.objectContaining({ similarity: null }));
   await speak();
   mic.close();
   await vi.advanceTimersByTimeAsync(2000);
@@ -83,7 +83,7 @@ it('文末は最後の声から約780msで確定し、発話開始は物音と�
   expect(start).toHaveBeenCalledExactlyOnceWith(10_700);
   expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
   await vi.advanceTimersByTimeAsync(125);
-  expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true);
+  expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true, expect.objectContaining({ similarity: null }));
   mic.close();
 });
 

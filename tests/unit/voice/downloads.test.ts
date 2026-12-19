@@ -45,7 +45,7 @@ it('Apple Silicon の Mac では 2B（Metal）を既定にし、Metal 版の実�
   const m = await import('../../../src/main/voice/downloads');
   expect(m.recognitionModel()).toBe(m.gpu);
   expect(m.voiceDownloads()[0].label).toBe('Cohere Transcribe 2.0');
-  expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 6790212);
+  expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + size(m.vad) + 6790212);
   choice = 'cohere-gpu';
   expect(m.recognitionModel()).toBe(m.gpu);
   choice = 'cohere-nano';
@@ -61,7 +61,7 @@ it('Intel Mac では 2B を使わず、Nano だけを使う', async () => {
   const items = m.voiceDownloads();
   expect(items).toHaveLength(1);
   expect(items[0].label).toBe('Cohere Transcribe 2.0 Nano');
-  expect(items[0].bytes).toBe(size(m.nano) + size(m.tts));
+  expect(items[0].bytes).toBe(size(m.nano) + size(m.tts) + size(m.vad));
 });
 
 it('Windows x64 では GPU の 2B を選べ、GPU なしの既定は Nano Q8 GGUF（speech.cpp の CPU）になる', async () => {
@@ -70,13 +70,13 @@ it('Windows x64 では GPU の 2B を選べ、GPU なしの既定は Nano Q8 GGU
   choice = 'cohere-gpu';
   const m = await import('../../../src/main/voice/downloads');
   expect(m.recognitionModel()).toBe(m.gpu);
-  expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 30189743);
+  expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + size(m.vad) + 30189743);
   choice = 'cohere-nano';
   expect(m.recognitionModel()).toBe(m.nano);
   expect(m.nano.id).toBe('cohere-transcribe-2.0-nano');
   expect(m.nano.files[0].file).toBe('cohere-transcribe-456M-v2.0-Q8_0.gguf');
   expect(m.voiceDownloads()[0].label).toBe('Cohere Transcribe 2.0 Nano');
-  expect(m.voiceDownloads()[0].bytes).toBe(size(m.nano) + size(m.tts) + 30189743);
+  expect(m.voiceDownloads()[0].bytes).toBe(size(m.nano) + size(m.tts) + size(m.vad) + 30189743);
 });
 
 const asset = {

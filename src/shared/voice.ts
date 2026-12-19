@@ -20,7 +20,22 @@ export type Playback =
   | { type: 'hold'; on: boolean }
   | { type: 'cancel' };
 
+/** 自分の声を覚えているか（設定の「声を覚え直す」の行のサブテキスト） */
+export type VoiceProfileStatus = { registered: boolean; at?: number };
+/** 声を覚えた結果。short＝声が短い・取れない、model＝部品が使えない、storage＝この PC に安全に保存できない */
+export type VoiceEnrollResult = { ok: true } | { ok: false; reason: 'short' | 'model' | 'storage' | 'busy' };
+
 export type VoiceInvoke = {
+  /** 自分の声を覚えているか */
+  'voice:profile': { req: void; res: VoiceProfileStatus };
+  /** 声を覚え始める。通話のマイクを止め、特徴の部品を用意する（初回はモデルを取る） */
+  'voice:enrollBegin': { req: void; res: { ok: boolean; reason?: 'busy' | 'model' } };
+  /** 読み上げた文ごとの音（16 kHz、16 bit、モノラル）から声を覚える。音は保存しない */
+  'voice:enrollEnd': { req: { samples: Uint8Array[] }; res: VoiceEnrollResult };
+  /** 覚えるのをやめる（前に覚えた声はそのまま） */
+  'voice:enrollCancel': { req: void; res: void };
+  /** 覚えた声を消す */
+  'voice:forget': { req: void; res: VoiceProfileStatus };
   /** 初回設定でもマイクを開かず、保存前の選択で見本を合成する。24 kHz、16 bit、モノラル。 */
   'voice:preview': { req: VoicePreview; res: Uint8Array | null };
   'voice:previewEnd': { req: void; res: void };
@@ -47,6 +62,8 @@ export type VoiceEvents = {
   'voice:mic': { level: number };
   /** 文字起こしの途中経過と確定（字幕の人の側） */
   'voice:transcript': { text: string; final: boolean };
+  /** 覚えた声が変わった */
+  'voice:profile': VoiceProfileStatus;
   /** 読み上げている文と単語の位置（字幕の AI の側） */
   'voice:speaking': { text: string; wordIndex?: number; done?: boolean };
 };

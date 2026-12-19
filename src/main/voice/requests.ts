@@ -2,6 +2,7 @@ import type { AgentStreamEvent } from '@shared/agent';
 import type { sendTurn } from '../agents';
 import type { replies } from './reply';
 import { isBackchannelOnly } from './backchannel';
+import { isStopWord } from './self-voice';
 
 /**
  * 確定した声は 1 件ずつ独立した頼みとして送る（Pleiad の web/voice と同じ）。
@@ -15,11 +16,16 @@ export function voiceRequests(
 ) {
   let voiceTurn: string | undefined;
   let held = false;
+  // 返事の読み上げを一時停止している（声が入った。本人の頼みと決まるまでは取り消さない）
+  let heldReply = false;
   let operating: string | undefined;
+  // 本体の頼みが走っている（agent:stream の start から end・error まで）
+  let working = false;
 
   function resume() {
     if (held) hold(false);
     held = false;
+    heldReply = false;
   }
   function reset() {
     voiceTurn = undefined;
@@ -33,25 +39,41 @@ export function voiceRequests(
 
   return {
     reset, stop,
-    start(barge: boolean) {
+    /** 送った頼みの回（覚えた声の合わせ直しで、その回が最後まで動いたかを見る） */
+    get turn() { return voiceTurn; },
+    /**
+     * 人の声が入った。読み上げ・操作の確認の音は一時停止にとどめる（取り消さない）。
+     * 雑音・相づち・ほかの人の声なら discard で止めた所から再開し、本人の頼みと決まったら submit で正式に割り込む
+     */
+    hold(barge: boolean) {
       if (held) return;
       if (operating) {
         // 操作の確認中に聞こえた雑音なら、止めた読み上げを再開できるよう保留にする。
         held = true;
         hold(true);
       } else if (barge && reply.pending) {
-        // 割り込みは、読み上げが鳴っている・これから鳴るときだけ（Pleiad の web/voice/engine.mjs も player.busy() のときだけ）。
-        // 今の音だけ止めて、同じ回の読み取り手は残す。何も鳴っていない間の物音で捨てると、作業中の頼みの最後の返事が字幕だけになる
-        reply.interrupt();
+        // 割り込みは、読み上げが鳴っている・これから鳴るときだけ（Pleiad の web/voice/engine.mjs も player.busy() のときだけ）
+        held = true;
+        heldReply = true;
+        hold(true);
       }
     },
     discard: resume,
     submit(text: string) {
-      // 相づちや笑い声だけには返事をしない（AI に送らず捨てる）。操作中も実行を止めない。
+      // 読み上げ中の「止めて」「待って」は、その場で読み上げを止める。作業中でなければ AI には送らない（作業中は、これまでどおり指示として送る）
+      if (isStopWord(text) && (heldReply || reply.pending)) {
+        reply.interrupt();
+        resume();
+        if (!working) return false;
+      }
+      // 相づちや笑い声だけには返事をしない（AI に送らず捨てる）。止めていた読み上げは続きから鳴らす。操作中も実行を止めない。
       if (isBackchannelOnly(text) || (operating && /^(?:お願い(?:します)?|please)[。.!！\s]*$/i.test(text.trim()))) {
         resume();
         return false;
       }
+      // 本人の頼みと決まった。一時停止していた読み上げは、ここで正式に止める。
+      // 今の音だけ止めて、同じ回の読み取り手は残す（何も鳴っていない間の物音で捨てると、作業中の頼みの最後の返事が字幕だけになる）
+      if (heldReply) reply.interrupt();
       // 作業中の回への言い足しなら、sendTurn が user を流して今の音を止め、読み取り手を作り直す（回は替わらないので、その回の返事は読む）。
       // 保留で止めていた音はそこで捨てられるので、その後に保留だけ解く
       const { turnId } = send({ text, via: 'voice' });
@@ -60,6 +82,8 @@ export function voiceRequests(
       return true;
     },
     stream(event: AgentStreamEvent) {
+      if (event.type === 'start') working = true;
+      if (event.type === 'end' || event.type === 'error') working = false;
       reply.stream(event);
       if (operating && (event.type === 'start' || event.turnId === operating && (event.type === 'end' || event.type === 'error'))) reset();
       if (!voiceTurn) return;

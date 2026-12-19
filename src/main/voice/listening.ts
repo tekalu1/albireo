@@ -1,25 +1,62 @@
 import type { Lang } from '@shared/settings';
 import type { Engines } from './engines';
-import { rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
-import { CALL_CUT, createTranscriber } from './stt.mjs';
+import { durationMsOfS16, rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
+import { ACCEPT_SIMILARITY, SHORT_UTTERANCE_MS } from './self-voice';
+import { CALL_CUT, createTranscriber, MIN_VOICED_MS, PREROLL_MS, SAMPLE_RATE } from './stt.mjs';
+import type { SpeechDetector } from './vad';
 import { createTurnHold } from './turn-hold.mjs';
 import { judgeVoiceEnd } from './end-decision';
 
 // Pleiad web/voice/engine.mjs の TURN_TICK_MS（100）に合わせた、発話の続き・区切りを見る間隔
 const TURN_TICK_MS = 100;
+// 本人の声かを早めに確かめるのは、声が 1 秒たまったときと、そのあとこの間ごと（似かたが足りなければ、もう少し聞いてから確かめ直す）
+const EARLY_RECHECK_MS = 1500;
+const EARLY_CHECK_UNTIL_MS = 4000;
+// 照合に使う声の長さの上限（長い発話でも先頭からこの長さだけ。特徴はこれで足りる）
+const TURN_KEEP_MS = 15_000;
+// 声の始まりより前の、VAD の答えを見る幅（音の大きさで声とみなすまでの遅れ＋直前の無音）
+const VAD_LOOKBACK_MS = PREROLL_MS + MIN_VOICED_MS;
 
 type Recognition =
   | { type: 'speaking'; on: boolean; startedAt?: number }
   | { type: 'busy'; on: boolean; last: number }
-  | { type: 'partial' | 'final'; utt: number; text: string; reason?: string }
+  | { type: 'partial' | 'final'; utt: number; text: string; reason?: string; startMs?: number; endMs?: number }
   | { type: 'drop' | 'error'; utt: number }
   | { type: 'status' };
 
+/** 確定した発話の声の様子（本人の声かを決めるのは呼ぶ側） */
+export interface HeardVoice {
+  /** 覚えた声との似かた。覚えていない・照合できなかったときは null */
+  similarity: number | null;
+  /** 発話の中の声のある長さ */
+  voicedMs: number;
+  /** 発話の声の特徴（覚えた声の合わせ直しに使う）。照合しなかったときは null */
+  embedding: Float32Array | null;
+  /** 話している途中で本人の声と確かめ、画面をもう反応させた */
+  early: boolean;
+}
+
 interface Callbacks {
+  /** 人の声を聞き始めた（咳・物音ではない）。読み上げを一時停止する */
+  hold?(): void;
+  /** 本人の声と確かめた（覚えていなければ人の声を聞き始めた）。画面を聞いている状態にする */
   start(startedAt?: number): void;
   discard(): void;
   error(): void;
-  transcript(text: string, final: boolean): void;
+  transcript(text: string, final: boolean, voice?: HeardVoice): void;
+}
+
+/** 覚えた声と比べる口。覚えていなければ registered() が false */
+export interface SpeakerGate {
+  registered(): boolean;
+  /** 声の特徴を取り、覚えた声との似かたを返す。照合できなければ null */
+  score(pcm: Uint8Array): Promise<{ similarity: number; embedding: Float32Array } | null>;
+}
+
+/** 声以外の音と、本人以外の声を聞き分ける部品。どちらも無ければ、これまでどおり音の大きさだけで聞く */
+export interface VoiceFilter {
+  detector?: (onDetect: (end: number, on: boolean) => void) => SpeechDetector;
+  speaker?: SpeakerGate;
 }
 
 interface EndDecisionOptions {
@@ -28,10 +65,65 @@ interface EndDecisionOptions {
 }
 
 /** 500ms の無音で認識を区切る。言いよどみや短い間を挟んだ続きは一度に送る。 */
-export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, callbacks: Callbacks, decision: EndDecisionOptions = {}) {
+export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, callbacks: Callbacks, decision: EndDecisionOptions = {}, filter: VoiceFilter = {}) {
   const hold = createTurnHold();
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
+  let streamMs = 0;
+  // 1 回の頼み（まとめて送る発話のかたまり）ごとの様子
+  const newTurn = () => ({ startedAt: undefined as number | undefined, frames: [] as Uint8Array[], voicedMs: 0, held: false, accepted: false, early: null as number | null, checking: false, nextCheck: SHORT_UTTERANCE_MS });
+  let turn = newTurn();
+  let waitingVoice = false, voiceFrom = 0;
+  let delivering: Promise<void> = Promise.resolve();
+  const detector = filter.detector?.((end, on) => {
+    if (on && waitingVoice && end > voiceFrom) heard();
+  });
+
+  /** 人の声と分かった。読み上げを止め、覚えた声が無ければそのまま聞く */
+  function heard() {
+    waitingVoice = false;
+    if (closed || turn.held) return;
+    turn.held = true;
+    callbacks.hold?.();
+    if (!filter.speaker?.registered()) accept(null);
+    else checkEarly();
+  }
+  /** 本人の声と分かった。画面を反応させ、それまでの途中の字幕も出す */
+  function accept(similarity: number | null) {
+    if (turn.accepted) return;
+    turn.accepted = true;
+    turn.early = similarity;
+    callbacks.start(turn.startedAt);
+    const view = hold.view(Date.now());
+    if (view.text) callbacks.transcript(view.text, false);
+  }
+  /** 話している途中に、たまった声で本人の声かを確かめる。似ていれば確定を待たずに画面を反応させる */
+  function checkEarly() {
+    const t = turn, speaker = filter.speaker;
+    if (!speaker || !t.held || t.accepted || t.checking || t.voicedMs < t.nextCheck || t.nextCheck > EARLY_CHECK_UNTIL_MS) return;
+    t.checking = true;
+    t.nextCheck += EARLY_RECHECK_MS;
+    void speaker.score(joined(t.frames)).then(result => {
+      t.checking = false;
+      if (closed || t !== turn) return;
+      if (result && result.similarity >= ACCEPT_SIMILARITY) accept(result.similarity);
+      else checkEarly();
+    }, () => { t.checking = false; });
+  }
+  /** 確定した頼みを渡す。覚えた声があれば、頼み全体の声で照合してから渡す（照合の結果で聞くか決めるのは呼ぶ側） */
+  function deliver(text: string, t: ReturnType<typeof newTurn>) {
+    const speaker = filter.speaker;
+    if (!speaker?.registered()) {
+      callbacks.transcript(text, true, { similarity: null, voicedMs: t.voicedMs, embedding: null, early: t.accepted });
+      return;
+    }
+    delivering = delivering.then(async () => {
+      const result = await speaker.score(joined(t.frames)).catch(() => null);
+      if (closed) return;
+      const similarity = result ? Math.max(result.similarity, t.early ?? -1) : t.early;
+      callbacks.transcript(text, true, { similarity, voicedMs: t.voicedMs, embedding: result?.embedding ?? null, early: t.early !== null });
+    });
+  }
   let decisionAbort: AbortController | undefined;
   let decisionGeneration = 0;
 
@@ -67,9 +159,14 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     const result = hold.busy ? null : hold.tick(Date.now());
     if (result?.send) {
       invalidateDecision();
-      callbacks.transcript(result.send, true);
+      const t = turn;
+      turn = newTurn();
+      waitingVoice = false;
+      deliver(result.send, t);
     } else if (!hold.active) {
       invalidateDecision();
+      turn = newTurn();
+      waitingVoice = false;
       callbacks.discard();
     }
     if (!hold.active) { clearInterval(timer); timer = undefined; }
@@ -78,14 +175,24 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     if (closed) return;
     switch (event.type) {
       case 'speaking':
-        if (event.on) callbacks.start(event.startedAt);
+        if (!event.on || turn.held) return;
+        turn.startedAt ??= event.startedAt;
+        // 音の大きさで声とみなした。VAD が使えるなら人の声と分かるまで待つ（咳・物音では止めない）
+        if (!detector?.available) { heard(); return; }
+        voiceFrom = Math.max(0, streamMs - VAD_LOOKBACK_MS);
+        if (detector.speechIn(voiceFrom, streamMs)) heard();
+        else waitingVoice = true;
         return;
       case 'busy':
         hold.setBusy(event.on, Date.now(), event.last);
         timer ??= setInterval(tick, TURN_TICK_MS);
         return;
       case 'partial': hold.partial(event.utt, event.text); break;
-      case 'final': hold.final(event.utt, event.text); break;
+      case 'final':
+        // 音は大きかったが、人の声が一度も無かった（咳・物音）。文字になっていても捨てる
+        if (event.startMs !== undefined && event.endMs !== undefined && detector?.speechIn(event.startMs, event.endMs) === false) hold.drop(event.utt);
+        else hold.final(event.utt, event.text);
+        break;
       case 'error':
       case 'drop':
         hold.drop(event.utt);
@@ -94,25 +201,41 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       default: return;
     }
     const view = hold.view(Date.now());
-    if (view.text) callbacks.transcript(view.text, false);
+    if (view.text && turn.accepted) callbacks.transcript(view.text, false);
     if (event.type === 'final' && event.reason === 'silence' && !view.voicing) askEnd(view.text);
   }
   const transcriber = createTranscriber({ client, language, cut: CALL_CUT, emit });
   return {
     push(frame: Uint8Array) {
       if (closed) return;
-      if (rmsOfS16(frame) >= VAD_THRESHOLD) {
+      const start = streamMs;
+      const ms = durationMsOfS16(frame, SAMPLE_RATE);
+      streamMs += ms;
+      detector?.push(frame, start, streamMs);
+      const voiced = rmsOfS16(frame) >= VAD_THRESHOLD;
+      if (voiced) {
         invalidateDecision();
         hold.voice(Date.now());
       }
       transcriber.push(frame);
+      // 照合のため、この頼みの声のある音だけを手元に置く（音はどこにも書き出さない）
+      if (voiced && (transcriber.speaking || hold.active) && turn.voicedMs < TURN_KEEP_MS) {
+        turn.frames.push(Uint8Array.from(frame));
+        turn.voicedMs += ms;
+        checkEarly();
+      }
     },
     close() {
       closed = true;
+      detector?.close();
       invalidateDecision();
       clearInterval(timer);
       hold.reset();
       transcriber.close();
     },
   };
+}
+
+function joined(frames: Uint8Array[]): Uint8Array {
+  return Buffer.concat(frames.map(f => Buffer.from(f.buffer, f.byteOffset, f.byteLength)));
 }

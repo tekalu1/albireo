@@ -17,7 +17,7 @@ import { silenceStep } from './silence';
 import { createNoteStore } from './store';
 import { autoSummaryPlan, summarize, summaryBlocker, SummaryFail } from './summary';
 import { armSystemAudio, registerSystemAudio, systemAudioSupported } from './system-audio';
-import { createVoiceprint, type Voiceprint } from './voiceprint';
+import { sharedVoiceprint, type Voiceprint } from './voiceprint';
 import { closeNotesWindow, layoutNotesWindow, notesWindow, openNotesWindow, pinNotesWindow } from './window';
 
 export { enableSystemAudioFeatures } from './system-audio';
@@ -119,7 +119,8 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
     const settings = loadSettings();
     const ns = notesSettings(settings);
     try { await engine.openStt(settings.lang); } catch { return { ok: false, reason: 'stt' }; }
-    if (ns.split) voiceprint ??= createVoiceprint(join(app.getPath('userData'), 'models'));
+    // 声の会話の「自分の声だけに反応する」と同じ部品を使う（録音中は声の会話が止まるので、同時には使わない）
+    if (ns.split) voiceprint ??= sharedVoiceprint();
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     const made = createSession({
       id, language: settings.lang, title: title?.slice(0, NOTE_LIMITS.title), engine,

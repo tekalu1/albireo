@@ -47,6 +47,11 @@ vi.mock('../../../src/main/voice/listening', () => ({
     return { close: vi.fn(), push: vi.fn() };
   }),
 }));
+vi.mock('../../../src/main/voice/vad', () => ({ createSpeechDetector: vi.fn(), closeVad: vi.fn() }));
+vi.mock('../../../src/main/voice/voice-profile', () => ({
+  speakerGate: () => ({ registered: () => false, score: async () => null }), profileStatus: () => ({ registered: false }),
+  onProfileChange: () => () => {}, prepareEnroll: vi.fn(), enrollProfile: vi.fn(), forgetProfile: vi.fn(), updateProfile: vi.fn(), closeProfileParts: vi.fn(),
+}));
 vi.mock('../../../src/main/voice/preview', () => ({ registerPreviews: () => () => false }));
 vi.mock('../../../src/main/voice/reply', () => ({
   replies: () => ({
@@ -57,7 +62,7 @@ vi.mock('../../../src/main/voice/reply', () => ({
 }));
 vi.mock('../../../src/main/voice/requests', () => ({
   voiceRequests: () => ({
-    reset: vi.fn(), start: vi.fn(), discard: vi.fn(), stop: vi.fn(), stream: vi.fn(), playback: vi.fn(),
+    reset: vi.fn(), hold: vi.fn(), discard: vi.fn(), stop: vi.fn(), stream: vi.fn(), playback: vi.fn(),
     caption: (text: string) => text, submit: fake.submit,
   }),
 }));
