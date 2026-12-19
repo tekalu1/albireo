@@ -7,22 +7,26 @@
 //   （別の AI が答えた・結んだ会話が無い）新しい会話を始め、それまでの記録を引き継ぎの文で渡す。
 //   引き継ぎは Pleiad の「会話の区切りで、記録から組み立て直す」（src/pleiad/core/context-rebuild.mjs の写し）で作る。
 //   要約は AI に頼まず、人の発言・索引（ファイル・コマンド）・直近のやりとり（道具の結果ごと）に畳む。
+//   続けている間も、結んだ会話の文脈が BOT_REBUILD_TOKENS 以上なら続けず、同じ引き継ぎで新しく始める（Pleiad の bot の 'threshold'。plan）。
 // - 会話を新しく始める区切り（起動し直し・時間）は置かない。Pleiad も nativeId を DB に残し、起動し直しても続ける。
 //   長くなった会話は、離れた後に圧縮する（compaction.ts。Pleiad の放置の圧縮）。Pleiad の「放置後の送信で組み立て直す」は
 //   試験的な機能で既定は切ってあるので写していない。
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import type { ChatMessage } from '@shared/agent';
-import { buildRebuildPackage, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
+import { BOT_REBUILD_TOKENS } from '@shared/execution-limits';
+import { buildRebuildPackage, rebuildTrigger, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
 import { agentT } from '../../pleiad/core/i18n.mjs';
 import { historyFile } from './history';
+import { loadSettings } from '../store/settings';
 
 /**
  * 結んでいる AI の会話。agent は接続先（AgentProfile の id）、id は AI の側の会話の id。
  * tokens はその会話の直前の要求の文脈の大きさ（接続先が返したトークン数。離れた後の圧縮を決める。compaction.ts）
  */
-export interface Native { agent: string; id: string; through: string; tokens?: number }
+export interface Native { agent: string; id: string; through: string; tokens?: number; workspace?: string }
 
 const file = () => join(app.getPath('userData'), 'native-session.json');
 /** Pleiad Agent の会話の中身（Pleiad Agent の snapshot の messages と同じもの）の置き場 */
@@ -32,10 +36,21 @@ export const agentSessionFile = (id: string) => join(app.getPath('userData'), 'p
  * AI の作業の置き場（Claude Code と Pleiad Agent のシェルやファイルの道具の作業フォルダー）。
  * Claude Code の resume は作業場所ごとに会話を探すので、回によらず同じにする
  */
-export function workDir(): string {
-  const dir = join(app.getPath('userData'), 'agent-work');
+function defaultWorkDir(): string {
+  let base = homedir();
+  try { base = app.getPath('userData'); } catch { return homedir(); }
+  const dir = join(base, 'agent-work');
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+export function workDir(): string {
+  let saved: string | undefined;
+  try { saved = loadSettings().workspace?.path; } catch { /* Electron の無い試験では保存を読まない */ }
+  if (saved) {
+    try { if (statSync(saved).isDirectory()) return saved; } catch { /* 消えた場所には移らず既定へ戻す */ }
+  }
+  return defaultWorkDir();
 }
 
 let cached: Native | null | undefined;
@@ -110,21 +125,15 @@ export function plan(agent: string, record: ChatMessage[], fresh: number, lang: 
   const prompt = handoff(record.slice(0, split), texts(record.slice(split)), lang);
   const native = readNative();
   if (!native || native.agent !== agent) return { prompt };
+  // Claude Code の resume は作業場所ごとに会話を探す。結んだ会話の作業場所と今の作業場所が違えば続けず、記録から組み立て直す
+  if ((native.workspace ?? defaultWorkDir()) !== workDir()) return { prompt };
   const at = record.findIndex(m => m.id === native.through);
   const after = at >= 0 ? record.slice(at + 1) : [];
   if (!after.length || after.some(m => m.role !== 'user')) return { prompt };
+  // 結んだ会話の文脈が組み立て直しの位置を超えていたら、続けずに記録から組み立て直す（Pleiad の bot の 'threshold'。
+  // Pleiad の maybeRebuildForSend が回の頭で rebuildTrigger を確かめるのと同じ）。prompt は上で作った引き継ぎの文
+  if (rebuildTrigger({ bot: true, usedTokens: native.tokens, minTokens: BOT_REBUILD_TOKENS })) return { prompt };
   return { prompt, resume: { id: native.id, prompt: texts(after), attachments: after.flatMap(m => m.attachments ?? []) } };
-}
-
-/**
- * 記録の at 番目から後ろを書き換える前に、結んだ会話が知っている所（through）をその手前に戻す（声の言い直し）。
- * 結んだ会話は続ける（前の言い方と途中までの作業はその会話に残り、言い直しはその続きとして渡る）。手前に何も無ければ離す
- */
-export function rewindNative(record: ChatMessage[], at: number): void {
-  const native = readNative();
-  if (!native || at < 0) return;
-  if (record.findIndex(m => m.id === native.through) < at) return;
-  saveNative(at > 0 ? { ...native, through: record[at - 1].id } : null);
 }
 
 /** Pleiad Agent の会話の中身を読む。無い・読めなければ null（新しく始めて引き継ぐ） */

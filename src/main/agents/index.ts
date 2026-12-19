@@ -13,29 +13,29 @@ import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
-import { candidates, judgeLevel, updateTiers, type Routing } from './routing';
-import { appendMessage, readHistory, replaceMessage } from './history';
+import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
+import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
-import { QUIET_EN } from './speech';
+import { quietFor } from './speech';
+import { createSilence, silentFor } from './silence';
 import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
 import { AgentError, loadImage, toolParts, type Turn } from './turn';
-import { plan, rewindNative, saveNative, toolInput, toolResult, type Native } from './native';
+import { plan, readNative, saveNative, toolInput, toolResult, workDir, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
+import { onWorkspaceMove, registerWorkspaceTools, resetDelivered, workspacePrompt } from '../workspace';
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
-type StopReason = 'user' | 'quit' | 'replace';
+type StopReason = 'user' | 'quit';
 /** 走っている回。steers は作業中に足した頼み（次の区切りで渡す） */
 let current: {
   turnId: string; controller: AbortController; steers: Steers;
   /** 添付のある頼み（区切りでは渡せないので、作業の後で送る） */
   after: SteerItem[];
-  /** 声で足した最後の頼み（言い足しはこの本文を置き換える） */
-  voiceSteer?: SteerItem;
 } | undefined;
 /**
  * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
@@ -51,7 +51,7 @@ let workImages: string[] = [];
 let continuing = false;
 
 function emit(e: AgentStreamEvent): void {
-  broadcast('agent:stream', e);
+  if (e.type !== 'user') broadcast('agent:stream', e);
   for (const fn of listeners) {
     try { fn(e); } catch { /* 読み上げ側の失敗で応答を中断しない */ }
   }
@@ -66,36 +66,26 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
 export const isTurnRunning = (): boolean => !!current;
 
 function stop(reason: StopReason = 'user'): void {
-  // 人が止めたら、離れた後の圧縮も止める（言い直しで前の回を替えるときは、次の回が圧縮の終わりを待つので止めない）
-  if (reason !== 'replace') stopCompaction();
+  // 人が止めたら、離れた後の圧縮も止める
+  stopCompaction();
   current?.controller.abort(reason);
 }
 
 /**
  * 作業中に送ったら、止めずに足す（Pleiad の途中送信）。次の区切りで AI に渡し、届き方は agent:steer で知らせる。
- * 言い足し（replaceLast）は同じ頼みの送り直し。足した頼みがまだ渡っていなければ本文を替え、走り出した頼みなら今までどおり置き換える。
  */
 export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turn = current;
   // 相づち・笑い声だけには返事をしない。作業も止めない
   if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
   if (turn) {
-    const last = turn.voiceSteer;
-    if (req.replaceLast && last && turn.steers.replace(last.id, req.text)) return { turnId: turn.turnId, steer: last.id };
-    if (!req.replaceLast || last) {
-      const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
-      // 前の言い方がもう AI に流れていた言い足し。記録には 1 つの頼みとして残す（渡ったら前の行を置き換える）
-      if (req.replaceLast && last) {
-        item.replaces = last;
-        last.superseded = true;
-      }
-      if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
-      if (req.via === 'voice') turn.voiceSteer = item;
-      broadcast('agent:steer', { id: item.id, state: 'pending' });
-      return { turnId: turn.turnId, steer: item.id };
-    }
+    const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
+    if (item.attachments || !turn.steers.push(item)) turn.after.push(item);
+    broadcast('agent:steer', { id: item.id, state: 'pending' });
+    // 声でも文字でも、足した発言は同じ回の続きになる。読み上げは今の音を止めて、この回のこれからの返事を読む
+    emit({ type: 'user', turnId: turn.turnId });
+    return { turnId: turn.turnId, steer: item.id };
   }
-  stop('replace');
   return begin(req);
 }
 
@@ -103,11 +93,9 @@ function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']
   const turnId = randomUUID();
   const controller = new AbortController();
   const steers = createSteers(item => {
-    // AI に渡った。会話の記録に足し（言い足しは、渡った前の言い方の行を置き換える）、画面の「次の区切りで渡します」を消す
+    // AI に渡った。会話の記録に足し、画面の「次の区切りで渡します」を消す
     try {
-      const prior = item.replaces?.recordId;
-      if (prior && replaceMessage(prior, item.text)) item.recordId = prior;
-      else item.recordId = appendMessage('user', item.text, item.via);
+      item.recordId = appendMessage('user', item.text, item.via);
     } catch { /* 記録できなくても渡した頼みは止めない */ }
     // 裏のジョブの知らせは人の頼みではないので、画面の「次の区切りで渡します」には出していない
     if (!item.notice) broadcast('agent:steer', { id: item.id, state: 'delivered' });
@@ -181,12 +169,8 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
   }
   // 仕事ごとに分けないときは、どの段も同じ並び。同じ順なら判定のために本文を送る必要はない。
   if (!routing.split) return light;
-  const varies = light.length > 1 && ([2, 3] as const).some(n =>
-    candidates(agents, n, status, routing).some((a, i) => a.id !== light[i].id));
-  if (!varies) return light;
-  const { judge }: Routing = routing;
-  const level = await judgeLevel(text, getSecret('OPENROUTER_API_KEY'), signal, judge);
-  return level === 1 ? light : candidates(agents, level, status, routing);
+  // 分けるときは、PC 操作の依頼なら PC 操作の段（routing.pc）、ほかは難しさの段の並び
+  return splitOrder(agents, status, routing, light, judge => judgeTask(text, getSecret('OPENROUTER_API_KEY'), signal, judge));
 }
 
 /**
@@ -228,7 +212,7 @@ function identity(profile: AgentProfile): string {
     'If asked which agent or model you are, answer with exactly these facts. Do not guess another vendor, product or model name.';
 }
 
-export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile) {
+export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile, lang: Settings['lang'] = 'en') {
   const style = { polite: 'Be polite.', casual: 'Be friendly.', short: 'Give just the essential point.' };
   return [
     `You are ${character.name}. ${style[character.persona]}`,
@@ -244,10 +228,12 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     'A short reply that approves or answers what you proposed is a request to do it now.',
     'Earlier turns are past: apps and pages from then may be closed or changed. Do each new request with tools in this turn.',
     computerGuide(),
-    QUIET_EN,
+    // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
+    quietFor(lang),
+    via === 'voice' && silentFor(lang),
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
-    // 声のとき。話すかどうかは上の黙る方針（QUIET_EN）に従い、ここでは話すときの形だけを決める（上書きしない）
+    // 声のとき。話すかどうかは上の黙る方針（quietFor）に従い、ここでは話すときの形だけを決める（上書きしない）
     via === 'voice' &&
       'This is a live voice conversation. When you speak, start with one short spoken sentence with punctuation. ' +
       'For greetings and small talk, reply in just one brief sentence without offering help. ' +
@@ -266,6 +252,9 @@ const withInput = (input: unknown) => {
 
 async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, signal: AbortSignal, steers: Steers, late = false) {
   const settings = loadSettings();
+  // この回に結ぶ AI の会話が属する作業場所。ターンの途中で workspace_move しても、結び直さないために開始時の場所を覚える
+  const turnWorkspace = workDir();
+  const nativeBefore = readNative()?.id;
   let reply = '';
   let started = false;
   let committed = false;
@@ -278,6 +267,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     emit({ type: 'start', turnId, agentId });
   }
   const working = signal;
+  // 返事の頭が [[no-reply]] の区切りは、字幕にも読み上げにも記録にも出さない（Pleiad の黙る印。silence.ts）
+  const silence = createSilence(text => {
+    committed = true;
+    start();
+    if (!speaking) setAppState({ state: 'speaking', where: null });
+    speaking = true;
+    reply += text;
+    emit({ type: 'delta', turnId, text });
+  });
   /** 結果がまだ返っていない道具（止めたら中断の記録に載せる。Pleiad の turn.openTools） */
   const openTools = new Map<number, { name: string; input: unknown }>();
   let toolSeq = 0;
@@ -301,10 +299,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     endComputerTurn(turnId);
     // 渡らなかった頼み。ふつうに終えたら続けて送り（late）、止めた・失敗したら保留にする（held）。裏のジョブの知らせは空いてから渡し直す
     steers.seal();
-    // 後の言い足しで書き替えられた頼みは送らない（言い足しの本文が、その言い方を含む）。画面の「次の区切りで渡します」からは消す
-    const all = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
-    for (const item of all) if (item.superseded) broadcast('agent:steer', { id: item.id, state: event.type === 'end' && !signal.aborted ? 'late' : 'held' });
-    const left = all.filter(item => !item.superseded);
+    const left = [...steers.rest(), ...(current?.turnId === turnId ? current.after : [])];
     const rest = left.filter(item => !item.notice);
     shellNotices.push(...left.filter(item => item.notice).map(item => item.text));
     if (current?.turnId === turnId) current = undefined;
@@ -319,11 +314,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   }
   signal.addEventListener('abort', () => {
     const reason = signal.reason as StopReason;
-    if (reason === 'replace') { finish({ type: 'end', turnId, text: reply }); return; }
     // 人が止めた。途中までの返事と、走っていた道具を会話に残す（次の回の始めに中断の記録として AI に伝える）
     const stopped = { at: Date.now(), reason: reason === 'quit' ? 'quit' as const : 'user' as const,
       tools: [...openTools.values()].map(x => toolStop(x.name, x.input)) };
-    try { appendMessage('assistant', reply, undefined, false, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
+    try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });
   }, { once: true });
@@ -337,6 +331,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
   function toolRunner(allowed: ToolDef[], signal: AbortSignal): Turn['runTool'] {
     return async (name, input) => {
       signal.throwIfAborted();
+      silence.reset();
       const tool = allowed.find(item => item.name === name);
       committed = true;
       start();
@@ -393,22 +388,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const previous = readHistory().at(-1);
     const note = previous?.role === 'assistant' && previous.stopped
       ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
-    // 止めたときの保留を先に渡す（保留の後に、この頼みで続く。言い足しは直前の発言を置き換えてから足す）
+    // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
     const pending = held.splice(0);
-    // 言い直しは記録の後ろ（直前の人の発言から）を 1 つの頼みに書き換える。結んだ会話は離さず、知っている所を書き換える行の手前に戻す
-    // （その会話には前の言い方と途中までの作業が残っていて、言い直しはその続きとして渡る。B）
-    if (req.replaceLast) {
-      const record = readHistory();
-      rewindNative(record, record.findLastIndex(m => m.role === 'user'));
-      appendMessage('user', req.text, req.via, true, undefined, req.attachments);
-    }
     for (const item of pending) {
-      appendMessage('user', item.text, item.via, false, undefined, item.attachments);
+      appendMessage('user', item.text, item.via, undefined, item.attachments);
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
-    if (!req.replaceLast) appendMessage('user', req.text, req.via, false, undefined, req.attachments);
+    appendMessage('user', req.text, req.via, undefined, req.attachments);
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
-    const sameWork = late || !!req.replaceLast || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
+    const sameWork = late || pending.length > 0 || (previous?.role === 'assistant' && !!previous.stopped);
     const fresh = [...(req.attachments ?? []), ...pending.flatMap((item) => item.attachments ?? [])];
     const earlier = sameWork ? workImages.filter((p) => !fresh.includes(p)) : [];
     workImages = [...earlier, ...fresh];
@@ -421,6 +409,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     const { character, routing } = settings;
     const order = await select(settings, req.text, working);
     signal.throwIfAborted();
+    const contextPrompt = await workspacePrompt(settings.lang);
     agentId = order[0].id;
     if (order.length === 1) start();
     // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
@@ -447,7 +436,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
       try {
         const planned = plans.get(agent.id) ?? plan(agent.id, record, freshCount, settings.lang);
         await attempt(agent, working, (profile, current) => {
-          const system = instructions(character, req.via, profile);
+          const system = [instructions(character, req.via, profile, settings.lang), contextPrompt].filter(Boolean).join('\n\n');
           answered = { agent, system };
           return {
             system,
@@ -457,11 +446,14 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
               images: planned.resume.attachments.flatMap(path => resumeImages.get(path) ?? []),
             } } : {}),
             onSession(id) {
-              session = id === null ? null : { agent: agent.id, id };
+              session = id === null ? null : { agent: agent.id, id, workspace: turnWorkspace };
+              // 新しい AI の会話には、前の会話へ渡した Skill・指示の本文が無い。渡し済みの控えは空にする
+              if (id && id !== nativeBefore) resetDelivered();
               if (id === null) saveNative(null);
             },
             onTool(id, name, phase, detail) {
               if (phase === 'start') {
+                silence.reset();
                 const call = { name, at: Date.now(), ...withInput(detail) };
                 nativeCalls.set(id, call);
                 toolCalls.push(call);
@@ -476,13 +468,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
             onContext(tokens) { contextTokens = tokens; },
             tools, runTool: toolRunner(tools, current),
             delta(text) {
-              committed = true;
-              start();
               current.throwIfAborted();
-              if (!speaking) setAppState({ state: 'speaking', where: null });
-              speaking = true;
-              reply += text;
-              emit({ type: 'delta', turnId, text });
+              silence.push(text);
             },
           };
         });
@@ -514,7 +501,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
     }
     if (failure) throw failure;
     working.throwIfAborted();
-    appendMessage('assistant', reply, undefined, false, undefined, undefined, toolCalls);
+    // 印の頭と同じまま終わった返事（「[[」だけなど）は印ではないので流す
+    silence.flush();
+    appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
     keepSession();
     if (answered) scheduleCompaction(compactionRevision, answered.agent, answered.system);
     finish({ type: 'end', turnId, text: reply });
@@ -528,6 +517,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], turnId: string, sig
 }
 
 export function registerAgent(): void {
+  registerWorkspaceTools(loadSettings().lang);
+  onWorkspaceMove(() => { /* 走っている回の会話は結び直さない。作業場所は Native.workspace で突き合わせる */ });
   registerStopHandler('agent', () => stop('user'));
   setShellEndHandler(shellNotice);
   setCompactionBusy(() => current !== undefined);

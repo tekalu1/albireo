@@ -80,6 +80,15 @@ export const DEBOUNCE_MS = limit('DEBOUNCE_MS', 250, {
   shown: false, lastResort: false,
 });
 
+/**
+ * 本体が AI の座標操作を断るか決めるときに、メインの画面（renderer）へ見えている部品の四角を聞く、その答えを待つ上限。
+ * 答えが無い（画面が止まっている・読み込み中）ときは、星と開いたパネルの四角だけで判定する。Pleiad の同じ役目の上限は無い（Albireo 独自の問い合わせ）
+ */
+export const MAIN_PARTS_ASK_MS = limit('MAIN_PARTS_ASK_MS', 300, {
+  protects: '画面が答えないまま、AI の座標操作の判定（Albireo 自身の窓を操作しない）が止まらないこと',
+  shown: false, lastResort: true,
+});
+
 // ---- 大きさ --------------------------------------------------------------------------------
 
 /** プレビューの窓に出したファイルの変化の見張りで、fs.watch を張るフォルダーの数の上限（超えたら古いものから外す）。Pleiad の core/page-watch.mjs の MAX_WATCHED_DIRS（150）と同じ */
@@ -109,6 +118,16 @@ export const IMAGE_TOTAL_BYTES = limit('IMAGE_TOTAL_BYTES', 4 * 1024 * 1024, {
  */
 export const COMPACTION_MIN_TOKENS = limit('COMPACTION_MIN_TOKENS', 150_000, {
   protects: '小さい会話を圧縮して、要約の分だけ損をしないこと（離れた後の自動の圧縮は、これを超えた会話だけ）',
+  shown: false, lastResort: false,
+});
+
+/**
+ * 続けている会話の文脈を組み立て直す位置（トークン）。Pleiad の core/execution-limits.mjs の BOT_REBUILD_TOKENS（200_000）と同じ。
+ * Pleiad では bot（とルーティン）の、続けて動く会話に使う。Albireo の会話は 1 本を続けて使うので、同じ位置を使う
+ * （回の頭で、結んだ AI の会話の直前の文脈がこれ以上なら、会話を続けず記録から組み立て直した新しい会話で始める。native.ts の plan）
+ */
+export const BOT_REBUILD_TOKENS = limit('BOT_REBUILD_TOKENS', 200_000, {
+  protects: '続けて使う会話の文脈（画面の写しの分も含む）が育ちすぎて、1 回の往復が遅くなり続けないこと（回の頭で組み立て直す）',
   shown: false, lastResort: false,
 });
 

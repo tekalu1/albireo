@@ -14,6 +14,7 @@ const SPECS = {
   request_access: { props: { apps: { type: 'array', items: str, minItems: 1 }, reason: str }, required: ['apps', 'reason'] },
   list_granted_applications: { props: {}, required: [] },
   screenshot: { props: { display: { ...int, minimum: 1 } }, required: [] },
+  list_displays: { props: {}, required: [] },
   zoom: { props: { region: { type: 'array', items: num, minItems: 4, maxItems: 4 }, scale: { ...num, exclusiveMinimum: 0, maximum: 1 } }, required: ['region'] },
   switch_display: { props: { display: { ...int, minimum: 1 } }, required: ['display'] },
   cursor_position: { props: {}, required: [] },
@@ -32,7 +33,7 @@ const SPECS = {
   hold_key: { props: { text: str, duration: { ...num, exclusiveMinimum: 0, maximum: 10 } }, required: ['text', 'duration'] },
   wait: { props: { duration: { ...num, exclusiveMinimum: 0, maximum: 10 } }, required: ['duration'] },
   wait_until: { props: { until: { ...str, maxLength: 500 }, timeout: { ...num, exclusiveMinimum: 0, maximum: 30 } }, required: [] },
-  open_application: { props: { app: str }, required: ['app'] },
+  open_application: { props: { app: str, display: { ...int, minimum: 1 } }, required: ['app'] },
 };
 
 /**
@@ -76,7 +77,7 @@ const MAC_DESCRIPTIONS = new Set(['left_click', 'right_click', 'key', 'open_appl
 export function computerTools(locale, platform = process.platform) {
   // i18n-dynamic: agent:computer.tools.
   // i18n-dynamic: agent:computer.toolsMac.
-  // title の説明は付けない（23 件に同じ文を繰り返さない）。同じ内容は、全エージェントに届く指示文（computer.instructions の末尾）にある
+  // title の説明は付けない（24 件に同じ文を繰り返さない）。同じ内容は、全エージェントに届く指示文（computer.instructions の末尾）にある
   const title = { type: 'string' };
   const one = (name, spec) => ({ name, description: agentT(locale, platform === 'darwin' && MAC_DESCRIPTIONS.has(name) ? `computer.toolsMac.${name}` : `computer.tools.${name}`),
     inputSchema: { type: 'object', properties: { title, ...spec.props }, required: ['title', ...spec.required], additionalProperties: false } });
@@ -134,6 +135,7 @@ const EXAMPLES = {
   request_access: { apps: ['Notepad'], reason: 'Edit a document' },
   list_granted_applications: {},
   screenshot: { display: 1 },
+  list_displays: {},
   zoom: { region: [0, 0, 400, 300] },
   switch_display: { display: 1 },
   cursor_position: {},
@@ -152,7 +154,7 @@ const EXAMPLES = {
   hold_key: { text: 'shift', duration: 2 },
   wait: { duration: 2 },
   wait_until: { until: 'The page has finished loading', timeout: 15 },
-  open_application: { app: 'notepad' },
+  open_application: { app: 'notepad', display: 1 },
   computer_batch: { actions: [{ action: 'left_click', coordinate: [412, 238] }, { action: 'key', text: 'Return' }] },
 };
 export const argExample = name => EXAMPLES[name] ?? null;

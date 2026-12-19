@@ -25,11 +25,16 @@ export { browserConfigFile, browserEnvironment, browserInstruction, settleBrowse
 export { createChromeDownloads } from '../../pleiad/core/chrome/downloads.mjs';
 export { agentT } from '../../pleiad/core/i18n.mjs';
 export { createShellBridge, shellTools, SHELL_TOOL_NAMES } from '../../pleiad/core/shell-bridge.mjs';
+export { nativeInstructionEntries } from '../../pleiad/core/context-session.mjs';
+export { scanContext } from '../../pleiad/core/context-scan.mjs';
+export { matchesGlobs } from '../../pleiad/core/context-settings.mjs';
 export { redactForPeer } from '../../pleiad/core/redact.mjs';
 import { broadcast } from '../ipc/handle';
 import { beginAiAct } from '../windows/ai-acting';
 import { getSecret } from '../store/secrets';
 import { macBackend } from './platform/darwin';
+import { createSelfGuard } from './self-guard';
+import { selfSurfaces } from './self-surfaces';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
 type Any = any;
@@ -172,6 +177,14 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
     broadcast('computer:borrow', { phase: 'borrowing', ...(again ? { again: true } : {}) });
     watchHuman(owner);
   }
+  // Albireo 自身を操作しない（self-guard.ts）。Pleiad の禁止一覧（エージェント自身）は self を見ないので、差し込み口はこの包みにする。
+  // 座標は Windows では物理画素、窓の四角は DIP なので変える（Mac はどちらも point）
+  const selfGuard = (owner: string) => createSelfGuard({
+    surfaces: selfSurfaces,
+    toDip: p => process.platform === 'win32' ? screen.screenToDipPoint(p) : p,
+    cursor: async () => (await driver.call(owner, 'cursor', {})) ?? null,
+    foregroundIsSelf: async () => (await driver.call(owner, 'foreground', {}))?.app?.self === true,
+  });
   const guarded: Any = {
     ...driver,
     async call(owner: string, op: string, args: Any) {
@@ -182,6 +195,8 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
       // AI の操作の間は印を付ける（メインの窓の焦点が外れても、人がほかのアプリを押したのと分ける。windows/ai-acting.ts）
       const end = beginAiAct();
       try {
+        // 点が Albireo 自身の見えている UI の上、またはキー入力の前面が Albireo 自身なら断る（foreground の問い合わせは断らない）
+        if (op === 'appAt' || op === 'input') await selfGuard(owner).check(op, args);
         if (op !== 'input') return await driver.call(owner, op, args);
         const turn = current();
         await notice(owner, turn?.signal);

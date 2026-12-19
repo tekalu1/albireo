@@ -2,13 +2,21 @@
 import { expect, test, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', getAppPath: () => '', once: () => {} }, globalShortcut: { register: () => true, unregister: () => {} } }));
-vi.mock('../../../src/main/computer/pleiad-host', () => ({ AGENT: {}, computerInstructions: () => '', createBrowserBridge: () => ({}), createComputerHost: () => ({}) }));
+vi.mock('../../../src/main/computer/pleiad-host', () => ({ AGENT: {}, agentT: () => '', computerInstructions: () => '', createBrowserBridge: () => ({}), createComputerHost: () => ({}) }));
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({ lang: 'ja' }) }));
 vi.mock('../../../src/main/app-ipc', () => ({ getAppState: () => ({}), setAppState: () => {} }));
 vi.mock('../../../src/main/stop-all', () => ({ registerStopHandler: () => {}, stopAll: () => {} }));
 vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: vi.fn(), handle: vi.fn() }));
 
-import { toolActivity } from '../../../src/main/computer';
+import { computerGuide, toolActivity } from '../../../src/main/computer';
+
+test('途中の判断で区切り、ドラッグと結果の撮影をまとめる方法を案内する', () => {
+  const guide = computerGuide();
+  expect(guide).toContain('そこで止めて確認');
+  expect(guide).toContain('left_click_drag に start_coordinate と coordinate');
+  expect(guide).toContain('{"action":"screenshot"}');
+  expect(guide).toContain('run に screenshot=true');
+});
 
 test('PC 操作・要素の道具はアプリで、文は AI が付けた title', () => {
   expect(toolActivity('left_click', { title: '保存を押す', coordinate: [1, 2] })).toEqual({ where: 'app', title: '保存を押す' });

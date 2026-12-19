@@ -38,7 +38,7 @@ const blankConn = () => ({ st: "unset", ms: null, accountIssue: null });
 function blank() {
   return {
     view: "root", nav: 0, speech: null,
-    os: "win", gpu: true,
+    os: "win", gpu: true, sttGpu: true,
     call: { mic: "", spk: "", speed: "mid", barge: true, stt: "cohere", notes: { system: true, mic: "", summary: true, split: true } },
     devs: { mic: [], spk: [] },
     // conns：Pleiad Agent の接続先ごとのキーの状態（キーの末尾は持たない）。custom：カスタムの接続先（鍵の名前 → 名前・URL）
@@ -316,8 +316,8 @@ function vCall() {
       item(t("st.speed"), seg("speed", [["slow", t("st.speed.slow")], ["mid", t("st.speed.mid")], ["fast", t("st.speed.fast")]], c.speed))
       + item(t("st.barge"), sw("barge", c.barge, t("st.barge"))))
     + sec(t("st.stt"), group(
-      (S.os === "mac" ? ""
-        : choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.stt.nogpu"), dis: !S.gpu }))
+      (S.sttGpu ? choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: S.gpu ? t("st.gpu.name") : t("st.mac.gpu.name") })
+        : S.os === "mac" ? "" : choice("stt", "cohere", t("st.stt.cohere"), c.stt, { tag: t("st.tag.default"), sub: t("st.stt.nogpu"), dis: true }))
       + choice("stt", "nano", t("st.stt.nano"), c.stt), 'role="radiogroup"'))
     + vNotes();
 }
@@ -373,7 +373,8 @@ const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat")
 function vAgents() {
   return group(`${tierBar()}<div class="st-tierbody" data-tierbody>${listBody()}</div>`, "data-listg")
     + group(item(t("st.split"), sw("split", S.split, t("st.split"))), "data-splitg")
-    + (needSkip() ? skipGroup() : "");
+    + (needSkip() ? skipGroup() : "")
+    + group(item(t("st.perm.context"), seg("contextSource", [["claude", t("st.perm.context.claude")], ["codex", t("st.perm.context.codex")]], S.perm.contextSource)));
 }
 
 // ---------- 編集の欄（足すときも同じ欄） ----------
@@ -588,6 +589,7 @@ function onSeg(name, v) {
   if (name === "persona") { S.prof.persona = v; saveChar(); return; }
   if (name === "size") { S.prof.size = v; saveChar(); return; }
   if (name === "tier") swapTier(v);
+  if (name === "contextSource") { S.perm.contextSource = v; save({ contextSource: v }); }
 }
 
 // ---------- マイクの音量（通話の節を開いている間だけ） ----------
@@ -1444,12 +1446,13 @@ function readSettings(s) {
   applyTheme(s);
   const c = s.call || {};
   S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false,
-    stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.gpu ? "cohere" : "nano",
+    stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.sttGpu ? "cohere" : "nano",
     notes: { system: c.notes?.system !== false, mic: c.notes?.micId || "", summary: c.notes?.summary !== false, split: c.notes?.split !== false } };
-  if (!S.gpu || S.os === "mac") S.call.stt = "nano";
+  if (!S.sttGpu) S.call.stt = "nano";
   S.skipAt = s.routing?.skipAt ?? 85;
   readAgents(s);
   S.perm.mouse = s.permissions?.borrowMouse !== false;
+  S.perm.contextSource = s.contextSource === "codex" ? "codex" : "claude";
   const ch = s.character || {};
   S.prof = { name: ch.name || "Albireo", voice: ch.voice || "soft", persona: ch.persona || "polite", note: ch.note || "", size: ch.size || "m", look: ch.look || "gold" };
 }
@@ -1491,6 +1494,7 @@ async function boot() {
   up = upState;
   S.os = env.platform === "darwin" ? "mac" : "win";
   S.gpu = !!env.gpu;
+  S.sttGpu = env.sttGpu ?? S.gpu;
   S.perm.ax = !!perms.acc; S.perm.screen = !!perms.scr; S.perm.mic = !!perms.mic;
   if (settings) readSettings(settings);
   readSecrets(secrets);
@@ -1537,8 +1541,8 @@ async function preset(v) {
   upChecking = UP_STATE === "checking";
   const [b, ...rest] = v.split("-");
   const mod = rest.join("-");
-  if (mod === "nogpu") { S.gpu = false; S.call.stt = "nano"; }
-  if (mod === "mac") { S.os = "mac"; S.call.stt = "nano"; }
+  if (mod === "nogpu") { S.gpu = false; S.sttGpu = false; S.call.stt = "nano"; }
+  if (mod === "mac") { S.os = "mac"; S.sttGpu = false; S.call.stt = "nano"; }
   if (mod === "add" && b === "secret") S.secForm = "key";
   if (mod === "one") S.list = [{ a: "cc", m: "claude-opus-5-5" }];
   if (mod === "noclaude") { S.cli["claude-code"] = { installed: false, installUrl: S.cli["claude-code"].installUrl }; S.list = [{ a: PA, c: "fw", m: "" }]; }

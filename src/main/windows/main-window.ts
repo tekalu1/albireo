@@ -16,7 +16,8 @@ import {
   snapRect, tabRect, toPlace, within, type DisplayLike, type OpenDir, type Rect, type SavedPlace,
 } from './main-geom';
 import { blurAction } from './main-blur';
-import { isAiActing } from './ai-acting';
+import { MAIN_PARTS_ASK_MS } from '@shared/execution-limits';
+import { isAiActing, isAiCalling, onAiCalling } from './ai-acting';
 import { dragSessionActive, readDragPayload } from './pressed';
 
 /**
@@ -238,6 +239,8 @@ export function createMainWindow(): BrowserWindow {
     screen.on('display-metrics-changed', onDisplays);
     screen.on('display-added', onDisplays);
     screen.on('display-removed', onDisplays);
+    // AI の操作の呼び出しの間は、カーソルがどこにあってもクリックを下の窓へ通す（始まりと終わりで切り替え直す）
+    onAiCalling(applyHit);
     if (!SMOKE) {
       // ほかのアプリを押したら（Albireo のどの窓にも焦点が無くなったら）、開いた画面を畳む・後ろへ回す（main-blur.ts）
       app.on('browser-window-blur', () => { setTimeout(onBlurSettled, BLUR_SETTLE_MS); });
@@ -312,8 +315,10 @@ function pollPointer(): void {
 }
 
 function applyHit(): void {
-  // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）
-  const on = pageHit || nearHit || !!drag;
+  // 引いている間は窓の外へ出てもクリックを受け続ける（離す前に下の窓へ抜けないように）。
+  // AI が操作の呼び出しを走らせている間は、人のポインターの位置によらず全部下へ通す（星・パネルの上の点は
+  // computer/self-guard.ts が先に断るので、AI の入力が Albireo に入らず、下のアプリにだけ届く）
+  const on = !!drag || ((pageHit || nearHit) && !isAiCalling());
   if (on === hit || !win || win.isDestroyed() || SMOKE) return;
   hit = on;
   win.setIgnoreMouseEvents(!on, { forward: true });
@@ -488,6 +493,43 @@ export function reportOrbRect(r: Electron.Rectangle | null): void {
   orbMoved();
 }
 
+/** 画面（renderer）への、見えている部品の四角の問い合わせ（答え待ちの id → 受け取る関数）。問い合わせるのは判定のときだけ */
+const partsAsks = new Map<number, (rects: Electron.Rectangle[] | null) => void>();
+let partsAskId = 0;
+
+/** 画面の答え（win:parts）を受ける。app-ipc が呼ぶ。待ちが無い（遅れて届いた）答えは捨てる */
+export function answerMainParts(id: number, rects: Electron.Rectangle[]): void {
+  partsAsks.get(id)?.(Array.isArray(rects) ? rects : []);
+}
+
+/** 画面に、窓の中の見えている部品（吹き出し・知らせ・書き込みの印・添付・端のタブなど）の四角を聞く。答えが無ければ null */
+function askParts(): Promise<Electron.Rectangle[] | null> {
+  if (!win || win.isDestroyed() || !win.isVisible()) return Promise.resolve(null);
+  const id = ++partsAskId;
+  return new Promise((resolve) => {
+    const done = (rects: Electron.Rectangle[] | null) => { clearTimeout(timer); partsAsks.delete(id); resolve(rects); };
+    const timer = setTimeout(() => done(null), MAIN_PARTS_ASK_MS);
+    partsAsks.set(id, done);
+    win!.webContents.send('win:partsAsk', { id });
+  });
+}
+
+/**
+ * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・開いた画面・画面に聞いた部品。
+ * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）。
+ * 画面が答えないときは、星と開いたパネルの四角だけ
+ */
+export async function getMainSurfaces(): Promise<Electron.Rectangle[]> {
+  const rects: Electron.Rectangle[] = [getOrbBounds()];
+  if (mode === 'panel' && !hidden) rects.push(getPanelBounds());
+  const parts = await askParts();
+  if (parts && win && !win.isDestroyed()) {
+    const b = win.getBounds();
+    for (const r of parts) rects.push({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
+  }
+  return rects;
+}
+
 /** 星のある画面の作業領域（F の設定の板を収める） */
 export function getMainWorkArea(): Rect {
   ensureOrb();
@@ -525,4 +567,5 @@ export const getMainMode = (): MainWindowMode => mode;
 export function resetMainPlace(): void {
   orb = null; saved = undefined; displayId = 0; hidden = false; pinned = false; draft = false; behind = false; drag = null;
   agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb';
+  for (const answer of [...partsAsks.values()]) answer(null);
 }

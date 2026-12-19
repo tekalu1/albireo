@@ -8,6 +8,8 @@ import { loadSettings, saveSettings } from '../../../src/main/store/settings';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { instructions, registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { noteUsage } from '../../../src/main/agents/connections';
+import { QUIET_EN, QUIET_JA } from '../../../src/main/agents/speech';
+import { SILENT_EN, SILENT_JA } from '../../../src/main/agents/silence';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -29,6 +31,9 @@ vi.mock('../../../src/main/computer', () => ({
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: Function) => handlers.set(channel, fn), broadcast: vi.fn(),
+}));
+vi.mock('../../../src/main/workspace', () => ({
+  workspacePrompt: async () => '', registerWorkspaceTools: vi.fn(), onWorkspaceMove: vi.fn(), resetDelivered: vi.fn(),
 }));
 
 registerAgent();
@@ -114,36 +119,6 @@ it('停止時は通信に中断を伝え、遅れて届いた応答を次の依�
   resolveLate(stream({ content: '古い' }));
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId: next.turnId, text: '次' }));
   expect(events.filter(e => e.turnId === first.turnId).map(e => e.type)).toEqual(['start', 'end']);
-});
-
-it('言い足しは応答中も終了直後も直前の往復だけを置き換え、次の送信と保存に重複を残さない', async () => {
-  const before = [...handlers.get('agent:history')!()];
-  let release!: (response: Response) => void;
-  const fetchMock = vi.fn().mockReturnValueOnce(new Promise<Response>(resolve => { release = resolve; }))
-    .mockResolvedValueOnce(stream({ content: '途中の答え' }))
-    .mockResolvedValueOnce(stream({ content: '最後の答え' }));
-  vi.stubGlobal('fetch', fetchMock);
-  const first = sendTurn({ text: '明日', via: 'voice' });
-  await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
-  sendTurn({ text: '明日の予定', via: 'voice', replaceLast: true });
-  expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(events.filter(e => e.turnId === first.turnId).map(e => e.type)).toEqual(['start', 'end']);
-  release(stream({ content: '遅い答え' }));
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '途中の答え' }));
-  const text = '明日の予定を朝だけ';
-  sendTurn({ text, via: 'voice', replaceLast: true });
-  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '最後の答え' }));
-  const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
-  // 言い直しは記録の後ろを 1 つの頼みに書き換える。結んだ会話は離さず、言い直しをその続きとして渡す
-  // （前の言い方と途中の答えはその会話に残る。引き継ぎの文で新しく始め直さない）
-  expect(messages.at(-1).role).toBe('user');
-  expect(JSON.stringify(messages.at(-1).content)).toContain(text);
-  expect(JSON.stringify(messages.at(-1).content)).not.toContain('HISTORY');
-  expect(JSON.stringify(messages)).toContain('途中の答え');
-  const saved = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  expect(saved).toEqual([...before, expect.objectContaining({ role: 'user', text, via: 'voice' }),
-    expect.objectContaining({ role: 'assistant', text: '最後の答え' })]);
-  expect(handlers.get('agent:history')!()).toEqual(saved);
 });
 
 it('鍵が無いときは通信せず辞書のキーを返す', async () => {
@@ -669,6 +644,40 @@ it('声のときも黙る方針を上書きせず、話すときの形と、聞�
   expect(voice).toContain('mishearings');
   expect(voice).toContain('closest-sounding candidates');
   expect(instructions(character, 'text')).not.toContain('mishearings');
+});
+
+it('日本語の利用者には日本語の静かに話す指示を渡し、英語には英語を渡す', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const ja = instructions(character, 'text', undefined, 'ja');
+  expect(ja).toContain(QUIET_JA);
+  expect(ja).not.toContain(QUIET_EN);
+  expect(instructions(character, 'text', undefined, 'en')).toContain(QUIET_EN);
+});
+
+it('声のときだけ、頼みでない発話には [[no-reply]] だけを返す指示を足す。作業や画面の指摘（「絵の大きさが違うみたい」の類）は黙らず直す頼みと書く', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const voice = instructions(character, 'voice');
+  expect(voice).toContain('reply with only [[no-reply]]');
+  expect(voice).toContain('is a request to fix it');
+  expect(voice).toContain('the picture size looks wrong');
+  expect(instructions(character, 'text')).not.toContain('[[no-reply]]');
+});
+
+it('日本語の利用者には、日本語の静かに話す指示と日本語の黙る指示がそろって渡る', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  const ja = instructions(character, 'voice', undefined, 'ja');
+  expect(ja).toContain(QUIET_JA);
+  expect(ja).toContain(SILENT_JA);
+  expect(ja).not.toContain(SILENT_EN);
+  expect(instructions(character, 'voice', undefined, 'en')).toContain(SILENT_EN);
+});
+
+it('[[no-reply]] だけの返事は、字幕にも読み上げにも出さず、細切れでも同じ', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream({ content: '[[no-' }, { content: 'reply]]' })));
+  const { turnId } = sendTurn({ text: 'ええと', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '' }));
+  expect(events.some(e => e.type === 'delta')).toBe(false);
+  expect(handlers.get('agent:history')!().at(-1)).toMatchObject({ role: 'assistant', text: '' });
 });
 
 it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {

@@ -20,7 +20,7 @@ export const STT_MODEL = Object.freeze({
   ]),
 });
 
-// Cohere Transcribe 2.0（2B。Apache-2.0）。sakasegawa が GGUF に変換・量子化したものを、GPU のある PC だけ speech.cpp の worker で動かす。
+// Cohere Transcribe 2.0（2B。Apache-2.0）。sakasegawa が GGUF に変換・量子化したものを、GPU のある PC（Windows の NVIDIA・Mac の Apple Silicon）で speech.cpp の worker で動かす。
 // 量子化を替えるときは、この 1 か所（下の STT_2B_QUANT・bytes・sha256）だけ差し替える。設定の値（STT_2B_SETTING）は量子化を含めない。
 // 重みはリポジトリにも配布物にも入れず、通話の設定で選ばれたときに model-download.mjs が取る。
 const STT_2B_REPO = 'sakasegawa/cohere-transcribe-2.0-GGUF';

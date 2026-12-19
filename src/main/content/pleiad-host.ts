@@ -324,8 +324,6 @@ export function closeAllWindows(): void { windows?.closeAll(); }
 
 // ---------- 送る口（Pleiad の chat-delivery.mjs の送り方） ----------
 let notes: ContentNotes | null = null;
-/** 言い足し（replaceLast）で同じ頼みを送り直すとき、前に付けたものを付け直す */
-let lastUsed: { text: (body: string) => string; paths: string[]; sent: SentPicture[] } | null = null;
 type SendReq = AgentInvoke['agent:send']['req'];
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp)$/i;
 /** 主の窓へ、この頼みで送った絵を知らせる（頼みの行の縮み絵。無ければ空で、前の縮み絵を下げる。05-2） */
@@ -339,22 +337,14 @@ function sentNotice(pictures: SentPicture[]) {
  */
 function withNotes(req: SendReq, consume = true): { req: SendReq; after: () => void } {
   const n = notes;
-  // 新しい頼みなら前の頼みの惑星を手放す（作業中に足す頼み・言い足しは同じ回なので残す）
-  const dropped = consume ? takePending(!req.replaceLast && !isTurnRunning()) : null;
+  // 新しい頼みなら前の頼みの惑星を手放す（作業中に足す頼みは同じ回なので残す）
+  const dropped = consume ? takePending(!isTurnRunning()) : null;
   const prelude = dropped?.prelude ?? '';
   const droppedSent = dropped?.sent ?? [];
   const base: SendReq = { ...req, attachments: [...(req.attachments ?? []), ...(dropped?.images ?? [])] };
   if (!n || (!n.notes.length && !n.pictures.length)) {
-    if (req.replaceLast && lastUsed) {
-      const used = lastUsed;
-      const text = (body: string) => withAttachPrelude(used.text(body), prelude);
-      const sent = [...used.sent, ...droppedSent];
-      if (dropped) lastUsed = { text, paths: [...used.paths, ...dropped.images], sent };
-      return { req: { ...base, text: text(base.text), attachments: [...(base.attachments ?? []), ...used.paths] }, after: () => sentNotice(sent) };
-    }
-    if (!dropped) { lastUsed = null; return { req: base, after: () => sentNotice([]) }; }
+    if (!dropped) return { req: base, after: () => sentNotice([]) };
     const text = (body: string) => withAttachPrelude(body, prelude);
-    lastUsed = { text, paths: dropped.images, sent: droppedSent };
     return { req: { ...base, text: text(base.text) }, after: () => sentNotice(droppedSent) };
   }
   const dir = sentDir();
@@ -376,7 +366,6 @@ function withNotes(req: SendReq, consume = true): { req: SendReq; after: () => v
   }
   const lang = loadSettings().lang;
   const text = (body: string) => withAttachPrelude(commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never), prelude); // comment-text.mjs の既定値 null から型が絞られるため;
-  lastUsed = { text, paths: [...(dropped?.images ?? []), ...paths], sent };
   notes = null;
   return {
     req: { ...base, text: text(base.text), attachments: [...(base.attachments ?? []), ...paths] },
@@ -392,9 +381,9 @@ export function sendWithNotes(req: SendReq): AgentInvoke['agent:send']['res'] {
 }
 /** 確かめ用（tests/e2e/flow-content.mjs）: 送るときに足すもの（本文と添付）を、送らず消さずに返す */
 export function peekSend(text: string): SendReq {
-  const keep = notes, used = lastUsed;
+  const keep = notes;
   const { req } = withNotes({ text, via: 'text' }, false);
-  notes = keep; lastUsed = used;
+  notes = keep;
   return req;
 }
 /** 確かめ用: 窓とタブの様子 */

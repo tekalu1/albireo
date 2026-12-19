@@ -9,7 +9,7 @@ const { createInput } = require('./input.cjs');
 const { createCapture } = require('./capture.cjs');
 const { createApps, normalizePath } = require('./apps.cjs');
 const { createDesktopState } = require('./desktop-state.cjs');
-const { listDisplays, virtualBounds, containsPoint, signature } = require('./displays.cjs');
+const { listDisplays, virtualBounds, containsPoint, signature, pickDisplay } = require('./displays.cjs');
 
 const OP_TIMEOUT_MS = 10_000;
 const LAUNCH_TIMEOUT_MS = 15_000;
@@ -183,7 +183,12 @@ function createComputerService({ post, win32: rawWin32 = null, backend: injected
       case 'findApp': return { apps: await apps.findApp(args?.name) };
       case 'input': return runInput(args, owner, signal);
       case 'cursor': return backend.cursor();
-      case 'launch': return apps.launch(args?.app);
+      case 'launch': {
+        refreshDisplays();
+        const display = args?.display === undefined || args?.display === null ? null : pickDisplay(displays, args.display);
+        if (args?.display !== undefined && args?.display !== null && !display) throw new ComputerError('outside', `display ${args.display} does not exist`);
+        return apps.launch(args?.app, { display: display?.bounds ?? null });
+      }
       default: throw new ComputerError('failed', `unknown op: ${op}`);
     }
   }

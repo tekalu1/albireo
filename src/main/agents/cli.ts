@@ -1,12 +1,12 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { AgentError, cliError, type Turn } from './turn';
 import { codex } from './codex';
 import { openCode } from './opencode';
 import { acpSession } from './acp';
+import { workDir } from './native';
 import { cliEnv, findExecutable, searchDirs } from './claude-path';
 
 // Pleiad の core/backends/agents.mjs の cli.exe と同じ名前。antigravity は agy、devin・grok はそのまま。
@@ -55,7 +55,7 @@ export async function runCli(turn: Turn) {
   // CLI のエージェントは、その PC の設定とログインをそのまま使う（Codex は ~/.codex、OpenCode は自分で設定した接続先）。
   // Albireo のほかの接続先の鍵は渡さない（cliEnv）。
   const env = cliEnv();
-  const cwd = homedir();
+  const cwd = workDir();
   // Pleiad の core/backends（codex.mjs など）と同じく、回の全体に期限は置かない。止めるのは人の停止（turn.signal）だけ。
   const signal = turn.signal;
   const args = kind === 'codex' ? ['app-server']

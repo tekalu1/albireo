@@ -6,6 +6,7 @@ import type { AgentProfile } from './agent';
 
 export type Lang = 'ja' | 'en';
 export type Theme = 'dark' | 'light' | 'system';
+export type ContextSource = 'claude' | 'codex';
 
 /** キャラの見た目（3 色。O-14） */
 /** 振り分けの段（軽い仕事・ふつうの仕事・重い仕事）。PC 操作の段は固定 */
@@ -80,6 +81,10 @@ export interface Settings {
     /** PC 操作の段の候補の順（AgentProfile の id）。split のときだけ使う */
     pc?: string[];
   };
+  /** 指示と Skill の読み方（Claude Code と同じ／Codex と同じ。既定は Claude Code） */
+  contextSource: ContextSource;
+  /** AI が移った作業場所。無ければ userData/agent-work */
+  workspace?: { path?: string };
   permissions: {
     /** 操作は常に全許可。人が選べるのは「本物のマウスを借りてよいか」だけ（設定のモック） */
     borrowMouse: boolean;
@@ -129,8 +134,10 @@ export interface KeyTestResult {
 export interface EnvInfo {
   /** process.platform（win32・darwin・linux） */
   platform: string;
-  /** NVIDIA の GPU があるか（文字起こしの既定を決める） */
+  /** NVIDIA の GPU があるか（Windows の文字起こしの既定を決める） */
   gpu: boolean;
+  /** Cohere Transcribe 2.0 を GPU で動かせるか（Windows は NVIDIA、Mac は Apple Silicon の Metal） */
+  sttGpu: boolean;
 }
 
 export type MacPerm = 'acc' | 'scr' | 'mic';

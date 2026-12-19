@@ -11,10 +11,15 @@ vi.mock('electron', () => ({
     getAppPath: () => paths.userData,
   },
 }));
-let choice: 'auto' | 'nano' | 'cohere-gpu' = 'cohere-gpu';
+let choice: 'auto' | 'cohere-gpu' | 'cohere-nano' = 'cohere-gpu';
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({ call: { stt: choice } }) }));
 
-const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
+const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+const originalArch = Object.getOwnPropertyDescriptor(process, 'arch')!;
+function setPlatform(platform: string, arch: string) {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+  Object.defineProperty(process, 'arch', { value: arch, configurable: true });
+}
 let base = '';
 beforeEach(async () => {
   base = await mkdtemp(join(tmpdir(), 'albireo-voice-downloads-'));
@@ -24,14 +29,31 @@ beforeEach(async () => {
   await mkdir(paths.home, { recursive: true });
 });
 afterEach(async () => {
-  Object.defineProperty(process, 'platform', original);
+  Object.defineProperty(process, 'platform', originalPlatform);
+  Object.defineProperty(process, 'arch', originalArch);
   vi.resetModules();
   if (base) await rm(base, { recursive: true, force: true });
   base = '';
 });
 
-it('Mac では GPU の文字起こしを出さず、Nano だけを使う', async () => {
-  Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
+const size = (spec: { files: readonly { bytes: number }[] }) => spec.files.reduce((n, f) => n + f.bytes, 0);
+
+it('Apple Silicon の Mac では 2B（Metal）を既定にし、Metal 版の実行ファイルも数える', async () => {
+  setPlatform('darwin', 'arm64');
+  vi.resetModules();
+  choice = 'auto';
+  const m = await import('../../../src/main/voice/downloads');
+  expect(m.recognitionModel()).toBe(m.gpu);
+  expect(m.voiceDownloads()[0].label).toBe('Cohere Transcribe 2.0');
+  expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 6790212);
+  choice = 'cohere-gpu';
+  expect(m.recognitionModel()).toBe(m.gpu);
+  choice = 'cohere-nano';
+  expect(m.recognitionModel()).toBe(m.nano);
+});
+
+it('Intel Mac では 2B を使わず、Nano だけを使う', async () => {
+  setPlatform('darwin', 'x64');
   vi.resetModules();
   choice = 'cohere-gpu';
   const m = await import('../../../src/main/voice/downloads');
@@ -39,7 +61,6 @@ it('Mac では GPU の文字起こしを出さず、Nano だけを使う', async
   const items = m.voiceDownloads();
   expect(items).toHaveLength(1);
   expect(items[0].label).toBe('Cohere Transcribe 2.0 Nano');
-  const size = (spec: { files: readonly { bytes: number }[] }) => spec.files.reduce((n, f) => n + f.bytes, 0);
   expect(items[0].bytes).toBe(size(m.nano) + size(m.tts));
 });
 
@@ -47,9 +68,8 @@ it.runIf(process.platform === 'win32' && process.arch === 'x64')('Windows x64 �
   choice = 'cohere-gpu';
   const m = await import('../../../src/main/voice/downloads');
   expect(m.recognitionModel()).toBe(m.gpu);
-  const size = (spec: { files: readonly { bytes: number }[] }) => spec.files.reduce((n, f) => n + f.bytes, 0);
   expect(m.voiceDownloads()[0].bytes).toBe(size(m.gpu) + size(m.tts) + 30189743);
-  choice = 'nano';
+  choice = 'cohere-nano';
   expect(m.recognitionModel()).toBe(m.nano);
 });
 

@@ -32,6 +32,12 @@ export type AppInvoke = {
   'win:hit': { req: { on: boolean }; res: void };
   /** 窓の中のキャラの四角（星か、開いた画面のキャラ）。E が getOrbBounds() で窓の出どころに使う */
   'win:orbRect': { req: { x: number; y: number; width: number; height: number } | null; res: void };
+  /**
+   * 本体の問い合わせ（win:partsAsk）への答え。窓の中の、いま見えている部品（星・吹き出し・知らせ・開いた画面・端のタブなど、
+   * ポインターを受ける部品）の四角（窓の座標・DIP）。本体が AI の座標操作を断る判定（Albireo 自身の見えている UI の上の点）にだけ使う。
+   * 送り続けない（待機中は何も測らない・送らない）
+   */
+  'win:parts': { req: { id: number; rects: { x: number; y: number; width: number; height: number }[] }; res: void };
   /** キャラを押して ON/OFF（OFF はマイクも止まる：Q-01）。本体は OFF の間 app:state を off にして流す */
   'app:setOff': { req: { off: boolean }; res: void };
   /** 星の右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）を出す */
@@ -90,4 +96,6 @@ export type AppEvents = {
   'win:menuAction': { action: 'mic' };
   /** メインの窓の中の置き場が変わった（動かした・向きが替わった・隠した） */
   'win:layout': MainLayout;
+  /** 本体が AI の座標操作を断るか決める前に、いま見えている部品の四角を聞く（答えは invoke の win:parts。id で対応づける） */
+  'win:partsAsk': { id: number };
 };

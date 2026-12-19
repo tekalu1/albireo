@@ -61,7 +61,6 @@ export function registerVoice(): void {
       broadcast('voice:speaking', { text, done, wordIndex });
     },
     activity(playing) {
-      if (playing) requests.playback();
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
       // 前の返事の読み上げが、次の頼みの途中で鳴り終わったときは待機に戻さない（戻すと作業中なのに ■ が消える）
@@ -109,9 +108,9 @@ export function registerVoice(): void {
       void engine.openStt(lang).then(() => {
         if (epoch !== start || !active() || !micOn) return;
         input = listen(engine, lang, {
-          start(startedAt) {
+          start() {
             listening = true;
-            requests.start(loadSettings().call.barge !== false, startedAt);
+            requests.start(loadSettings().call.barge !== false);
             setAppState({ state: 'listening', where: null });
           },
           discard() {
@@ -124,7 +123,7 @@ export function registerVoice(): void {
           },
           error: () => issue('voice.stt.unavailable'),
           transcript(suffix, final) {
-            const text = requests.caption(suffix);
+            const text = suffix;
             broadcast('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
@@ -189,7 +188,7 @@ export function registerVoice(): void {
     if (event.type === 'start') working = true;
     if (event.type === 'end' || event.type === 'error') working = false;
     if (event.type === 'tool') operating = event.phase === 'start';
-    else if (event.type !== 'delta') operating = false;
+    else if (event.type !== 'delta' && event.type !== 'user') operating = false;
     requests.stream(event);
     // エージェントが応答を出し終わっても、読み上げが残っている・これから鳴る間は話しているのまま保つ
     // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。

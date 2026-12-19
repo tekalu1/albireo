@@ -21,13 +21,6 @@ export interface SteerItem {
   sawResult?: boolean;
   /** 添付（画像）。区切りでは渡せないので、作業の後で送る */
   attachments?: string[];
-  /**
-   * 声の言い足しで書き替えた前の頼み（前の言い方がもう AI に流れていて、本文を替えられなかったとき）。
-   * 渡ったら記録のその行を置き換え、渡らずに残ったら前の頼みは送らない（言い足しの本文が前の言い方を含む）
-   */
-  replaces?: SteerItem;
-  /** 後の言い足しで書き替えられた（渡らずに残っても送らない。言い足しの本文がこの言い方を含む） */
-  superseded?: boolean;
   /** 渡ったときに足した記録の行の id */
   recordId?: string;
 }
@@ -42,8 +35,6 @@ export function createSteers(delivered: (item: SteerItem) => void) {
   const pushed: SteerItem[] = [];
   let wake: (() => void) | null = null;
   let sealed = false;
-  /** 流し込んだがまだ折り込まれていない頼みの本文を、AI の側の列で書き替える（Pleiad Agent の pendingSteer。pleiad.ts が渡す） */
-  let rewriter: ((uuid: string, text: string) => boolean) | null = null;
   const notify = () => { const w = wake; wake = null; w?.(); };
   const take = (list: SteerItem[], i: number) => list.splice(i, 1)[0];
   /** 渡った順に知らせる */
@@ -56,23 +47,6 @@ export function createSteers(delivered: (item: SteerItem) => void) {
       notify();
       return true;
     },
-    /**
-     * まだ渡していない頼みの本文を替える（声の言い足し）。流し込んだ後でも、AI の側の列でまだ折り込まれていなければ
-     * そこを書き替える（言い方が違うだけの同じ頼みを、AI に 2 度渡さない）。もう渡った・書き替えられないなら false
-     */
-    replace(id: string, text: string): boolean {
-      const item = items.find(x => x.id === id);
-      if (item) {
-        item.text = text;
-        return true;
-      }
-      const flowing = pushed.find(x => x.id === id);
-      if (!flowing?.uuid || !rewriter?.(flowing.uuid, text)) return false;
-      flowing.text = text;
-      return true;
-    },
-    /** 流し込んだ頼みを AI の側の列で書き替える口（pleiad.ts）。回の終わりに null で外す */
-    setRewriter(fn: ((uuid: string, text: string) => boolean) | null): void { rewriter = fn; },
     /** 区切りで渡す。取った分は渡ったものとする */
     take(): SteerItem[] {
       return deliver(items.splice(0));

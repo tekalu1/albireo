@@ -3,7 +3,7 @@
   "productName": "Albireo",
   "private": true,
   "license": "Apache-2.0",
-  "version": "0.1.12",
+  "version": "0.1.15",
   "description": "Albireo",
   "main": "out/main/index.js",
   "engines": {
@@ -19,6 +19,7 @@
     "lint:publish": "python -X utf8 tools/lint-publish.py",
     "lint:magic": "node tools/lint-magic-numbers.mjs",
     "test": "vitest run",
+    "bench:voice": "node tests/bench/voice/run.mjs",
     "test:smoke": "node tests/smoke/launch.mjs",
     "e2e": "node tests/e2e/run-all.mjs",
     "dist:win": "npm run build && electron-builder --config scripts/release-config.cjs --win --publish never",
@@ -36,9 +37,11 @@
     "koffi": "3.3.3",
     "motion": "15.0.3",
     "pdfjs-dist": "6.5.438",
-    "pleiad-agent": "github:OzEngineJP/pleiad-agent#07d95c4695db8a956ac1215247c7290edb70a1a1",
+    "pleiad-agent": "github:OzEngineJP/pleiad-agent#e1ef027856bcc16000767a6c112a1ee93853c14c",
     "sherpa-onnx-node": "2.0.4",
+    "smol-toml": "1.9.1",
     "ws": "8.23.3",
+    "yaml": "2.9.1",
     "zod": "4.6.7"
   },
   "devDependencies": {

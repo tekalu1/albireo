@@ -1,6 +1,6 @@
 // albireo_computer: Albireo の PC 操作とブラウザーの道具を 1 つの HTTP の MCP サーバーで出す（どのエージェントからも同じ道具）。
 // 形は Pleiad の core/computer-bridge.mjs と同じ（JSON-RPC 2.0 の POST・Bearer の鍵・initialize / ping / tools/list / tools/call）。
-// - Pleiad の 23 の道具（pleiad_computer と同じ名前・引数・説明・印）は、Pleiad の computer-bridge の handle にそのまま渡す
+// - PC 操作は Pleiad の computer-bridge の handle に渡す
 // - hand_to_user・close_browser_window・list_downloads・fill_secret は、Pleiad の browser-bridge の handle にそのまま渡す
 // - シェルの run・start・output・stop・list は、Pleiad の shell-bridge の handle にそのまま渡す（同じ鍵で開く）
 // - Albireo の要素の道具（computer_windows など）は、ここで呼ぶ
@@ -39,12 +39,35 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
 
   function tools(lc = locale()): McpTool[] {
     const browser = [...browserTools(lc), fillSecretTool(lc), ...downloadTools(lc)].filter((t: McpTool) => BROWSER_TOOLS.includes(t.name));
-    return [
+    const en = lc === 'en';
+    const screenshot = en
+      ? 'Include the current desktop when run returns without an error. A background job may still be running. Use only for an immediate visual check.'
+      : 'エラーなく応答した時点のデスクトップも返す。裏に移ったジョブは実行中の場合がある。直後の画面を見たいときだけ指定する。';
+    const hints: Record<string, string> = {
+      computer_batch: en
+        ? 'For visual feedback append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
+        : '画面を確認するなら actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',
+      left_click_drag: en
+        ? 'Set both endpoints to move, press, drag and release in one call.'
+        : '始点と終点を指定すると、移動・押下・ドラッグ・解放まで一度で済む。',
+    };
+    const tools: McpTool[] = [
       ...local().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       ...computerTools(lc, process.platform),
       ...browser,
       ...shellTools(lc),
     ];
+    for (const tool of tools) {
+      if (hints[tool.name]) tool.description += ' ' + hints[tool.name];
+      if (tool.name === 'run') {
+        tool.description += ' screenshot=true: ' + screenshot;
+        tool.inputSchema.properties = {
+          ...tool.inputSchema.properties as object,
+          screenshot: { type: 'boolean', description: screenshot },
+        };
+      }
+    }
+    return tools;
   }
 
   /** Pleiad の橋の handle に、読み終えた本文をもう一度渡す */
@@ -91,12 +114,39 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
     const name = String(m.params?.name ?? '');
     const raw = m.params?.arguments;
     const args = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+    if (name === 'run' && 'screenshot' in args) {
+      const { screenshot, ...command } = args;
+      if (typeof screenshot !== 'boolean') return ok({ isError: true, content: [{ type: 'text', text: 'screenshot must be boolean' }] });
+      if (!screenshot) {
+        m.params.arguments = command;
+        body = Buffer.from(JSON.stringify(m));
+      } else {
+        return ok(await runWithScreenshot(command, res));
+      }
+    }
     const refused = before(name, args);
     if (refused) return ok({ isError: true, content: [{ type: 'text', text: refused }] });
     if (COMPUTER_TOOL_NAMES.includes(name)) return forward(computerBridge, req, body, res);
     if (BROWSER_TOOLS.includes(name)) return forward(browserBridge, req, body, res);
     if (SHELL_TOOL_NAMES.includes(name)) return forward(shellBridge, req, body, res);
     return ok(await callLocal(name, args));
+  }
+
+  async function runWithScreenshot(command: Record<string, unknown>, res: ServerResponse): Promise<McpResult> {
+    // 通常の入口を順に通し、停止・オフ・撮影の制限をそれぞれに適用する。
+    const connection = new AbortController();
+    res.once('close', () => connection.abort());
+    const turn = await owner();
+    const signal = AbortSignal.any([connection.signal, turn.signal]);
+    const run: McpResult = await rpc('tools/call', { name: 'run', arguments: command }, signal);
+    if (run.isError || signal.aborted) return run;
+    try {
+      if ((await owner()).turnId !== turn.turnId) return run;
+      const shot: McpResult = await rpc('tools/call', { name: 'screenshot', arguments: { title: command.title } }, signal);
+      return { ...shot, content: [...run.content, ...shot.content] };
+    } catch {
+      return { isError: true, content: [...run.content, { type: 'text', text: 'run returned, but screenshot failed.' }] };
+    }
   }
 
   const server = createServer((req, res) => {

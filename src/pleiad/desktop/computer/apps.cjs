@@ -174,6 +174,31 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
 
   const publicApp = ({ _hwnd, ...app }) => app;
 
+  /** 窓をディスプレイの中へ動かすときの矩形。今の大きさを保ち、0・負の幅高さにしない。大きすぎるときだけディスプレイに収める */
+  function windowPlacement(rect, display) {
+    const width = Math.min(Math.max(1, rect.right - rect.left), display.width);
+    const height = Math.min(Math.max(1, rect.bottom - rect.top), display.height);
+    return {
+      x: display.x + Math.max(0, Math.round((display.width - width) / 2)),
+      y: display.y + Math.max(0, Math.round((display.height - height) / 2)),
+      width, height,
+    };
+  }
+
+  /** 窓を指定ディスプレイの中央へ動かす。SetWindowPos に 0 の幅・高さを渡さない（高さ 0 で見えなくなる事故の防止） */
+  function moveWindowToDisplay(hwnd, display) {
+    if (!hwnd || !display || typeof win32.setWindowPos !== 'function') return false;
+    let info = win32.windowInfo(hwnd);
+    // 最小化・最大化のまま SetWindowPos しても指定どおりに置けない。前面に出す操作なので、先に普通の窓へ戻してから今の大きさを読む
+    if ((info?.iconic || info?.zoomed) && typeof win32.showWindow === 'function') {
+      win32.showWindow(hwnd, 9); // SW_RESTORE
+      info = win32.windowInfo(hwnd);
+    }
+    if (!info?.rect) return false;
+    const next = windowPlacement(info.rect, display);
+    return win32.setWindowPos(hwnd, next.x, next.y, next.width, next.height, 0x4 | 0x10); // SWP_NOZORDER | SWP_NOACTIVATE
+  }
+
   /** 動いているものとスタートメニューのアプリから、名前（表示名・exe 名・AUMID）に当たるものを強い順に */
   async function findApp(name) {
     const query = norm(name);
@@ -203,14 +228,16 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
   }
 
   /** @returns {Promise<{ started: boolean, alreadyRunning: boolean, app: object }>} */
-  async function launch(app) {
+  async function launch(app, { display = null } = {}) {
     const { target, dir } = launchTarget(app);
     const before = await runningApps();
     const running = before.find(a => a.id === app.id);
     if (running) {
+      let moved = false;
+      if (display) { try { moved = moveWindowToDisplay(running._hwnd, display); } catch { moved = false; } }
       let foregrounded = false;
       try { foregrounded = win32.activate(running._hwnd); } catch { /* 前に出せなくても動いている */ }
-      return { started: false, alreadyRunning: true, foregrounded, app: publicApp(running) };
+      return { started: false, alreadyRunning: true, foregrounded, ...(display ? { moved } : {}), app: publicApp(running) };
     }
     const opened = await win32.shellOpen(target, dir);
     if (!opened.ok) throw new ComputerError(opened.code === 2 || opened.code === 3 ? 'not_found' : 'failed', `ShellExecute failed (${opened.code})`);
@@ -222,7 +249,11 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
       await sleep(250);
       const after = await runningApps();
       const hit = after.find(a => a.id === app.id) ?? after.find(a => !known.has(a.id) && query && score(a, query) > 0);
-      if (hit) return { started: true, alreadyRunning: false, app: publicApp(hit) };
+      if (hit) {
+        let moved = false;
+        if (display) { try { moved = moveWindowToDisplay(hit._hwnd, display); win32.activate(hit._hwnd); } catch { moved = false; } }
+        return { started: true, alreadyRunning: false, ...(display ? { moved } : {}), app: publicApp(hit) };
+      }
     }
     return { started: true, alreadyRunning: false, app };
   }
