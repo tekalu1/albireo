@@ -103,6 +103,16 @@ it('音声と文字は一つの履歴に追記し、分割された道具の引�
   expect(timed.endAt).toBeGreaterThanOrEqual(timed.at);
 });
 
+it('差分は読み上げの購読へ流し、画面の窓へはブロードキャストしない', async () => {
+  vi.mocked(broadcast).mockClear();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream({ content: '一' }, { content: '二' })));
+  sendTurn({ text: '差分', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '一二' }));
+  expect(events.filter(e => e.type === 'delta').map(e => e.type === 'delta' && e.text)).toEqual(['一', '二']);
+  expect(vi.mocked(broadcast).mock.calls.some(([channel, e]) => channel === 'agent:stream' && (e as AgentStreamEvent).type === 'delta')).toBe(false);
+  expect(vi.mocked(broadcast)).toHaveBeenCalledWith('agent:stream', expect.objectContaining({ type: 'start' }));
+});
+
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {
   let resolveLate!: (response: Response) => void;
   const late = new Promise<Response>(resolve => { resolveLate = resolve; });

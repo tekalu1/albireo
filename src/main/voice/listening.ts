@@ -2,11 +2,8 @@ import type { Lang } from '@shared/settings';
 import type { Engines } from './engines';
 import { rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
 import { CALL_CUT, createTranscriber } from './stt.mjs';
-import { createTurnHold } from './turn-hold.mjs';
+import { BUSY_MAX_MS, createTurnHold } from './turn-hold.mjs';
 import { judgeVoiceEnd } from './end-decision';
-
-// Pleiad web/voice/engine.mjs の TURN_TICK_MS（100）に合わせた、発話の続き・区切りを見る間隔
-const TURN_TICK_MS = 100;
 
 type Recognition =
   | { type: 'speaking'; on: boolean; startedAt?: number }
@@ -32,8 +29,11 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
   const hold = createTurnHold();
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
+  let lastVoiceAt = -Infinity;
   let decisionAbort: AbortController | undefined;
   let decisionGeneration = 0;
+
+  function clear() { if (timer) { clearTimeout(timer); timer = undefined; } }
 
   function invalidateDecision() {
     decisionGeneration++;
@@ -61,7 +61,9 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       if (decisionAbort === controller) decisionAbort = undefined;
     });
   }
+
   function tick() {
+    clear();
     if (closed) return;
     // 途中経過のまま送らない。認識に時間が掛かっても確定かエラーを待つ。
     const result = hold.busy ? null : hold.tick(Date.now());
@@ -72,8 +74,22 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       invalidateDecision();
       callbacks.discard();
     }
-    if (!hold.active) { clearInterval(timer); timer = undefined; }
+    if (!hold.active) return;
+    schedule();
   }
+
+  /** まとめ待ちの期限に合わせて、次に見直す時刻を 1 回だけ予約する（100ms ごとの見回しだと端が最大 100ms 遅れる） */
+  function schedule() {
+    clear();
+    if (closed || !hold.active) return;
+    // ホストの確定待ちの間は、確定の知らせ（emit）で予約し直す。応答が詰まったときの見張りだけ置く
+    if (hold.busy) { timer = setTimeout(tick, BUSY_MAX_MS); timer.unref?.(); return; }
+    const view = hold.view(Date.now());
+    if (view.waiting) return;
+    timer = setTimeout(tick, Math.max(0, lastVoiceAt + view.totalMs - Date.now()));
+    timer.unref?.();
+  }
+
   function emit(event: Recognition) {
     if (closed) return;
     switch (event.type) {
@@ -82,7 +98,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
         return;
       case 'busy':
         hold.setBusy(event.on, Date.now(), event.last);
-        timer ??= setInterval(tick, TURN_TICK_MS);
+        schedule();
         return;
       case 'partial': hold.partial(event.utt, event.text); break;
       case 'final': hold.final(event.utt, event.text); break;
@@ -96,6 +112,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     const view = hold.view(Date.now());
     if (view.text) callbacks.transcript(view.text, false);
     if (event.type === 'final' && event.reason === 'silence' && !view.voicing) askEnd(view.text);
+    schedule();
   }
   const transcriber = createTranscriber({ client, language, cut: CALL_CUT, emit });
   return {
@@ -103,14 +120,16 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       if (closed) return;
       if (rmsOfS16(frame) >= VAD_THRESHOLD) {
         invalidateDecision();
-        hold.voice(Date.now());
+        lastVoiceAt = Date.now();
+        hold.voice(lastVoiceAt);
+        schedule();
       }
       transcriber.push(frame);
     },
     close() {
       closed = true;
       invalidateDecision();
-      clearInterval(timer);
+      clear();
       hold.reset();
       transcriber.close();
     },

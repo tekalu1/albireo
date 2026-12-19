@@ -744,7 +744,9 @@ export function startMain(root: HTMLElement): () => void {
   function look() {
     const m = S.view, v: CharacterState = S.ask && m === 'operating' ? 'listening' : m;
     chs.forEach((c) => c.setState(v));
-    if (v === 'off') sh.set({ gl: 0 });
+    // 光の縁はパネルの入力欄にだけある。パネルを閉じている間は回さない（見えない所で動かし続けない）
+    if (v === 'off') { sh.stop(); sh.set({ gl: 0 }); }
+    else if (!S.panel) sh.stop();
     else { const s = SHINE[v]; if (s) { sh.set(s); sh.speed(s.sp); } }
   }
   function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
@@ -856,6 +858,8 @@ export function startMain(root: HTMLElement): () => void {
     // 札と経過時間・ボタン・人に頼む欄は、開いた先で描き直す
     paintAsk(true);
     paint(true);
+    look();
+    if (open) wv.resume();
     // 開いたら直前の 1 往復を出す（星だけのときに消えた返事も、パネルでは読み返せる）。閉じたら吹き出しは読む時間の後に消す
     if (open && S.cap?.who === 'ai') setReq(last.req);
     else if (open && !S.cap && last.reply && !busy()) showCap(last.reply, 'ai');
@@ -1121,18 +1125,25 @@ export function startMain(root: HTMLElement): () => void {
   etab.addEventListener('click', () => { ui.sfx('emerge'); unhide(); });
   etab.addEventListener('contextmenu', menu);
 
-  // 透明な所のクリックは下の窓へ通す（本体の setIgnoreMouseEvents。forward で動きだけは届く）
+  // 透明な所のクリックは下の窓へ通す（本体の setIgnoreMouseEvents。forward で動きだけは届く）。
+  // ポインターの動きは 1 フレームに 1 回だけ見る（高リフレッシュレートのマウスで elementFromPoint を呼びすぎない）
   let hit = false, hitStop = false;
   const setHit = (on: boolean, stop = false) => {
     if (on === hit && stop === hitStop) return;
     hit = on; hitStop = stop;
     call(bridge.invoke('win:hit', { on, stop }));
   };
+  let moveRaf = 0, moveX = 0, moveY = 0;
   const onMove = (e: MouseEvent) => {
-    const el = document.elementFromPoint(e.clientX, e.clientY);
-    setHit(!!el?.closest(HIT), !!el?.closest('[data-stop], [data-bstop], [data-toast-stop], [data-char]'));
+    moveX = e.clientX; moveY = e.clientY;
+    if (moveRaf) return;
+    moveRaf = requestAnimationFrame(() => {
+      moveRaf = 0;
+      const el = document.elementFromPoint(moveX, moveY);
+      setHit(!!el?.closest(HIT), !!el?.closest('[data-stop], [data-bstop], [data-toast-stop], [data-char]'));
+    });
   };
-  const onLeave = () => setHit(false);
+  const onLeave = () => { if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; } setHit(false); };
   addEventListener('mousemove', onMove);
   document.documentElement.addEventListener('mouseleave', onLeave);
 
@@ -1444,6 +1455,7 @@ export function startMain(root: HTMLElement): () => void {
     removeEventListener('keydown', onKey);
     removeEventListener('pointerdown', onListOut, true);
     removeEventListener('mousemove', onMove);
+    if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
     document.documentElement.removeEventListener('mouseleave', onLeave);
     offSettings();
     chs.forEach((c) => c.destroy());

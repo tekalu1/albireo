@@ -5,7 +5,7 @@
 import { downsample, floatTo16BitPcm, rms } from './pcm.mjs';
 
 export const UPLINK_RATE = 16000;
-const FRAME_SAMPLES = 4096;   // 48kHz で約 85ms。小さくするとフレームが増え、大きくするとゲートの分解能が落ちる
+const FRAME_SAMPLES = 2048;   // 48kHz で約 43ms。小さくすると無音の区切りの遅れが減る（フレームは 1 秒に約 23 回）
 
 const WORKLET_SOURCE = `
 class VoiceCapture extends AudioWorkletProcessor {

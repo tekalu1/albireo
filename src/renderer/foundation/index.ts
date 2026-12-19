@@ -28,7 +28,7 @@ export type CharacterHandle = {
 
 export interface AlbireoUi {
   mount(scope?: ParentNode): void;
-  shine(el: Element): { set(o: Record<string, unknown>): void; speed(v: number): void };
+  shine(el: Element): { set(o: Record<string, unknown>): void; speed(v: number): void; stop(): void };
   caption(el: Element, text: string, o?: { who?: 'ai' | 'human'; live?: boolean }): { push(i: number): void; light(i: number): void; all(): void };
   clearCaption(el: Element): Promise<void>;
   /** 中で送れる欄：細い棒（.ui-scroll）と、下に続きがあるときの下端のフェード */

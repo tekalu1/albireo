@@ -1,6 +1,7 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
 import type { SleepKind } from '@shared/voice';
+import type { IpcEventMap } from '@shared/ipc';
 import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
@@ -23,6 +24,13 @@ import { STT_IDLE_MS } from './stt-model.mjs';
 
 /** 休む前のひとことを読み上げる待ちの上限（終わりの知らせが来なくても休む） */
 const FAREWELL_WAIT_MS = 8000;
+
+/** マイクの音量・読み上げの音量と語の位置・聞き取りの字幕は本体の画面だけが見る。ほかの窓（隠れた声の窓・設定など）へは流さない */
+type MainEvent = 'voice:level' | 'voice:mic' | 'voice:transcript' | 'voice:speaking';
+function toMain<C extends MainEvent>(channel: C, payload: IpcEventMap[C]): void {
+  const w = getMainWindow();
+  if (w) sendTo(w, channel, payload);
+}
 
 /** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
 let notesBusy = false;
@@ -63,9 +71,9 @@ export function registerVoice(): void {
       if (!reply.queued) requests.reset();
       issue('voice.tts.unavailable');
     },
-    level: level => broadcast('voice:level', { level }),
+    level: level => toMain('voice:level', { level }),
     speaking(text, done, wordIndex) {
-      broadcast('voice:speaking', { text, done, wordIndex });
+      toMain('voice:speaking', { text, done, wordIndex });
     },
     activity(playing) {
       if (listening || operating) return;
@@ -101,7 +109,7 @@ export function registerVoice(): void {
     input?.close();
     input = undefined;
     capturing = false;
-    broadcast('voice:mic', { level: 0 });
+    toMain('voice:mic', { level: 0 });
     if (listening) { listening = false; idleState(); }
     clearTimeout(idle);
     // 議事録が同じ部品で文字起こしをしている間は解放しない
@@ -147,7 +155,7 @@ export function registerVoice(): void {
           error: () => issue('voice.stt.unavailable'),
           transcript(suffix, final) {
             const text = suffix;
-            broadcast('voice:transcript', { text, final });
+            toMain('voice:transcript', { text, final });
             if (!final || !active()) return;
             listening = false;
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
@@ -205,7 +213,7 @@ export function registerVoice(): void {
   });
   handle('voice:input', (req, event) => {
     if (win.isDestroyed() || event.sender !== win.webContents || req.epoch !== epoch || !active() || !input) return;
-    broadcast('voice:mic', { level: Math.min(1, req.rms * 5) });
+    toMain('voice:mic', { level: Math.min(1, req.rms * 5) });
     if (previewing() || (reply.playing && loadSettings().call.barge === false)) return;
     for (const frame of req.frames) input.push(frame);
   });
