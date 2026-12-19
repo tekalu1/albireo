@@ -1,0 +1,17 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "アプリの更新後などに、声の聞き取りが動かなくなることがある問題を直しました。",
+      "en": "Fixed an issue where voice input could stop working after an app update or similar events."
+    },
+    {
+      "ja": "選んでいる文字起こしモデルがまだ無いときは、Nano で聞き取りを続けながら裏で取得し、終わったら切り替えるようにしました。",
+      "en": "When the selected transcription model isn't downloaded yet, voice input keeps working with Nano while it downloads in the background, then switches over."
+    },
+    {
+      "ja": "Dock の「終了」などから終了したときに、アプリが終了しきらずに残ることがある問題を直しました。",
+      "en": "Fixed an issue where the app could fail to quit completely when quit from the Dock or similar."
+    }
+  ]
+}
