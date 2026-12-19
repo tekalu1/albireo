@@ -22,7 +22,7 @@ function plural(tree, key, params) {
   return lookup(tree, key);
 }
 
-/** 名前空間（agent・desktop）の文言。見つからなければ英語、それも無ければ鍵をそのまま返す（i18next と同じ） */
+/** 名前空間（agent・server）の文言。見つからなければ英語、それも無ければ鍵をそのまま返す（i18next と同じ） */
 export function translate(ns, locale, key, params) {
   const pick = lng => plural(RESOURCES[lng]?.[ns], key, params);
   let text = pick(LOCALES.includes(locale) ? locale : FALLBACK);

@@ -1,5 +1,5 @@
 // Albireo 自身の見えている UI の四角（self-surfaces.ts）。メインの窓の部品に、見えているほかの窓（設定・ノート・プレビュー）を足す。
-// クリックを通す窓（focusable: false。光の枠・操作中の札）と、隠れた・最小化した・壊れた窓は含めない。
+// クリックを通す窓（focusable: false。光の枠・AI のカーソル）と、隠れた・最小化した・壊れた窓は含めない。
 import { expect, test, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({ wins: [] as unknown[], main: {} as unknown }));
@@ -26,7 +26,7 @@ test('見えている普通の窓だけを足し、クリックを通す窓・�
   h.wins = [
     main, // メインの窓は部品の四角で見る（窓全体は透明な所を含むので足さない）
     win(settings),
-    win({ x: 0, y: 0, width: 2560, height: 1600 }, { focusable: false }), // 光の枠・操作中の札
+    win({ x: 0, y: 0, width: 2560, height: 1600 }, { focusable: false }), // 光の枠・AI のカーソル
     win({ x: 5, y: 5, width: 100, height: 100 }, { visible: false }),
     win({ x: 6, y: 6, width: 100, height: 100 }, { minimized: true }),
     win({ x: 7, y: 7, width: 100, height: 100 }, { destroyed: true }),

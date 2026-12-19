@@ -54,7 +54,7 @@ function start() {
   h.lockEscape = vi.fn();
   const controller = new AbortController();
   const turn = { turnId: 't1', sessionId: 's', title: 'x', signal: controller.signal };
-  const host = createComputerHost({ locale: () => 'ja', current: () => turn });
+  const host = createComputerHost({ current: () => turn });
   const input = () => h.bridge.driver.call('t1', 'input', { kind: 'click' });
   const phases = () => vi.mocked(broadcast).mock.calls
     .filter(([c]) => c === 'computer:borrow').map(([, e]: any) => e.phase + (e.again ? '+again' : ''));

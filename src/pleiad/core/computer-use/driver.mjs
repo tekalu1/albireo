@@ -7,7 +7,7 @@
 //   onAway(cb)                 main が切れた（更新で居なくなった）。Esc と同じに使用を止めるのに使う（docs/specs/desktop.md）
 //   call(owner, op, args)      main に操作を頼む（op は契約の表）。失敗は ComputerError（code, message）
 //   arm(owner)                 ロックの持ち主が変わった（null で持ち主なし）。持ち主がいる間は 10 秒ごとに computer-heartbeat も送る
-//   overlay(message)           computer-overlay。message は { owner, state, display, agent, title, cursor? }
+//   overlay(message)           computer-overlay。message は { owner, state, display, cursor? }
 //   stop(owner) / turnEnded(owner)
 // main は A（desktop/computer/*）の持ち物。ここは契約どおりのメッセージを送る側と、PLEIAD_COMPUTER_DRIVER=fake の偽の driver だけ。
 import { fitScale, SHOT_LIMITS } from './coords.mjs';

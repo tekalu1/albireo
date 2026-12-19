@@ -1,5 +1,5 @@
 // 要素の操作の光の枠。Pleiad desktop/computer-overlay.cjs と同じく透明・常に手前・フォーカスを奪わず入力を通す。
-// マウスとキーボードの操作の表示（操作中の札と Esc）は Pleiad の computer-overlay が出す。
+// マウスとキーボードの操作中は Pleiad の computer-overlay が AI のカーソル表示と Esc による停止を担う。
 import { BrowserWindow, screen } from 'electron';
 import type { OperateMark } from '@shared/computer';
 import { sendTo } from '../ipc/handle';

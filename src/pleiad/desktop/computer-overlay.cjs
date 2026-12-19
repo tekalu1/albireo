@@ -1,60 +1,31 @@
 // Albireo: Pleiad（https://github.com/OzEngineJP/pleiad、Apache-2.0）の desktop/computer-overlay.cjs を写したもの（commit 8310b60）。
-// コンピューターの操作中のオーバーレイと Esc（docs/specs/desktop.md）。
-//
-// 操作中のディスプレイだけを覆う、透明・最前面・クリック透過・フォーカスを奪わない窓を出す（縁のグロー・上端のピル・霧のカーソル）。
-// 描くのは desktop/computer-overlay.html（数値は ）。この main 側は窓の出し入れ・時間・Esc だけを持つ。
-//   - computer-overlay { owner, state, display, agent, title, cursor? } … activity で出す・6 秒を数え直す／hide・stopped
-//     6 秒たってもロックの持ち主のままなら、消さずに「使用中」の薄い縁とピルにする。消すのはターンの終わり・持ち主の変更・hide
-//   - computer-arm { owner } … ロックの持ち主。変わったら前の持ち主の表示を消す。前に出したことのある持ち主へ戻ったら（委譲の子から返った）「使用中」で出す
-//   - computer-stop { owner } … 会話の「止める」。Esc と同じ見た目の後始末（computer-escape は返さない）
-//   - computer-turn-ended { owner } … すぐ消す
-//   - 物理の Esc … 操作中（active）の間だけ globalShortcut を持つ。「使用中」の間は持たない（長く続くので、人の Esc を奪わない）。
-//     拾ったら onEscape（A: 押したままの入力を離す）→ 止めました → computer-escape
+// Albireo では AI のカーソルだけを表示し、最後の操作から 6 秒間 Esc で停止できるようにする。
 // オーバーレイの窓だけを setContentProtection(true) で撮影から外す。Pleiad 本体の窓には掛けない（契約）。
 // macOS: 座標は point のまま（DIP = point）。全画面の Space にも出す。Esc に ⌘Esc も足す（⌥⌘Esc は強制終了なので奪わない）。
 const path = require('node:path');
 
-// idleMs: 最後の操作からフェードまで。stopMs: 「止めました」を残す時間（tailMs はその後のピルのフェード）。exitMs / rmExitMs: 縁の引き（描画側の値と揃える）。
-// keepMs: 隠した窓を使い回すために残す時間（過ぎたら破棄する）
-const TIMING = { idleMs: 6000, stopMs: 1200, tailMs: 300, exitMs: 600, rmExitMs: 150, marginMs: 80, keepMs: 60_000, escapeWaitMs: 3000 };
-const TITLE_MAX = 16;
-// 「使用中」で出し直すために覚えておく持ち主の数（ターンの終わりで消す。中断で終わりが届かない分の上限）
-const KNOWN_MAX = 16;
-
-/** 会話のタイトルをピルに出す長さ（16 字、越えたら …）に切る */
-function cutTitle(title) {
-  const chars = [...String(title ?? '').replace(/\s+/g, ' ').trim()];
-  return chars.length > TITLE_MAX ? `${chars.slice(0, TITLE_MAX).join('')}…` : chars.join('');
-}
-
-function agentLabel(agent) {
-  if (agent && typeof agent === 'object') return String(agent.label ?? agent.name ?? agent.id ?? '');
-  return String(agent ?? '');
-}
+// 停止後に同じ操作から遅れて届く通知を無視する時間は従来どおり。
+const TIMING = { idleMs: 6000, stopMs: 1500, exitMs: 260, keepMs: 60_000, escapeWaitMs: 3000 };
 
 /**
  * @param {object} options
  * @param {{ BrowserWindow, globalShortcut, screen }} options.electron
  * @param {(message: object) => void} options.post  core へ送る（worker.postMessage）
- * @param {(key: string, vars?: object) => string} options.t  desktop の辞書
  * @param {(owner: string|null) => any} [options.onEscape]  物理の Esc を拾った。押したままの入力を離し、以後の input を stopped にする（desktop/computer の担当）
  * @param {() => boolean|undefined} [options.reducedMotion]  true / false で描画側の判定を上書き（確認用）。undefined なら描画側が OS の設定を読む
  * @param {boolean} [options.contentProtection]  オーバーレイの窓を撮影から外す（既定 true。確認で写したいときだけ false）
  * @param {string} [options.platform]  process.platform（試験で差し替える）
  */
-function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, contentProtection = true, timing, platform = process.platform, log = (...args) => console.warn('[computer-overlay]', ...args),
+function createComputerOverlay({ electron, post, onEscape, reducedMotion, contentProtection = true, timing, platform = process.platform, log = (...args) => console.warn('[computer-overlay]', ...args),
   page = path.join(__dirname, 'computer-overlay.html'), preload = path.join(__dirname, 'computer-overlay-preload.cjs') }) {
   const { BrowserWindow, globalShortcut, screen } = electron;
   const T = { ...TIMING, ...timing };
   const mac = platform === 'darwin';
   let handler = onEscape;
   let armed; // undefined = まだ便りが無い / null = 持ち主なし / 文字列 = 持ち主
-  // 今見えている（か、消えつつある）操作 { owner, entry, agent, title, phase, escOk, timers }。
-  // phase: active = 操作中 / held = 操作の合間（ロックは持ったまま。薄い縁とピル） / exiting = 消えつつある / stopping = 止めました
   let cur = null;
   let escRegistered = false, suspended = 0, closed = false;
   const entries = new Map(); // display.id → { display, win, loaded, queue, destroyTimer }
-  const known = new Map(); // owner → { display, agent, title }。最後に出した場所と名前（委譲の子から返ったときに「使用中」で出す）
 
   // ------------------------------------------------------------------ 窓
   function send(entry, payload) {
@@ -71,7 +42,7 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
     });
     const entry = { display, win, loaded: false, queue: [], destroyTimer: null };
     win.setAlwaysOnTop(true, 'screen-saver');
-    if (mac) win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true }); // 全画面のアプリの Space でも縁を出す
+    if (mac) win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true }); // 全画面のアプリの Space でもカーソルを出す
     win.setIgnoreMouseEvents(true);
     if (contentProtection) win.setContentProtection(true);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -110,7 +81,7 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
     entry.destroyTimer.unref?.();
   }
 
-  /** 縁が引き終わってから隠す。同じ窓をすぐ使い直したら（entryFor）取り消す */
+  /** カーソルが引き終わってから隠す。同じ窓をすぐ使い直したら（entryFor）取り消す */
   function parkLater(entry, ms) {
     clearTimeout(entry.destroyTimer);
     entry.destroyTimer = setTimeout(() => park(entry), ms);
@@ -162,10 +133,9 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
     stop({ escape: true });
   }
 
-  /** オーバーレイが出ている間だけ握る。握れたか（pill に「Esc で止める」を出せるか）を返す */
+  /** 操作中だけ Esc を登録する。 */
   function ensureEscape() {
-    if (!cur || cur.phase !== 'active') return false;
-    if (suspended || escRegistered) return true; // 注入の間だけ外している。戻すときにもう一度握る
+    if (!cur || cur.phase !== 'active' || suspended || escRegistered) return; // 注入の間だけ外している。戻すときにもう一度握る
     let ok = false;
     try { ok = globalShortcut.register('Escape', onKey); } catch (error) { log('could not register Escape:', error?.message ?? error); }
     if (ok) {
@@ -173,10 +143,7 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
       for (const accelerator of ESC_WITH_MODIFIERS) { // 握れなくても（ほかのアプリが持っている）素の Esc があれば足りる
         try { if (globalShortcut.register(accelerator, onKey)) extraEsc.add(accelerator); } catch { /* 無視 */ }
       }
-      return true;
-    }
-    log('could not register Escape (another app holds it); the pill omits the Esc hint and only the conversation Stop works');
-    return false;
+    } else log('could not register Escape (another app holds it)');
   }
 
   function releaseEscape() {
@@ -200,8 +167,7 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
       resumed = true;
       suspended--;
       if (suspended || !cur || cur.phase !== 'active') return;
-      const ok = ensureEscape();
-      if (!ok && cur.escOk) { cur.escOk = false; send(cur.entry, { op: 'pill', pill: pillOf(cur) }); }
+      ensureEscape();
     };
   }
 
@@ -212,26 +178,6 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
 
   // ------------------------------------------------------------------ 流れ
   function clearTimers(c) { clearTimeout(c.idleTimer); clearTimeout(c.exitTimer); c.idleTimer = c.exitTimer = null; }
-
-  function pillOf(c) {
-    return {
-      who: c.phase === 'held' ? t('computer.overlay.held', { agent: agentLabel(c.agent) }) : t('computer.overlay.who', { agent: agentLabel(c.agent) }),
-      title: c.title ? t('computer.overlay.title', { title: c.title }) : '',
-      hint: c.escOk ? t('computer.overlay.hint') : '',
-      stopped: t('computer.overlay.stopped'),
-    };
-  }
-
-  function motion() {
-    const rm = reducedMotion?.();
-    return typeof rm === 'boolean' ? rm : undefined;
-  }
-
-  /** 消え終わるまで（描画側のフェードの長さ + 余裕）。この後で窓を隠す */
-  function exitMs(kind) {
-    if (kind === 'esc') return T.stopMs + T.tailMs;
-    return (motion() === true ? T.rmExitMs : T.exitMs) + T.marginMs;
-  }
 
   function finish(c) {
     if (cur !== c) return;
@@ -245,14 +191,7 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
     if (!cur) return;
     clearTimers(cur);
     if (cur.entry === entry) return;
-    send(cur.entry, { op: 'hide', kind: 'now' }); parkLater(cur.entry, exitMs('now')); cur = null;
-  }
-
-  function remember(owner, info) {
-    if (!owner) return;
-    known.delete(owner);
-    known.set(owner, info);
-    if (known.size > KNOWN_MAX) known.delete(known.keys().next().value);
+    send(cur.entry, { op: 'hide' }); parkLater(cur.entry, T.exitMs); cur = null;
   }
 
   function activity(message) {
@@ -263,78 +202,45 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
       clearTimers(cur); const old = cur; cur = null; park(old.entry);
     }
     const entry = entryFor(display);
-    const title = cutTitle(message.title);
-    const agent = agentLabel(message.agent);
-    remember(message.owner, { display: message.display, agent, title });
     const show = !cur || cur.phase !== 'active' || cur.entry !== entry;
     if (cur && cur.entry !== entry) takeOver(entry); // 操作するディスプレイが移った（switch_display）。前の窓は引っ込める
-    if (!cur) cur = { owner: message.owner, entry, agent, title, phase: 'active', escOk: true, idleTimer: null, exitTimer: null };
+    if (!cur) cur = { entry, idleTimer: null, exitTimer: null };
     clearTimeout(cur.exitTimer);
-    const changed = cur.owner !== message.owner || cur.agent !== agent || cur.title !== title;
-    Object.assign(cur, { owner: message.owner, agent, title, phase: 'active' });
+    Object.assign(cur, { owner: message.owner, phase: 'active' });
     if (show) {
-      cur.escOk = ensureEscape();
+      ensureEscape();
       place(entry);
-      send(entry, { op: 'show', pill: pillOf(cur), rm: motion() });
-    } else if (changed) send(entry, { op: 'pill', pill: pillOf(cur) });
+      send(entry, { op: 'show', rm: reducedMotion?.() });
+    }
     if (message.cursor && Number.isFinite(message.cursor.x) && Number.isFinite(message.cursor.y)) {
       send(entry, { op: 'cursor', ...toLocal(entry, message.cursor), pressed: message.cursor.pressed === true });
     }
     clearTimeout(cur.idleTimer);
     const c = cur;
-    c.idleTimer = setTimeout(() => idle(c), T.idleMs);
+    c.idleTimer = setTimeout(hide, T.idleMs);
     c.idleTimer.unref?.();
   }
 
-  /** 最後の操作から 6 秒。まだロックの持ち主なら「使用中」にする。持ち主が分からない・別なら消す */
-  function idle(c) {
-    if (cur !== c || c.phase !== 'active') return;
-    if (armed !== undefined && armed === c.owner) hold(c);
-    else hide('idle');
-  }
-
-  /** 操作の合間（held）。縁を薄くし、ピルを「使用中」にする。Esc は離す（長く続くので、人の Esc を奪わない） */
-  function hold(c) {
-    clearTimers(c);
-    c.phase = 'held';
-    c.escOk = false;
-    releaseEscape();
-    send(c.entry, { op: 'rest', pill: pillOf(c), rm: motion() });
-  }
-
-  /** 委譲の子から持ち主が戻った。前に出した場所へ「使用中」で出す（次の操作で操作中に戻る） */
-  function holdKnown(owner) {
-    const info = known.get(owner);
-    const display = info && findDisplay(info.display);
-    if (!display) return;
-    const entry = entryFor(display);
-    takeOver(entry);
-    cur = { owner, entry, agent: info.agent, title: info.title, phase: 'held', escOk: false, idleTimer: null, exitTimer: null };
-    place(entry);
-    send(entry, { op: 'rest', pill: pillOf(cur), rm: motion() });
-  }
-
-  /** 消す。止めている最中なら「止めました」を最後まで見せる（ターンの終わりはそのすぐ後に来る） */
-  function hide(kind = 'now') {
+  function hide() {
     const c = cur;
-    if (!c || (c.phase !== 'active' && c.phase !== 'held')) return;
+    if (c?.phase !== 'active') return;
     clearTimers(c);
     c.phase = 'exiting';
     releaseEscape();
-    send(c.entry, { op: 'hide', kind });
-    c.exitTimer = setTimeout(() => finish(c), exitMs(kind));
+    send(c.entry, { op: 'hide' });
+    c.exitTimer = setTimeout(() => finish(c), T.exitMs);
     c.exitTimer.unref?.();
   }
 
-  /** Esc か「止める」。Esc のときだけ onEscape → computer-escape。見た目は同じ（止めました → 消す） */
+  /** Esc のときだけ onEscape → computer-escape。 */
   function stop({ escape }) {
     const c = cur;
     if (!c || c.phase === 'stopping') return;
     clearTimers(c);
     c.phase = 'stopping';
     releaseEscape();
-    send(c.entry, { op: 'stop', pill: pillOf(c) });
-    c.exitTimer = setTimeout(() => finish(c), exitMs('esc'));
+    send(c.entry, { op: 'hide' });
+    c.exitTimer = setTimeout(() => finish(c), T.stopMs);
     c.exitTimer.unref?.();
     if (!escape) return;
     const owner = c.owner;
@@ -352,23 +258,20 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
         if (armed !== undefined && armed !== message.owner) return true; // 持ち主でない便りは捨てる
         if (message.state === 'activity') activity(message);
         else if (message.state === 'stopped') { if (cur && cur.owner === message.owner) stop({ escape: false }); }
-        else if (message.state === 'hide') { if (cur && cur.owner === message.owner) hide('now'); }
+        else if (message.state === 'hide') { if (cur && cur.owner === message.owner) hide(); }
         return true;
       }
       case 'computer-arm': {
         const owner = message.owner ?? null;
         armed = owner;
-        if (cur && cur.owner !== owner) { // 持ち主が変わった。止めている最中の「止めました」は見せ切る
-          if (cur.phase === 'stopping') return true;
-          hide('now');
+        if (cur && cur.owner !== owner) {
+          hide();
         }
-        if (owner && known.has(owner) && (!cur || cur.owner !== owner)) holdKnown(owner);
         return true;
       }
       case 'computer-stop': if (cur && cur.owner === message.owner) stop({ escape: false }); return true;
       case 'computer-turn-ended':
-        known.delete(message.owner);
-        if (cur && cur.owner === message.owner) hide('now');
+        if (cur && cur.owner === message.owner) hide();
         return true;
       default: return false;
     }
@@ -390,7 +293,6 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
   /** 全部消す（core の終了・アプリの終了）。押したままの入力は desktop/computer 側が離す */
   function hideAll() {
     if (cur) { clearTimers(cur); cur = null; }
-    known.clear();
     releaseEscape();
     for (const entry of [...entries.values()]) dropEntry(entry);
   }
@@ -414,12 +316,11 @@ function createComputerOverlay({ electron, post, t, onEscape, reducedMotion, con
 /** main.cjs から。worker（core の utilityProcess）のメッセージをつなぐ */
 function attachComputerOverlay(worker, options = {}) {
   const electron = options.electron ?? require('electron');
-  const t = options.t ?? require('./i18n.cjs').t;
-  const overlay = createComputerOverlay({ ...options, electron, t, post: message => worker.postMessage(message) });
+  const overlay = createComputerOverlay({ ...options, electron, post: message => worker.postMessage(message) });
   worker.on('message', message => { overlay.handleMessage(message); });
   // on（once ではない）: つなぎ直した包み（切り替えの S2・付け直し。desktop/server-link.cjs）でも、次の切断で片付ける
   worker.on('exit', () => overlay.hideAll());
   return overlay;
 }
 
-module.exports = { createComputerOverlay, attachComputerOverlay, cutTitle, TIMING };
+module.exports = { createComputerOverlay, attachComputerOverlay, TIMING };

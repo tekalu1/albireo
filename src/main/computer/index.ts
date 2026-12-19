@@ -191,7 +191,7 @@ export function registerComputer(): void {
   const overlay = new Overlay();
   elements = elementTools(overlay, () => host?.driver.state()?.displays ?? []);
   const local = elements.tools;
-  host = createComputerHost({ locale, current: () => current, onEscape: stopAll });
+  host = createComputerHost({ current: () => current, onEscape: stopAll });
   // registerComputer の直後に作られる主窓だけを対象にする。
   if (host.focus) setImmediate(() => {
     const win = getMainWindow();

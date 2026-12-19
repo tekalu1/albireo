@@ -50,7 +50,7 @@ function start() {
     return { ok: op };
   });
   const turn = { turnId: 't1', sessionId: 's', title: 'x', signal: new AbortController().signal };
-  createComputerHost({ locale: () => 'ja', current: () => turn });
+  createComputerHost({ current: () => turn });
   const call = (op: string, args: unknown) => h.bridge.driver.call('t1', op, args);
   const sent = () => h.driverCall.mock.calls.map((c: unknown[]) => c[1]);
   return { call, sent };

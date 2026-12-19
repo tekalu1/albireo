@@ -9,7 +9,6 @@ import { ComputerError, parentPortComputer } from '../../pleiad/core/computer-us
 import { createComputerLock } from '../../pleiad/core/computer-use/lock.mjs';
 import { createShots } from '../../pleiad/core/computer-use/shots.mjs';
 import { createComputerBridge } from '../../pleiad/core/computer-bridge.mjs';
-import { translate } from '../../pleiad/core/i18n.mjs';
 import { moved } from '../../pleiad/desktop/computer/drag.cjs';
 import { attachComputerService } from '../../pleiad/desktop/computer/service.cjs';
 import { attachComputerOverlay } from '../../pleiad/desktop/computer-overlay.cjs';
@@ -66,10 +65,10 @@ function pair() {
 export interface Turn { turnId: string; sessionId: string; title: string; signal: AbortSignal }
 
 /**
- * onEscape: Pleiad の Esc（操作中の札）を押したとき。Pleiad は PC 操作だけを止めるが、Albireo の止めるは 1 つ（■・止めるキーと同じく作業ごと止める。
+ * onEscape: PC 操作中に Esc を押したとき。Pleiad は PC 操作だけを止めるが、Albireo の止めるは 1 つ（■・止めるキーと同じく作業ごと止める。
  * ui-rules 13「マウスを借りている間は Esc だけでも止まる」）
  */
-export function createComputerHost({ locale, current, onEscape }: { locale: () => string; current: () => Turn | undefined; onEscape?: () => void }) {
+export function createComputerHost({ current, onEscape }: { current: () => Turn | undefined; onEscape?: () => void }) {
   const log = (...args: unknown[]) => console.warn('[computer]', ...args);
   const { core, host } = pair();
 
@@ -85,7 +84,6 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   const service: Any = attachComputerService(host, { electron: { screen, nativeImage }, app, log, win32, backend, reason, escape });
   overlay = attachComputerOverlay(host, {
     electron: { BrowserWindow, globalShortcut, screen },
-    t: (key: string, vars?: object) => translate('desktop', locale(), key, vars),
     onEscape: (owner: string | null) => {
       log('Escape pressed; stopping the operation');
       const result = service.escape({ owner, notify: false });

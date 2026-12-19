@@ -61,7 +61,7 @@ export default async function(t) {
   // main への便り
   sent.length = 0;
   driver.arm('owner-1');
-  driver.overlay({ owner: 'owner-1', state: 'activity', display: 'd1', agent: 'Claude', title: '会話', cursor: { x: 1, y: 2, pressed: false } });
+  driver.overlay({ owner: 'owner-1', state: 'activity', display: 'd1', cursor: { x: 1, y: 2, pressed: false } });
   driver.stop('owner-1');
   driver.turnEnded('owner-1');
   t.ok('computer-arm / overlay / stop / turn-ended の形', sent[0].type === 'computer-arm' && sent[0].owner === 'owner-1' && sent[1].type === 'computer-overlay' && sent[1].state === 'activity' && sent[1].cursor.x === 1

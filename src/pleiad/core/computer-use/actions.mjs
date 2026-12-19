@@ -116,12 +116,12 @@ export function createActions({ driver, shots, access, askPermission, translate,
   const nameOf = app => app?.name || app?.id || '';
   const remember = (ctx, app) => { if (app?.id) ctx.binding.known.set(app.id, app); };
 
-  /** オーバーレイに「操作中」を出す（入力・撮影の後） */
+  /** 操作の発生とカーソル位置を知らせる（入力・撮影の後） */
   function activity(ctx, { cursor, display } = {}) {
     try {
       const d = display ?? (cursor ? displayAt(displaysOf(), cursor.x, cursor.y) : null) ?? targetDisplay(ctx);
       // オーバーレイには display の要素そのもの（{ id, index, bounds, … }）を渡す。main は物理の bounds でどのモニターかを決める
-      driver.overlay({ owner: ctx.turnId, state: 'activity', display: d ?? null, agent: ctx.agent.label, title: ctx.info.title ?? '',
+      driver.overlay({ owner: ctx.turnId, state: 'activity', display: d ?? null,
         ...(cursor ? { cursor: { x: cursor.x, y: cursor.y, pressed: ctx.binding.pressed } } : {}) });
     } catch { /* オーバーレイは見た目だけ。操作の結果には響かせない */ }
   }
@@ -147,7 +147,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const need = pending.filter(({ app }) => !known.has(app.id));
       if (!need.length) return true;
       const first = !normalizeComputerUse(prefs.computerUse).introduced;
-      try { driver.overlay({ owner: ctx.turnId, state: 'hide', display: null, agent: ctx.agent.label, title: ctx.info.title ?? '' }); } catch {}
+      try { driver.overlay({ owner: ctx.turnId, state: 'hide', display: null }); } catch {}
       // i18n-dynamic: server:permission.computerApp
       const names = need.map(({ app }) => nameOf(app)).join(translate('permission.computerAppJoin'));
       const answer = await askPermission({
