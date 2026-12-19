@@ -2,7 +2,7 @@
   "kind": "new",
   "items": [
     {
-      "ja": "設定で「レスポンスを速くする」を選べるようになりました。このPCで動かすか、OpenRouterのキーを使えます。",
+      "ja": "設定で「レスポンスを速くする」を選べるようになりました。この PC で動かすか、OpenRouter のキーを使えます。",
       "en": "You can now speed up responses in Settings. Choose to run locally on your computer or use an OpenRouter key."
     }
   ]

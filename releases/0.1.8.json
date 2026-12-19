@@ -1,0 +1,40 @@
+{
+  "version": "0.1.8",
+  "date": "2026-12-18",
+  "title": {
+    "ja": "会話が続けてつながり、Fireworks のキーは入れるだけで動きます",
+    "en": "Conversations carry over, and any Fireworks key just works"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "会話を頼みごとにつなぎ、前の続きとして話せるようになりました。",
+          "en": "Conversations carry over between requests, so you can pick up where you left off."
+        },
+        {
+          "ja": "Fireworks のキーは、Nexus のものでも普通のものでも、入れるだけで動きます。",
+          "en": "Fireworks keys, Nexus or regular, work as soon as you enter them."
+        },
+        {
+          "ja": "プレビューに出したファイルが変わると、描き直します。",
+          "en": "The preview redraws when its file changes."
+        },
+        {
+          "ja": "星を回る惑星と輪が、星の後ろでは隠れるようにしました。",
+          "en": "Planets and rings now disappear behind the star as they orbit."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "Mac で、Claude Code がキーチェーンのログインを読めないのを直しました。",
+          "en": "Fixed Claude Code on Mac not reading its keychain sign-in."
+        }
+      ]
+    }
+  ]
+}

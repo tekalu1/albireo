@@ -1,0 +1,32 @@
+{
+  "version": "0.1.11",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "議事録をとれるようになりました",
+    "en": "Meeting notes"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "議事録：マイクと PC の音を録音し、話している人ごとに文字にして、要約します。",
+          "en": "Meeting notes: record the mic and PC audio, transcribe by speaker, and summarize."
+        },
+        {
+          "ja": "星を好きな場所へ動かせるようになりました。ほかのアプリの前をふさぎません。",
+          "en": "You can move the star anywhere, and it no longer blocks other apps."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "Pleiad で取った声のモデルも使えます。",
+          "en": "Voice models downloaded by Pleiad can be used too."
+        }
+      ]
+    }
+  ]
+}

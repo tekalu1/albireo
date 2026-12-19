@@ -1,7 +1,8 @@
 // 自動更新の本体側の入口。electron-updater の autoUpdater と、作業中か（app-ipc）・トレイのメニュー・
 // 更新後の字幕の覚え書き（store.ts）を flow.ts につなぐ。
 // - 起動したら裏で確かめ、起動中も一定の間隔で確かめ直す（新しい版があれば自動でダウンロードする。設定にしない・いつもオン）
-// - 画面（パネルの見出し・トレイ・設定の行）は update:state を見て、［再起動して更新］などを出す
+// - 画面（星の横の札・トレイ・設定の行）は update:state を見て、［再起動して更新］などを出す
+// - 新しい版が見つかったら、その版の Release の添付 release-notes.json を 1 回だけ読み、変わることを update:state の notes に載せる
 // - 署名のない Mac では electron-updater で入れられないので mode: 'page'：GitHub の最新リリースを見て、
 //   新しい版があればダウンロードのページを開く
 // - 開発中（未パッケージ）・app-update.yml が無いときは何もしない
@@ -18,12 +19,17 @@ import type { UpdateState } from '@shared/update';
 import type { UpdaterLike } from './controller';
 import { createUpdateFlow, type UpdateFlow } from './flow';
 import { UPDATE_LABELS, updateMenuRows } from './menu';
-import { isDeveloperIdSigned, latestReleaseApiUrl, parsePublish, releasesPageUrl } from './platform';
+import { isDeveloperIdSigned, latestReleaseApiUrl, parsePublish, releaseNotesAssetUrl, releasesPageUrl, releaseTagPageUrl } from './platform';
 import { compareVersions } from './version';
-import { readUpdateStore, resolveUpdated, writeUpdateStore } from './store';
+import { clearPending, readUpdateStore, rememberPending, resolveUpdated, writeUpdateStore, type UpdateStore } from './store';
 
 const BUSY = new Set(['thinking', 'operating', 'speaking']);
 const DEFAULT_REPO = { owner: 'tekalu1', repo: 'albireo' };
+/**
+ * リリースノート（Release の添付 release-notes.json。数十 KB）を読むのを諦めるまで。
+ * 読めなくても更新は進み、画面は「ページで見る」を出すだけなので、ダウンロードより短く切る
+ */
+const NOTES_FETCH_TIMEOUT_MS = 20_000;
 
 let flow: UpdateFlow | null = null;
 let releaseRepo = DEFAULT_REPO;
@@ -81,8 +87,11 @@ export function registerUpdate(): void {
   const storePath = path.join(app.getPath('userData'), 'update.json');
   let store = readUpdateStore(storePath);
   const resolved = resolveUpdated(store, app.getVersion(), compareVersions);
-  if (resolved.store.pending !== store.pending) writeUpdateStore(storePath, resolved.store);
-  store = resolved.store;
+  const save = (next: UpdateStore) => {
+    if (JSON.stringify(next) !== JSON.stringify(store)) writeUpdateStore(storePath, next);
+    store = next;
+  };
+  save(resolved.store);
 
   const quiet = !!process.env.ALBIREO_QUIET || !!process.env.ALBIREO_SMOKE_DIR || !!process.env.ALBIREO_SHOT_DIR || !!process.env.ALBIREO_UPDATE_SHOTS;
   const updater = enabled && mode === 'auto' ? (autoUpdater as unknown as UpdaterLike) : null;
@@ -102,11 +111,18 @@ export function registerUpdate(): void {
       const json = (await res.json()) as { tag_name?: unknown };
       return typeof json.tag_name === 'string' ? json.tag_name : null;
     },
-    rememberUpdate: (version) => { store = { pending: version }; writeUpdateStore(storePath, store); },
-    forgetUpdate: () => {
-      if (store.pending === app.getVersion()) { store = { pending: null }; writeUpdateStore(storePath, store); }
-    },
+    rememberUpdate: (version) => save(rememberPending(store, version, app.getVersion())),
+    forgetUpdate: () => save(clearPending(store, app.getVersion())),
     initialUpdated: resolved.updated,
+    initialLastFrom: resolved.lastFrom,
+    fetchNotes: async (version) => {
+      const res = await net.fetch(releaseNotesAssetUrl(releaseRepo.owner, releaseRepo.repo, version), {
+        headers: { Accept: 'application/json', 'User-Agent': 'Albireo' },
+        signal: AbortSignal.timeout(NOTES_FETCH_TIMEOUT_MS),
+      });
+      if (!res.ok) throw new Error(`update.notes.http.${res.status}`);
+      return res.json();
+    },
     onChange: (s) => broadcast('update:state', s),
   });
   const f = flow;
@@ -117,6 +133,11 @@ export function registerUpdate(): void {
   handle('update:install', () => { f.install(); });
   handle('update:cancel', () => { f.cancel(); return f.state(); });
   handle('update:seen', () => f.seen());
+  handle('update:notesPage', () => {
+    const s = f.state();
+    const v = s.version && ['available', 'downloading', 'ready'].includes(s.phase) ? s.version : null;
+    void shell.openExternal(releaseTagPageUrl(releaseRepo.owner, releaseRepo.repo, v));
+  });
 
   // トレイ（通知領域）のメニューの先頭の行。開くたびに今の状態から作る
   setUpdateMenu((lang) => {

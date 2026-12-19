@@ -1,0 +1,36 @@
+{
+  "version": "0.1.17",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "「休んで」と声で言うと休むようになりました",
+    "en": "Say \"take a break\" and Albireo rests"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "待っているときに「休んで」と言うと、ひとこと言ってから休みます。",
+          "en": "Say \"take a break\" while Albireo is idle, and it says a word and rests."
+        },
+        {
+          "ja": "曲線のドラッグを、一度に描けるようになりました。",
+          "en": "Albireo can draw a curved drag in one stroke."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "ドラッグの途中でもマウスをすぐあなたに返し、戻ったら続きから描きます。",
+          "en": "Mid-drag, the mouse comes straight back to you, and Albireo resumes where it left off."
+        },
+        {
+          "ja": "PC 操作中に画面の上に出ていた青い知らせをなくしました。",
+          "en": "Removed the blue notice at the top of the screen during PC operation."
+        }
+      ]
+    }
+  ]
+}

@@ -17,6 +17,7 @@ import { liveSettings } from '../foundation/live-settings';
 import { previewCount, watchPreviewCount } from '../pleiad-adapter/MainNotes';
 import { trackMainMode, type RevealSource } from './main-mode';
 import { startNotesBar } from './notes-bar';
+import { pick, releaseOf } from '../settings/releases.js';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
 type Caption = { spans: HTMLElement[]; light(i: number): void; all(): void; push(i: number): void };
@@ -238,6 +239,7 @@ export function startMain(root: HTMLElement): () => void {
     orb.dataset.tipSide = side;
     recBadge.dataset.tipSide = side;
     for (const b of tools.querySelectorAll('button')) b.dataset.tipSide = side;
+    for (const b of shell.querySelectorAll<HTMLElement>('.up-chip[data-tip]')) b.dataset.tipSide = side;
     // 隠す・戻す（隠すときは吹き出しと知らせも下げる。端のタブは星のあった側）
     const hid = !!l.hidden;
     shell.toggleAttribute('data-hidden', hid);
@@ -1417,7 +1419,26 @@ export function startMain(root: HTMLElement): () => void {
       b.setAttribute('aria-label', tf('update.aria.install', { label: t('update.restart'), version: ver }));
       b.dataset.act = 'install';
     }
+    noteTip(b, kind);
     return b;
+  }
+  /** 新しい版の題（update:state の notes の先頭。今の言葉）。読んでいない・読めなければ空 */
+  function newTitle(): string {
+    const r = upState?.notes?.[0];
+    return r?.title ? pick(r.title, A.i18n.lang) : '';
+  }
+  /**
+   * 押す前に、吹き出し（ほかのボタンと同じ data-tip）で新しい版の題を見せる。部品は足さない。
+   * 題が無ければ今までどおり版だけ（吹き出しは出さない）。札を作ったあとに notes が届いたときも呼ぶ
+   */
+  function noteTip(b: HTMLElement, kind: string) {
+    if (kind !== 'ready' && kind !== 'page') return;
+    const title = newTitle(), label = t(kind === 'page' ? 'update.download' : 'update.restart'), version = upState?.version ?? '';
+    b.setAttribute('aria-label', title ? tf('update.aria.installNotes', { label, version, title }) : tf(kind === 'page' ? 'update.aria.download' : 'update.aria.install', { label, version }));
+    if (!title || 'tip' in b.dataset) return;
+    // 星のまわりのほかのボタンと同じく、開く側に出す（applyLayout が星の位置に合わせて直す）
+    b.dataset.tip = ''; b.dataset.tipSide = shell.dataset.ox === 'left' ? 'left' : 'right';
+    ui.mount(b.parentElement ?? b);
   }
   function spinUp(scope: Element) {
     scope.querySelectorAll('use[href="#i-u-spin"]').forEach((u) => {
@@ -1452,10 +1473,16 @@ export function startMain(root: HTMLElement): () => void {
     // 更新した直後の起動：字幕で 1 回だけ知らせる（声では言わない）
     if (s.updated && !upSeen) {
       upSeen = true;
-      if (!S.off) showCap(tf('update.done', { version: s.updated }), 'ai');
+      // 同梱のリリースノートに題があれば、字幕に 1 文足す（詳しくは設定のアップデートの画面）
+      const r = releaseOf(s.updated);
+      const title = r?.title ? pick(r.title, A.i18n.lang) : '';
+      if (!S.off) showCap(title ? tf('update.doneNotes', { version: s.updated, title }) : tf('update.done', { version: s.updated }), 'ai');
       call(bridge.invoke('update:seen', undefined));
     }
-    setChip(upKindOf(s));
+    const kind = upKindOf(s);
+    // 同じ札のまま notes が届いたら、吹き出しの文だけ直す（setChip は同じ種類なら作り直さない）
+    if (kind === upKind && upChip) noteTip(upChip, kind as string);
+    setChip(kind);
   }
   upSlot.addEventListener('click', (e) => {
     const b = (e.target as Element | null)?.closest('[data-act]');

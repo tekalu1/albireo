@@ -1,6 +1,7 @@
 # PR と main への push で、リリースの確かめ（release.yml の check）と同じ lint・単体試験・build を流す。
 # - main はこの check が通らないと入れられない（リポジトリの ruleset で必須にしている）。
 # - lint-publish の語の一覧は secret から渡す。fork からの PR には secret が渡らないので、その PR では落ちる。
+# - リリースノートの断片の書き忘れは、コミットの検査と同じ範囲（PR は base..head、main は push の範囲）で見る（tools/lint-release-notes.mjs）。
 name: CI
 on:
   pull_request:
@@ -20,7 +21,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-          # コミットの検査で base..head を読むので、履歴ごと取る
+          # コミットとリリースノートの検査で base..head を読むので、履歴ごと取る
           fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -42,7 +43,14 @@ jobs:
           else
             range="$GITHUB_SHA~1..$GITHUB_SHA"
           fi
+          echo "CHECK_RANGE=$range" >> "$GITHUB_ENV"
           python -X utf8 tools/lint-publish.py --commits "$range"
+      # 製品に入るパスを変えたら、リリースノートの断片（releases/unreleased/*.json）が要る。release/<版> の枝では版の原稿を見る
+      - name: Check release notes
+        shell: bash
+        env:
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: node tools/lint-release-notes.mjs --range "$CHECK_RANGE" --branch "$BRANCH"
       - run: npm run lint
       - run: npx vitest run tests/unit tests/renderer
       - run: npm run build

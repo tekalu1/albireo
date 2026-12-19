@@ -1,0 +1,45 @@
+{
+  "version": "0.1.13",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "作業するフォルダーを移れるようになり、Mac でも高精度の文字起こしが使えます",
+    "en": "The AI can move between work folders, and Macs get high-accuracy transcription"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "AI が作業するフォルダーを移り、そこの指示と Skill を読むようになりました。",
+          "en": "The AI can move between work folders and reads their instructions and Skills."
+        },
+        {
+          "ja": "Mac（Apple Silicon）でも Cohere Transcribe 2.0 で文字起こしができます。",
+          "en": "Macs with Apple Silicon can transcribe with Cohere Transcribe 2.0."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "頼みではない話しかけには返事をせず、短く静かに話すようになりました。",
+          "en": "Albireo stays quiet when you aren't asking for something, and speaks briefly and calmly."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "2 台目のモニターで、窓の位置がずれることがあったのを直しました。",
+          "en": "Fixed window positions sometimes going wrong on a second monitor."
+        },
+        {
+          "ja": "Albireo が自分の窓を操作してしまうことがあったのを直しました。",
+          "en": "Fixed Albireo sometimes operating its own window."
+        }
+      ]
+    }
+  ]
+}

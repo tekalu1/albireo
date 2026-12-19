@@ -15,5 +15,11 @@ export function parsePublish(text: string): { owner: string; repo: string } | nu
 
 /** ダウンロードのページ（ブラウザーで開く） */
 export const releasesPageUrl = (owner: string, repo: string): string => `https://github.com/${owner}/${repo}/releases/latest`;
+/** その版の Release のページ（リリースノートを Web で読む）。版が無ければ Release の一覧 */
+export const releaseTagPageUrl = (owner: string, repo: string, version: string | null): string =>
+  version ? `https://github.com/${owner}/${repo}/releases/tag/v${version.replace(/^v/i, '')}` : `https://github.com/${owner}/${repo}/releases`;
+/** その版の Release の添付 release-notes.json（全版のリリースノート） */
+export const releaseNotesAssetUrl = (owner: string, repo: string, version: string): string =>
+  `https://github.com/${owner}/${repo}/releases/download/v${version.replace(/^v/i, '')}/release-notes.json`;
 /** 最新のリリースを聞く先（GitHub API） */
 export const latestReleaseApiUrl = (owner: string, repo: string): string => `https://api.github.com/repos/${owner}/${repo}/releases/latest`;

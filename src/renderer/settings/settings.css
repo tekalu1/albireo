@@ -52,9 +52,19 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-row .sub[data-s="danger"] { color: var(--c-danger); }
 .st-row > .ico:last-child { color: var(--c-ink-4); }
 
-/* アップデートの行（モック mockups/update の .up-row・.tbtn・.ring・.pct）。押せるのは右のボタンだけ */
+/* 最初の画面のアップデートの行：行ぜんぶがアップデートの画面を開くボタン（.st-row と同じ部品・同じ位置の ›）。
+   右のボタンは行の上に重ねた別のボタン。列（アイコン｜文｜右の操作｜›）を subgrid で分け合い、文が右の操作の下に潜らないようにする。
+   進み具合・回る印の上は押しても行が開く（右の操作で押せるのはボタンだけ） */
+.up-nav { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; column-gap: var(--sp-3); }
+.up-nav > .st-row { grid-area: 1 / 1 / 2 / -1; grid-template-columns: subgrid; }
+.up-nav > .st-row > .tx { grid-column: 2; }
+.up-nav > .st-row > .ico:last-child { grid-column: 4; }
+.up-nav > .tail { grid-area: 1 / 3; z-index: 1; align-self: center; display: inline-flex; align-items: center; min-height: var(--sz-btn-sm); pointer-events: none; }
+.up-nav > .tail > button { pointer-events: auto; }
+/* アップデートの画面のいちばん上：今の状態（モック mockups/update の .up-row・.tbtn・.ring・.pct）。押せるのは右のボタンだけ */
 .up-row { cursor: default; background: none; box-shadow: none; padding-right: var(--sp-2); }
 .up-row .tail { display: inline-flex; align-items: center; min-height: var(--sz-btn-sm); }
+.up-row .lb[data-s="danger"], .up-row[data-up="error"] > .ico { color: var(--c-danger); }
 .tbtn {
   --h: 0; --p: 0; --f: 0;
   height: var(--sz-btn-sm); padding: 0 var(--sp-3); border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-3); font-weight: var(--fw-medium);
@@ -70,6 +80,27 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .ring .arc { fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
 .pct { font-size: var(--fs-2); color: var(--c-ink-3); font-variant-numeric: tabular-nums; margin-right: var(--sp-1); }
 .spin { transform-origin: 50% 50%; }
+
+/* アップデートの画面の変わること。面の明るさと間隔だけで分ける（線・点・薄い色の背景・色の丸は使わない） */
+.nt-body { display: grid; gap: var(--sp-4); padding: var(--sp-3) var(--sp-4) var(--sp-4); }
+.nt-lead { margin: 0 0 calc(var(--sp-2) - var(--sp-4)); font-size: var(--fs-2); color: var(--c-ink-3); }
+.nt-title { margin: 0; font-size: var(--fs-4); font-weight: var(--fw-medium); line-height: var(--lh-snug); color: var(--c-ink); }
+.nt-range, .nt-none { margin: 0; font-size: var(--fs-2); color: var(--c-ink-3); }
+.nt-none { font-size: var(--fs-3); color: var(--c-ink-2); }
+.nt-kind { display: grid; gap: var(--sp-2); }
+.nt-cap { margin: 0; font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
+.nt-list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--sp-2); }
+.nt-list li { font-size: var(--fs-3); line-height: var(--lh-snug); color: var(--c-ink-2); }
+.nt-row { grid-template-columns: minmax(0, 1fr) auto; }
+.nt-row .lb { font-variant-numeric: tabular-nums; }
+.nt-row .sub > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nt-row[aria-expanded="true"] .sub > span { white-space: normal; }
+.nt-date { margin-left: var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); }
+.nt-row[aria-expanded="true"] > .ico { transform: rotate(180deg); }
+.nt-row[aria-expanded="true"] .sub { white-space: normal; overflow: visible; color: var(--c-ink-2); }
+.nt-row[data-internal] { cursor: default; }
+.nt-row[data-internal] .sub { color: var(--c-ink-4); }
+.nt-in { padding-top: 0; padding-bottom: var(--sp-5); }
 
 /* 1 行の設定（名前｜操作） */
 .st-item {

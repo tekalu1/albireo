@@ -29,6 +29,27 @@ export interface UpdateState {
   restarting: boolean;
   /** 更新した直後の起動でだけ入る版（「{版} にアップデートしました」の字幕を 1 回出す。見たら null になる） */
   updated: string | null;
+  /**
+   * 新しい版で変わること（今の版より新しく、見つかった版までの版。新しい順）。
+   * 本体が新しい版を見つけたとき、その版の Release の添付 release-notes.json を 1 回読んで作る。
+   * まだ読んでいなければ undefined、読めなければ null（設定のアップデートの画面は「ページで見る」を出す）
+   */
+  notes?: Release[] | null;
+  /** 最後に更新する前の版（<userData>/update.json に残す。次に更新するまで「{版} で変わったこと」を出すのに使う。無ければ null） */
+  lastFrom?: string | null;
+}
+
+/** リリースノートの種類（更新の前に・新しくできること・よくなったこと・直したこと） */
+export type ReleaseKind = 'notice' | 'new' | 'better' | 'fix';
+
+/** 1 つの版のリリースノート（releases/<版>.json と同じ形。visible:false は使う人に見える変更が無い版） */
+export interface Release {
+  version: string;
+  /** YYYY-MM-DD */
+  date: string;
+  visible?: false;
+  title?: { ja: string; en: string };
+  sections?: { kind: ReleaseKind; items: { ja: string; en: string }[] }[];
 }
 
 export type UpdateInvoke = {
@@ -47,6 +68,8 @@ export type UpdateInvoke = {
   'update:cancel': { req: void; res: UpdateState };
   /** 更新後の字幕を見た（次の起動で繰り返さない） */
   'update:seen': { req: void; res: UpdateState };
+  /** リリースノートの Web のページを開く（新しい版があればその版の Release、無ければ Release の一覧） */
+  'update:notesPage': { req: void; res: void };
 };
 
 export type UpdateEvents = {

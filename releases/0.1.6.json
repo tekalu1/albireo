@@ -1,0 +1,45 @@
+{
+  "version": "0.1.6",
+  "date": "2026-12-17",
+  "title": {
+    "ja": "ログインを Albireo が代わりに入れるようになりました",
+    "en": "Albireo signs in for you"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "ログインは Albireo が代わりに入れ、ロボットの確認だけをあなたに頼みます。",
+          "en": "Albireo enters sign-ins for you and only hands you robot checks."
+        },
+        {
+          "ja": "描いた線を、頼みの横に小さな絵で残します。",
+          "en": "Lines you draw are kept as a thumbnail with your request."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "作業中の札に、いま使っている道具を出します。",
+          "en": "The work card shows the tool Albireo is using."
+        },
+        {
+          "ja": "マウスを借りる知らせの、3 秒の秒読みをなくしました。",
+          "en": "Removed the 3-second countdown from the borrow-mouse notice."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "Chrome へのつなぎ直しが止まることがあったのを直しました。",
+          "en": "Fixed reconnecting to Chrome sometimes getting stuck."
+        }
+      ]
+    }
+  ]
+}

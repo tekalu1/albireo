@@ -1,0 +1,28 @@
+{
+  "version": "0.1.12",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "声のモデルが足りないときに知らせ、自動で取り直します",
+    "en": "Albireo tells you when a voice model is missing and downloads it again"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "声のモデルが足りないときは知らせて、自動で取り直します。",
+          "en": "When a voice model is missing, Albireo tells you and downloads it again automatically."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "設定の声の選択で、選んでいない声にチェックが残るのを直しました。",
+          "en": "Fixed a check mark staying on an unselected voice in Settings."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "version": "0.1.7",
+  "date": "2026-12-17",
+  "title": {
+    "ja": "エージェントの設定を作り直しました",
+    "en": "Rebuilt agent settings"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "エージェントの設定を作り直し、並べ替え・足す・外すを 1 つの画面でできるようにしました。",
+          "en": "Agent settings are rebuilt: reorder, add and remove agents on one screen."
+        },
+        {
+          "ja": "保存したキーは、末尾の文字も画面に出さないようにしました。",
+          "en": "Saved keys no longer show even their last characters."
+        }
+      ]
+    }
+  ]
+}

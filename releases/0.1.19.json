@@ -1,0 +1,23 @@
+{
+  "version": "0.1.19",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "話し終わりをすぐ聞き取り、画面の変化を待つ時間も短くなりました",
+    "en": "Albireo notices when you finish speaking sooner, and waits less for the screen"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "話し終わりを早く聞き取り、すぐ返事を始めます。",
+          "en": "Albireo notices sooner when you've finished speaking and replies right away."
+        },
+        {
+          "ja": "PC 操作で、画面の変化を待つ時間が短くなりました。",
+          "en": "Less waiting for the screen to change during PC operation."
+        }
+      ]
+    }
+  ]
+}

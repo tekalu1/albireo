@@ -1,0 +1,13 @@
+{
+  "kind": "new",
+  "items": [
+    {
+      "ja": "設定の「アップデート」を開くと、新しい版で変わることと、これまでのバージョンで変わったことを読めます。",
+      "en": "Open Update in Settings to read what changes in the new version and what changed in past versions."
+    },
+    {
+      "ja": "更新したあとの吹き出しに、その版で変わったことの題も出します。",
+      "en": "After an update, the speech bubble also shows the headline of what changed."
+    }
+  ]
+}

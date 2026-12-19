@@ -5,9 +5,11 @@
 // 画面では入れず、CI が通った release/<版> の head を main へ fast-forward で送る。流れは 2 段に分ける。
 // CI を待つのは人（か依頼元）で、このスクリプトは待ち続けない。
 //
-//   node scripts/release.mjs prepare [--dry-run]
+//   node scripts/release.mjs prepare [--title-ja <題> --title-en <題>] [--dry-run]
 //     origin/main を含む今の HEAD から release/<版> の枝を作り（今の枝が release/<版> ならそのまま使う）、
-//     package.json と package-lock.json の版を上げてコミットし、枝を origin へ送って main への PR を作る（gh）。
+//     package.json と package-lock.json の版を上げ、リリースノートの断片（releases/unreleased/*.json）を releases/<版>.json に集めて断片を消し、
+//     コミットして枝を origin へ送って main への PR を作る（gh）。
+//     見える項目があるときは題（日英）が要る。先に --dry-run で集まる項目を見て、題を決めてから流す（scripts/release-notes.mjs）。
 //   node scripts/release.mjs publish [<版>] [--dry-run]
 //     origin/release/<版> の head で CI の check が通ったことを 1 回だけ確かめ（終わっていなければ止まる）、
 //     その head を main へ fast-forward で送り、注釈付きタグ v<版> を一緒に送る（git push --atomic。タグで Release のワークフローが走る）。
@@ -18,18 +20,24 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { aggregate, describeSections, readFragments, releaseJson, RELEASES_DIR, validateRelease } from './release-notes.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // main で必須にしている CI のジョブ（.github/workflows/ci.yml の jobs.check）
 const CI_CHECK = 'check';
-const USAGE = '使い方: node scripts/release.mjs prepare [--dry-run] | publish [<版>] [--dry-run]';
+const USAGE = '使い方: node scripts/release.mjs prepare [--title-ja <題> --title-en <題>] [--dry-run] | publish [<版>] [--dry-run]';
 
 export function parseArgs(argv) {
-  const opts = { step: null, version: null, dryRun: false, help: false };
-  for (const a of argv) {
+  const opts = { step: null, version: null, dryRun: false, help: false, titleJa: null, titleEn: null };
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
     if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--help' || a === '-h') opts.help = true;
-    else if (a.startsWith('-')) throw new Error(`知らない引数: ${a}（--dry-run だけ）`);
+    else if (a === '--title-ja' || a === '--title-en') {
+      const v = argv[++i];
+      if (opts.step !== 'prepare' || v === undefined) throw new Error(`${a} は prepare の後に「${a} <題>」で書く`);
+      opts[a === '--title-ja' ? 'titleJa' : 'titleEn'] = v;
+    } else if (a.startsWith('-')) throw new Error(`知らない引数: ${a}（--dry-run・--title-ja・--title-en だけ）`);
     else if (!opts.step) {
       if (a !== 'prepare' && a !== 'publish') throw new Error(`知らない段: ${a}（prepare か publish）`);
       opts.step = a;
@@ -95,7 +103,12 @@ function defaultRun(cmd, args, cwd) {
   return execFileSync(cmd, args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
-export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultRun, log = console.log } = {}) {
+/** 手元の日付（YYYY-MM-DD）。版の原稿の date に書く */
+export function localDate(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultRun, log = console.log, now = () => new Date() } = {}) {
   const opts = parseArgs(argv);
   if (opts.help) {
     log(USAGE);
@@ -139,20 +152,39 @@ export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultR
     }
     const message = `R: 版を ${newVersion} にする`;
     const commits = git('log', '--reverse', '--format=- %s', 'origin/main..HEAD');
+    // リリースノート：断片を集めて releases/<版>.json にする（題は版を出す人が書く。断片には題を書かない）
+    const notesFile = `${RELEASES_DIR}/${newVersion}.json`;
+    if (fs.existsSync(path.join(root, notesFile))) throw new Error(`${notesFile} は既にあります`);
+    const { fragments, errors } = readFragments(root);
+    if (errors.length) throw new Error(`リリースノートの断片に直す所があります:\n${errors.map((e) => `- ${e}`).join('\n')}`);
+    const title = opts.titleJa && opts.titleEn ? { ja: opts.titleJa, en: opts.titleEn } : null;
+    const notes = aggregate({ version: newVersion, date: localDate(now()), fragments, title });
     log(`${oldVersion} → ${newVersion}（枝 ${branch}・コミット「${message}」・main への PR）`);
+    log(notes.visible === false
+      ? `リリースノート: 見える変更なし（断片 ${fragments.length} 件。${notesFile} は visible:false）`
+      : `リリースノート（断片 ${fragments.length} 件 → ${notesFile}）:\n${describeSections(notes.sections)}`);
     if (opts.dryRun) {
       log('--dry-run: ファイルも git も変えていません');
-      return { step: 'prepare', oldVersion, newVersion, branch, dryRun: true };
+      return { step: 'prepare', oldVersion, newVersion, branch, notes, dryRun: true };
     }
+    if (notes.visible !== false && !title) {
+      throw new Error('見える変更があるので、題が要ります。上の項目から 1 行の題を決め、--title-ja <題> --title-en <題> を付けて流し直してください');
+    }
+    const notesErrors = validateRelease(notesFile, releaseJson(notes));
+    if (notesErrors.length) throw new Error(`リリースノートの原稿に直す所があります:\n${notesErrors.map((e) => `- ${e}`).join('\n')}`);
     const nextPkg = bumpPackageJson(pkgText, oldVersion, newVersion);
     const nextLock = bumpPackageLock(lockText, oldVersion, newVersion);
     if (current !== branch) git('switch', '-q', '-c', branch);
     fs.writeFileSync(pkgPath, nextPkg);
     fs.writeFileSync(lockPath, nextLock);
-    git('add', 'package.json', 'package-lock.json');
+    fs.mkdirSync(path.join(root, RELEASES_DIR), { recursive: true });
+    fs.writeFileSync(path.join(root, notesFile), releaseJson(notes));
+    git('add', 'package.json', 'package-lock.json', notesFile);
+    if (fragments.length) git('rm', '-q', '--', ...fragments.map((f) => f.file));
     git('commit', '-q', '-m', message);
     git('push', '-q', '-u', 'origin', branch);
     const body = [`${newVersion} を出す。`, '', commits ? `入るもの:\n${commits}\n- ${message}` : `- ${message}`, '',
+      `リリースノート: ${notesFile}（${notes.visible === false ? '見える変更なし' : notes.title.ja}）`, '',
       `CI の ${CI_CHECK} が通ったら \`node scripts/release.mjs publish ${newVersion}\` で main へ fast-forward し、タグ ${tag} を打つ（画面では入れない）。`].join('\n');
     let pr = null;
     try {
@@ -162,7 +194,7 @@ export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultR
       log(`PR を作れませんでした（${String(e.message).split('\n')[0]}）。手で作ってください: gh pr create --base main --head ${branch}`);
     }
     log(`CI の ${CI_CHECK} が通ったら: node scripts/release.mjs publish ${newVersion}`);
-    return { step: 'prepare', oldVersion, newVersion, branch, pr, dryRun: false };
+    return { step: 'prepare', oldVersion, newVersion, branch, pr, notes, dryRun: false };
   }
 
   function publish() {

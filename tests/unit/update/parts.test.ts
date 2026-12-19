@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compareVersions, displayVersion, isNewerVersion, parseVersion } from '../../../src/main/update/version';
-import { readUpdateStore, resolveUpdated, writeUpdateStore } from '../../../src/main/update/store';
+import { clearPending, EMPTY_UPDATE_STORE, readUpdateStore, rememberPending, resolveUpdated, writeUpdateStore, type UpdateStore } from '../../../src/main/update/store';
 import { UPDATE_LABELS, updateMenuRows } from '../../../src/main/update/menu';
-import { isDeveloperIdSigned, parsePublish, latestReleaseApiUrl, releasesPageUrl } from '../../../src/main/update/platform';
+import { notesBetween, sanitizeRelease } from '../../../src/main/update/notes';
+import { isDeveloperIdSigned, parsePublish, latestReleaseApiUrl, releaseNotesAssetUrl, releasesPageUrl, releaseTagPageUrl } from '../../../src/main/update/platform';
 import type { UpdateState } from '@shared/update';
 
 const state = (patch: Partial<UpdateState> = {}): UpdateState => ({
@@ -42,18 +43,38 @@ describe('更新後の字幕の覚え書き（update.json）', () => {
   it('書いて読める。壊れたファイルは空として読む', () => {
     const dir = mkdtempSync(join(tmpdir(), 'albireo-update-'));
     const p = join(dir, 'sub', 'update.json');
-    expect(readUpdateStore(p)).toEqual({ pending: null });
-    writeUpdateStore(p, { pending: '0.5.0' });
-    expect(readUpdateStore(p)).toEqual({ pending: '0.5.0' });
-    expect(JSON.parse(readFileSync(p, 'utf8'))).toEqual({ pending: '0.5.0' });
+    expect(readUpdateStore(p)).toEqual(EMPTY_UPDATE_STORE);
+    writeUpdateStore(p, { pending: '0.5.0', from: '0.4.2', last: null });
+    expect(readUpdateStore(p)).toEqual({ pending: '0.5.0', from: '0.4.2', last: null });
+    expect(JSON.parse(readFileSync(p, 'utf8'))).toEqual({ pending: '0.5.0', from: '0.4.2', last: null });
+    // 前の版が書いた形（pending だけ）も読める
+    writeFileSync(p, JSON.stringify({ pending: '0.5.0' }));
+    expect(readUpdateStore(p)).toEqual({ pending: '0.5.0', from: null, last: null });
     writeFileSync(p, '{broken');
-    expect(readUpdateStore(p)).toEqual({ pending: null });
+    expect(readUpdateStore(p)).toEqual(EMPTY_UPDATE_STORE);
   });
   it('起動時：pending が今の版と同じなら字幕を出す。古ければ消す。新しければまだ入れ替わっていないので残す', () => {
-    expect(resolveUpdated({ pending: '0.5.0' }, '0.5.0', compareVersions)).toEqual({ store: { pending: '0.5.0' }, updated: '0.5.0' });
-    expect(resolveUpdated({ pending: '0.4.2' }, '0.5.0', compareVersions)).toEqual({ store: { pending: null }, updated: null });
-    expect(resolveUpdated({ pending: '0.6.0' }, '0.5.0', compareVersions)).toEqual({ store: { pending: '0.6.0' }, updated: null });
-    expect(resolveUpdated({ pending: null }, '0.5.0', compareVersions)).toEqual({ store: { pending: null }, updated: null });
+    const s = (pending: string | null, from: string | null = null, last: UpdateStore['last'] = null): UpdateStore => ({ pending, from, last });
+    expect(resolveUpdated(s('0.5.0'), '0.5.0', compareVersions)).toEqual({ store: s('0.5.0'), updated: '0.5.0', lastFrom: null });
+    expect(resolveUpdated(s('0.4.2', '0.4.1'), '0.5.0', compareVersions)).toEqual({ store: s(null), updated: null, lastFrom: null });
+    expect(resolveUpdated(s('0.6.0', '0.5.0'), '0.5.0', compareVersions)).toEqual({ store: s('0.6.0', '0.5.0'), updated: null, lastFrom: null });
+    expect(resolveUpdated(s(null), '0.5.0', compareVersions)).toEqual({ store: s(null), updated: null, lastFrom: null });
+  });
+  it('更新した後は、次に更新するまで前の版（lastFrom）を出す。字幕を見ても残す', () => {
+    const cmp = compareVersions;
+    // 0.4.2 で入れて再起動 → 0.5.0 で起動：字幕と「変わったこと」の起点
+    let store = rememberPending(EMPTY_UPDATE_STORE, '0.5.0', '0.4.2');
+    expect(store).toEqual({ pending: '0.5.0', from: '0.4.2', last: null });
+    const r = resolveUpdated(store, '0.5.0', cmp);
+    expect(r).toEqual({ store: { pending: '0.5.0', from: '0.4.2', last: { from: '0.4.2', to: '0.5.0' } }, updated: '0.5.0', lastFrom: '0.4.2' });
+    // 字幕を見た：pending は消すが last は残す（次の起動でも lastFrom）
+    store = clearPending(r.store, '0.5.0');
+    expect(store).toEqual({ pending: null, from: null, last: { from: '0.4.2', to: '0.5.0' } });
+    expect(resolveUpdated(store, '0.5.0', cmp)).toEqual({ store, updated: null, lastFrom: '0.4.2' });
+    // ほかの手段（入れ直し）で 0.6.0 になった：last は今の版への更新ではないので出さない
+    expect(resolveUpdated(store, '0.6.0', cmp).lastFrom).toBeNull();
+    // 起点が今の版より古くなければ last にしない（壊れた覚え書き）
+    expect(resolveUpdated(rememberPending(EMPTY_UPDATE_STORE, '0.5.0', '0.5.0'), '0.5.0', cmp).lastFrom).toBeNull();
   });
 });
 
@@ -76,6 +97,33 @@ describe('トレイのメニューの更新の行', () => {
   });
 });
 
+describe('新しい版のリリースノート（Release の添付 release-notes.json）', () => {
+  const rel = (version: string, extra: Record<string, unknown> = {}) => ({
+    version, date: '2026-12-20', title: { ja: `${version} の題`, en: `Title ${version}` },
+    sections: [{ kind: 'fix', items: [{ ja: '直しました。', en: 'Fixed.' }] }], ...extra,
+  });
+  it('今の版より新しく、見つかった版までを新しい順に取り出す', () => {
+    const json = [rel('0.5.1'), rel('0.5.0'), { version: '0.4.9', date: '2026-12-19', visible: false }, rel('0.4.8'), rel('0.4.2')];
+    expect(notesBetween(json, '0.4.8', '0.5.0')?.map((r) => r.version)).toEqual(['0.5.0', '0.4.9']);
+    expect(notesBetween(json, '0.4.8', 'v0.5.0')?.[1]).toEqual({ version: '0.4.9', date: '2026-12-19', visible: false });
+  });
+  it('配列でない・見つかった版が入っていない（古い添付）ときは null', () => {
+    expect(notesBetween({ version: '0.5.0' }, '0.4.2', '0.5.0')).toBeNull();
+    expect(notesBetween([rel('0.4.9')], '0.4.2', '0.5.0')).toBeNull();
+    expect(notesBetween('<html>', '0.4.2', '0.5.0')).toBeNull();
+  });
+  it('形の合わない版・項目は捨て、種類の順に並べる', () => {
+    expect(sanitizeRelease({ version: 'x', date: '2026-12-20' })).toBeNull();
+    expect(sanitizeRelease(rel('0.5.0', { sections: [{ kind: 'fix', items: [{ ja: 'a。', en: 'a' }] }, { kind: 'notice', items: [{ ja: 'b。' }] }, { kind: 'odd', items: [{ ja: 'c。' }] }] }))).toEqual({
+      version: '0.5.0', date: '2026-12-20', title: { ja: '0.5.0 の題', en: 'Title 0.5.0' },
+      sections: [{ kind: 'notice', items: [{ ja: 'b。', en: 'b。' }] }, { kind: 'fix', items: [{ ja: 'a。', en: 'a' }] }],
+    });
+    // 題も項目も無い版は内部の改善として扱う
+    expect(sanitizeRelease(rel('0.5.0', { title: null }))).toEqual({ version: '0.5.0', date: '2026-12-20', visible: false });
+    expect((sanitizeRelease(rel('0.5.0', { title: { ja: 'あ'.repeat(1000) } }))?.title?.ja ?? '').length).toBe(400);
+  });
+});
+
 describe('配布まわりの判定', () => {
   it('app-update.yml から owner と repo を読む（publish の設定と更新を探す先が合っているか）', () => {
     const yml = 'provider: github\nowner: tekalu1\nrepo: albireo\nupdaterCacheDirName: albireo-updater\n';
@@ -83,6 +131,9 @@ describe('配布まわりの判定', () => {
     expect(parsePublish('provider: generic\nurl: https://example.com\n')).toBeNull();
     expect(releasesPageUrl('tekalu1', 'albireo')).toBe('https://github.com/tekalu1/albireo/releases/latest');
     expect(latestReleaseApiUrl('tekalu1', 'albireo')).toBe('https://api.github.com/repos/tekalu1/albireo/releases/latest');
+    expect(releaseNotesAssetUrl('tekalu1', 'albireo', '0.5.0')).toBe('https://github.com/tekalu1/albireo/releases/download/v0.5.0/release-notes.json');
+    expect(releaseTagPageUrl('tekalu1', 'albireo', 'v0.5.0')).toBe('https://github.com/tekalu1/albireo/releases/tag/v0.5.0');
+    expect(releaseTagPageUrl('tekalu1', 'albireo', null)).toBe('https://github.com/tekalu1/albireo/releases');
   });
   it('署名のない Mac を見分ける（Developer ID Application の Authority があるときだけ署名あり）', () => {
     expect(isDeveloperIdSigned('Authority=Developer ID Application: Example Inc (ABCDE12345)')).toBe(true);
