@@ -239,6 +239,7 @@ export function startMain(root: HTMLElement): () => void {
     orb.dataset.tipSide = side;
     recBadge.dataset.tipSide = side;
     for (const b of tools.querySelectorAll('button')) b.dataset.tipSide = side;
+    for (const b of shell.querySelectorAll<HTMLElement>('.up-chip[data-tip]')) b.dataset.tipSide = side;
     // 隠す・戻す（隠すときは吹き出しと知らせも下げる。端のタブは星のあった側）
     const hid = !!l.hidden;
     shell.toggleAttribute('data-hidden', hid);
@@ -1435,7 +1436,8 @@ export function startMain(root: HTMLElement): () => void {
     const title = newTitle(), label = t(kind === 'page' ? 'update.download' : 'update.restart'), version = upState?.version ?? '';
     b.setAttribute('aria-label', title ? tf('update.aria.installNotes', { label, version, title }) : tf(kind === 'page' ? 'update.aria.download' : 'update.aria.install', { label, version }));
     if (!title || 'tip' in b.dataset) return;
-    b.dataset.tip = ''; b.dataset.tipSide = 'bottom';
+    // 星のまわりのほかのボタンと同じく、開く側に出す（applyLayout が星の位置に合わせて直す）
+    b.dataset.tip = ''; b.dataset.tipSide = shell.dataset.ox === 'left' ? 'left' : 'right';
     ui.mount(b.parentElement ?? b);
   }
   function spinUp(scope: Element) {
