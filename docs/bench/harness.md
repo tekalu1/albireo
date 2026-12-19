@@ -81,9 +81,27 @@ node bench/summarize.mjs                         # docs/bench/releases.md を作
 AI の答えは回ごとに揺れるので、頼みごとに 3 回測る（9 × 3 × 2 = 54 回）。
 回数は 0.1.21 の結果のばらつきと時間・費用を見て決めた（[releases.md](releases.md) の 0.1.21 の節）。
 
+## Windows Sandbox で回す
+
+使い捨ての Windows の中で回すと、AI が何かを壊しても PC に残らない（`bench/sandbox/`）。
+
+```bash
+node bench/sandbox/sandbox.mjs probe                                  # 中に電卓・ペイント・メモ帳などがあるかを見る
+ALBIREO_BENCH_KEY_REF=… OP=… bash bench/op.sh node bench/sandbox/sandbox.mjs run --version 0.1.21 --reps 3
+```
+
+- 中から読めるのは node・bench・インストーラーだけ（読むだけ）。書けるのは結果のフォルダーだけ。
+- 鍵はファイルに書かない。中の `inside.mjs` が待ち受けの場所を結果のフォルダーに出し、PC の側がそこへつないで 1 回だけ送る（PC の内側の仮想の網だけを通る）。
+- 中で出した版をインストーラーで入れ（`/S /currentuser`）、`run.mjs --mode sandbox` を回す。終わると中の Windows を落とす。
+- Claude Code はサンドボックスにログインが無いので、PC の画面で直接回す。
+
 ## 自動で走らせる
 
-MSI の Pleiad のルーティンが、毎日決まった時刻に新しい Release があるかを見て、あれば測って PR を作る。
+`bench/auto.mjs` が 1 本で、新しい Release を見つける → 人が使っていないかを見る → 測る → 結果を確かめる → commit まで行う。
+push と PR は、呼んだ側が remote-write-guard で確かめてから行う。
 
+- 呼ぶのは MSI の Pleiad のルーティン（毎日 04:30。指示は [bench/routine-prompt.md](../../bench/routine-prompt.md)）。
+- 最後のキー・マウスの入力から 30 分たっていないとき、メモ帳・ペイント・電卓が開いているときは見送り、次の日にまた見る。
+- 結果のファイルは、決まった項目と形（数・真偽・短い記号）だけかを確かめてから commit する。
 - 公開リポジトリに MSI のセルフホストのランナーは付けない（外の PR のコードが MSI で走るのを避ける）。GitHub Actions では走らせない。
 - 頼めばいつでも、ルーティンを今すぐ 1 回走らせるか、上のコマンドで手で走らせる。

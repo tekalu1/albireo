@@ -37,10 +37,13 @@ for (const f of files) {
   const rows = readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const v = f.replace(/\.jsonl$/, '');
   out.push(`## ${v}`, '');
-  for (const model of [...new Set(rows.map((r) => r.model))]) {
-    const mine = rows.filter((r) => r.model === model && !r.skipped);
-    const skipped = rows.filter((r) => r.model === model && r.skipped).length;
-    out.push(`### ${model}`, '');
+  const MODE = { direct: 'MSI の画面で直接', sandbox: 'Windows Sandbox' };
+  for (const group of [...new Set(rows.map((r) => `${r.model}|${r.mode}`))]) {
+    const [model, mode] = group.split('|');
+    const same = (r) => r.model === model && r.mode === mode;
+    const mine = rows.filter((r) => same(r) && !r.skipped);
+    const skipped = rows.filter((r) => same(r) && r.skipped).length;
+    out.push(`### ${model}（${MODE[mode] ?? mode}）`, '');
     out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 往復 | シェル入力 | 入力トークン | 理由 |');
     out.push('|---|---|---|---|---|---|---|---|---|---|');
     for (const t of TASKS) {

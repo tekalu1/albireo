@@ -1,27 +1,28 @@
 # MSI の Pleiad のルーティンへの指示（写し）
 
-ルーティン「Albireo の版ごとのベンチマーク」（毎日 04:30）に渡している指示。鍵の参照（op://…）は手元のルーティンにだけ書き、ここには書かない。
+ルーティン「Albireo の版ごとのベンチマーク」（毎日 04:30、bot `albireo-bench`）に渡している指示。
+鍵の参照（op://…）と op.exe の場所は、手元のルーティンにだけ書き、ここには書かない。
 
 ---
 
-tekalu1/albireo の新しい Release を見つけたら、PC 操作のベンチマークを走らせて、結果の PR を main 向けに出す。
+tekalu1/albireo の新しい Release を見つけたら、PC 操作のベンチマークを回して、結果の PR を main 向けに出す。
 
-1. `gh release list -R tekalu1/albireo --exclude-drafts --exclude-pre-releases -L 5` で最新の版 <v> を見る。
-   - `git fetch origin` の後、`origin/main` か `origin/bench/results-<v>` に `bench/results/<v>.jsonl` があれば、何もせずに「新しい版なし」と書いて終わる。
-2. 人が使っていないかを見る。次のどれかなら、走らせずに「見送り（理由）」と書いて終わる（次の日にまた見る）。
-   - 最後のキー・マウスの入力から 30 分たっていない（`powershell -File bench/lib/win.ps1 -Idle` が秒で返す）
-   - メモ帳・ペイント・電卓が開いている
-   - 画面を使うほかの会話（録画など）が走っている
-3. 作業用の worktree（`~/work/albireo-bench-routine`）を `origin/main` から `bench/results-<v>` の枝で作る。
-4. 走らせる（画面を使う。合計でおよそ 1 時間半）:
+1. `C:\Users\<user>\work\albireo-release-bench`（main を取り込んだ worktree）で `git fetch origin` をして、次を走らせる：
    ```bash
-   cd bench && npm ci && cd ..
-   node bench/prepare.mjs --version <v>
-   node bench/selftest.mjs
-   ALBIREO_BENCH_KEY_REF='<手元の参照>' OP='<op.exe>' bash bench/op.sh node bench/run.mjs --version <v> --reps 3
-   node bench/summarize.mjs
+   ALBIREO_BENCH_KEY_REF='<手元の参照>' OP='<op.exe>' node bench/auto.mjs --sandbox
    ```
-5. 前の版と比べて、成功が 2 回以上減った頼み・余計な変化が出た頼み・シェル入力が増えた頼みを箇条書きにする。
-6. remote-write-guard の skill で、秘密・個人情報・要らないファイルが無いかを確かめてから push し、
-   `bench/results/<v>.jsonl` と `docs/bench/releases.md` だけの PR を main 向けに出す（名前 tekalu1・メールは noreply）。merge はしない。
-7. PR の URL と、5 の箇条書きをスレッドに書く。
+   最後の 1 行の JSON の state を見る。
+   - `no-new`：新しい版なし。「新しい版なし（<版>）」とだけ書いて終わる。
+   - `postponed`：人が使っている（`user-active`）か、メモ帳・ペイント・電卓が開いている（`apps-open`）。「見送り（理由）」と書いて終わる。明日また見る。
+   - `failed`：理由と、走らせた出力の最後の 30 行をスレッドに書いて終わる。直さない。
+   - `committed`：次へ。
+2. JSON の worktree で、remote-write-guard の skill を走らせ、秘密・個人情報・要らないファイルが無いかを確かめる。
+   commit に入っているのは `bench/results/<版>.jsonl` と `docs/bench/releases.md` だけのはず。
+3. `git push -u origin <branch>` → `gh pr create -R tekalu1/albireo --base main` で PR を出す。merge はしない。CI も待たない。
+   PR の本文：版・AI ごとの成功の数・前の版と比べて成功が 2 回以上減った頼み・余計な変化が出た頼み・シェル入力が増えた頼み。
+4. PR の URL と、3 の比べた結果をスレッドに書く。
+
+決まり：
+- 画面を使うのは 1 の間だけ（合計でおよそ 1 時間半）。途中で人が PC を触り始めたら、止めて「中断」と書く。
+- 製品のプロンプトや道具を、点を上げるために変えない。ベンチマークの判定も、結果を見て緩めない。
+- 人の Albireo の設定（%APPDATA%\Albireo）には触らない。鍵の値は表示・記録しない。
