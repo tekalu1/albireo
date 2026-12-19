@@ -468,6 +468,7 @@ let M = null;
 const DEMO_MODELS = {
   cc: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
   cx: ["gpt-5.5-codex", "gpt-5.5", "gpt-5.5-mini"],
+  cp: ["claude-sonnet-5.5", "gpt-6.2-sol", "claude-haiku-4.5"],
   "pa|fw": ["accounts/fireworks/models/glm-5p3", "accounts/fireworks/models/kimi-k3", "accounts/fireworks/models/qwen3p8-max"],
   "pa|or": ["anthropic/claude-sonnet-5-5", "openai/gpt-5.5", "moonshotai/kimi-k3", "z-ai/glm-5p3"],
   "pa|oa": ["gpt-5.5", "gpt-5.5-mini"],
@@ -938,6 +939,7 @@ function fixture() {
     opencode: mk("opencode", { loggedIn: false }, "https://opencode.ai/docs/"),
     antigravity: mk("antigravity", { loggedIn: true, account: null }, "https://antigravity.google/docs/cli/install/"),
     devin: mk("devin", "none", "https://docs.devin.ai/cli"),
+    copilot: mk("copilot", { loggedIn: true, account: null }, "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"),
     grok: mk("grok", { loggedIn: false }, "https://x.ai/cli"),
   };
   S.conns = { fw: { st: "ok", ms: 610 } };

@@ -2,7 +2,7 @@
 // - Claude Code：`claude auth login` を起こし、終わる（0 で終わればログイン済み）まで待つ。ブラウザーは CLI が開く（core/auth/claude-cli.mjs）
 // - Codex：app-server の account/login/start（ChatGPT）の URL を開き、完了の知らせを待つ（core/backends/codex.mjs）
 // - Antigravity：`agy acp` に authenticate（oauth-personal）を送り、agy が開いたブラウザーでのログインを待つ（core/backends/antigravity.mjs）
-// - OpenCode・Devin・Grok：ログインは端末でしか受けないので、ログインのコマンドを端末で開き、状態が通るまで見張る
+// - OpenCode・Devin・Grok・Copilot：ログインは端末でしか受けないので、ログインのコマンドを端末で開き、状態が通るまで見張る
 //   （Pleiad はコマンドを画面に出して人が打つ。Albireo は端末を開いてそのコマンドを走らせる）
 // 待つのは LOGIN_TIMEOUT_MS まで。同じエージェントの［ログイン］が重なったら同じ待ちを返す。cancel で待つのをやめる。
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -13,6 +13,7 @@ import { CHECK_TIMEOUT_MS, LOGIN_TIMEOUT_MS } from '@shared/execution-limits';
 import { cliEnv, findCli } from './claude-path';
 import { clearCliCache, devinLogin, grokLogin, noteLoginWorked, opencodeProviders, opencodeStamp } from './cli-status';
 import { codexSignIn } from './codex-app';
+import { copilotLogin } from './copilot';
 import { startRpc } from './stdio-rpc';
 
 type Res = AgentInvoke['agent:login']['res'];
@@ -72,6 +73,12 @@ async function signIn(kind: AgentKind, signal: AbortSignal): Promise<void> {
       if ((await grokLogin(file)).loggedIn) return;
       await openTerminal(file, ['login']);
       return watch(signal, async () => (await grokLogin(file)).loggedIn);
+    }
+    case 'copilot': {
+      // `copilot login` は端末でブラウザーのログインを進める（Pleiad の copilot.mjs の auth.login と同じく、済むまで状態を見張る）
+      if ((await copilotLogin(file, CHECK_TIMEOUT_MS)).loggedIn) return;
+      await openTerminal(file, ['login']);
+      return watch(signal, async () => (await copilotLogin(file, CHECK_TIMEOUT_MS)).loggedIn);
     }
     case 'opencode': {
       // つないだ接続先が替わって 1 つ以上あれば済んだ（Pleiad の opencode.mjs の login と同じ見方）

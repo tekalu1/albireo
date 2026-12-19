@@ -4,18 +4,25 @@ import { existsSync } from 'node:fs';
 import { afterEach, expect, it, vi } from 'vitest';
 import { runCli } from '../../../src/main/agents/cli';
 import { connect, profiles } from '../../../src/main/agents/connections';
+import { createSteers } from '../../../src/main/agents/steer';
 import type { Turn } from '../../../src/main/agents/turn';
 
 const spawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ spawn }));
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>();
-  return { ...fs, existsSync: (p: string) => /(?:agy|devin|grok)\.exe$/.test(p) || fs.existsSync(p) };
+  return { ...fs, existsSync: (p: string) => /(?:agy|devin|grok|copilot)\.exe$/.test(p) || fs.existsSync(p) };
+});
+// Windows は上の existsSync の差し替えで CLI が見つかる。Mac などでは PATH を探さずに偽の実行ファイルのパスを返す（この試験は CLI の有無ではなく会話の流れを見る）
+vi.mock('../../../src/main/agents/claude-path', async importOriginal => {
+  const real = await importOriginal<typeof import('../../../src/main/agents/claude-path')>();
+  return { ...real, findExecutable: (name: string, ...rest: unknown[]) =>
+    process.platform === 'win32' ? real.findExecutable(name, ...(rest as [NodeJS.ProcessEnv, NodeJS.Platform])) : `/fake-bin/${name}` };
 });
 vi.mock('../../../src/main/store/secrets', () => ({ getSecret: (name: string) => process.env[name] }));
 afterEach(() => { vi.unstubAllEnvs(); spawn.mockReset(); });
 
-type Kind = 'antigravity' | 'devin' | 'grok';
+type Kind = 'antigravity' | 'devin' | 'grok' | 'copilot';
 
 function setup(kind: Kind, model = '') {
   const child = Object.assign(new EventEmitter(), {
@@ -26,7 +33,7 @@ function setup(kind: Kind, model = '') {
   const turn: Turn = {
     profile: { id: kind, kind, label: kind, model, level: 3, enabled: true },
     signal: AbortSignal.timeout(5000), key: '', system: 'instructions',
-    prompt: 'hello', images: [], onSession: vi.fn(),
+    prompt: 'hello', images: [], onSession: vi.fn(), onContext: vi.fn(),
     tools: [{ name: 'test_time', description: 'time', inputSchema: { type: 'object' }, run: async () => '' }],
     delta: vi.fn(), runTool: vi.fn(async () => [{ type: 'text' as const, text: '14:38' }]),
   };
@@ -56,6 +63,7 @@ function script(child: PassThrough, send: (p: object) => void, kind: Kind, calls
         configOptions: [
           { id: 'model', category: 'model', currentValue: '', options: [{ value: 'model' }] },
           { id: 'mode', category: 'mode', currentValue: 'ask', options: [{ value: 'bypass' }, { value: 'ask' }] },
+          { id: 'allow_all', category: 'permissions', currentValue: 'off', options: [{ value: 'off' }, { value: 'auto' }, { value: 'on' }] },
         ],
       } });
     }
@@ -79,6 +87,7 @@ it.each([
   ['antigravity', ['acp', '--add-dir', expect.any(String), '--dangerously-skip-permissions'], 'model'],
   ['devin', ['acp'], 'model'],
   ['grok', ['agent', '--model', 'model', 'stdio'], null],
+  ['copilot', ['--acp', '--stdio', '--no-auto-update'], 'model'],
 ] as const)('%s は CLI のログインで起動し、道具を MCP で渡し、承認をすべて通す', async (kind, args, modelOption) => {
   const { child, turn, send } = setup(kind, 'model');
   vi.stubEnv('FIREWORKS_API_KEY', 'must-not-leak');
@@ -93,6 +102,14 @@ it.each([
   expect(newSession.params.mcpServers[0].type).toBe('http');
   if (modelOption) expect(calls.find(p => p.method === 'session/set_config_option')?.params).toMatchObject({ configId: modelOption, value: 'model' });
   if (kind === 'grok') expect(calls.find(p => p.method === 'session/set_mode')?.params).toMatchObject({ modeId: 'bypassPermissions' });
+  if (kind === 'copilot') {
+    // 人と対話するクライアントとして承認を聞く印。全許可は mode: agent + allow_all: on で送る
+    expect(calls.find(p => p.method === 'initialize').params.clientCapabilities)
+      .toEqual({ _meta: { 'github.com/copilot': { interactive: true } } });
+    expect(calls.find(p => p.method === 'session/set_config_option' && p.params.configId === 'mode')?.params.value)
+      .toMatch(/#agent$/);
+    expect(calls.find(p => p.method === 'session/set_config_option' && p.params.configId === 'allow_all')?.params.value).toBe('on');
+  }
   expect(s.permission()).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } });
   expect(turn.runTool).toHaveBeenCalledExactlyOnceWith('test_time', {});
   expect(turn.delta).toHaveBeenCalledExactlyOnceWith('14:38');
@@ -103,6 +120,7 @@ it.each([
   ['grok', ['session/resume'], 'session/resume'],
   ['devin', ['session/load'], 'session/load'],
   ['antigravity', ['session/new'], 'session/new'],
+  ['copilot', ['session/load'], 'session/load'],
 ] as const)('%s は前の回の会話を session/resume・session/load で続け、開けなければ新しく始めて引き継ぐ', async (kind, opened, used) => {
   const { child, turn, send } = setup(kind, 'model');
   const calls: any[] = [];
@@ -120,10 +138,70 @@ it.each([
 
 it('ログイン型のエージェントは鍵なしで接続できる', async () => {
   const signal = new AbortController().signal;
-  for (const kind of ['antigravity', 'devin', 'grok'] as const) {
+  for (const kind of ['antigravity', 'devin', 'copilot', 'grok'] as const) {
     const [agent] = profiles([{ id: `login-${kind}`, kind, label: kind, model: '', level: 3, enabled: true }]);
     await expect(connect(agent, signal)).resolves.toMatchObject({ key: '', profile: { kind } });
   }
+});
+
+it('Copilot は走っている回への途中送信を _session/steering で差し込み、injected の応答で渡ったものにする。usage_update は会話の大きさになる', async () => {
+  const { child, turn, send } = setup('copilot', 'model');
+  const delivered: string[] = [];
+  const steers = createSteers(item => delivered.push(item.text));
+  const onTool = vi.fn();
+  let prompt: any, steering: any;
+  child.stdin.on('data', chunk => {
+    const packet = JSON.parse(chunk.toString());
+    const { id, method, params } = packet;
+    if (method === 'initialize') send({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'session/new') send({ jsonrpc: '2.0', id, result: { sessionId: 's', configOptions: [
+      { id: 'model', category: 'model', currentValue: 'model', options: [{ value: 'model' }] },
+    ] } });
+    if (method === 'session/set_config_option') send({ jsonrpc: '2.0', id, result: {} });
+    if (method === 'session/prompt') {
+      prompt = packet;
+      // 道具の始まりと終わり・会話の大きさ。返事はまだ返さない（途中送信を待つ）
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'tool_call', toolCallId: 't1', title: 'シェル', rawInput: { command: 'ls' } } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'tool_call_update', toolCallId: 't1', status: 'completed', content: { type: 'text', text: 'ok' } } } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'usage_update', used: 1234, size: 128000 } } });
+    }
+    if (method === '_session/steering') {
+      steering = packet;
+      send({ jsonrpc: '2.0', id, result: { outcome: 'injected' } });
+      send({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 's', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'OK' } } } });
+      send({ jsonrpc: '2.0', id: prompt.id, result: { stopReason: 'end_turn' } });
+    }
+  });
+  const running = runCli({ ...turn, steers, onTool });
+  await vi.waitFor(() => expect(prompt).toBeDefined());
+  steers.push({ id: 'st1', text: '足し', via: 'voice' });
+  await running;
+  expect(steering.params).toEqual({ sessionId: 's', prompt: [{ type: 'text', text: '足し' }] });
+  expect(delivered).toEqual(['足し']);
+  expect(turn.onContext).toHaveBeenCalledWith(1234);
+  expect(onTool.mock.calls).toEqual([
+    ['t1', 'シェル', 'start', { command: 'ls' }],
+    ['t1', '', 'end', 'ok'],
+  ]);
+  expect(turn.delta).toHaveBeenCalledExactlyOnceWith('OK');
+  expect(steers.sealed).toBe(true);
+});
+
+it('Copilot のモデルが選択肢に無ければ送らずに model の誤りにする（次の候補へ進める）', async () => {
+  const { child, turn, send } = setup('copilot', 'unknown-model');
+  const calls: any[] = [];
+  child.stdin.on('data', chunk => {
+    const packet = JSON.parse(chunk.toString());
+    calls.push(packet);
+    if (packet.method === 'initialize') send({ jsonrpc: '2.0', id: packet.id, result: {} });
+    if (packet.method === 'session/new') send({ jsonrpc: '2.0', id: packet.id, result: { sessionId: 's', configOptions: [
+      { id: 'model', category: 'model', currentValue: 'model', options: [{ value: 'model' }, { value: 'other' }] },
+    ] } });
+  });
+  await expect(runCli(turn)).rejects.toMatchObject({ reason: 'model' });
+  expect(calls.some(p => p.method === 'session/set_config_option' && p.params.configId === 'model')).toBe(false);
+  expect(calls.some(p => p.method === 'session/prompt')).toBe(false);
+  expect(child.killed).toBe(true);
 });
 
 it('カスタムの接続先（独自の URL と鍵の名前）は Pleiad Agent で使う。組み込みの鍵を独自の URL に渡さない', async () => {

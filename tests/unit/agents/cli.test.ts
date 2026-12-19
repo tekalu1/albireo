@@ -10,7 +10,13 @@ const spawn = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', () => ({ spawn }));
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>();
-  return { ...fs, existsSync: (p: string) => /(?:codex|opencode)\.exe$/.test(p) || fs.existsSync(p) };
+  return { ...fs, existsSync: (p: string) => /(?:codex|opencode|copilot)\.exe$/.test(p) || fs.existsSync(p) };
+});
+// Windows は上の existsSync の差し替えで CLI が見つかる。Mac などでは PATH を探さずに偽の実行ファイルのパスを返す（この試験は CLI の有無ではなく会話の流れを見る）
+vi.mock('../../../src/main/agents/claude-path', async importOriginal => {
+  const real = await importOriginal<typeof import('../../../src/main/agents/claude-path')>();
+  return { ...real, findExecutable: (name: string, ...rest: unknown[]) =>
+    process.platform === 'win32' ? real.findExecutable(name, ...(rest as [NodeJS.ProcessEnv, NodeJS.Platform])) : `/fake-bin/${name}` };
 });
 vi.mock('../../../src/main/store/secrets', () => ({ getSecret: (name: string) => process.env[name] }));
 afterEach(() => { vi.unstubAllEnvs(); spawn.mockReset(); });
@@ -195,7 +201,7 @@ it('停止すると応答を待たずに子プロセスを終える', async () =
   expect(turn.delta).not.toHaveBeenCalled();
 });
 
-it.each(['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok'] as const)('%s はログインだけで使い、鍵と接続先を渡さない', async kind => {
+it.each(['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'copilot', 'grok'] as const)('%s はログインだけで使い、鍵と接続先を渡さない', async kind => {
   vi.stubEnv('OPENAI_API_KEY', 'test-only');
   expect(loginKind(kind)).toBe(true);
   const [agent] = profiles([{ kind, id: kind, label: kind, level: 1, model: '', enabled: true, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);

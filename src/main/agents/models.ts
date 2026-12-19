@@ -5,6 +5,7 @@ import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 import { findCli } from './claude-path';
 import { agyModels, parseAgyModels } from './cli-status';
 import { codexModels } from './codex-app';
+import { copilotModels } from './copilot';
 import { providerModels } from './connections';
 
 /**
@@ -22,6 +23,11 @@ async function list({ agent, value }: Req): Promise<string[] | null> {
     case 'codex': {
       const file = findCli('codex');
       return file ? codexModels(file) : null;
+    }
+    case 'copilot': {
+      // ACP の session/new が返す configOptions から読む（copilot.ts。起動に秒かかる）
+      const file = findCli('copilot');
+      return file ? copilotModels(file, CHECK_TIMEOUT_MS) : null;
     }
     case 'antigravity': {
       const file = findCli('antigravity');

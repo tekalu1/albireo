@@ -5,10 +5,10 @@
  * openai-compatible は Pleiad Agent（API のキーで使う接続先：Fireworks・OpenRouter・OpenAI・Anthropic・カスタム）。
  * ほかは CLI のエージェントで、その PC のログインをそのまま使う（キーは持たない）。
  */
-export type AgentKind = 'claude-code' | 'openai-compatible' | 'codex' | 'opencode' | 'antigravity' | 'devin' | 'grok';
+export type AgentKind = 'claude-code' | 'openai-compatible' | 'codex' | 'copilot' | 'opencode' | 'antigravity' | 'devin' | 'grok';
 
 /** CLI を使うエージェントの種類（入っているか・ログインの有無を画面に出す） */
-export const CLI_KINDS = ['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'grok'] as const;
+export const CLI_KINDS = ['claude-code', 'codex', 'copilot', 'opencode', 'antigravity', 'devin', 'grok'] as const;
 
 export interface AgentLoginStatus {
   loggedIn: boolean;
@@ -206,7 +206,7 @@ export type AgentInvoke = {
   'agent:list': { req: void; res: AgentProfile[] };
   /**
    * モデルの一覧（選ぶ欄）。Pleiad Agent は接続先の /v1/models、Codex は app-server の model/list、
-   * Antigravity は agy models。読めないとき・一覧を持たないエージェントは null（画面は ID を打つ）。
+   * Antigravity は agy models、Copilot は ACP の session/new が返す configOptions。読めないとき・一覧を持たないエージェントは null（画面は ID を打つ）。
    * value は保存前の鍵（キーを打った直後に一覧を読む）
    */
   'agent:models': { req: { agent: AgentProfile; value?: string }; res: { models: string[] | null } };
