@@ -1,0 +1,36 @@
+{
+  "version": "0.1.16",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "Copilot CLI を使えるようになり、待っている間のしぐさが加わりました",
+    "en": "Copilot CLI support, and little idle-time behaviors"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "エージェントに Copilot CLI を選べるようになりました。",
+          "en": "You can now choose Copilot CLI as an agent."
+        },
+        {
+          "ja": "待っている間、目線を動かしたり、あくびをしたりします。動きは設定で減らせます。",
+          "en": "While idle, Albireo glances around and yawns. You can reduce motion in Settings."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "止めるボタンと作業中の入力が、すぐ効くようになりました。",
+          "en": "Stop and typing during work now take effect immediately."
+        },
+        {
+          "ja": "PC 操作中に前面のアプリが変わったら、入力を止めます。",
+          "en": "Albireo stops typing if the foreground app changes during PC operation."
+        }
+      ]
+    }
+  ]
+}

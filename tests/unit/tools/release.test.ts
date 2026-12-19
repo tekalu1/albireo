@@ -165,6 +165,40 @@ describe('scripts/release.mjs', () => {
     expect(git(work, 'tag', '-l')).toBe('');
   });
 
+  it('prepare は断片を releases/<版>.json に集めて消し、見える項目があれば題を求める', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
+    const frag = path.join(work, 'releases', 'unreleased');
+    fs.mkdirSync(frag, { recursive: true });
+    fs.writeFileSync(path.join(frag, 'faster.json'), JSON.stringify({ kind: 'better', items: [{ ja: '速くなりました。', en: 'Faster.' }] }));
+    fs.writeFileSync(path.join(frag, 'tests.json'), JSON.stringify({ visible: false }));
+    git(work, 'add', 'releases');
+    git(work, 'commit', '-q', '-m', '断片');
+    const now = () => new Date(2026, 11, 20, 1, 0);
+    const prep = (...argv: string[]) => main(argv, { root: work, run, log: () => {}, now });
+
+    expect(prep('prepare', '--dry-run')).toMatchObject({ notes: { version: '0.1.1', date: '2026-12-20', sections: [{ kind: 'better' }] } });
+    expect(() => prep('prepare')).toThrow('題が要ります');
+    expect(version()).toBe('0.1.0');
+
+    prep('prepare', '--title-ja', '速くしました', '--title-en', 'Faster');
+    const notes = JSON.parse(fs.readFileSync(path.join(work, 'releases', '0.1.1.json'), 'utf8'));
+    expect(notes).toEqual({
+      version: '0.1.1', date: '2026-12-20', title: { ja: '速くしました', en: 'Faster' },
+      sections: [{ kind: 'better', items: [{ ja: '速くなりました。', en: 'Faster.' }] }],
+    });
+    expect(fs.existsSync(frag) ? fs.readdirSync(frag) : []).toEqual([]);
+    expect(git(work, 'show', '--name-status', '--format=', 'HEAD').split('\n').sort()).toEqual([
+      'A\treleases/0.1.1.json', 'D\treleases/unreleased/faster.json', 'D\treleases/unreleased/tests.json', 'M\tpackage-lock.json', 'M\tpackage.json',
+    ]);
+    expect(gh[0].at(-1)).toContain('リリースノート: releases/0.1.1.json（速くしました）');
+  });
+
+  it('断片が無ければ見えない版の原稿を作る（題は要らない）', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
+    release('prepare');
+    const notes = JSON.parse(fs.readFileSync(path.join(work, 'releases', '0.1.1.json'), 'utf8'));
+    expect(notes).toMatchObject({ version: '0.1.1', visible: false });
+    expect(Object.keys(notes)).toEqual(['version', 'date', 'visible']);
+  });
+
   it('prepare は origin/main を含まない HEAD・上がった版・残った変更では止まる', { timeout: REAL_GIT_TEST_TIMEOUT_MS }, () => {
     fs.writeFileSync(path.join(work, 'x.txt'), 'changed\n');
     expect(() => release('prepare')).toThrow('変更が残っています');

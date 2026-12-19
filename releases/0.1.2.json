@@ -1,0 +1,23 @@
+{
+  "version": "0.1.2",
+  "date": "2026-12-17",
+  "title": {
+    "ja": "新しい頼みを始めると、前の返事の字幕を消します",
+    "en": "Starting a new request clears the previous caption"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "新しい頼みを始めると、前の返事の字幕を消します。",
+          "en": "Starting a new request clears the previous reply's caption."
+        },
+        {
+          "ja": "API キーで使う AI が、Pleiad Agent で動くようになりました。",
+          "en": "AI used with an API key now runs on Pleiad Agent."
+        }
+      ]
+    }
+  ]
+}

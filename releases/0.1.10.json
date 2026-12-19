@@ -1,0 +1,19 @@
+{
+  "version": "0.1.10",
+  "date": "2026-12-18",
+  "title": {
+    "ja": "設定のアップデートのボタンが押せなくなるのを直しました",
+    "en": "Fixed the update button in Settings becoming unresponsive"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "設定のアップデートのボタンが、状態が変わった後に押せなくなるのを直しました。",
+          "en": "Fixed the update button in Settings not responding after the update state changed."
+        }
+      ]
+    }
+  ]
+}

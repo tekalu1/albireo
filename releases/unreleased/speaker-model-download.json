@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "話者分けのモデルを取れなかったときも、音声の準備が止まらないようにしました。",
+      "en": "Voice setup no longer stops when the speaker separation model fails to download."
+    }
+  ]
+}

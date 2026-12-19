@@ -17,8 +17,10 @@ CI が通った `release/<版>` の head を、そのまま main へ fast-forwar
 流れは 2 段に分かれる。CI を待つのは人（か依頼元）で、スクリプトは待ち続けない。
 
 1. 版のコミットと PR（`prepare`）
-   1. 版に入れる変更を origin/main の上に載せた枝（main そのものでもよい）で `node scripts/release.mjs prepare --dry-run` を流し、上がる版と作る枝（`release/0.1.1`）を確かめる。
-   2. `node scripts/release.mjs prepare` で `release/<版>` の枝を作り、`package.json` と `package-lock.json` の版を上げてコミット（`R: 版を 0.1.1 にする`）し、枝を origin へ送って main への PR を作る（`gh pr create`）。
+   1. 版に入れる変更を origin/main の上に載せた枝（main そのものでもよい）で `node scripts/release.mjs prepare --dry-run` を流し、上がる版と作る枝（`release/0.1.1`）と、リリースノートに集まる項目を確かめる。
+   2. 集まった項目から、版の題を日英で 1 行ずつ決める（下の「リリースノート」）。見える項目が無ければ題は要らない。
+   3. `node scripts/release.mjs prepare --title-ja "<題>" --title-en "<題>"` で `release/<版>` の枝を作り、`package.json` と `package-lock.json` の版を上げ、
+      断片（`releases/unreleased/*.json`）を `releases/<版>.json` に集めて断片を消し、コミット（`R: 版を 0.1.1 にする`）し、枝を origin へ送って main への PR を作る（`gh pr create`）。
 2. CI の `check` が PR で通るのを待つ（人か依頼元）。
 3. main へ入れてタグを打つ（`publish`）
    1. `node scripts/release.mjs publish 0.1.1 --dry-run` で、送る head と CI の結果を確かめる（今の枝が `release/0.1.1` なら版は省ける）。
@@ -26,20 +28,62 @@ CI が通った `release/<版>` の head を、そのまま main へ fast-forwar
       その head を main へ fast-forward で送り、注釈付きタグ（`v0.1.1`）を一緒に送る（`git push --atomic origin <head>:refs/heads/main refs/tags/v0.1.1`）。
       PR は main がその head を含むので、GitHub が「マージ済み」にする。
 
-`prepare` は、作業ツリーに未コミットの変更があるとき・今の HEAD が origin/main を含まないとき・版がもう上がっているとき・同じ枝かタグがあるときは止まる。
+`prepare` は、作業ツリーに未コミットの変更があるとき・今の HEAD が origin/main を含まないとき・版がもう上がっているとき・同じ枝かタグがあるとき・
+断片の形が崩れているとき・見える項目があるのに題が無いときは止まる。
 `publish` は、CI の `check` がまだ終わっていないか通っていないとき・main が `release/<版>` の外へ進んでいるとき（載せ直して送り、CI をやり直す）・同じタグがあるときは止まり、何も送らない。
+載せ直したら新しい断片が入っていることがある。CI が止めるので、`releases/<版>.json` に手で移して断片を消す。
+
+## リリースノート
+
+使う人が読む「その版で変わること」の原稿。アプリの設定の「アップデート」の画面と、GitHub の Release の本文が同じ原稿を読む。
+手本は Pleiad の `releases/`。Albireo は節の題を自由に書かず種類を 4 つに決め、日本語と英語の両方を書く。
+
+1. 変更ごと：PR が `releases/unreleased/<名前>.json` を 1 つ足す（名前は英小文字・数字・ハイフン。PR ごとに別の名前にする）。
+
+   ```json
+   { "kind": "better", "items": [
+     { "ja": "会話と画面の反応が速くなりました。", "en": "Conversations and the screen respond faster." }
+   ] }
+   ```
+
+   - `kind` は `notice`（更新の前に）・`new`（新しくできること）・`better`（よくなったこと）・`fix`（直したこと）。1 つの断片は 1 つの種類。
+   - `items` は 1〜3 項目。`ja` と `en` の両方。1 行・ja は 90 字まで・en は 160 字まで・ja は「。」で終える。
+   - 読む人は Albireo を使う人。何ができるようになったか・何が変わるかを、使う場面の言葉で書く（「〜できるようになりました」「〜を直しました」）。
+     コミットの頭（`feat:`）・バッククォート・パス・拡張子・`#123`・IPC・renderer・lint・CI・e2e・リファクタなどの開発の言葉は書かない。
+   - 使う人に見えない変更（試験・内部の作り・まだ出していない変更の手直し）は `{ "visible": false }` だけ。
+2. 版ごと：`prepare` が断片を種類ごとに集めて `releases/<版>.json` を作り、断片を消す。
+
+   ```json
+   { "version": "0.1.20", "date": "2026-12-20",
+     "title": { "ja": "議事録の画面をすっきりさせ、会話と画面の反応を速くしました", "en": "Tidier meeting notes, and faster conversation and screen response" },
+     "sections": [{ "kind": "better", "items": [{ "ja": "…", "en": "…" }] }] }
+   ```
+
+   題（`title`）は版を出す人が `--title-ja`・`--title-en` で書く（断片には題を書かない。「。」で終えない。ja は 60 字・en は 100 字まで）。
+   見える項目が無ければ `{ "version", "date", "visible": false }`（アプリには「内部の改善」と出る）。
+
+書き忘れと崩れは `tools/lint-release-notes.mjs` が止める（`npm run lint` の `lint:notes` と CI の `check`）。
+
+| 止めること | 条件 |
+|---|---|
+| 書き忘れ | 製品に入るパス（`src/`・`desktop/`・`build/`・`resources/`・`electron-builder.yml`・`electron.vite.config.ts`・`scripts/release-config.cjs`・`scripts/after-pack.cjs`・`package.json`）を変えたのに、`releases/unreleased/` に新しい断片が無い（CI の範囲：PR は base..head、main は push の範囲）。依存の欄だけの変更（`package.json` の依存の欄と `package-lock.json`）は要らない |
+| 形 | 断片と版の原稿の JSON の形・種類・項目の数・日英・1 行・長さ・「。」・ファイル名・コミットや開発の言葉 |
+| 版の原稿 | `release/<版>` の枝とタグ（`v<版>`）では `releases/<版>.json` があり、見える版なら題が日英ともある。`releases/unreleased/` が空 |
+
+`node scripts/release-notes.mjs body <版>` は Release の本文（題 → 種類ごとの項目 → `---` → English → `---` → 署名の 1 行）、
+`node scripts/release-notes.mjs bundle` は Release の添付 `release-notes.json`（全版の原稿。新しい順）を出す。
 
 ## タグを push したあと
 
 `v[0-9]*` のタグを push すると Release ワークフローが動き、次の順に流れる。
 
-1. `check`（windows-latest）: タグと `package.json` の版が同じことを確かめ、`npm run lint`・`npx vitest run tests/unit tests/renderer`・`npm run build` を流す。
+1. `check`（windows-latest）: タグと `package.json` の版が同じことと、リリースノートの原稿（`releases/<版>.json`）があることを確かめ、`npm run lint`・`npx vitest run tests/unit tests/renderer`・`npm run build` を流す。
 2. `package`（windows-latest と macos-latest）: `npm run dist:win` と `npm run dist:mac` で組み立て、成果物を artifact に上げる。
    Mac のジョブは先に Swift ヘルパー（`desktop/computer/mac`）を `swift test` して `node scripts/build-computer-mac.cjs` で作る（`dist:mac` も同じものを作る）。
-3. `release`（ubuntu-latest）: artifact を集め、GitHub Release を下書きではなく公開で作る。
-   本文に署名の有無を書く（Windows は署名なし。Mac は署名・公証の有無）。
+3. `release`（ubuntu-latest）: artifact を集め、GitHub Release を下書きではなく公開で作る（名前は「Albireo <版>」）。
+   本文はリリースノートの原稿から作り、最後に署名の有無を 1 行で書く（Windows は署名なし。Mac は署名・公証の有無。Mac の成果物を足したときに書き換える）。
 
-Release に載るもの: `Albireo-<版>-win-x64.exe`、`Albireo-<版>-mac-x64.dmg`、`Albireo-<版>-mac-arm64.dmg`、それぞれの `.zip`、`.blockmap`、`latest.yml`、`latest-mac.yml`。
+Release に載るもの: `Albireo-<版>-win-x64.exe`、`Albireo-<版>-mac-x64.dmg`、`Albireo-<版>-mac-arm64.dmg`、それぞれの `.zip`、`.blockmap`、`latest.yml`、`latest-mac.yml`、`release-notes.json`（全版のリリースノート）。
 先行版は、タグに `-` を含むと（`v0.2.0-beta.1` など）prerelease として公開する。
 runner は無料枠の hosted runner だけを使う。
 
@@ -104,10 +148,21 @@ Release の Mac のジョブは、`CSC_LINK` があるときにこれを走ら�
 - パネルの見出し：準備できたときだけ［再起動して更新］（1 クリックで再起動して入れる）。AI が作業中に押すと［作業のあとで再起動 ×］に変わり、作業が終わってから自動で再起動する（× で取り消せる）。失敗したら［更新を再試行］。最新・ダウンロード中は何も出さない。
 - トレイ（通知領域）のメニューの先頭：同じ操作を 1 つ（準備できた → 再起動して更新／待つ → 作業のあとで再起動（チェック付き）／失敗 → 更新を再試行）。
 - 設定の最初の画面のいちばん下の「アップデート」の行：今の版と状態、［確認］［再起動して更新］［取り消す］［再試行］、ダウンロードの進み具合（％と輪）。
+  ボタン以外の所を押すと、アップデートの画面が開く（ほかの行と同じく › が付く）。
 
-入れて再起動したあと、最初の起動でキャラの字幕に「{版} にアップデートしました」を 1 回だけ出す（声では言わない。覚え書きは `<userData>/update.json`）。
+アップデートの画面（見出しは「アップデート」）は、いちばん上に行と同じ状態と操作、その下に変わること、下に「これまでのバージョン」（版・日付・題の行。押すと開く。10 件ずつ）を出す。
+
+- 新しい版があるとき（ダウンロード中・準備できた）：「0.1.20 で変わること」・題・種類ごとの項目。何版も飛ばしたときは「更新の前に」をまとめて出し、版ごとの題の行を並べる。
+- 更新した後（次の更新まで）：「0.1.20 で変わったこと」。前の版は `<userData>/update.json` に残す。最新・確認中・失敗のときは今の版の分。
+- 新しい版の原稿は、今の版のアプリには入っていない。更新が見つかったとき、本体がその版の Release の添付
+  `https://github.com/<owner>/<repo>/releases/download/v<版>/release-notes.json` を 1 回だけ読み、今の版より新しく見つかった版までの分を `update:state` の `notes` に入れる。
+  読めなければ `notes: null` で、画面は「変わることを読み込めませんでした。」と［ページで見る］（その版の Release のページ）。
+  今の版とそれより前の版の原稿は、画面が `releases/*.json` を同梱して読む（ネットに出ない）。
+- パネル：［再起動して更新］の吹き出しを「再起動して更新（0.1.20 · 題）」にする。トレイは変えない。
+
+入れて再起動したあと、最初の起動でキャラの字幕に「{版} にアップデートしました。{題}」を 1 回だけ出す（声では言わない。題が無ければ版だけ。覚え書きは `<userData>/update.json`）。
 終了したときにも入れる（`autoInstallOnAppQuit`）。準備できたまま終了すると、次の起動で入っていて字幕が出る。
-IPC は `update:state`・`update:check`・`update:download`・`update:install`・`update:cancel`・`update:seen`。
+IPC は `update:state`・`update:check`・`update:download`・`update:install`・`update:cancel`・`update:seen`・`update:notesPage`（Release のページを開く）。
 先行版（版に `-` がある）のときだけ、先行版も確かめる（正式版のときは先行版を新しい版とみなさない）。ダウングレードはしない。
 開発中（未パッケージ）と `app-update.yml` が無いときは何もしない。
 

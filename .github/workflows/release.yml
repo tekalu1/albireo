@@ -5,6 +5,8 @@
 #   空の secret は env に渡さない（electron-builder は空文字の CSC_LINK を「パスが指定された」と読んで落ちる）。
 #   署名の secret が無ければ CSC_IDENTITY_AUTO_DISCOVERY=false で署名も公証も飛ばし、署名なしで通る。どちらで出たかは Release の本文に書く。
 # - Windows は署名なし。
+# - Release の本文と添付の release-notes.json は、リリースノートの原稿（releases/<版>.json）から作る（scripts/release-notes.mjs）。
+#   原稿が無ければ check で止める。
 # - 先行版は、タグに '-' を含むと（v0.2.0-beta.1 など）prerelease として公開する。
 # - Release は Windows の成果物がそろった時点で作り、Mac の成果物は release-mac が後から足す。
 #   macOS arm64 の hosted runner は混むと割り当てまで長く待ち、割り当てられないまま取り消されることもあるので、Windows の公開を Mac に待たせない。
@@ -43,6 +45,10 @@ jobs:
             echo "タグ $GITHUB_REF_NAME と package.json の版 $pkg が違います"
             exit 1
           fi
+      # releases/<版>.json（リリースノートの原稿）が無ければ、組み立てる前に止める。Release の本文と添付はこれから作る
+      - name: Check the release notes for the tag
+        shell: bash
+        run: node tools/lint-release-notes.mjs --version "${GITHUB_REF_NAME#v}"
       - run: npm run lint
       - run: npx vitest run tests/unit tests/renderer
       - run: npm run build
@@ -202,6 +208,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-Windows
@@ -218,11 +227,13 @@ jobs:
             ls -la assets
             exit 1
           fi
-          files=("${exe[@]}" assets/*.blockmap assets/latest.yml)
+          # 全版のリリースノート（アプリは更新が見つかったとき、新しい版のこれを 1 回だけ読む）
+          node scripts/release-notes.mjs bundle --out assets/release-notes.json
+          files=("${exe[@]}" assets/*.blockmap assets/latest.yml assets/release-notes.json)
           if gh release view "$tag" > /dev/null 2>&1; then
             gh release upload "$tag" --clobber "${files[@]}"
           else
-            bash .github/release-notes.sh > notes.md
+            node scripts/release-notes.mjs body "$tag" > notes.md
             args=(release create "$tag" --verify-tag --title "Albireo ${tag#v}" --notes-file notes.md)
             case "$tag" in *-*) args+=(--prerelease) ;; esac
             gh "${args[@]}" "${files[@]}"
@@ -240,6 +251,9 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-macOS
@@ -259,5 +273,5 @@ jobs:
           fi
           files=("${dmg[@]}" "${zip[@]}" assets/*.blockmap assets/latest-mac.yml)
           gh release upload "$tag" --clobber "${files[@]}"
-          bash .github/release-notes.sh assets/signing-mac.txt > notes.md
+          node scripts/release-notes.mjs body "$tag" --signing assets/signing-mac.txt > notes.md
           gh release edit "$tag" --notes-file notes.md

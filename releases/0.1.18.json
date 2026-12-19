@@ -1,0 +1,37 @@
+{
+  "version": "0.1.18",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "GPU のない Windows でも、声の文字起こしが動くようになりました",
+    "en": "Voice transcription now works on Windows PCs without a GPU"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "GPU のない Windows でも、CPU で声を文字にできるようになりました。",
+          "en": "Windows PCs without a GPU can now transcribe your voice on the CPU."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "プレビューで開けないページは、理由を伝えてブラウザーで開きます。",
+          "en": "Pages that can't open in the preview now say why and open in the browser."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "タブを切り替えた後に、古い画面の部品を押してしまうことがあったのを直しました。",
+          "en": "Fixed Albireo sometimes clicking outdated controls after switching tabs."
+        }
+      ]
+    }
+  ]
+}

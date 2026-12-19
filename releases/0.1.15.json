@@ -1,0 +1,19 @@
+{
+  "version": "0.1.15",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "PC 操作の結果を、その場で確かめるようになりました",
+    "en": "Albireo checks the result of each PC action right away"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "PC 操作の結果を同じ手順の中で確かめ、作業が早く終わります。",
+          "en": "Albireo checks each PC action's result in the same step, so work finishes sooner."
+        }
+      ]
+    }
+  ]
+}

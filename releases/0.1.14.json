@@ -1,0 +1,19 @@
+{
+  "version": "0.1.14",
+  "date": "2026-12-19",
+  "title": {
+    "ja": "長い作業で残す画像を減らしました",
+    "en": "Fewer images kept during long tasks"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "Pleiad Agent が長い作業で残す画像を減らし、動きが軽くなりました。",
+          "en": "Pleiad Agent keeps fewer images during long tasks, so it runs lighter."
+        }
+      ]
+    }
+  ]
+}

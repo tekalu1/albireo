@@ -1,0 +1,23 @@
+{
+  "version": "0.1.5",
+  "date": "2026-12-17",
+  "title": {
+    "ja": "起動している間も、30 分おきにアップデートを確かめます",
+    "en": "Albireo checks for updates every 30 minutes while running"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "起動している間も、30 分おきにアップデートを確かめます。",
+          "en": "Albireo checks for updates every 30 minutes while running."
+        },
+        {
+          "ja": "Claude Code が無いときの接続先を「Pleiad Agent · Fireworks Ultra-fast」と出します。",
+          "en": "Without Claude Code, the connection shows as \"Pleiad Agent · Fireworks Ultra-fast\"."
+        }
+      ]
+    }
+  ]
+}

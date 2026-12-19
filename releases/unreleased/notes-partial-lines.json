@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "議事録で、マイクと PC の音の途中の文が混ざることがあったのを直しました。",
+      "en": "Fixed in-progress lines from the mic and PC audio sometimes mixing in meeting notes."
+    }
+  ]
+}

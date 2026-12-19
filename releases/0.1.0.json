@@ -1,0 +1,35 @@
+{
+  "version": "0.1.0",
+  "date": "2026-12-17",
+  "title": {
+    "ja": "最初の公開版です",
+    "en": "First public release"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "声で頼むと、Albireo があなたの PC を操作して作業します。",
+          "en": "Ask by voice and Albireo works on your PC for you."
+        },
+        {
+          "ja": "使うエージェントを選べます（Claude Code・Codex・Antigravity・Devin・Grok・Pleiad Agent）。",
+          "en": "Choose your agent: Claude Code, Codex, Antigravity, Devin, Grok or Pleiad Agent."
+        },
+        {
+          "ja": "Mac でも PC 操作ができます。",
+          "en": "PC operation works on Mac too."
+        },
+        {
+          "ja": "Albireo の作業は、いつでも止められます。",
+          "en": "You can stop Albireo's work at any time."
+        },
+        {
+          "ja": "新しいバージョンは裏でダウンロードし、1 クリックで更新できます。",
+          "en": "New versions download in the background and install in one click."
+        }
+      ]
+    }
+  ]
+}
