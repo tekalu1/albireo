@@ -23,6 +23,7 @@ import { sendTurn } from '../agents';
 import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
+import { focusTab } from './focus';
 import { APP_ORIGIN, HTML_ORIGIN } from './origin';
 
 export { APP_ORIGIN };
@@ -254,7 +255,7 @@ async function serve(req: Request): Promise<Response> {
 }
 
 // ---------- Pleiad のプレビューの窓（desktop/preview-windows.cjs） ----------
-interface PreviewEntry { id: string; win: BrowserWindow; pinned: boolean; shown: boolean; tabs: { id: string; url: string; title?: string; kind?: string }[] }
+interface PreviewEntry { active: string | null; id: string; win: BrowserWindow; pinned: boolean; shown: boolean; tabs: { id: string; url: string; title?: string; kind?: string }[] }
 interface PreviewWindows {
   attach(): void; start(): void; closeAll(): void;
   open(o: { tabs: { url: string; title?: string }[]; pinned?: boolean }): string | null;
@@ -299,6 +300,10 @@ export function showTab(s: Shown): boolean {
   changed();
   return ok;
 }
+export function focusContent(id: string) {
+  return focusTab(windows?.entries.values() ?? [], tabUrl(id));
+}
+
 /** 今タブに出ている id と、ピンの窓に入っているか */
 export function openTabs(): Map<string, { pinned: boolean }> {
   const out = new Map<string, { pinned: boolean }>();

@@ -1,6 +1,19 @@
 import { expect, test, vi } from 'vitest';
 import { Apps, list } from '../../../src/main/computer/operations';
 
+test('下端が 0 の窓は上の画面にある。負の座標を保ち、境界では重なりの広い画面を選ぶ', () => {
+  const rect = { left: -20, top: -1440, right: 1600, bottom: 0 };
+  const apps = new Apps({
+    windows: () => [rect, { ...rect, bottom: 10 }, { ...rect, top: 0, bottom: 200 }]
+      .map((r, i) => ({ hwnd: i+1, pid: 9, title: 'memo', rect: r })),
+    elements: vi.fn(), act: vi.fn(), close: vi.fn(),
+  });
+  expect(apps.windows([
+    { index: 1, bounds: { x: 0, y: 0, width: 1920, height: 1080 } },
+    { index: 2, bounds: { x: -200, y: -1440, width: 2560, height: 1440 } },
+  ])).toMatchObject([{ rect, display: 2 }, { display: 2 }, { display: 1 }]);
+});
+
 test('要素一覧に座標は含めない。違う窓や入力できない欄は操作しない', async () => {
   const signal = new AbortController().signal;
   const act = vi.fn(async () => ({}));

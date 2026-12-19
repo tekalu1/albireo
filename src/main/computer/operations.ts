@@ -16,10 +16,21 @@ export class Apps {
     this.last = undefined;
   }
 
-  windows() {
+  windows(displays: { index: number; bounds: { x: number; y: number; width: number; height: number } }[] = []) {
     this.last = undefined;
     this.targets = this.desktop.windows();
-    return this.targets.map(({ title, app }, i) => ({ window: i+1, title, app }));
+    return this.targets.map(({ title, app, rect }, i) => {
+      const info = { window: i+1, title, app };
+      if (!rect) return info;
+      // 撮影と同じ物理画素で、窓が最も広く重なる画面を選ぶ。
+      let area = 0, display: number | undefined;
+      for (const { index, bounds: { x, y, width, height } } of displays) {
+        const w = Math.min(rect.right, x + width) - Math.max(rect.left, x);
+        const h = Math.min(rect.bottom, y + height) - Math.max(rect.top, y);
+        if (w > 0 && h > 0 && w*h > area) { display = index; area = w*h; }
+      }
+      return { ...info, rect, display };
+    });
   }
 
   remember(win: WindowTarget) {

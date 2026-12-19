@@ -34,6 +34,7 @@ import { beginAiAct } from '../windows/ai-acting';
 import { getSecret } from '../store/secrets';
 import { macBackend } from './platform/darwin';
 import { createSelfGuard } from './self-guard';
+import { panelFocus } from './foreground';
 import { selfSurfaces } from './self-surfaces';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
@@ -185,6 +186,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
     cursor: async () => (await driver.call(owner, 'cursor', {})) ?? null,
     foregroundIsSelf: async () => (await driver.call(owner, 'foreground', {}))?.app?.self === true,
   });
+  const focus = win32 ? panelFocus(win32, BROWSER) : undefined;
   const guarded: Any = {
     ...driver,
     async call(owner: string, op: string, args: Any) {
@@ -195,6 +197,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
       // AI の操作の間は印を付ける（メインの窓の焦点が外れても、人がほかのアプリを押したのと分ける。windows/ai-acting.ts）
       const end = beginAiAct();
       try {
+        if (op === 'screenshot' || op === 'foreground' || op === 'appAt' || op === 'input') focus?.start(owner);
         // 点が Albireo 自身の見えている UI の上、またはキー入力の前面が Albireo 自身なら断る（foreground の問い合わせは断らない）
         if (op === 'appAt' || op === 'input') await selfGuard(owner).check(op, args);
         if (op !== 'input') return await driver.call(owner, op, args);
@@ -224,7 +227,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   });
 
   return {
-    bridge, lock, driver, service, win32,
+    bridge, lock, driver, service, win32, focus,
     /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の手と見なさない。シェルが送る Esc で Pleiad の Esc が働かないよう、その間は外す */
     async ownWork<T>(work: () => Promise<T>): Promise<T> {
       busy++;

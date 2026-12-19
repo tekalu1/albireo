@@ -10,7 +10,7 @@ import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
-import { addShown, allShown, closeTab, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -32,6 +32,7 @@ function starFx(): void {
 
 // ---------- 道具の中身（試験からも呼ぶ） ----------
 export interface OpenInput {
+  id?: string;
   kind?: ContentKind;
   title?: string;
   image?: string;
@@ -81,6 +82,11 @@ async function rereadShown(s: Shown): Promise<Partial<Shown>> {
 }
 
 export async function openContent(input: OpenInput): Promise<string> {
+  if (input.id !== undefined) {
+    const result = focusContent(input.id);
+    if (result === 'missing') return '開いているタブが見つかりません。content_list で id を確認してください。';
+    return result === 'focused' ? '指定したタブと窓を前に出しました。' : 'タブを選択し、窓を前に出すよう要求しました。前面になったかは未確認です。';
+  }
   const kind: ContentKind = input.kind ?? (input.file ? 'file' : input.table ? 'table' : input.html !== undefined ? 'html' : input.image ? 'explain' : 'markdown');
   const id = `c${++seq}`;
   const title = String(input.title ?? '').slice(0, 120);
@@ -174,10 +180,11 @@ const MARK_SCHEMA = {
 function registerTools(): void {
   registerTool({
     name: 'content_open',
-    description: 'プレビューの窓にタブを出して見せる。kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝HTML / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される（同じものは前に出す）。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
+    description: '既存のプレビューを前に出すには id だけを渡す。新しいタブを出すには kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝HTML / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
     inputSchema: {
       type: 'object',
       properties: {
+        id: { type: 'string', description: '前に出すタブの id（content_open の結果または content_list）。ほかの引数は不要。' },
         kind: { type: 'string', enum: ['explain', 'annotate', 'table', 'markdown', 'html', 'file'] },
         title: { type: 'string' },
         image: { type: 'string', description: '画像のファイルのパス・http(s) の URL・data: の URL（explain・annotate）' },

@@ -1,6 +1,5 @@
 // Albireo にしか無い道具: マウスを動かさずに、アプリのボタンや入力欄を直接押す・入れる（Windows は UI Automation、Mac は AX）。
-// 2026-12-17 に決めたとおり、マウスより速く確かなので既定にする。Pleiad の道具（screenshot・left_click など）と並べて出し、
-// 要素で押せないときだけ画面写しと座標を使うよう説明で案内する。
+// 撮影後に要素で操作できる場合は座標を使わずに済む。
 // シェルの道具（run・start・output・stop・list）は Pleiad の shell-bridge を server.ts から呼ぶ。
 import { Apps, list } from './operations';
 import type { Overlay } from './overlay';
@@ -27,20 +26,20 @@ function positive(value: unknown, name: string) {
   return value as number;
 }
 
-export function elementTools(overlay: Overlay): { tools: LocalTool[]; reset(): void; close(): void } {
+export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['windows']>[0] = () => []): { tools: LocalTool[]; reset(): void; close(): void } {
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
   const apps = new Apps(desktop);
   const tools: LocalTool[] = [{
     name: 'computer_windows',
-    description: 'デスクトップアプリの窓の一覧（窓番号・題・アプリ）。アプリを操作するときは最初にこれを呼び、computer_elements で要素を取る。' +
+    description: 'デスクトップアプリの窓の一覧（窓番号・題・アプリ）。撮影後に窓番号を選び computer_elements で要素を取る。Windows の rect は仮想デスクトップの物理画素（負も有効）。display は撮影する画面番号。' +
       'Web のページはここに出ない（シェルの agent-browser を使う）。',
     inputSchema: schema({}),
-    run: async () => JSON.stringify(apps.windows()),
+    run: async () => JSON.stringify(apps.windows(displays())),
   }, {
     name: 'computer_elements',
     description: '窓を前面に出さず、マウスも使わずに直接押せる・入れられる要素の一覧（番号・役割・名前・click・fill）を返す。' +
       'ボタンや入力欄はまずこれで探し、computer_click・computer_type で番号を指定して操作する（マウスより速く確か）。' +
-      '要素が取れない・目的の要素が無いときだけ screenshot と left_click などの座標の道具を使う。',
+      '要素が取れない・目的の要素が無いときは対象画面の screenshot と left_click などの座標の道具を使う。',
     inputSchema: schema({ window: int('computer_windows の窓番号') }, ['window']),
     run: async (q, signal) => JSON.stringify(list(await apps.elements(positive(q.window, 'window'), signal))),
   }, {
