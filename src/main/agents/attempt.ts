@@ -18,7 +18,7 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
     current.throwIfAborted();
     const turn = prepare(connection.profile, current);
     const run = kind === 'openai-compatible' ? (await import('./pleiad')).runPleiad :
-      kind === 'codex' || kind === 'opencode' || kind === 'antigravity' || kind === 'devin' || kind === 'grok'
+      kind === 'codex' || kind === 'copilot' || kind === 'opencode' || kind === 'antigravity' || kind === 'devin' || kind === 'grok'
         ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
     await run({

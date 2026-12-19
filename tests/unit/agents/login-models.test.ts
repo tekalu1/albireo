@@ -1,5 +1,8 @@
 // 設定の［ログイン］（agent:login）とモデルの一覧（agent:models）。CLI は偽の子プロセスで答える。
 import { EventEmitter } from 'node:events';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DEFAULT_AGENT, type AgentProfile } from '@shared/agent';
@@ -19,6 +22,7 @@ const { agentModels, CLAUDE_ALIASES } = await import('../../../src/main/agents/m
 const { modelIds } = await import('../../../src/main/agents/connections');
 const { accountStatus, codexModelIds } = await import('../../../src/main/agents/codex-app');
 const { parseAgyModels } = await import('../../../src/main/agents/cli-status');
+const { copilotLogin } = await import('../../../src/main/agents/copilot');
 
 afterEach(() => { spawn.mockReset(); findCli.mockReset(); openExternal.mockClear(); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
@@ -98,6 +102,45 @@ it('端末で開くコマンドは、空白のあるパスでも崩れないよ�
   expect(terminalCommand('grok', ['login'], 'aix')).toBeNull();
 });
 
+it('Copilot のログインは環境変数のトークンで済み、CLI を起こさない', async () => {
+  vi.stubEnv('COPILOT_GITHUB_TOKEN', 'test-only');
+  findCli.mockReturnValue('copilot');
+  expect(await copilotLogin('copilot', 1000)).toEqual({ loggedIn: true, account: null });
+  expect(spawn).not.toHaveBeenCalled();
+});
+
+it('Copilot のログインは使い捨ての COPILOT_HOME で session/new が通るかを見る。config.json だけを写して、使い捨ての場所は消す', async () => {
+  findCli.mockReturnValue('copilot');
+  const source = mkdtempSync(join(tmpdir(), 'albireo-copilot-src-'));
+  writeFileSync(join(source, 'config.json'), '{"auth":1}');
+  vi.stubEnv('COPILOT_HOME', source);
+  let home = '', copied = false;
+  const { child } = fakeApp((p, send) => {
+    if (p.method === 'initialize') {
+      home = spawn.mock.calls[0][2].env.COPILOT_HOME;
+      copied = existsSync(join(home, 'config.json'));
+      send({ id: p.id, result: {} });
+    }
+    if (p.method === 'session/new') send({ id: p.id, result: { sessionId: 's1' } });
+  });
+  expect(await copilotLogin('copilot', 1000)).toEqual({ loggedIn: true, account: null });
+  expect(spawn.mock.calls[0][1]).toEqual(['--acp', '--stdio', '--no-auto-update']);
+  expect(home).not.toBe(source);          // 本物の置き場ではなく使い捨ての場所で起こす
+  expect(copied).toBe(true);              // ログインの config.json だけを写す
+  expect(existsSync(home)).toBe(false);   // 使い捨ての場所は消す（本物の置き場には何も書かない）
+  expect(child.killed).toBe(true);
+  rmSync(source, { recursive: true, force: true });
+});
+
+it('Copilot の未ログインは session/new の Authentication required で分かる（確かめられないのとは分ける）', async () => {
+  findCli.mockReturnValue('copilot');
+  fakeApp((p, send) => {
+    if (p.method === 'initialize') send({ id: p.id, result: {} });
+    if (p.method === 'session/new') send({ id: p.id, error: { code: -32000, message: 'Authentication required' } });
+  });
+  expect(await copilotLogin('copilot', 1000)).toEqual({ loggedIn: false, account: null });
+});
+
 it('Pleiad Agent のモデルの一覧は接続先の /models を全部（絞らずに）新しい順で返し、Anthropic は Anthropic の形の認証で読む', async () => {
   vi.stubEnv('ANTHROPIC_API_KEY', 'test-only');
   const fetchMock = vi.fn().mockResolvedValueOnce(Response.json({ data: [
@@ -143,6 +186,33 @@ it('Claude Code は別名、Codex は model/list（隠すものを外し、curso
   expect(await agentModels({ agent: { ...base, kind: 'codex' } })).toEqual({ models: ['gpt-big', 'gpt-mini'] });
   findCli.mockReturnValue(undefined);
   expect(await agentModels({ agent: { ...base, kind: 'codex' } })).toEqual({ models: null });
+});
+
+it('Copilot のモデルの一覧は session/new の configOptions から（入れ子のグループも平らにして、重ねた分は 1 つ）。読むためだけのセッションは残さない', async () => {
+  findCli.mockReturnValue('copilot');
+  const home = mkdtempSync(join(tmpdir(), 'albireo-copilot-models-'));
+  vi.stubEnv('COPILOT_HOME', home);
+  const leftover = join(home, 'session-state', 's1');
+  mkdirSync(leftover, { recursive: true });
+  fakeApp((p, send) => {
+    if (p.method === 'initialize') send({ id: p.id, result: {} });
+    if (p.method === 'session/new') send({ id: p.id, result: { sessionId: 's1', configOptions: [
+      { id: 'model', category: 'model', options: [{ options: [{ value: 'gpt-6.2-sol' }, { value: 'claude-sonnet-5.5' }] }, { value: 'gpt-6.2-sol' }] },
+    ] } });
+  });
+  const base: AgentProfile = { ...DEFAULT_AGENT, secretRef: undefined, baseUrl: undefined, model: '' };
+  expect(await agentModels({ agent: { ...base, kind: 'copilot' } })).toEqual({ models: ['gpt-6.2-sol', 'claude-sonnet-5.5'] });
+  expect(existsSync(leftover)).toBe(false);
+  rmSync(home, { recursive: true, force: true });
+  // 入っていない・session/new が断る（未ログインなど）は null
+  findCli.mockReturnValue(undefined);
+  expect(await agentModels({ agent: { ...base, kind: 'copilot' } })).toEqual({ models: null });
+  findCli.mockReturnValue('copilot');
+  fakeApp((p, send) => {
+    if (p.method === 'initialize') send({ id: p.id, result: {} });
+    if (p.method === 'session/new') send({ id: p.id, error: { code: -32000, message: 'Authentication required' } });
+  });
+  expect(await agentModels({ agent: { ...base, kind: 'copilot' } })).toEqual({ models: null });
 });
 
 it('一覧と状態の読み方（/models の data・model/list・agy models・account/read）', () => {

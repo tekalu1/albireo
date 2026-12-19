@@ -19,7 +19,7 @@ export function cliEnv(): NodeJS.ProcessEnv {
 
 /** CLI を使うエージェントの実行ファイル名（Pleiad の core/backends/agents.mjs の cli.exe と同じ） */
 export const CLI_EXE: Partial<Record<AgentKind, string>> = {
-  'claude-code': 'claude', codex: 'codex', opencode: 'opencode',
+  'claude-code': 'claude', codex: 'codex', copilot: 'copilot', opencode: 'opencode',
   antigravity: 'agy', devin: 'devin', grok: 'grok',
 };
 
@@ -78,6 +78,8 @@ function filesFor(name: string, windows: boolean): string[] {
   ];
   // npm の包みは opencode-ai（PATH の opencode.cmd はその bin/opencode.exe を呼ぶだけ）
   if (name === 'opencode') return ['opencode.exe', 'node_modules/opencode-ai/bin/opencode.exe', 'node_modules/@opencode/cli/bin/opencode.exe'];
+  // @github/copilot の包み（copilot.cmd → npm-loader.js）は、中身のネイティブの実行ファイルを直に使う（Pleiad の cli-installation.mjs と同じ見方）
+  if (name === 'copilot') return ['copilot.exe', 'node_modules/@github/copilot-win32-x64/copilot.exe', 'node_modules/@github/copilot-win32-arm64/copilot.exe'];
   return [name + '.exe'];
 }
 
@@ -100,7 +102,7 @@ export function findClaude(env = process.env, platform = process.platform): stri
   return findExecutable('claude', env, platform);
 }
 
-/** エージェントの CLI を探す（claude-code・codex・opencode・antigravity・devin・grok） */
+/** エージェントの CLI を探す（claude-code・codex・copilot・opencode・antigravity・devin・grok） */
 export function findCli(kind: AgentKind, env = process.env, platform = process.platform): string | undefined {
   const exe = CLI_EXE[kind];
   return exe ? findExecutable(exe, env, platform) : undefined;

@@ -5,15 +5,17 @@ import { createInterface } from 'node:readline';
 import { AgentError, cliError, type Turn } from './turn';
 import { codex } from './codex';
 import { openCode } from './opencode';
+import { copilot } from './copilot';
 import { acpSession } from './acp';
 import { workDir } from './native';
 import { cliEnv, findExecutable, searchDirs } from './claude-path';
 
-// Pleiad の core/backends/agents.mjs の cli.exe と同じ名前。antigravity は agy、devin・grok はそのまま。
+// Pleiad の core/backends/agents.mjs の cli.exe と同じ名前。antigravity は agy、devin・grok・copilot はそのまま。
 function exeName(kind: Turn['profile']['kind']): string {
   if (kind === 'antigravity') return 'agy';
   if (kind === 'devin') return 'devin';
   if (kind === 'grok') return 'grok';
+  if (kind === 'copilot') return 'copilot';
   if (kind === 'opencode') return 'opencode';
   return 'codex';
 }
@@ -26,6 +28,7 @@ function executable(name: string): string {
   }
   const names = [name + '.exe'];
   if (name === 'opencode') names.push('node_modules/@opencode/cli/bin/opencode.exe');
+  if (name === 'copilot') names.push('node_modules/@github/copilot-win32-x64/copilot.exe', 'node_modules/@github/copilot-win32-arm64/copilot.exe');
   for (const dir of searchDirs().filter(isAbsolute)) {
     for (const file of names) if (existsSync(join(dir, file))) return join(dir, file);
   }
@@ -62,6 +65,7 @@ export async function runCli(turn: Turn) {
     : kind === 'opencode' ? ['acp']
     : kind === 'antigravity' ? ['acp', '--add-dir', cwd, '--dangerously-skip-permissions']
     : kind === 'devin' ? ['acp']
+    : kind === 'copilot' ? ['--acp', '--stdio', '--no-auto-update']
     : ['agent', ...(turn.profile.model ? ['--model', turn.profile.model] : []), 'stdio'];
   const child = spawn(file, args, {
     windowsHide: true, cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
@@ -106,10 +110,15 @@ export async function runCli(turn: Turn) {
       ...turn, signal,
       delta(text: string) { if (text) { answered = true; turn.delta(text); } },
       async runTool(name: string, input: unknown) { answered = true; return turn.runTool(name, input); },
-      onTool(id: string, name: string, phase: 'start' | 'end') { answered = true; turn.onTool?.(id, name, phase); },
+      onTool(id: string, name: string, phase: 'start' | 'end', detail?: unknown) {
+        answered = true;
+        if (detail === undefined) turn.onTool?.(id, name, phase);
+        else turn.onTool?.(id, name, phase, detail);
+      },
     };
     if (kind === 'codex') await codex(run, rpc, cwd);
     else if (kind === 'opencode') await openCode(run, rpc, cwd);
+    else if (kind === 'copilot') await copilot(run, rpc, cwd);
     else if (kind === 'antigravity') await acpSession(run, rpc, cwd, { model: turn.profile.model || undefined });
     else if (kind === 'devin') await acpSession(run, rpc, cwd, { model: turn.profile.model || undefined, mode: { value: 'bypass' } });
     else await acpSession(run, rpc, cwd, { mode: { modeId: 'bypassPermissions', value: 'bypassPermissions' } });

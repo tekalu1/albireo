@@ -9,9 +9,10 @@ import { join, resolve } from 'node:path';
 import { CLI_KINDS, type AgentCliInfo, type AgentKind, type AgentLoginStatus } from '@shared/agent';
 import { cliEnv, findCli } from './claude-path';
 import { codexLogin } from './codex-app';
+import { copilotLogin } from './copilot';
 
 const home = () => process.env.USERPROFILE || process.env.HOME || homedir();
-/** 状態を確かめる CLI の 1 回の上限（agy models・devin auth status・grok models・codex の account/read） */
+/** 状態を確かめる CLI の 1 回の上限（agy models・devin auth status・grok models・codex の account/read・copilot の ACP の起こし直し） */
 const STATUS_TIMEOUT_MS = 8_000;
 
 const INSTALL: Partial<Record<AgentKind, { url: string; command?: string }>> = {
@@ -23,6 +24,10 @@ const INSTALL: Partial<Record<AgentKind, { url: string; command?: string }>> = {
     url: 'https://developers.openai.com/codex/cli/',
     command: process.platform === 'win32' ? undefined : 'curl -fsSL https://chatgpt.com/codex/install.sh | sh',
   },
+  copilot: {
+    url: 'https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli',
+    command: process.platform === 'win32' ? 'winget install GitHub.Copilot' : 'curl -fsSL https://gh.io/copilot-install | bash',
+  },
   opencode: { url: 'https://opencode.ai/docs/' },
   antigravity: { url: 'https://antigravity.google/docs/cli/install/' },
   devin: { url: 'https://docs.devin.ai/cli' },
@@ -31,7 +36,7 @@ const INSTALL: Partial<Record<AgentKind, { url: string; command?: string }>> = {
 
 /** 人が端末で打つログインのコマンド（Pleiad の各 backend の案内と同じ。agy は login を持たず、起動すると案内する） */
 export const LOGIN_COMMAND: Record<(typeof CLI_KINDS)[number], string> = {
-  'claude-code': 'claude auth login', codex: 'codex login', opencode: 'opencode auth login',
+  'claude-code': 'claude auth login', codex: 'codex login', copilot: 'copilot login', opencode: 'opencode auth login',
   antigravity: 'agy', devin: 'devin auth login', grok: 'grok login',
 };
 
@@ -204,6 +209,7 @@ export function loginStatus(kind: (typeof CLI_KINDS)[number], file: string): Pro
   switch (kind) {
     case 'claude-code': return claudeLogin();
     case 'codex': return codexLogin(file, STATUS_TIMEOUT_MS);
+    case 'copilot': return copilotLogin(file, STATUS_TIMEOUT_MS);
     case 'opencode': return opencodeLogin();
     case 'antigravity': return antigravityLogin(file);
     case 'devin': return devinLogin(file);

@@ -36,6 +36,15 @@ it('Windows の OpenCode は npm の包み（opencode-ai）の中の exe も見�
   expect(findExecutable('opencode', env, 'win32')).toBe(exe);
 });
 
+it('Windows の Copilot は npm の包み（@github/copilot）の中のネイティブの exe も見つける（.cmd は使わない）', () => {
+  const bin = join(root, 'cp-dir');
+  const env = { PATH: bin, USERPROFILE: join(root, 'cp-home') };
+  executable('cp-dir/copilot.cmd');
+  expect(findExecutable('copilot', env, 'win32')).toBeUndefined();
+  const exe = executable('cp-dir/node_modules/@github/copilot-win32-x64/copilot.exe');
+  expect(findExecutable('copilot', env, 'win32')).toBe(exe);
+});
+
 it('Mac では PATH に加えて /opt/homebrew/bin・/usr/local/bin・個人のインストール先も探す', () => {
   const home = join(root, 'mac-home');
   // ログインシェルは試験では呼ばない（存在しないパスを SHELL にして、呼ばれたら空で返るようにする）

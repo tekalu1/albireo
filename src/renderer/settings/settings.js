@@ -2,9 +2,9 @@
 // 開き方は案 A：角の星 → パネル → 設定のボタン（A が win:open('settings') を呼ぶ）。この窓はパネルの左に置く（src/main/settings/windows.ts）。
 // 最初の画面は 5 つの節：通話・接続先・操作の権限・秘密情報・キャラ（名前。既定 Albireo）。
 // - 接続先は、登録したエージェントが使っているものだけを並べる（Fireworks を特別扱いしない。PC 操作の節は持たない）。
-//   接続先は API キー（Anthropic・OpenRouter・Fireworks・OpenAI）・CLI のログイン（Claude・Antigravity・Devin・Grok）・カスタム（独自の URL）。
+//   接続先は API キー（Anthropic・OpenRouter・Fireworks・OpenAI）・CLI のログイン（Claude・Antigravity・Devin・Copilot・Grok）・カスタム（独自の URL）。
 // - 振り分けは 4 つのタブ（軽い仕事・ふつうの仕事・重い仕事・PC 操作）。どれも同じ候補の一覧（並べ替え・足す・外す）。PC 操作に足せるのは画像を読めるものだけ。
-// - エージェントは Claude Code・Codex・OpenCode・Antigravity・Devin・Grok。CLI が入っていない PC では選択肢に「入っていない」と出し、入れ方を案内する。
+// - エージェントは Claude Code・Codex・OpenCode・Antigravity・Devin・Copilot CLI・Grok。CLI が入っていない PC では選択肢に「入っていない」と出し、入れ方を案内する。
 // - 各社のアイコンは foundation/setup/brand.js。状態の行・伏せたキー・色の丸・言葉（pt.*）はオンボーディングと共通。
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
@@ -59,6 +59,7 @@ const DEMO_CUSTOM = "CUSTOM_AB12_API_KEY";
 const DEMO_MODELS = {
   cc: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
   cx: ["gpt-5.5-codex", "gpt-5.5", "gpt-5.5-mini"],
+  cp: ["claude-sonnet-5.5", "gpt-6.2-sol", "claude-haiku-4.5"],
   "pa|fw": ["accounts/fireworks/models/glm-5p3", "accounts/fireworks/models/kimi-k3", "accounts/fireworks/models/qwen3p8-max"],
   "pa|or": ["anthropic/claude-sonnet-5-5", "openai/gpt-5.5", "moonshotai/kimi-k3", "z-ai/glm-5p3"],
   "pa|oa": ["gpt-5.5", "gpt-5.5-mini"],
@@ -73,6 +74,7 @@ function fixture() {
     opencode: { installed: true, login: { loggedIn: false }, installUrl: "https://opencode.ai/docs/" },
     antigravity: { installed: true, login: { loggedIn: true, account: null }, installUrl: "https://antigravity.google/docs/cli/install/" },
     devin: { installed: false, installUrl: "https://docs.devin.ai/cli" },
+    copilot: { installed: true, login: { loggedIn: true, account: you }, installUrl: "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli" },
     grok: { installed: true, login: { loggedIn: false }, installUrl: "https://x.ai/cli" },
   };
   s.custom = { [DEMO_CUSTOM]: { name: "社内の API", url: "https://llm.example.com/v1" } };

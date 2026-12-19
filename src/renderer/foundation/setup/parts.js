@@ -20,16 +20,16 @@ export function addIcons() {
 export { brandIcon, brandOf };
 
 // ---------- エージェント ----------
-// cc・cx・oc・ag・dv・gk は CLI のエージェントで、その PC のログインをそのまま使う。
+// cc・cx・oc・ag・dv・cp・gk は CLI のエージェントで、その PC のログインをそのまま使う。
 // pa（Pleiad Agent）だけが API のキーで動き、接続先（PROV）を選ぶ。並びは Pleiad のエージェントの並びと同じ（Pleiad Agent が最後）
-export const AGENT_NAME = { cc: "Claude Code", cx: "Codex", oc: "OpenCode", ag: "Antigravity", dv: "Devin", gk: "Grok", pa: "Pleiad Agent" };
+export const AGENT_NAME = { cc: "Claude Code", cx: "Codex", oc: "OpenCode", ag: "Antigravity", dv: "Devin", cp: "Copilot CLI", gk: "Grok", pa: "Pleiad Agent" };
 export const AGENT_IDS = Object.keys(AGENT_NAME);
 export const PA = "pa";
 /** 設定に書く種類（AgentProfile.kind） */
-export const AGENT_KIND = { cc: "claude-code", cx: "codex", oc: "opencode", ag: "antigravity", dv: "devin", gk: "grok", pa: "openai-compatible" };
+export const AGENT_KIND = { cc: "claude-code", cx: "codex", oc: "opencode", ag: "antigravity", dv: "devin", cp: "copilot", gk: "grok", pa: "openai-compatible" };
 export const KIND_AGENT = Object.fromEntries(Object.entries(AGENT_KIND).map(([a, k]) => [k, a]));
 /** エージェントのアイコン（各社のロゴ。Pleiad Agent は Pleiad の印） */
-export const AGENT_ICON = { cc: "claude", cx: "openai", oc: "opencode", ag: "antigravity", dv: "devin", gk: "grok", pa: "pleiad" };
+export const AGENT_ICON = { cc: "claude", cx: "openai", oc: "opencode", ag: "antigravity", dv: "devin", cp: "copilot", gk: "grok", pa: "pleiad" };
 
 // ---------- Pleiad Agent の接続先 ----------
 // secret：キーの名前（src/shared/settings.ts の SecretName）。base：接続先の URL（OpenAI 互換）。
@@ -51,7 +51,7 @@ export const connIcon = (c) => PROV[c]?.icon || "custom";
 
 // ---------- 並びの 1 行（エージェント・接続先・モデルの組）と、設定に書く形 ----------
 // 画面の 1 行は { a, c, m }。a はエージェント、c は Pleiad Agent の接続先（fw・or・oa・an か、カスタムの鍵の名前）、m は保存したモデル（空は既定のモデル）
-const SLUG = { cc: "claude-code", cx: "codex", oc: "opencode", ag: "antigravity", dv: "devin", gk: "grok", pa: "pleiad" };
+const SLUG = { cc: "claude-code", cx: "codex", oc: "opencode", ag: "antigravity", dv: "devin", cp: "copilot", gk: "grok", pa: "pleiad" };
 const CONN_ID = { fw: "fireworks", or: "openrouter", oa: "openai", an: "anthropic" };
 /** 同じ組（エージェント・接続先・モデル）を同じ id にする（Pleiad の backend@接続先:model の形） */
 export const idOf = (e) => {

@@ -21,9 +21,9 @@ export interface StdioRpc {
   close(): void;
 }
 
-/** jsonrpc は ACP（agy acp）なら true。Codex の app-server は jsonrpc の印を付けない（cli.ts と同じ） */
-export function startRpc(file: string, args: string[], { jsonrpc }: { jsonrpc: boolean }): StdioRpc {
-  const child: ChildProcess = spawn(file, args, { windowsHide: true, cwd: homedir(), env: cliEnv(), stdio: ['pipe', 'pipe', 'ignore'] });
+/** jsonrpc は ACP（agy acp・copilot --acp）なら true。Codex の app-server は jsonrpc の印を付けない（cli.ts と同じ）。env は既定で cliEnv（差し替えは Copilot のログインの見分けだけ） */
+export function startRpc(file: string, args: string[], { jsonrpc, env = cliEnv() }: { jsonrpc: boolean; env?: NodeJS.ProcessEnv }): StdioRpc {
+  const child: ChildProcess = spawn(file, args, { windowsHide: true, cwd: homedir(), env, stdio: ['pipe', 'pipe', 'ignore'] });
   const pending = new Map<number, { resolve(v: Record<string, unknown>): void; reject(e: unknown): void }>();
   const listeners = new Set<(method: string, params: Record<string, unknown>) => void>();
   let seq = 0;
