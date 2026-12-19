@@ -3,15 +3,20 @@
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { spawn, execFile } from 'node:child_process';
+import { dirname } from 'node:path';
 import { promisify } from 'node:util';
 
+/** @returns {{ env: Record<string, string>, shell: boolean, windowsHide: boolean, cwd?: string }} 子プロセスの起動設定。 */
 export function childOptions() {
   const env = {};
   // ドライバーがシェーダーのキャッシュを再利用できるようにする。認証情報は引き継がない。
   for (const key of ['SystemRoot', 'LOCALAPPDATA', 'TEMP', 'TMP', 'TMPDIR']) {
     if (process.env[key]) env[key] = process.env[key];
   }
-  return { env, shell: false, windowsHide: true };
+  const options = { env, shell: false, windowsHide: true };
+  // Vulkan 版 speech.exe が vulkan-1.dll を読むため、無い PC では Electron 同梱のものを作業フォルダーから読ませる。
+  if (process.platform === 'win32') return { ...options, cwd: dirname(process.execPath) };
+  return options;
 }
 
 const SAMPLE_RATE = 16_000;

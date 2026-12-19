@@ -1,5 +1,17 @@
-import { expect, it } from 'vitest';
-import { pickCpu, pickDevice } from '../../../src/main/voice/stt-speech.mjs';
+import { dirname, join } from 'node:path';
+import { afterEach, expect, it } from 'vitest';
+import { childOptions, pickCpu, pickDevice } from '../../../src/main/voice/stt-speech.mjs';
+
+const originalPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!;
+const originalExecPath = Object.getOwnPropertyDescriptor(process, 'execPath')!;
+afterEach(() => {
+  Object.defineProperty(process, 'platform', originalPlatform);
+  Object.defineProperty(process, 'execPath', originalExecPath);
+});
+function host(platform: string, executable: string) {
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+  Object.defineProperty(process, 'execPath', { value: executable, configurable: true });
+}
 
 it('Windows は NVIDIA の Vulkan を空きメモリーの多い順に選ぶ', () => {
   const devices = [
@@ -32,4 +44,17 @@ it('CPU の装置を選ぶ（GPU の無い Windows の Nano Q8）', () => {
   ];
   expect(pickCpu(devices)?.name).toBe('CPU');
   expect(pickCpu([devices[1]])).toBeUndefined();
+});
+
+it('Windows では Electron 本体のフォルダーを子プロセスの作業フォルダーにする', () => {
+  const executable = join('electron-dist', 'bin', 'electron.exe');
+  host('win32', executable);
+  expect(childOptions().cwd).toBe(dirname(executable));
+});
+
+it('Mac と Linux では子プロセスの作業フォルダーを変えない', () => {
+  for (const platform of ['darwin', 'linux']) {
+    host(platform, join('electron-dist', 'bin', 'electron'));
+    expect(childOptions().cwd).toBeUndefined();
+  }
 });
