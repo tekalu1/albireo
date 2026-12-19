@@ -34,8 +34,7 @@ describe('実行の上限の台帳', () => {
     // Pleiad の desktop/main.cjs の更新の確認（起動の 15 秒後と、起動中の 30 分おき）
     expect(ledger.STARTUP_CHECK_MS).toBe(15_000);
     expect(ledger.UPDATE_CHECK_INTERVAL_MS).toBe(30 * 60_000);
-    // Pleiad Agent の src/execution-limits.mjs
-    expect(ledger.IMAGE_TOTAL_BYTES).toBe(4 * 1024 * 1024);
+    expect(ledger.REQUEST_IMAGES).toBe(1);
     // Pleiad の core/execution-limits.mjs（離れた後の自動の圧縮）
     expect(ledger.COMPACTION_MIN_TOKENS).toBe(150_000);
     // Pleiad の core/backends/agents.mjs の idleCompaction（claude 50 分・pleiad-agent 25 分）
@@ -48,7 +47,7 @@ describe('実行の上限の台帳', () => {
       CHECK_TIMEOUT_MS: 'src/main/settings/keytest.ts',
       SYNTHESIS_TIMEOUT_MS: 'src/main/voice/engines.ts',
       STALL_LIMIT_MS: 'src/main/voice/model-download.ts',
-      IMAGE_TOTAL_BYTES: 'src/main/agents/pleiad.ts',
+      REQUEST_IMAGES: 'src/main/agents/pleiad.ts',
       COMPACTION_MIN_TOKENS: 'src/main/agents/compaction.ts',
       IDLE_COMPACTION_CLAUDE_MS: 'src/main/agents/compaction.ts',
       IDLE_COMPACTION_AGENT_MS: 'src/main/agents/compaction.ts',

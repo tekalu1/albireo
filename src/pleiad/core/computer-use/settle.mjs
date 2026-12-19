@@ -58,9 +58,10 @@ async function untilStill({ grab, base, deadline, allowAlreadyStill, quietSince,
     check();
     const at = now();
     if (changedRatio(prev, frame, o.pixelDelta) >= o.changedRatio) lastChange = at;
+    if (o.returnOnChange && lastChange !== null) return { end: 'changed', sawChange: true };
     prev = frame;
     if (lastChange !== null && at - lastChange >= o.stillMs) return { end: 'still', sawChange: true, last: prev, state: state() };
-    if (lastChange === null && allowAlreadyStill && at - start >= o.firstChangeMs) return { end: 'still', sawChange: false, last: prev, state: state() };
+    if (!o.returnOnChange && lastChange === null && allowAlreadyStill && at - start >= o.firstChangeMs) return { end: 'still', sawChange: false, last: prev, state: state() };
     if (lastChange !== null && at >= askAt) return { end: 'due', sawChange: true, last: prev, state: state() };
   }
 }

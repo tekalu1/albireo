@@ -468,7 +468,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           answered = { agent, system };
           return {
             system,
-            prompt: planned.prompt, images, note, steers,
+            prompt: planned.prompt, note, steers,
+            // 過去の添付を新しい頼みの画像として扱わない。
+            images: profile.kind === 'openai-compatible' ? images.slice(0, fresh.length) : images,
             ...(planned.resume ? { resume: {
               id: planned.resume.id, prompt: planned.resume.prompt,
               images: planned.resume.attachments.flatMap(path => resumeImages.get(path) ?? []),

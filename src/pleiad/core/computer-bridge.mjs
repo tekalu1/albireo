@@ -71,7 +71,7 @@ export function createComputerBridge({ driver, lock, shots, access, askPermissio
     catch (e) { console.error('  computer: スクリーンショットを保存できませんでした:', String(e?.message ?? e)); return r; }
   }
 
-  async function callTool(binding, name, args) {
+  async function callTool(binding, name, args, save = true) {
     const { locale } = binding;
     if (!COMPUTER_TOOL_NAMES.includes(name)) return plain(locale, agentT(locale, 'computer.errors.invalid', {}));
     let info;
@@ -110,7 +110,7 @@ export function createComputerBridge({ driver, lock, shots, access, askPermissio
         if (e.code === 'busy') throw new ToolFail('busy', { title: lock.holder()?.title ?? '' });
         throw new ToolFail(e.code === 'stopped' ? (t.stopped?.reason ?? 'stop') : 'stop');
       }
-      return format(ctx, name, title, await withShot(ctx, r));
+      return format(ctx, name, title, save ? await withShot(ctx, r) : r);
     } catch (e) {
       if (e instanceof ToolFail) return fail(e, e.partial);
       console.error('  computer: 予期しない失敗:', String(e?.stack ?? e));
@@ -134,6 +134,8 @@ export function createComputerBridge({ driver, lock, shots, access, askPermissio
         url: origin + COMPUTER_MCP_PATH,
         headers: { Authorization: `Bearer ${token}` },
         instructions: computerInstructions(locale, d, platform),
+        // 自動添付は通常の撮影と同じロック・画面・座標を使い、履歴用のファイルを作らない。
+        captureScreen: () => callTool(binding, 'screenshot', {}, false),
         close() { bindings.delete(token); for (const id of binding.turns) lock.endTurn(id); binding.turns.clear(); },
       };
     },

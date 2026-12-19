@@ -55,9 +55,9 @@ export function untilSeconds(timeout) {
   return Math.min(timeout, UNTIL_MAX_SECONDS);
 }
 
-/** ロックを取るツール（撮影と入力。wait・cursor_position・request_access・list_granted_applications は取らない。wait_until は画面を撮るので取る） */
+/** ロックを取るツール（撮影と入力。cursor_position・request_access・list_granted_applications は取らない。wait_until は画面を撮るので取る） */
 export const LOCKING = new Set(['screenshot', 'zoom', 'switch_display', 'mouse_move', 'left_click', 'right_click', 'middle_click', 'double_click', 'triple_click',
-  'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll', 'type', 'key', 'hold_key', 'wait_until', 'open_application', 'computer_batch']);
+  'left_click_drag', 'left_mouse_down', 'left_mouse_up', 'scroll', 'type', 'key', 'hold_key', 'wait', 'wait_until', 'open_application', 'computer_batch']);
 
 const batchItem = () => {
   const props = { action: { type: 'string', enum: BATCHABLE } };

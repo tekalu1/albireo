@@ -247,9 +247,26 @@ export function createActions({ driver, shots, access, askPermission, translate,
   }
 
   // ---- 画像 ----------------------------------------------------------------------------
+  // 送信用の画像は撮影の前後で前面を確認する。差分用の灰色のコマは端末内だけで使う。
+  async function checkScreen(ctx) {
+    const { app } = await call(ctx, 'foreground', {});
+    if (!app || isForbiddenApp(app)) fail('forbidden', { app: nameOf(app) });
+  }
+
   async function capture(ctx, args) {
+    if (!args.gray) await checkScreen(ctx);
     const data = await call(ctx, 'screenshot', { quality: SHOT_LIMITS.quality, maxPixels: SHOT_LIMITS.maxPixels, maxEdge: SHOT_LIMITS.maxEdge, ...args });
+    if (!args.gray) await checkScreen(ctx);
+    checkStopped(ctx);
     return data;
+  }
+
+  function frameGrabber(ctx, d) {
+    return async () => {
+      const r = await capture(ctx, { display: d.id, gray: true, maxEdge: SETTLE.frameEdge, maxPixels: SETTLE.frameEdge * SETTLE.frameEdge });
+      if (!ArrayBuffer.isView(r?.gray)) fail('failed', { message: 'no frame' });
+      return r;
+    };
   }
 
   // ---- ツール --------------------------------------------------------------------------
@@ -418,8 +435,9 @@ export function createActions({ driver, shots, access, askPermission, translate,
     async wait(ctx, args) {
       if (!num(args.duration) || args.duration <= 0) fail('invalid');
       const seconds = Math.min(args.duration, MAX_SECONDS);
-      await waitInterruptibly(ctx, seconds * 1000);
-      return { text: L(ctx, 'waited', { seconds }) };
+      const r = await settle({ grab: frameGrabber(ctx, targetDisplay(ctx)), timeoutMs: seconds * 1000,
+        sleep, check: () => checkStopped(ctx), options: { returnOnChange: true } });
+      return { text: L(ctx, 'waited', { seconds: r.waitedMs / 1000 }) };
     },
 
     async wait_until(ctx, args) {
@@ -436,11 +454,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const unavailable = plus ? (route.reason ? `plus_${route.reason}` : route.endpoint?.creditBlocked?.() ? 'plus_credit' : null) : null;
       const key = until && route.via && !unavailable ? (route.endpoint ?? route.key ?? null) : null;  // 送れる口（無ければ null）
       activity(ctx, { display: d });
-      const grab = async () => {
-        const r = await capture(ctx, { display: d.id, gray: true, maxEdge: SETTLE.frameEdge, maxPixels: SETTLE.frameEdge * SETTLE.frameEdge });
-        if (!ArrayBuffer.isView(r?.gray)) fail('failed', { message: 'no frame' });
-        return r;
-      };
+      const grab = frameGrabber(ctx, d);
       let skippedApp = '';
       let creditResetAt = unavailable === 'plus_credit' ? resetAt : null;
       const askOnce = key ? async () => {
@@ -455,7 +469,8 @@ export function createActions({ driver, shots, access, askPermission, translate,
         return ans;
       } : null;
       const noKey = Boolean(until) && !key && !unavailable;
-      let r = await settle({ grab, ask: askOnce, timeoutMs: seconds * 1000, sleep, check: () => checkStopped(ctx) });
+      let r = await settle({ grab, ask: askOnce, timeoutMs: seconds * 1000, sleep, check: () => checkStopped(ctx),
+        options: { returnOnChange: !until } });
       // 問いがあるのにキーが無ければ、画面が止まっても問いは確かめていない。Plus が使えないときは、その理由を返す
       if ((noKey || unavailable) && r.status === 'success') r = { ...r, status: 'unverified', reason: unavailable ?? 'no_key' };
       activity(ctx, { display: d });
@@ -583,6 +598,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
   /** wait_until の結果の文（会話の言語の 1 文）。何が起きたかと待った時間 */
   function untilText(ctx, r, { until, noKey, app, unavailable = null, plus = false }) {
     const seconds = (r.waitedMs / 1000).toFixed(1);
+    if (!until) return L(ctx, r.sawChange ? 'until.changed' : 'until.unchanged', { seconds });
     const why = unavailable ? L(ctx, `until.unavailable.${unavailable}`) : '';
     const key = r.status === 'success' ? (r.answer === 'yes' ? (r.screen === 'stable' ? 'yes' : 'yesChanging') : r.sawChange ? 'still' : 'alreadyStill')
       : r.status === 'unverified' ? (unavailable ? 'plusUnavailable' : r.reason === 'no_key' ? 'noKey' : 'protectedApp')

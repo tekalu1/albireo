@@ -7,13 +7,14 @@
 // - 作業中に足した頼み（steer.ts）は session.steer で渡し、次の区切りで折り込まれた知らせ（user.prompt.submitted の steer）で
 //   「渡った」とする（claude.ts の echo の突き合わせと同じ）。止めたときは session.abort()。
 // - 道具の回数・無応答の見張りは置かない（以前の openai.ts と同じ。止めるのは人だけ）。
-import { randomUUID } from 'node:crypto';
+import { LOCKING } from '../../pleiad/core/computer-use/tools.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 import { DEFAULT_AGENT } from '@shared/agent';
-import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
-import { SERVER_NAME } from '../computer';
+import { REQUEST_IMAGES } from '@shared/execution-limits';
+import { captureScreen, SERVER_NAME } from '../computer';
 import { checkChat, sendChat } from './connections';
 import { readAgentSession, workDir, writeAgentSession } from './native';
-import { AgentError, checkProviderError, modelId, promptOf, type Part, type Turn } from './turn';
+import { AgentError, checkProviderError, modelId, promptOf, toolParts, type Part, type Turn } from './turn';
 
 /** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
 const PREFIX = `mcp__${SERVER_NAME}__`;
@@ -25,19 +26,9 @@ interface Block { kind: string; text?: string; mime?: string; dataBase64?: strin
 interface Message { role: string; content: Block[] }
 type ProviderArgs = { messages: Message[] } & Record<string, unknown>;
 
-/**
- * 1 回の要求に載せる画像の合計を IMAGE_TOTAL_BYTES に収める（新しい順に残し、古いものは文に替える。最新の 1 枚は必ず残す）。
- * Pleiad Agent の runProvider は添付の画像（file_ref）を同じ上限で絞るが、hostProvider の経路と MCP の道具の画像
- * （Albireo の画面の写し）は絞らないので、ここで同じことをする。元の messages は書き換えない。
- */
-export function boundImages(messages: Message[]): Message[] {
-  let total = 0;
-  const keep = (base64: string) => {
-    const bytes = Math.floor(base64.length * 3 / 4);
-    if (total > 0 && total + bytes > IMAGE_TOTAL_BYTES) return false;
-    total += bytes;
-    return true;
-  };
+// 添付と道具の画像をまとめて数える。保存する会話は変えない。
+export function boundImages(messages: Message[], remaining = REQUEST_IMAGES): Message[] {
+  const keep = () => remaining-- > 0;
   const note = '[earlier image omitted to bound multimodal request size]';
   const out = messages.slice();
   for (let mi = out.length - 1; mi >= 0; mi--) {
@@ -48,7 +39,7 @@ export function boundImages(messages: Message[]): Message[] {
     for (let bi = content.length - 1; bi >= 0; bi--) {
       const block = content[bi];
       if (block?.kind === 'image' && typeof block.dataBase64 === 'string') {
-        if (!keep(block.dataBase64)) { content[bi] = { kind: 'text', text: note }; changed = true; }
+        if (!keep()) { content[bi] = { kind: 'text', text: note }; changed = true; }
         continue;
       }
       const items = block?.kind === 'tool_result' && block.result?.kind === 'mcp' ? block.result.data?.response?.content : undefined;
@@ -57,7 +48,7 @@ export function boundImages(messages: Message[]): Message[] {
       let dropped = false;
       for (let ii = next.length - 1; ii >= 0; ii--) {
         const item = next[ii] as { type?: string; data?: unknown };
-        if (item?.type !== 'image' || typeof item.data !== 'string' || keep(item.data)) continue;
+        if (item?.type !== 'image' || typeof item.data !== 'string' || keep()) continue;
         next[ii] = { type: 'text', text: note };
         dropped = true;
       }
@@ -68,11 +59,18 @@ export function boundImages(messages: Message[]): Message[] {
     }
     if (changed) out[mi] = { ...message, content };
   }
+  // runTurn が本文の直前に置く人の添付を、送るときだけ本文の末尾へ移す。
+  const attachment = out.at(-2);
+  const prompt = out.at(-1);
+  if (attachment?.role === 'user' && prompt?.role === 'user' && attachment.content.some(b => b.kind === 'image')
+    && attachment.content.every(b => b.kind === 'image' || b.text === note)) {
+    out.splice(out.length - 2, 2, { ...prompt, content: [...prompt.content, ...attachment.content] });
+  }
   return out;
 }
 
 /** Albireo の道具を、Pleiad Agent の MCP の道具の口（McpToolRegistry と同じ形）で渡す。プロセスの中で呼ぶ */
-function toolRegistry(turn: Turn) {
+function toolRegistry(turn: Turn, screen: { pending: boolean; hideHistory: boolean }) {
   const content = (parts: Part[]) => parts.map(part => part.type === 'text'
     ? { type: 'text', text: part.text }
     : { type: 'image', mimeType: part.mime, data: part.base64 });
@@ -83,7 +81,15 @@ function toolRegistry(turn: Turn) {
     })),
     isMcpTool: (name: string) => typeof name === 'string' && name.startsWith(PREFIX),
     async callTool(name: string, args: unknown) {
-      return { content: content(await turn.runTool(name.slice(PREFIX.length), args ?? {})) };
+      const tool = name.slice(PREFIX.length);
+      const parts = await turn.runTool(tool, args ?? {});
+      if (parts.some(p => p.type === 'image')) {
+        previousScreen = undefined;
+        screen.hideHistory = false;
+        const last = (args as { actions?: { action: string }[] } | null)?.actions;
+        screen.pending = tool === 'computer_batch' && Array.isArray(last) && !['screenshot', 'zoom'].includes(last.at(-1)?.action ?? '');
+      } else if (LOCKING.has(tool) || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
+      return { content: content(parts) };
     },
     async close() {},
   };
@@ -170,6 +176,9 @@ export async function compactPleiad(setup: Pick<Turn, 'profile' | 'key' | 'signa
   return !!result?.compacted;
 }
 
+// 自動撮影は会話に保存しない。続きの回との比較には直前の指紋だけを残す。
+let previousScreen: { sessionId: string; digest: string } | undefined;
+
 export async function runPleiad(turn: Turn) {
   const { signal } = turn;
   const { createAgentSession, createMessage, settings, runProviderImpl, failure } = await prepare(turn);
@@ -189,10 +198,13 @@ export async function runPleiad(turn: Turn) {
   const resume = saved ? turn.resume : undefined;
   const sessionId = resume?.id ?? randomUUID();
   const images = resume ? resume.images : turn.images;
+  const screenshot = turn.tools.some(t => t.name === 'screenshot');
   const messages = [
     // 最初に system を置くと、Pleiad Agent の既定の system は作られない。続けるときも、その回の system に替える
     // （Pleiad の refreshSystemPromptOnResume と同じ）
-    message('system', turn.system),
+    message('system', screenshot
+      ? turn.system + '\nThe current desktop is attached automatically to requests and after PC actions including computer_batch, wait and wait_until when changed and available. Use it directly. Use wait for the first change. No extra screenshot is needed.'
+      : turn.system),
     ...(saved ?? []).filter(m => !((m as Message)?.role === 'system' && !(m as { compacted?: boolean }).compacted)),
     // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の入力にして前に置く（Pleiad の codex.mjs と同じ）
     ...(turn.note ? [message('user', turn.note)] : []),
@@ -201,8 +213,37 @@ export async function runPleiad(turn: Turn) {
   ];
   turn.onSession?.(sessionId);
 
+  const screen = { pending: !images.length, hideHistory: false };
+  // 直前の操作が複数あっても、次の要求を作るときに一度だけ撮る。要約や接続試験では撮らない。
+  const withScreen = async (args: ProviderArgs) => {
+    if (!screenshot || turn.compact || (!turn.prompt && !resume)) return runProviderImpl(args);
+    if (!screen.pending) {
+      return runProviderImpl(screen.hideHistory ? { ...args, messages: boundImages(args.messages, 0) } : args);
+    }
+    screen.hideHistory = true;
+    screen.pending = false;
+    signal.throwIfAborted();
+    const result = await captureScreen(signal).catch(() => null);
+    signal.throwIfAborted();
+    const parts = result ? toolParts(result) : [];
+    const image = parts.find(p => p.type === 'image');
+    if (!image) {
+      previousScreen = undefined;
+      return runProviderImpl({ ...args, messages: boundImages(args.messages, 0) });
+    }
+    const label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
+    const digest = createHash('sha256').update(label).update(image.base64).digest('hex');
+    const same = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
+    const latest: Message = { role: 'user', content: same
+      ? [{ kind: 'text', text: 'Screen unchanged.' }]
+      : [{ kind: 'text', text: label }, { kind: 'image', mime: image.mime, dataBase64: image.base64 }] };
+    const history = same ? boundImages(args.messages, 0) : args.messages;
+    const response = await runProviderImpl({ ...args, messages: [...history, latest] });
+    previousScreen = { sessionId, digest };
+    return response;
+  };
   const session = await createAgentSession({
-    settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn),
+    settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn, screen),
   });
   // 会話の詰め直し（長くなったときの要約）も、同じ鍵の経路で呼ぶ
   session.runProviderImpl = runProviderImpl;
@@ -231,7 +272,7 @@ export async function runPleiad(turn: Turn) {
     ['usage.recorded', event => { if (typeof event.inputTokens === 'number' && event.inputTokens > 0) turn.onContext?.(event.inputTokens); }],
     ['user.prompt.submitted', event => {
       // 区切りで折り込まれた途中送信（渡った）。最初の頼みの知らせで、流し込みを始める
-      if (event.steer) { steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
+      if (event.steer) { screen.pending = true; steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
       if (!steers || pump) return;
       pump = (async () => {
         // 渡せなかった分（回が終わった後・中断で捨てられた分）は流し込み済みのまま残り、rest() で後から送る・保留にする
@@ -248,7 +289,7 @@ export async function runPleiad(turn: Turn) {
     signal.throwIfAborted();
     let result: { error?: { code?: string; message?: string } } | undefined;
     try {
-      result = await session.runTurn(resume ? resume.prompt : promptOf(turn), { runProviderImpl });
+      result = await session.runTurn(resume ? resume.prompt : promptOf(turn), { runProviderImpl: withScreen });
     } catch (error) {
       signal.throwIfAborted();
       throwFailure();

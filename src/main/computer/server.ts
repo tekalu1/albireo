@@ -32,7 +32,7 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
   const token = claimToken(new Map());
   let port = 0;
   // Pleiad の 3 つの橋に同じ鍵で口を開く（どれも会話ごとの Bearer。Albireo は会話が 1 本なので 1 つ）
-  computerBridge.open({ origin: '', owner, locale: locale(), token });
+  const computer = computerBridge.open({ origin: '', owner, locale: locale(), token });
   browserBridge.open({ origin: '', owner, locale: locale(), token });
   shellBridge.open({ origin: '', owner, locale: locale(), token });
   const auth = `Bearer ${token}`;
@@ -45,8 +45,8 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
       : 'エラーなく応答した時点のデスクトップも返す。裏に移ったジョブは実行中の場合がある。直後の画面を見たいときだけ指定する。';
     const hints: Record<string, string> = {
       computer_batch: en
-        ? 'For visual feedback append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
-        : '画面を確認するなら actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',
+        ? 'Without automatic screenshots append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
+        : '自動撮影がない場合は actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',
       left_click_drag: en
         ? 'Set both endpoints to move, press, drag and release in one call.'
         : '始点と終点を指定すると、移動・押下・ドラッグ・解放まで一度で済む。',
@@ -180,6 +180,7 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
 
   return {
     endpoint,
+    captureScreen: (): Promise<McpResult> => computer.captureScreen(),
     tools,
     list: async (signal?: AbortSignal): Promise<McpTool[]> => (await rpc('tools/list', {}, signal)).tools,
     call: (name: string, args: unknown, signal?: AbortSignal): Promise<McpResult> => rpc('tools/call', { name, arguments: args ?? {} }, signal),

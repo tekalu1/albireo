@@ -101,11 +101,8 @@ export const MAX_TRACKED = limit('MAX_TRACKED', 600, {
   protects: '閉じたタブの見張りが残っても、追う対象が増え続けないこと',
   shown: false, lastResort: true,
 });
-/**
- * 1 回の要求に載せる画像の合計（base64 にする前のバイト数）。新しい画像から残し、古いものは文に替える（最新の 1 枚は必ず残す）。
- * Pleiad Agent の src/execution-limits.mjs の IMAGE_TOTAL_BYTES（4 MiB）に合わせた。API の鍵で動く AI（pleiad.ts）が使う
- */
-export const IMAGE_TOTAL_BYTES = limit('IMAGE_TOTAL_BYTES', 4 * 1024 * 1024, {
+// 会話の画像は最新の 1 枚だけを要求に載せる。
+export const REQUEST_IMAGES = limit('REQUEST_IMAGES', 1, {
   protects: 'PC 操作の長い回で、前の画面の写しを毎回送り直して要求が接続先の大きさの上限まで膨らまないこと',
   shown: false, lastResort: false,
 });

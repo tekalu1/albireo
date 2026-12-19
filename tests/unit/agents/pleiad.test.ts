@@ -5,11 +5,11 @@ import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AgentStreamEvent } from '@shared/agent';
 import { DEFAULT_AGENT } from '@shared/agent';
-import { IMAGE_TOTAL_BYTES } from '@shared/execution-limits';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
 import { boundImages } from '../../../src/main/agents/pleiad';
 
+const captureScreen = vi.hoisted(() => vi.fn());
 const handlers = vi.hoisted(() => new Map<string, Function>());
 vi.mock('../../../src/main/agents/claude-path', async importOriginal => ({
   ...await importOriginal<typeof import('../../../src/main/agents/claude-path')>(), findClaude: () => 'local/claude.exe',
@@ -18,7 +18,7 @@ const dir = mkdtempSync(join(tmpdir(), 'albireo-pleiad-'));
 vi.mock('electron', () => ({ app: { getPath: () => dir, once: vi.fn() } }));
 vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
-  beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
+  captureScreen, beginComputerTurn: async () => {}, endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
   computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}), setShellEndHandler: () => {},
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({
@@ -88,17 +88,49 @@ it('既定の Fireworks 以外の接続先には reasoning_effort を送らな�
   expect(body).not.toHaveProperty('reasoning_effort');
 });
 
-it('画像の合計は新しい方から上限まで残し、古い画面の写しは文に替える（元の会話は書き換えない）', () => {
-  const big = png(Math.floor(IMAGE_TOTAL_BYTES * 0.6));
+it('声の頼みと操作の結果の末尾に変わった画面だけを付ける', async () => {
+  const shot = vi.fn().mockResolvedValueOnce(png(1)).mockResolvedValue(png(2));
+  registerTool({ name: 'screenshot', description: '画面', inputSchema: { type: 'object' },
+    run: async () => 'unexpected manual capture' });
+  captureScreen.mockImplementation(async () => ({ parts: [{ type: 'image', mime: 'image/png', base64: await shot() }] }));
+  const mock = vi.fn();
+  for (const name of ['computer_batch', 'wait']) {
+    registerTool({ name, description: name, inputSchema: { type: 'object' }, run: async () => 'ok' });
+    mock.mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: name,
+      function: { name: 'mcp__albireo_computer__' + name, arguments: '{}' } }] }));
+  }
+  mock.mockResolvedValueOnce(stream({ content: '完了' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: '操作して', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '完了' }));
+  const requests = mock.mock.calls.map(([, init]) => JSON.parse(init.body).messages);
+  expect(shot).toHaveBeenCalledTimes(3);
+  for (const i of [0, 1]) {
+    expect(requests[i].at(-1).content.at(-1).image_url.url).toContain(png(i + 1));
+    expect(JSON.stringify(requests[i]).match(/"type":"image_url"/g)).toHaveLength(1);
+  }
+  expect(JSON.stringify(requests[2])).not.toContain('image_url');
+});
+
+it('手で添えた画像も本文の後に置く', () => {
+  const image = { kind: 'image', mime: 'image/png', dataBase64: png(4) };
+  const prompt = { kind: 'text', text: '見て' };
+  const messages = [{ role: 'user', content: [image] }, { role: 'user', content: [prompt] }];
+  expect(boundImages(messages)).toEqual([{ role: 'user', content: [prompt, image] }]);
+  expect(messages).toHaveLength(2);
+});
+
+it('小さい画像でも最新の 1 枚を残し、古い画面の写しは文に替える（元の会話は書き換えない）', () => {
+  const data = png(4);
   const shot = (id: string) => ({ role: 'tool', content: [{ kind: 'tool_result', toolCallId: id, result: { kind: 'mcp',
-    data: { tool: 't', response: { content: [{ type: 'image', mimeType: 'image/png', data: big }, { type: 'text', text: id }] } } } }] });
+    data: { tool: 't', response: { content: [{ type: 'image', mimeType: 'image/png', data: data }, { type: 'text', text: id }] } } } }] });
   const messages = [
-    { role: 'user', content: [{ kind: 'text', text: '見て' }, { kind: 'image', mime: 'image/png', dataBase64: big }] },
+    { role: 'user', content: [{ kind: 'text', text: '見て' }, { kind: 'image', mime: 'image/png', dataBase64: data }] },
     shot('a'), shot('b'),
   ];
   const out = boundImages(messages);
   const items = (m: typeof out[number]) => m.content[0].result!.data!.response!.content as { type: string }[];
-  // 最新の 1 枚だけが残る（2 枚で上限を超える）
+  // 最新の 1 枚だけが残る
   expect(items(out[2]).map(i => i.type)).toEqual(['image', 'text']);
   expect(items(out[1]).map(i => i.type)).toEqual(['text', 'text']);
   expect(out[0].content[1]).toEqual({ kind: 'text', text: expect.stringContaining('omitted') });
