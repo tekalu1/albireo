@@ -3,7 +3,7 @@
 // macOS の入力。input.cjs と同じ面（perform・validate・releaseAll・pressed）を、ヘルパーの CGEvent で満たす。
 // 座標は CoreGraphics のグローバル座標（point）。待ち時間は input.cjs にそろえる。
 // 押したままのキーとボタンはここでも覚え、releaseAll は名前をすぐ返し、ヘルパーへの releaseAll は投げっぱなしにする（service の releaseAll は同期）。
-const { dragPoints, checkDrag } = require('../../../../pleiad/desktop/computer/drag.cjs');
+const { dragPoints, watchDrag } = require('../../../../pleiad/desktop/computer/drag.cjs');
 const { ComputerError } = require('./errors.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { KVK, parseCombo, resolveKeys, keyName, systemComboOf } = require('./mac-keymap.cjs');
@@ -104,23 +104,28 @@ function createMacInput({ helper, cursor, sleep = defaultSleep, escape = null, l
   }
 
   async function drag(action, signal) {
-    let expected = action.from;
-    await moveTo(expected.x, expected.y);
-    checkDrag(action, expected, cursor, signal);
+    const checkPosition = watchDrag(action, cursor, signal);
+    await moveTo(action.from.x, action.from.y);
+    const beforePress = checkPosition();
+    if (beforePress) return beforePress;
     try {
       await buttonDown('left');
       await sleep(60);
+      const afterPress = checkPosition();
+      if (afterPress) return afterPress;
       for (const point of dragPoints(action)) {
-        checkDrag(action, expected, cursor, signal);
         await call('mouse', { event: 'move', ...point });
-        expected = point;
         await sleep(8);
+        const interrupted = checkPosition(point);
+        if (interrupted) return interrupted;
       }
       await sleep(30);
-      checkDrag(action, expected, cursor, signal);
+      return checkPosition();
     } finally {
-      if (signal?.aborted && pressedButtons.has('left')) releaseAll();
-      else if (pressedButtons.has('left')) await buttonUp('left');
+      if (pressedButtons.has('left')) {
+        // 中断済みの呼び出しでは通常の up が通らない。失敗時もヘルパー側で解放を試す。
+        await buttonUp('left').catch(() => releaseAll()).catch(() => {});
+      }
     }
   }
 

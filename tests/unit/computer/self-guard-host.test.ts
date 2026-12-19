@@ -34,7 +34,8 @@ vi.mock('../../../src/pleiad/core/computer-bridge.mjs', () => ({
   createComputerBridge: (o: any) => { h.bridge = o; return {}; }, computerInstructions: () => '',
 }));
 
-import { createComputerHost } from '../../../src/main/computer/pleiad-host';
+import { broadcast } from '../../../src/main/ipc/handle';
+import { createComputerHost, HAND_STILL_SECONDS } from '../../../src/main/computer/pleiad-host';
 
 const platform = process.platform;
 afterEach(() => { vi.useRealTimers(); Object.defineProperty(process, 'platform', { value: platform }); });
@@ -96,4 +97,27 @@ test('Mac では座標を変換しない（point）。Windows 以外でも同じ
   h.surfaces = [{ x: 1400, y: 300, width: 464, height: 680 }]; // point
   await expect(call('input', { actions: [{ type: 'click', x: 1500, y: 500 }] })).rejects.toThrowError(/Albireo 自身の窓/);
   await expect(call('input', { actions: [{ type: 'click', x: 900, y: 500 }] })).resolves.toEqual({ ok: 'input' });
+});
+
+test('経由点が Albireo の上ならまとめた照会も断る', async () => {
+  const { call, sent } = start();
+  await expect(call('appAt', { points: [{ x: 0, y: 0 }, { x: 1500, y: 500 }] })).rejects.toThrow(/Albireo/);
+  expect(sent()).toEqual([]);
+});
+
+test('描画途中に人へ返すと、手が止まってから借り直す', async () => {
+  const { call, sent } = start();
+  const yieldedAt = { x: 8, y: 0 };
+  h.driverCall.mockResolvedValueOnce({ yieldedAt });
+  await expect(call('input', { actions: [{ type: 'drag' }] })).resolves.toEqual({ yieldedAt });
+  expect(broadcast).toHaveBeenLastCalledWith('computer:borrow', { phase: 'yielded' });
+  const next = call('input', { actions: [{ type: 'move', x: 0, y: 0 }] });
+  const wait = HAND_STILL_SECONDS * 1000;
+  await vi.advanceTimersByTimeAsync(wait / 2);
+  h.cursor.x += 20;
+  await vi.advanceTimersByTimeAsync(wait / 2);
+  expect(sent()).toEqual(['input']);
+  await vi.advanceTimersByTimeAsync(wait);
+  await expect(next).resolves.toEqual({ ok: 'input' });
+  expect(broadcast).toHaveBeenLastCalledWith('computer:borrow', { phase: 'borrowing', again: true });
 });

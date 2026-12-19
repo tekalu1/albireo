@@ -32,9 +32,10 @@ function refuse(what: 'point' | 'keyboard'): ComputerError {
 }
 
 /** op と args から、座標の点（物理画素）・いまのカーソルで見る動作があるか・キーボードの動作があるかを取り出す */
-export function pointsOf(op: string, args: { x?: number; y?: number; actions?: Action[] } | undefined): { points: Point[]; atCursor: boolean; keyboard: boolean } {
+export function pointsOf(op: string, args: { x?: number; y?: number; points?: Point[]; actions?: Action[] } | undefined): { points: Point[]; atCursor: boolean; keyboard: boolean } {
   const out = { points: [] as Point[], atCursor: false, keyboard: false };
   if (op === 'appAt') {
+    if (args?.points) return { ...out, points: args.points };
     if (Number.isFinite(args?.x) && Number.isFinite(args?.y)) out.points.push({ x: args!.x!, y: args!.y! });
     return out;
   }

@@ -3,7 +3,7 @@
 // SendInput で入力を送る。マウスは VIRTUALDESK の絶対座標、キーはスキャンコード、文字は KEYEVENTF_UNICODE（同じ流儀の
 // sshh12/windows-computer-use-mcp の input.py・MIT。NOTICE）。押したままのキーとボタンを覚え、releaseAll で押したものだけを離す。
 // 座標は物理画素の仮想デスクトップ座標。win32 の表（win32.cjs と同じ形の偽物でも動く）と sleep は注入する。
-const { dragPoints, checkDrag } = require('./drag.cjs');
+const { dragPoints, watchDrag } = require('./drag.cjs');
 const { ComputerError } = require('./errors.cjs');
 const { VK, EXTENDED, parseCombo, keyName } = require('./keymap.cjs');
 
@@ -114,21 +114,23 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
   }
 
   async function drag(action, signal) {
-    let expected = action.from;
-    const cursor = () => win32.cursor();
-    await moveTo(expected.x, expected.y);
-    checkDrag(action, expected, cursor, signal);
+    const checkPosition = watchDrag(action, () => win32.cursor(), signal);
+    await moveTo(action.from.x, action.from.y);
+    const beforePress = checkPosition();
+    if (beforePress) return beforePress;
     try {
       buttonDown('left');
       await sleep(60);
+      const afterPress = checkPosition();
+      if (afterPress) return afterPress;
       for (const point of dragPoints(action)) {
-        checkDrag(action, expected, cursor, signal);
         send([moveEvent(point.x, point.y)]);
-        expected = point;
         await sleep(8);
+        const interrupted = checkPosition(point);
+        if (interrupted) return interrupted;
       }
       await sleep(30);
-      checkDrag(action, expected, cursor, signal);
+      return checkPosition();
     } finally { if (pressedButtons.has('left')) buttonUp('left'); }
   }
 

@@ -214,12 +214,14 @@ export function fakeComputerDriver({ supported = true, reason, displays = FAKE_D
           return { jpeg: new Uint8Array(FAKE_JPEG), width: Math.max(1, Math.floor(r.width * scale)), height: Math.max(1, Math.floor(r.height * scale)), scale, origin: { x: r.x, y: r.y }, displaysVersion: ready.displaysVersion };
         }
         case 'appAt': {
-          const { x, y } = args;
-          if (x >= 3000) return { app: FAKE_APPS.admin };
-          if (y >= 1000) return { app: FAKE_APPS.terminal };
-          if (y >= 900) return { app: FAKE_APPS.explorer };
-          if (x >= 1920) return { app: FAKE_APPS.calc };
-          return { app: FAKE_APPS.notepad };
+          const at = ({ x, y }) => {
+            if (x >= 3000) return FAKE_APPS.admin;
+            if (y >= 1000) return FAKE_APPS.terminal;
+            if (y >= 900) return FAKE_APPS.explorer;
+            if (x >= 1920) return FAKE_APPS.calc;
+            return FAKE_APPS.notepad;
+          };
+          return args.points ? { apps: args.points.map(at) } : { app: at(args) };
         }
         case 'foreground': return { app: foreground };
         case 'findApp': {

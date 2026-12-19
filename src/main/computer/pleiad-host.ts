@@ -118,7 +118,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   let busy = 0;
   let ownCursor: { x: number; y: number } | null = null;
   let watchTimer: NodeJS.Timeout | undefined;
-  const cursor = () => { try { return win32?.cursor?.() ?? null; } catch { return null; } };
+  const cursor = () => { try { return win32?.cursor?.() ?? backend?.cursor?.() ?? null; } catch { return null; } };
 
   function settled() { ownCursor = cursor(); }
   /** 人に返す: 押したままを離し（Pleiad の Esc の releaseAll。止めた印は付けない）、知らせを「返しました」にする */
@@ -205,8 +205,11 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
         await notice(owner, signal);
         signal?.throwIfAborted();
         busy++;
-        try { return await driver.call(owner, op, args); }
-        finally { busy--; settled(); }
+        try {
+          const result = await driver.call(owner, op, args);
+          if (result?.yieldedAt) yieldTo(owner);
+          return result;
+        } finally { busy--; settled(); }
       } finally { end(); }
     },
   };

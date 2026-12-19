@@ -161,7 +161,8 @@ function createComputerService({ post, win32: rawWin32 = null, backend: injected
       for (const action of actions) {
         if (stopped.has(owner)) throw new ComputerError('stopped', 'stopped by the user');
         await gate(action, expect);
-        await input.perform(action, signal);
+        const result = await input.perform(action, signal);
+        if (result?.yieldedAt) return { done, yieldedAt: result.yieldedAt };
         done++;
       }
     } catch (error) {
@@ -178,6 +179,15 @@ function createComputerService({ post, win32: rawWin32 = null, backend: injected
       case 'displays': refreshDisplays(); return { displays, displaysVersion };
       case 'screenshot': await ensureUnlocked(); refreshDisplays(); return capture.screenshot(args ?? {}, { displays, displaysVersion });
       case 'appAt':
+        if (Array.isArray(args?.points)) {
+          const found = [];
+          for (const { x, y } of args.points) {
+            if (signal.aborted) throw new ComputerError('stopped', 'stopped');
+            if (!Number.isFinite(x) || !Number.isFinite(y)) throw new ComputerError('failed', 'x and y are required');
+            found.push(await apps.appAt(x, y));
+          }
+          return { apps: found };
+        }
         if (!Number.isFinite(args?.x) || !Number.isFinite(args?.y)) throw new ComputerError('failed', 'x and y are required');
         return { app: await apps.appAt(args.x, args.y) };
       case 'foreground': return { app: await apps.foreground() };

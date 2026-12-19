@@ -438,6 +438,7 @@ export default async function(t) {
       for (const batch of [false, true]) {
         if (batch) await x.call('computer_batch', { title: 'x', actions: [{ action: 'left_click_drag', path }] });
         else await x.call('left_click_drag', { title: 'x', path });
+        t.ok('全点のアプリを一度で照会する', hx.ops().filter(op => op === 'appAt').length === 1);
         const [stroke] = hx.inputs();
         const points = stroke && [stroke.from, ...stroke.via, stroke.to];
         t.ok('曲線の全点を変換して一度で送る batch=' + batch, hx.inputs().length === 1 && points.length === path.length &&
@@ -450,6 +451,12 @@ export default async function(t) {
       }
       const crossing = await x.call('left_click_drag', { title: 'x', path: [[10, 10], [100, 790], [300, 300]] });
       t.ok('禁止された経由点も入力前に断る', mark(crossing).reason === 'forbidden' && !hx.inputs().length);
+      const originalCall = hx.driver.call;
+      hx.driver.call = async (owner, op, args) => op === 'input' ? { yieldedAt: { x: 100, y: 200 } } : originalCall(owner, op, args);
+      const yielded = await x.call('left_click_drag', { title: 'x', path });
+      hx.driver.call = originalCall;
+      t.ok('人に返した位置を画像の座標で知らせ、ターンは止めない', yielded.isError && mark(yielded).state === 'failed' &&
+        body(yielded).includes('人がマウス') && body(yielded).includes('(76, 152)'), body(yielded));
       const dragTerm = await x.call('left_click_drag', { start_coordinate: [10, 10], coordinate: [100, 790], title: 'x' });
       t.ok('ドラッグは終点のアプリも判定する（終点が禁止なら拒む。入力は送らない）', mark(dragTerm).reason === 'forbidden' && !hx.ops().includes('input'));
       hx.driver.calls.length = 0;

@@ -18,8 +18,19 @@ function* dragPoints({ from, via, to }) {
   }
 }
 
-function checkDrag(action, expected, cursor, signal) {
-  if (signal?.aborted || (action.via && moved(expected, cursor()))) throw new ComputerError('stopped', 'drag interrupted');
+// OS の反映が遅れても、最後に送った点かその直前の2点なら自分の移動とみなす。
+function watchDrag(action, cursor, signal) {
+  const recent = [action.from];
+  return point => {
+    if (signal?.aborted) throw new ComputerError('stopped', 'drag interrupted');
+    if (!action.via) return;
+    if (point) {
+      recent.push(point);
+      if (recent.length > 3) recent.shift();
+    }
+    const actual = cursor();
+    if (recent.every(p => moved(p, actual))) return { yieldedAt: recent.at(-1) };
+  };
 }
 
-module.exports = { dragPoints, checkDrag, moved };
+module.exports = { dragPoints, watchDrag, moved };

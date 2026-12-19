@@ -235,12 +235,15 @@ export function createActions({ driver, shots, access, askPermission, translate,
     return { app, grant };
   }
 
-  /** 複数の点を判定する（ドラッグの始点と終点。{ p, cursor } の並び）。grant はどれかにあれば付ける。app は始点のアプリ */
+  /** 複数の点を判定する（ドラッグの始点・経由点・終点。{ p, cursor } の並び）。grant はどれかにあれば付ける。app は始点のアプリ */
   async function authorizePoints(ctx, points) {
     let first = null, grant;
-    for (const { p, cursor } of points) {
-      const r = await authorizeAt(ctx, p, { cursor });
-      first ??= r.app;
+    const { apps } = await call(ctx, 'appAt', { points: points.map(({ p }) => p) });
+    if (!Array.isArray(apps) || apps.length !== points.length) fail('failed', { message: 'Incomplete appAt result' });
+    for (const [i, { p, cursor }] of points.entries()) {
+      checkStopped(ctx);
+      const r = await authorize(ctx, apps[i], L(ctx, cursor ? 'whereCursor' : 'wherePoint', { place: placeText(ctx, p) }));
+      first ??= apps[i];
       grant ??= r.grant;
     }
     return { app: first, grant };
@@ -381,6 +384,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const { app, grant } = await authorizePoints(ctx, points);
       const r = await sendPointer(ctx, { type: 'drag', from: { x: from.x, y: from.y }, to, ...(path && { via: path.slice(1, -1) }) }, app);
       ctx.binding.pressed = false;
+      if (r.yieldedAt) fail('drag_yielded', { place: placeText(ctx, r.yieldedAt) });
       activity(ctx, { cursor: r.cursor });
       checkLanding(ctx, { target: to, cursor: r.cursor });
       ctx.binding.keyboardTarget = app;
