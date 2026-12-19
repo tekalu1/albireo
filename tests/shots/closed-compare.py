@@ -4,15 +4,15 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-root = Path(__file__).resolve().parents[2] / "docs/shots"
-out = root / "closed-only"
-out.mkdir(exist_ok=True)
+root = Path(__file__).resolve().parents[2]
+out = root / "temporary/closed-only"
+out.mkdir(parents=True, exist_ok=True)
 states = "on hover keyboard typing operating long stopped borrow handoff login rec update off".split()
 sheet = Image.new("RGB", (928, 160 * 7), "white")
 for i, name in enumerate(states):
     ref = "hover" if name == "keyboard" else name
     pair = Image.new("RGB", (928, 320), "white")
-    for x, path in [(0, Path(sys.argv[1]) / f"win-{ref}.png"), (464, root / f"A/{name}.png")]:
+    for x, path in [(0, Path(sys.argv[1]) / f"win-{ref}.png"), (464, root / f"docs/shots/A/{name}.png")]:
         with Image.open(path) as img:
             image = img.convert("RGBA").resize((464, 680), Image.Resampling.LANCZOS)
             pair.paste(image, (x, -360), image)
