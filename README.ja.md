@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">声や文字で頼める、デスクトップの小さな星。<br>
-  <a href="README.en.md">English</a>
+  <a href="README.md">English</a>
 </p>
 
 <p align="center">
