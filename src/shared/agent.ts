@@ -149,6 +149,8 @@ export async function probeModel(ref: string | undefined, model: string,
 }
 
 export type Role = 'user' | 'assistant' | 'tool' | 'system';
+export type StopSource = 'button' | 'star' | 'bubble' | 'notice' | 'shortcut' | 'escape' | 'voice' | 'off' | 'quit' | 'agent';
+
 export interface ChatMessage {
   id: string;
   role: Role;
@@ -160,7 +162,7 @@ export interface ChatMessage {
    * 人が止めた返事（途中まで）。止めたときに走っていた道具を添える。
    * 次の回の始めに、中断の記録として AI に伝える（Pleiad の core/interrupt-stops.mjs）
    */
-  stopped?: { at: number; reason: 'user' | 'quit' | 'redirect'; tools: { tool: string; target: string; jobId?: string }[] };
+  stopped?: { at: number; reason: 'user' | 'quit' | 'redirect'; source?: StopSource; shellActive?: boolean; tools: { tool: string; target: string; jobId?: string }[] };
   /** 頼みに付けた絵のパス（userData に残したもの）。同じ作業が続く間は、次の回にも AI に渡す */
   attachments?: string[];
   /**

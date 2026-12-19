@@ -7,6 +7,7 @@ import type { AgentSteerEvent, AgentStreamEvent } from '@shared/agent';
 import { DEFAULT_AGENT } from '@shared/agent';
 import { clearTools, registerTool } from '../../../src/main/tools/registry';
 import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agents';
+import { stopAll } from '../../../src/main/stop-all';
 import { broadcast } from '../../../src/main/ipc/handle';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
@@ -91,7 +92,7 @@ it('作業中に送った頼みは、走っている道具と応答を取り消�
   expect(events.filter(e => e.type === 'start')).toHaveLength(1);
   expect(events.filter(e => e.type === 'end' && e.stopped)).toHaveLength(0);
   expect(JSON.stringify(body(mock, 1).messages)).toContain('やっぱり水曜にして');
-  expect(history().filter(m => m.text).map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
+  expect(history().map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
 });
 it('作業中に声で続けて足した頼みは、置き換えず 1 件ずつ会話に残して送り直す', async () => {
   const first = slowTool('test_first');
@@ -183,7 +184,37 @@ it('停止処理が戻るまでにモデルの HTTP 要求を取り消す', asyn
   await vi.waitFor(() => expect(mock).toHaveBeenCalled());
   handlers.get('agent:stop')!();
   expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
+  expect(history().at(-1)?.text).toBe('止めました。');
   expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true });
+});
+
+it('シェル実行中の吹き出し停止は、直前に終わった操作と停止元を残す', async () => {
+  registerTool({ name: 'test_read', description: '確認', inputSchema: { type: 'object' }, run: async () => 'ok' });
+  const tool = slowTool('run');
+  const mock = vi.fn().mockResolvedValueOnce(stream(call('test_read', '{"title":"画面を確認"}')))
+    .mockResolvedValueOnce(stream(call('run'))).mockResolvedValueOnce(stream({ content: '再開します' }));
+  vi.stubGlobal('fetch', mock);
+  sendTurn({ text: '確認して実行', via: 'text' });
+  await tool.started;
+  stopAll('bubble');
+  expect(history().at(-1)).toMatchObject({
+    text: '止めました。\n最後に終了した操作は「画面を確認」です。',
+    stopped: { source: 'bubble', shellActive: true },
+  });
+  handlers.get('agent:resume')!();
+  await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
+  const note = body(mock, 2).messages.at(-2).content;
+  expect(note).toContain('吹き出しの停止ボタン');
+  expect(note).toContain('合成入力かは不明');
+});
+
+it('声の停止指示は送り直さず停止元を記録する', async () => {
+  const tool = slowTool();
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream(call('test_slow'))));
+  sendTurn({ text: '確認', via: 'text' });
+  await tool.started;
+  sendTurn({ text: '止めて。', via: 'voice' });
+  expect(history().at(-1)).toMatchObject({ stopped: { source: 'voice' } });
 });
 
 it('止めたら途中までを記録し、次の回の始めに中断の記録を人の発言とは別に添える', async () => {

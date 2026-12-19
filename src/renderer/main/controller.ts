@@ -8,6 +8,7 @@
 //   作業中に足した頼み（打っても話しても）は応答を取り消してすぐ送り直す。
 //   経過時間は作業の始めから札の横に出す。
 import type { CharacterState, MainLayout, OperatingWhere } from '@shared/app';
+import type { StopSource } from '@shared/agent';
 import type { ComputerAsk } from '@shared/computer';
 import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
@@ -756,11 +757,11 @@ export function startMain(root: HTMLElement): () => void {
     S.stopped = true; S.hidBub = false;
     capEl().toggleAttribute('data-dim', S.cap?.who !== 'human');
   }
-  function stopAll() {
+  function stopAll(source: StopSource = 'button') {
     const working = S.running || !!S.borrow;
     clearHold();
     // 本体の共通停止で PC 操作、応答、読み上げを順に止める
-    call(bridge.invoke('computer:stop', undefined));
+    call(bridge.invoke('computer:stop', source));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); wv.set(0); mic.style.setProperty('--lv', '0');
     endBorrow(true);
     S.where = null; S.act = null;
@@ -790,7 +791,7 @@ export function startMain(root: HTMLElement): () => void {
   const menuState = () => call(bridge.invoke('win:menuState', { muted: S.muted, off: S.off }));
   function setOff(off: boolean, { silent = false } = {}) {
     if (S.off === off) return;
-    if (off && busy()) { call(bridge.invoke('agent:stop', undefined)); call(bridge.invoke('voice:stopSpeaking', undefined)); call(bridge.invoke('computer:stop', undefined)); }
+    if (off && busy()) { call(bridge.invoke('computer:stop', 'off')); }
     S.off = off;
     call(bridge.invoke('app:setOff', { off }));
     // OFF はマイクも止める。ON に戻すと、ミュートにする前のマイクの状態に戻る（Q-01）
@@ -938,7 +939,7 @@ export function startMain(root: HTMLElement): () => void {
     if (dragged) { dragged = false; return; }
     void setPanel(true);
   });
-  charEl.addEventListener('click', () => { if (busy()) stopAll(); else setOff(!S.off); });
+  charEl.addEventListener('click', () => { if (busy()) stopAll('star'); else setOff(!S.off); });
   // 右クリック：トレイと同じメニュー（パネル・設定・マイク・終了）。左クリックの動きは変えない
   const menu = (e: MouseEvent) => { e.preventDefault(); call(bridge.invoke('win:menu', undefined)); };
   orb.addEventListener('contextmenu', menu);
@@ -950,8 +951,8 @@ export function startMain(root: HTMLElement): () => void {
   bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && (S.cap || S.stopped)) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
   mic.addEventListener('click', () => setMuted(!S.muted));
-  slotBtns.stop.addEventListener('click', stopAll);
-  bslotBtns.stop.addEventListener('click', stopAll);
+  slotBtns.stop.addEventListener('click', () => stopAll('button'));
+  bslotBtns.stop.addEventListener('click', () => stopAll('bubble'));
   slotBtns.go.addEventListener('click', resume);
   bslotBtns.go.addEventListener('click', resume);
   // ---------- 人に頼む欄（03-login・04-captcha） ----------
@@ -1031,7 +1032,7 @@ export function startMain(root: HTMLElement): () => void {
     look();
     paint();
   }
-  $('[data-toast-stop]').addEventListener('click', stopAll);
+  $('[data-toast-stop]').addEventListener('click', () => stopAll('notice'));
   inp.addEventListener('input', () => slotForInput());
   comp.addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1058,7 +1059,7 @@ export function startMain(root: HTMLElement): () => void {
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && closeList()) { e.preventDefault(); return; }
     if (e.key === 'Escape' && !e.ctrlKey && !e.altKey) {
       // Esc 単独：この窓に焦点があるときだけ（ここに届くのはそのときだけ）。作業中・借りている間は止め、そうでなければ閉じる
-      if (busy() || S.borrow) stopAll(); else if (S.panel) void setPanel(false);
+      if (busy() || S.borrow) stopAll('escape'); else if (S.panel) void setPanel(false);
     }
   };
   addEventListener('keydown', onKey);
@@ -1233,7 +1234,7 @@ export function startMain(root: HTMLElement): () => void {
       if (ev.type === 'end' && ev.stopped) {
         if (ev.text) last.reply = ev.text;
         enterStopped();
-        if (!S.cap && ev.text) showCap(ev.text, 'ai');
+        if (ev.text && S.cap?.text !== ev.text) showCap(ev.text, 'ai');
         paint();
         return;
       }

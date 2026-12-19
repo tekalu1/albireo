@@ -262,7 +262,7 @@ it('応答を待つ時間では打ち切らない。止めるのは人の停止�
   handlers.get('agent:stop')!();
   await vi.advanceTimersByTimeAsync(1);
   expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(events.at(-1)).toMatchObject({ type: 'end', turnId, text: '' });
+  expect(events.at(-1)).toMatchObject({ type: 'end', turnId, text: '止めました。', stopped: true });
   release(stream({ content: '古い返事' }));
   await vi.advanceTimersByTimeAsync(1);
   expect(JSON.stringify(events)).not.toContain('古い返事');
@@ -677,7 +677,7 @@ it('[[no-reply]] だけの返事は、字幕にも読み上げにも出さず、
   const { turnId } = sendTurn({ text: 'ええと', via: 'voice' });
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '' }));
   expect(events.some(e => e.type === 'delta')).toBe(false);
-  expect(handlers.get('agent:history')!().at(-1)).toMatchObject({ role: 'assistant', text: '' });
+  expect(handlers.get('agent:history')!().at(-1)).toMatchObject({ role: 'user', text: 'ええと' });
 });
 
 it.each(['うん', 'ハハハ', 'はい。'])('相づちや笑い声だけの発話には返事をしない (%s)', async text => {

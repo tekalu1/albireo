@@ -86,7 +86,7 @@ function onTrayClick(): void {
 
 /** 動いている作業・声・PC 操作を止め（借りたマウスも返す）、アプリを終える。確認は出さない */
 export function quitApp(): void {
-  stopAll();
+  stopAll('quit');
   tray?.destroy();
   tray = null;
   app.quit();

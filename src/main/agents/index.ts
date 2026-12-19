@@ -1,11 +1,11 @@
 // 声・文字・コンテンツの窓で 1 本の会話を共有する。
 import { randomUUID } from 'node:crypto';
 import { app } from 'electron';
-import { DEFAULT_AGENT, modelLabel, type AgentInvoke, type AgentProfile, type AgentStreamEvent, type ChatMessage } from '@shared/agent';
+import { DEFAULT_AGENT, modelLabel, type AgentInvoke, type AgentProfile, type AgentStreamEvent, type ChatMessage, type StopSource } from '@shared/agent';
 import type { ToolDef } from '@shared/tools';
 import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
-import { registerStopHandler } from '../stop-all';
+import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
 import { getSecret } from '../store/secrets';
 import { loadSettings, saveSettings } from '../store/settings';
@@ -38,7 +38,9 @@ let current: {
   steers: Steers;
   started: boolean;
   redirects: SteerItem[];
-  interrupt?: (reason: StopReason | Redirect) => void;
+  redirected?: ChatMessage['stopped'];
+  priorCalls?: ChatMessage['toolCalls'];
+  interrupt?: (reason: StopReason | Redirect, source?: StopSource) => void;
 } | undefined;
 /**
  * 止めたときに渡せなかった頼み（保留）。次に送るか［続ける］で、先に渡す
@@ -62,10 +64,10 @@ export function subscribeStream(fn: (e: AgentStreamEvent) => void): () => void {
   return () => listeners.delete(fn);
 }
 
-function stop(reason: StopReason = 'user'): void {
+function stop(reason: StopReason, source: StopSource): void {
   // 人が止めたら、離れた後の圧縮も止める
   stopCompaction();
-  current?.interrupt?.(reason);
+  current?.interrupt?.(reason, source);
 }
 
 /**
@@ -75,6 +77,10 @@ function stop(reason: StopReason = 'user'): void {
 export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
   const turn = current;
   // 相づち・笑い声だけには返事をしない。作業も止めない
+  if (turn && req.via === 'voice' && /^(?:止めて|とめて|やめて|ストップ|stop)[。.!！]*$/i.test(req.text.trim())) {
+    stopAll('voice');
+    return { turnId: turn.turnId };
+  }
   if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
   if (turn) {
     const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
@@ -278,7 +284,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
    * この回に呼んだ道具と、始まり・終わりの時刻（返事の記録に残す。Pleiad の発言の toolCalls の at・endAt と同じ）。
    * Albireo の道具はここで、AI の側の道具（Claude Code の Bash など）は Turn の onTool で数える
    */
-  const toolCalls: NonNullable<ChatMessage['toolCalls']> = [];
+  const toolCalls: NonNullable<ChatMessage['toolCalls']> = active.priorCalls ?? [];
   const nativeCalls = new Map<string, NonNullable<ChatMessage['toolCalls']>[number]>();
   /** この回で結んだ AI の会話（native.ts）。undefined はこの回で何も決まっていない、null は使えなくなった */
   let session: Omit<Native, 'through'> | null | undefined;
@@ -317,12 +323,12 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     held.push(...rest);
     for (const item of rest) broadcast('agent:steer', { id: item.id, state: 'held' });
   }
-  active.interrupt = reason => {
+  active.interrupt = (reason, source) => {
     if (signal.aborted) return;
     // 応答と道具へ先に取り消しを届ける。run が裏へ移したジョブの番号もここで揃う。
     controller.abort(reason);
-    // 送信前は中断記録を作らない。初回だけ元の頼みを列の先頭へ戻す。
-    if (!dispatched) {
+    // 送り直す前に停止されたら、直前の中断と裏のジョブを停止記録に引き継ぐ。
+    if (!dispatched && !(active.redirected && typeof reason === 'string')) {
       if (!continued) active.redirects.unshift({ ...req, id: randomUUID() });
       finish({ type: 'end', turnId, text: '', stopped: true });
       return;
@@ -338,8 +344,32 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       return { ...stop, jobId: job.jobId };
     });
     for (const job of unmatchedShell) tools.push({ ...toolStop('run', { command: job.command }), jobId: job.jobId });
-    const stopped = { at: Date.now(), reason: typeof reason === 'string' ? reason : 'redirect' as const, tools };
-    try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
+    if (active.redirected) {
+      tools.push(...active.redirected.tools);
+      // 直前の会話に停止記録まで対応付け、再開時に保留分だけを送る。
+      const native = readNative();
+      if (native?.through === readHistory().at(-1)?.id) session = native;
+    }
+    const stopped: NonNullable<ChatMessage['stopped']> = {
+      at: Date.now(), reason: typeof reason === 'string' ? reason : 'redirect', tools, source,
+      shellActive: active.redirected?.shellActive || toolCalls.some(c => !c.endAt && /(?:^|__)(run|start)$/.test(c.name)),
+    };
+    if (stopped.reason === 'redirect' && !reply.trim()) {
+      // 空の発言を作らず、中断の通知と道具の履歴だけを送り直す回へ渡す。
+      active.redirected = stopped;
+      active.priorCalls = toolCalls.filter(c => c.endAt !== undefined);
+    } else {
+      if (stopped.reason !== 'redirect') {
+        const last = toolCalls.reduce<(typeof toolCalls)[number] | undefined>((prev, call) =>
+          call.endAt && call.endAt >= (prev?.endAt ?? 0) ? call : prev, undefined);
+        const title = (last?.input as { title?: string } | undefined)?.title;
+        const action = typeof title === 'string' && title.trim() || last?.name;
+        const en = settings.lang === 'en';
+        if (!reply.trim()) reply = en ? 'Stopped.' : '止めました。';
+        if (action) reply += en ? '\nLast operation to finish: ' + action : '\n最後に終了した操作は「' + action + '」です。';
+      }
+      try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
+    }
     keepSession();
     finish({ type: 'end', turnId, text: reply, stopped: true });
   };
@@ -408,8 +438,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     signal.throwIfAborted();
     // 前の回を人が止めていたら、その記録を AI に伝える（人の発言の前に、別のブロックで置く）
     const previous = readHistory().at(-1);
-    const note = previous?.role === 'assistant' && previous.stopped
-      ? interruptionNote(settings.lang, previous.stopped) ?? undefined : undefined;
+    const interrupted = active.redirected ?? (previous?.role === 'assistant' ? previous.stopped : undefined);
+    const note = interruptionNote(settings.lang, interrupted) ?? undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
     const pending = held.slice();
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
@@ -444,6 +474,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
     if (!continued) appendMessage('user', req.text, req.via, undefined, req.attachments);
+    active.redirected = undefined;
+    active.priorCalls = undefined;
     dispatched = true;
     const record = readHistory().slice();
     const freshCount = items.length + (continued ? 0 : 1);
@@ -533,7 +565,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     working.throwIfAborted();
     // 印の頭と同じまま終わった返事（「[[」だけなど）は印ではないので流す
     silence.flush();
-    appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
+    if (reply.trim()) appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
     keepSession();
     if (answered) scheduleCompaction(compactionRevision, answered.agent, answered.system);
     finish({ type: 'end', turnId, text: reply });
@@ -549,12 +581,12 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
 export function registerAgent(): void {
   registerWorkspaceTools(loadSettings().lang);
   onWorkspaceMove(() => { /* 走っている回の会話は結び直さない。作業場所は Native.workspace で突き合わせる */ });
-  registerStopHandler('agent', () => stop('user'));
+  registerStopHandler('agent', source => stop(source === 'quit' ? 'quit' : 'user', source));
   setShellEndHandler(shellNotice);
   setCompactionBusy(() => current !== undefined);
-  app.once('before-quit', () => { closed = true; stop('quit'); });
+  app.once('before-quit', () => { closed = true; stop('quit', 'quit'); });
   handle('agent:send', req => sendTurn(req));
-  handle('agent:stop', () => stop('user'));
+  handle('agent:stop', () => stop('user', 'agent'));
   handle('agent:resume', () => resumeTurn());
   handle('agent:history', readHistory);
   handle('agent:list', () => loadSettings().agents);

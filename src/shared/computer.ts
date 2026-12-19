@@ -37,7 +37,7 @@ export type ComputerAnswer =
 
 export type ComputerInvoke = {
   /** 人が「止める」を押した（マウスを借りている最中も、すぐ返す） */
-  'computer:stop': { req: void; res: void };
+  'computer:stop': { req: import('./agent').StopSource | void; res: void };
   /** 頼みに答えた（［終わった］・［保存］・［やめる］）。ok=false は保存できなかった（欄を残す） */
   'computer:answer': { req: ComputerAnswer; res: { ok: boolean } };
 };

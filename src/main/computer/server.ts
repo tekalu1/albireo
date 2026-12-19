@@ -44,6 +44,17 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
       ? 'Include the current desktop when run returns without an error. A background job may still be running. Use only for an immediate visual check.'
       : 'エラーなく応答した時点のデスクトップも返す。裏に移ったジョブは実行中の場合がある。直後の画面を見たいときだけ指定する。';
     const hints: Record<string, string> = {
+      run: en
+        ? 'Bash uses pipefail. On Windows pass PowerShell code directly in command with shell: "powershell". Avoid temporary .ps1 files because Windows PowerShell can misread UTF-8 comments and skip commands.'
+        : 'Bash は pipefail 有効。Windows では shell: "powershell" でコードを command に直接渡す。一時 .ps1 は文字化けでコメントの次の命令が消えることがある。',
+      ...(process.platform === 'win32' ? {
+        open_application: en
+          ? 'For a running app this attempts to bring its window forward. Verify focus before typing.'
+          : '起動済みなら窓の前面化を試みる。入力前に前面の窓を確認する。',
+        computer_click: en
+          ? 'To bring an app forward use open_application. Clicking a numbered control activates it.'
+          : '窓を前に出すには open_application を使う。要素番号をクリックするとその操作が実行される。',
+      } : {}),
       computer_batch: en
         ? 'Without automatic screenshots append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
         : '自動撮影がない場合は actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',

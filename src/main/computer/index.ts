@@ -38,7 +38,7 @@ let stopKeyHeld = false;
 function holdStopKey() {
   if (stopKeyHeld) return;
   let ok = false;
-  try { ok = globalShortcut.register(stopShortcut(), stopAll); } catch (error) { console.warn('[computer] could not register the stop key:', error); }
+  try { ok = globalShortcut.register(stopShortcut(), () => stopAll('shortcut')); } catch (error) { console.warn('[computer] could not register the stop key:', error); }
   if (ok) stopKeyHeld = true;
   else console.warn('[computer] computer.shortcutUnavailable: another app holds the stop key; only the Stop button works');
 }
@@ -191,7 +191,7 @@ export function registerComputer(): void {
   const overlay = new Overlay();
   elements = elementTools(overlay, () => host?.driver.state()?.displays ?? []);
   const local = elements.tools;
-  host = createComputerHost({ current: () => current, onEscape: stopAll });
+  host = createComputerHost({ current: () => current, onEscape: () => stopAll('escape') });
   // registerComputer の直後に作られる主窓だけを対象にする。
   if (host.focus) setImmediate(() => {
     const win = getMainWindow();
@@ -257,7 +257,7 @@ export function registerComputer(): void {
   };
   registerStopHandler('computer', stop);
   // 星・キャラと停止キーはここで同じ停止処理に合流する。
-  handle('computer:stop', stopAll);
+  handle('computer:stop', source => stopAll(source || 'button'));
   handle('computer:answer', req => asking.answer(req));
   let quitting = false;
   app.once('before-quit', (event) => {

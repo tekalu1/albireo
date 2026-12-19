@@ -36,6 +36,15 @@ async function open(signal = new AbortController().signal) {
 
 // 実プロセスの起動・終了を待つ試験だけ、既存のシェル結合試験と同じ上限にする。
 const SHELL_TEST_TIMEOUT_MS = 20_000;
+
+test('Bash はパイプの途中の失敗を返す', async () => {
+  const { bridge, call, close } = await open();
+  try {
+    await call('run', { shell: 'bash', command: '(exit 7) | head -5' });
+    expect(bridge.jobs('albireo')).toContainEqual(expect.objectContaining({ exitCode: 7 }));
+  } finally { close(); }
+}, SHELL_TEST_TIMEOUT_MS);
+
 const windows = test.runIf(process.platform === 'win32');
 
 vi.mock('node:child_process', async importOriginal => {
@@ -85,7 +94,7 @@ windows('PowerShell の予備で複数行・日本語・$_ と終了コードを
     const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
     // 次の予備はこの試験では使わない。
     vi.mocked(spawn).mockReturnValueOnce(fakeChild(0));
-    const command = `$value = @'
+    const command = `# 日本語のコメント\n$value = @'
 日本語
 複数行
 '@

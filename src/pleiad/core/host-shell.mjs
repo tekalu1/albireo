@@ -84,6 +84,7 @@ const argsFor = (file, command) => {
   const base = path.basename(file).toLowerCase().replace(/\.exe$/, '');
   if (base === 'powershell' || base === 'pwsh') return psArgs(powershellCommand(command));
   if (base === 'cmd') return ['/d', '/s', '/c', command];
+  if (base === 'bash') return ['-o', 'pipefail', '-c', command];
   return ['-c', command];
 };
 
