@@ -1,104 +1,86 @@
-# Albireo
+<h1 align="center">
+  <img src="build/icon-512.png" width="104" alt=""><br>
+  Albireo
+</h1>
 
-[English](README.en.md)
-
-声か文字で話しかけると、AI が PC の作業を代わりにするデスクトップのアプリです。
-「AI が作業している間も、人は手を止めなくていい。」AI は話しながら、画面の窓で説明します。
-
-<p>
-  <img src="docs/images/panel-light.png" width="280" alt="パネル（ライト）">
-  <img src="docs/images/panel-working.png" width="280" alt="ブラウザーを裏で操作しているところ（ライト）">
-  <img src="docs/images/panel-dark.png" width="280" alt="ブラウザーを裏で操作しているところ（ダーク）">
+<p align="center">声や文字で頼める、デスクトップの小さな星。<br>
+  <a href="README.en.md">English</a>
 </p>
+
+<p align="center">
+  <a href="https://github.com/tekalu1/albireo/releases"><img src="https://img.shields.io/github/v/release/tekalu1/albireo" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
+</p>
+
+![冬の星空観察の持ち物に赤いライトを追加したところ。ノートの手前に Albireo の星と入力欄、頼みと返事の吹き出しが見える](docs/images/screenshot-desktop.png)
+
+Albireo（アルビレオ）は、Windows と macOS のデスクトップに常駐する AI キャラクターです。
+「持ち物に赤いライトを足して」と頼むと、ノートを開いたまま、星の隣で作業の様子と返事を確認できます。
 
 ## できること
 
-- 画面の右下に小さな星が常駐し、押すとキャラクター（Albireo）と入力欄のパネルが開きます。声でも文字でも話しかけられます。
-- ブラウザーは裏で操作し（agent-browser）、デスクトップのアプリは要素を直接押して操作します。マウスを借りるのは、要素が取れないときだけです。
-- 返事はキャラクターの字幕と吹き出しに出ます。調べたものはプレビューの窓に表示します。
-- 作業中は止めるボタンで途中から止められます。
-- 既定のモデルは Fireworks の Ultra-fast（`deepseek-v4p1-flash-1214-ultrafast`）です。鍵は設定の「秘密情報」に入れます（OS の safeStorage で暗号化して保存します）。
-- 新しい版は自動で確かめます（electron-updater）。
+- **声でも文字でも。** 右下の星にポインターを少し留めると、上に「設定」と「休ませる」、左にマイクと入力欄が出ます。星を押すとすぐに文字を打てます。送信は Enter か ↑ ボタンです。
+- **作業を見守る。** 吹き出しの見出しに作業名と経過時間が出ます。長い作業名はポインターを合わせると全文を読めます。■ で止めて、［続ける］で再開できます。
+- **ブラウザーやアプリを操作する。** Albireo は専用ブラウザーで調べ物をしたり、開いているアプリを操作したりできます。マウスを使っているときは、自分で動かせばすぐに操作を引き取れます。
+- **直したい場所を示す。** 画像や文書のプレビューに線やコメントを書き込んで、次の頼みと一緒に送れます。
+- **議事録を作る。** マイクと PC の音を録音し、話した人ごとに文字に起こして要約します。
+- **レスポンスを速くする。** 仕事の振り分けや、画面の変化と話し終わりの判定を速くできます。
 
-<p>
-  <img src="docs/images/orb.png" width="280" alt="星と吹き出し">
+<p align="center">
+  <a href="docs/images/screenshot-hover.png"><img src="docs/images/screenshot-hover.png" width="49%" alt="星にポインターを合わせて「持ち物に赤いライトを足して」と入力"></a>
+  <a href="docs/images/screenshot-working.png"><img src="docs/images/screenshot-working.png" width="49%" alt="持ち物リストを編集中の吹き出し。見出しに経過時間と停止ボタン"></a>
+  <br>
+  <a href="docs/images/screenshot-stopped.png"><img src="docs/images/screenshot-stopped.png" width="49%" alt="作業を止めると見出しに「続ける」が表示される"></a>
+  <a href="docs/images/screenshot-reply.png"><img src="docs/images/screenshot-reply.png" width="49%" alt="頼みの下に「赤いライトを追加しました。」と返事が出た吹き出し"></a>
 </p>
 
-## 入れる
+> [!NOTE]
+> 0.1 系では画面や操作が変わることがあります。更新履歴は「設定」→「アップデート」で読めます。
 
-[Releases](https://github.com/tekalu1/albireo/releases) から 0.1.0 を取って入れます。
+## インストール
 
-| OS | ファイル |
-|---|---|
-| Windows 10/11（x64） | `Albireo-0.1.0-win-x64.exe`（インストーラー） |
-| macOS（Apple Silicon / Intel） | `Albireo-0.1.0-mac-arm64.dmg` または `Albireo-0.1.0-mac-x64.dmg` |
+[最新のリリース](https://github.com/tekalu1/albireo/releases/latest)から、お使いの PC に合うファイルをダウンロードしてください。
 
-0.1.0 のビルドは**署名をしていません**（Windows も Mac も）。そのため、最初に開くときに OS が止めます。下の手順で開いてください。
+- **Windows（x64）** は `-win-x64.exe` で終わるインストーラーを実行します。Windows 版は未署名です。
+- **macOS** は[リリース一覧](https://github.com/tekalu1/albireo/releases)で署名・公証済みの版を選びます。Apple Silicon なら `-mac-arm64.dmg`、Intel なら `-mac-x64.dmg` を開き、Albireo を「アプリケーション」に移します。PC 操作には macOS 14 以降と「アクセシビリティ」「画面収録」の許可が必要です。
 
-### Windows（SmartScreen の確認）
+Albireo は新しい版を自動でダウンロードします。準備ができたら、入力欄の上の［再起動して更新］で適用できます。
 
-インストーラーをダブルクリックすると、「Windows によって PC が保護されました」（SmartScreen）の青い画面が出ることがあります。署名のないアプリのためです。
+## 設定
 
-1. 「詳細情報」を押す。
-2. 出てきたボタン「実行」を押す。
-3. あとはインストーラーの案内に従う。
+初回は使いたいエージェントを選びます。Claude Code にログイン済みなら、最初から選択されています。あとから星の上の「設定」で変更できます。
 
-（英語の画面では **More info** → **Run anyway**。）
-
-### macOS（署名のないアプリを開く）
-
-dmg を開き、Albireo を「アプリケーション」フォルダーへドラッグしてから、Albireo をダブルクリックします。
-署名も公証もしていないため、macOS が「開発元を検証できない」と止めます。Apple の案内（[Open a Mac app from an unidentified developer](https://support.apple.com/en-us/102445)）に沿って、次の手順で開きます（macOS Catalina 以降。今の macOS も同じです）。
-
-1. 一度 Albireo を開こうとする（止められて閉じる）。
-2. 「システム設定」を開く。
-3. 「プライバシーとセキュリティ」を押し、下へスクロールして「このまま開く」を押す。
-4. 確認の画面が出るので、「開く」を押す。
-
-これで、そのアプリは安全性の設定の例外として覚えられ、次からは普通に開けます。
-最近の macOS（15 Sequoia 以降）では、右クリックして「開く」の近道は Apple の案内から外れています。「このまま開く」を使ってください。
-
-心配なときは、ソースから自分で組み立てることもできます（下の「ソースから動かす」）。
-
-## 使い方（最小限）
-
-1. Albireo を起動する。画面の右下に星が出ます。
-2. 星を押す。パネルが開き、キャラクターと入力欄が出ます。
-3. 入力欄に頼みを書いて Enter を押す（マイクを押して話してもよい。初めにマイクの許可を聞かれます）。
-   例：「ブラウザーで来週の火曜日の予定を調べて」「メモ帳に今の日付を書いて」
-4. AI はブラウザーやアプリを操作し、字幕と吹き出しで説明します。調べたものはプレビューの窓に出ます。
-5. 設定（パネルの右上のレバーのボタン）で、API の鍵（Fireworks など）・モデル・音声・アップデートを変えられます。
+- **エージェント** で、ログイン済みの Claude Code や Codex、API キーを使う Pleiad Agent などを選べます。Fireworks の既定モデルは `deepseek-v4p1-flash-1214-ultrafast` です。キーによっては Nexus を使います。
+- **レスポンスを速くする** は、初期設定でエージェントを接続したあと、または「設定」→「エージェント」で有効にできます。対応する PC にモデルをダウンロードするか、OpenRouter の API キーを使います。
+- **秘密情報** で API キーやサイトのログイン情報を管理できます。
 
 ## ソースから動かす
 
-Windows 10/11、Node.js 22.16 以降が要ります。Mac でパッケージを作るときは macOS 14 以降と Swift の道具立てが要ります。
+Node.js 22.16 以降が必要です。リポジトリのルートで実行します。
 
 ```bash
 npm ci
-npm run dev        # 開発版（右下に星が出る。押すとパネルが開く）
+npm run dev
 ```
 
-| コマンド | すること |
-|---|---|
-| `npm run dev` | 開発版を起動する（画面は書き換えるとすぐ反映） |
-| `npm run build` | `out/` に組み立てる |
-| `npm start` | 組み立てたものを起動する |
-| `npm run lint` | 見た目の決まり（`tools/lint-ui.py`）・公開前の検査（`tools/lint-publish.py`）・魔法の数の検査・型の検査 |
-| `npm test` | 単体試験（vitest） |
-| `npm run test:smoke` | 組み立てたものを起動し、星 → パネル → 入力 → 返事を画面写しで確かめる（画面写しは `docs/shots/smoke/` に出る。commit しない） |
-| `npm run dist:win` | Windows のインストーラーを作る（`release/` に `.exe` と `latest.yml`） |
-| `npm run dist:mac` | Mac の dmg と zip を作る（`release/` に `.dmg`・`.zip`・`latest-mac.yml`） |
-
-開発版だけ、鍵を環境変数（例：`FIREWORKS_API_KEY`）からも読みます。
+- `npm run build` でビルドし、`npm start` で起動します。
+- `npm run lint` で画面の決まり、公開してはいけない情報、数値の直書き、リリースノート、型を検査します。
+- `npm test` で Vitest のテストを実行します。
+- ビルド後に `npm run test:smoke` を実行すると、星・入力欄・返事の画像が `docs/shots/smoke/` に残ります。
+- Windows では `npm run dist:win`、Mac では `npm run dist:mac` で配布用のファイルを作ります。
 
 ## 文書
 
-- [docs/releases.md](docs/releases.md)：リリースの仕方・署名・自動更新
-- [docs/brand-icons.md](docs/brand-icons.md)：アイコンの出典
-- [README.en.md](README.en.md)：English
+- [リリース・署名・自動更新](docs/releases.md)
+- [画面の決まり](docs/ui-rules.md)
+- [アイコンの出典](docs/brand-icons.md)
+
+## セキュリティ
+
+Albireo は API キーとサイトのパスワードを Electron の `safeStorage` で暗号化し、アプリのユーザーデータフォルダーの `secrets.json` に保存します。暗号化できないときは保存しません。
+
+頼みや添付画像、議事録を要約するときの文字起こしは、接続先の AI に送られます。「レスポンスを速くする」で OpenRouter を選ぶと、画面の確認に使う画像も OpenRouter に送られます。
 
 ## ライセンス
 
-[Apache License 2.0](LICENSE)。
-
-Albireo は、同じ作者の [Pleiad](https://github.com/OzEngineJP/pleiad)（Copyright 2026 tekalu、Apache License 2.0）のコードを流用して作っています。写しは `src/pleiad/` にあり、Mac の PC 操作のヘルパーなどは Pleiad のファイルに手を入れて使っています。著作権と第三者の表示は [NOTICE](NOTICE) にあります。
+[Apache License 2.0](LICENSE)。[Pleiad](https://github.com/OzEngineJP/pleiad) 由来のコードを含みます。著作権と第三者の表示は [NOTICE](NOTICE) をご覧ください。

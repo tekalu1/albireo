@@ -1,104 +1,88 @@
-# Albireo
+<h1 align="center">
+  <img src="build/icon-512.png" width="104" alt=""><br>
+  Albireo
+</h1>
 
-[日本語](README.md)
-
-Albireo is a desktop app where an AI assistant does work on your PC for you when you ask by voice or text.
-"While the AI works, you don't have to stop what you're doing." The AI talks you through it in a window on screen.
-
-<p>
-  <img src="docs/images/panel-light.png" width="280" alt="Panel (light)">
-  <img src="docs/images/panel-working.png" width="280" alt="Driving a browser in the background (light)">
-  <img src="docs/images/panel-dark.png" width="280" alt="Driving a browser in the background (dark)">
+<p align="center">Talk or type to the little star on your desktop.<br>
+  <a href="README.md">日本語</a>
 </p>
 
-## What it does
-
-- A small star stays in the bottom-right corner of the screen. Click it to open a panel with the character (Albireo) and an input box. You can talk to it by voice or by typing.
-- It drives browsers in the background (agent-browser) and operates desktop apps by clicking their elements directly. It only borrows the mouse when an element can't be reached.
-- Replies appear as the character's subtitles and in a speech bubble. Things it looked up open in a preview window.
-- You can stop a running task with the stop button.
-- The default model is Fireworks Ultra-fast (`deepseek-v4p1-flash-1214-ultrafast`). Put your API key in Settings under Secrets; it is stored encrypted with the OS safeStorage.
-- It checks for new versions automatically (electron-updater).
-
-<p>
-  <img src="docs/images/orb.png" width="280" alt="Star and speech bubble">
+<p align="center">
+  <a href="https://github.com/tekalu1/albireo/releases"><img src="https://img.shields.io/github/v/release/tekalu1/albireo" alt="Release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
 </p>
+
+![Albireo floats over a stargazing checklist. The bubble beside the star confirms that a red flashlight was added.](docs/images/screenshot-desktop.png)
+
+Albireo is an AI companion for Windows and macOS that lives in the corner of your desktop.
+With your stargazing notes still open, ask it to add a red flashlight to your packing list. You can follow along and read the reply in the bubble beside the star.
+
+## Features
+
+- **Talk or type.** Hover over the star in the bottom right to reveal Settings and the sleep button above it, plus a microphone and text field to the left. Click the star to type, then press Enter or click ↑ to send.
+- **Follow a task.** The bubble header shows the current task and elapsed time. Hover over a truncated title to read it in full. Click ■ to stop and **Continue** to resume.
+- **Browse and use apps.** Albireo can look things up in its own browser or work in an app you have open. If it borrows your mouse, move it to take back control.
+- **Point out a detail.** Draw on an image or document preview and send your marks and comments with your next request.
+- **Take meeting notes.** Record the microphone and computer audio, transcribe the conversation by speaker and get a summary.
+- **Faster responses.** Speed up how Albireo routes tasks, checks the screen and detects when you finish speaking.
+
+<p align="center">
+  <a href="docs/images/screenshot-hover.png"><img src="docs/images/screenshot-hover.png" width="49%" alt="Hovering over the star reveals the controls and a request to add a red flashlight"></a>
+  <a href="docs/images/screenshot-working.png"><img src="docs/images/screenshot-working.png" width="49%" alt="While Albireo edits the checklist, the bubble shows the task, elapsed time and stop button"></a>
+  <br>
+  <a href="docs/images/screenshot-stopped.png"><img src="docs/images/screenshot-stopped.png" width="49%" alt="After the task stops, Continue appears in the header"></a>
+  <a href="docs/images/screenshot-reply.png"><img src="docs/images/screenshot-reply.png" width="49%" alt="The reply below the request confirms that the red flashlight was added"></a>
+</p>
+
+> [!NOTE]
+> The interface and controls may change during the 0.1 series. See **Settings → Update** for the latest changes and earlier release notes.
 
 ## Install
 
-Get 0.1.0 from [Releases](https://github.com/tekalu1/albireo/releases).
+Download the file for your computer from the [latest release](https://github.com/tekalu1/albireo/releases/latest).
 
-| OS | File |
-|---|---|
-| Windows 10/11 (x64) | `Albireo-0.1.0-win-x64.exe` (installer) |
-| macOS (Apple Silicon / Intel) | `Albireo-0.1.0-mac-arm64.dmg` or `Albireo-0.1.0-mac-x64.dmg` |
+- **Windows (x64)** — Run the installer ending in `-win-x64.exe`. Windows builds are unsigned.
+- **macOS** — Choose a signed and notarized Mac build from [Releases](https://github.com/tekalu1/albireo/releases). Open the file ending in `-mac-arm64.dmg` for Apple Silicon or `-mac-x64.dmg` for Intel and drag Albireo to Applications. Controlling Mac apps requires macOS 14 or later and permission for Accessibility and Screen Recording.
 
-The 0.1.0 builds are **not code-signed** (neither Windows nor macOS). Your OS will block them the first time you open them. Follow the steps below.
+Albireo downloads updates automatically. When an update is ready, click **Restart to update** above the text field.
 
-### Windows (SmartScreen prompt)
+## Settings
 
-When you double-click the installer, Windows may show the blue "Windows protected your PC" SmartScreen screen, because the app is not signed.
+Choose an agent during setup. If you're signed in to Claude Code, it's selected initially. You can change your choice later in **Settings** above the star.
 
-1. Click **More info**.
-2. Click the **Run anyway** button that appears.
-3. Follow the installer.
-
-(On a Japanese Windows screen: **詳細情報** → **実行**.)
-
-### macOS (opening an unsigned app)
-
-Open the dmg, drag Albireo into your Applications folder, then double-click Albireo.
-Because the app is neither signed nor notarized, macOS says it cannot verify the developer and blocks it. Follow Apple's guidance ([Open a Mac app from an unidentified developer](https://support.apple.com/en-us/102445)) to open it (macOS Catalina and later; current macOS works the same way):
-
-1. Try to open Albireo once (macOS blocks it and it closes).
-2. Open **System Settings**.
-3. Click **Privacy & Security**, scroll down, and click **Open Anyway**.
-4. The warning prompt appears again; click **Open**.
-
-The app is then saved as an exception to your security settings and opens normally from then on.
-On recent macOS (15 Sequoia and later), right-clicking and choosing Open is no longer part of Apple's documented steps; use **Open Anyway**.
-
-If you would rather not open an unsigned app, you can build it yourself from source (see "Run from source" below).
-
-## Usage (minimal)
-
-1. Launch Albireo. A star appears in the bottom-right corner of the screen.
-2. Click the star. The panel opens with the character and the input box.
-3. Type a request and press Enter (or click the microphone and speak; macOS and Windows ask for microphone permission the first time).
-   For example: "Look up my schedule for next Tuesday in the browser" or "Write today's date in Notepad".
-4. The AI operates the browser or apps and explains what it is doing in subtitles and a speech bubble. Things it looked up appear in a preview window.
-5. In Settings (the sliders button at the top-right of the panel) you can change API keys (Fireworks, etc.), the model, voice, and updates.
+- **Agents** lets you use your existing Claude Code or Codex sign-in, or connect Pleiad Agent with an API key. Fireworks defaults to `deepseek-v4p1-flash-1214-ultrafast` and falls back to Nexus for keys that require it.
+- **Faster responses** is optional. Turn it on after connecting your agent during setup or later in **Settings → Agents**. Download a model on a supported computer or use an OpenRouter API key.
+- **Secrets** lets you manage API keys and website logins.
 
 ## Run from source
 
-Requires Windows 10/11 and Node.js 22.16 or later. Building the macOS packages requires macOS 14 or later with the Swift toolchain.
+Use Node.js 22.16 or later. Run these commands from the repository root.
 
 ```bash
 npm ci
-npm run dev        # development build (a star appears bottom-right; click it to open the panel)
+npm run dev
 ```
 
-| Command | What it does |
-|---|---|
-| `npm run dev` | Start the development build (reloads on changes) |
-| `npm run build` | Build into `out/` |
-| `npm start` | Start the built app |
-| `npm run lint` | UI rules (`tools/lint-ui.py`), publish checks (`tools/lint-publish.py`), magic-number check, and typecheck |
-| `npm test` | Unit tests (vitest) |
-| `npm run test:smoke` | Launch the built app and check star → panel → input → reply with screenshots (written to `docs/shots/smoke/`; do not commit them) |
-| `npm run dist:win` | Build the Windows installer (`release/` gets the `.exe` and `latest.yml`) |
-| `npm run dist:mac` | Build the macOS dmg and zip (`release/` gets the `.dmg`, `.zip`, and `latest-mac.yml`) |
+- Build with `npm run build` and launch with `npm start`.
+- Use `npm run lint` to check UI rules, sensitive information, hardcoded numbers, release notes and types.
+- Run the Vitest suite with `npm test`.
+- After building, use `npm run test:smoke` to capture the star, text field and reply in `docs/shots/smoke/`.
+- Package the app with `npm run dist:win` on Windows or `npm run dist:mac` on macOS.
 
-Only the development build also reads keys from environment variables (for example `FIREWORKS_API_KEY`).
+## Documentation
 
-## Documents
+Detailed documentation is in Japanese.
 
-- [docs/releases.md](docs/releases.md): how releases are made, signing, and auto-update (Japanese)
-- [docs/brand-icons.md](docs/brand-icons.md): icon sources (Japanese)
-- [README.md](README.md): 日本語
+- [Releases, signing and automatic updates](docs/releases.md)
+- [User interface guidelines](docs/ui-rules.md)
+- [Icon credits](docs/brand-icons.md)
+
+## Security
+
+Albireo encrypts API keys and website passwords using Electron's `safeStorage` and saves them in `secrets.json` in the app's user data directory. If encryption is unavailable, Albireo won't save them.
+
+Your chosen AI provider receives your requests, attached images and any meeting transcripts you ask it to summarize. If you choose OpenRouter for **Faster responses**, Albireo also sends screenshots to OpenRouter for screen checks.
 
 ## License
 
-[Apache License 2.0](LICENSE).
-
-Albireo reuses code from [Pleiad](https://github.com/OzEngineJP/pleiad) (Copyright 2026 tekalu, Apache License 2.0), by the same author. The copy lives under `src/pleiad/`, and the macOS computer-use helper and some other files are modified from Pleiad. Copyright and third-party notices are in [NOTICE](NOTICE).
+[Apache License 2.0](LICENSE). Albireo includes code derived from [Pleiad](https://github.com/OzEngineJP/pleiad). See [NOTICE](NOTICE) for copyright and third-party notices.
