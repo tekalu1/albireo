@@ -61,7 +61,7 @@ async function untilStill({ grab, base, deadline, allowAlreadyStill, quietSince,
     if (o.returnOnChange && lastChange !== null) return { end: 'changed', sawChange: true };
     prev = frame;
     if (lastChange !== null && at - lastChange >= o.stillMs) return { end: 'still', sawChange: true, last: prev, state: state() };
-    if (!o.returnOnChange && lastChange === null && allowAlreadyStill && at - start >= o.firstChangeMs) return { end: 'still', sawChange: false, last: prev, state: state() };
+    if (lastChange === null && allowAlreadyStill && at - start >= o.firstChangeMs) return { end: 'still', sawChange: false, last: prev, state: state() };
     if (lastChange !== null && at >= askAt) return { end: 'due', sawChange: true, last: prev, state: state() };
   }
 }
@@ -85,7 +85,7 @@ export async function settle({ grab, ask = null, timeoutMs, now = Date.now, slee
   const o = { ...SETTLE, ...options };
   const start = now();
   const deadline = start + timeoutMs;
-  let asks = 0, p = null, sawChange = false, allowAlreadyStill = true, base = null, quietSince = start, resume = null;
+  let asks = 0, p = null, sawChange = false, allowAlreadyStill = o.allowAlreadyStill ?? true, base = null, quietSince = start, resume = null;
   // 定期の問いの起点。呼んだ時と、答えが返った時（聞かずに飛ばした時も）
   let askedAt = start;
   const answer = () => (p === null ? 'none' : p >= o.doneAt ? 'yes' : 'no');

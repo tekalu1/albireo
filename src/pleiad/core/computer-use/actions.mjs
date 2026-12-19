@@ -428,7 +428,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       if (!num(args.duration) || args.duration <= 0) fail('invalid');
       const seconds = Math.min(args.duration, MAX_SECONDS);
       const r = await settle({ grab: frameGrabber(ctx, targetDisplay(ctx)), timeoutMs: seconds * 1000,
-        sleep, check: () => checkStopped(ctx), options: { returnOnChange: true } });
+        sleep, check: () => checkStopped(ctx), options: { returnOnChange: true, allowAlreadyStill: false } });
       return { text: L(ctx, 'waited', { seconds: r.waitedMs / 1000 }) };
     },
 
@@ -590,7 +590,8 @@ export function createActions({ driver, shots, access, askPermission, translate,
   /** wait_until の結果の文（会話の言語の 1 文）。何が起きたかと待った時間 */
   function untilText(ctx, r, { until, noKey, app, unavailable = null, plus = false }) {
     const seconds = (r.waitedMs / 1000).toFixed(1);
-    if (!until) return L(ctx, r.sawChange ? 'until.changed' : 'until.unchanged', { seconds });
+    if (!until && r.sawChange) return L(ctx, 'until.changed', { seconds });
+    if (!until && r.status === 'timeout') return L(ctx, 'until.unchanged', { seconds });
     const why = unavailable ? L(ctx, `until.unavailable.${unavailable}`) : '';
     const key = r.status === 'success' ? (r.answer === 'yes' ? (r.screen === 'stable' ? 'yes' : 'yesChanging') : r.sawChange ? 'still' : 'alreadyStill')
       : r.status === 'unverified' ? (unavailable ? 'plusUnavailable' : r.reason === 'no_key' ? 'noKey' : 'protectedApp')

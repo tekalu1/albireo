@@ -216,9 +216,9 @@ export default async function (t) {
     t.ok('ロックを取る（持ち主はターン）', h.lock.holder()?.turnId === a.turnId);
 
     h.driver.setFrames(() => 90);
-    const r2 = await a.call('wait_until', { title: 'x', timeout: 1.2 });
-    t.ok('最初から静止: 変化がないまま期限に達する', mark(r2).wait.status === 'timeout' && mark(r2).wait.screen === 'stable'
-      && body(r2).includes('変化がありませんでした') && mark(r2).wait.waited_ms >= 1200 && mark(r2).wait.waited_ms < 3000, body(r2));
+    const r2 = await a.call('wait_until', { title: 'x' });
+    t.ok('最初から静止: 約 1 秒で最初から止まっていたと返す', mark(r2).wait.status === 'success' && mark(r2).wait.screen === 'stable'
+      && body(r2).includes('最初から止まっていました') && mark(r2).wait.waited_ms >= SETTLE.firstChangeMs && mark(r2).wait.waited_ms < 3000, body(r2));
 
     h.driver.calls.length = 0;
     h.driver.setFrames(settling);
@@ -243,9 +243,9 @@ export default async function (t) {
     const en = h.connect({ sessionId: 'u-en', locale: 'en' });
     h.driver.setFrames(() => 90);
     const r6 = await en.call('wait_until', { title: 'x', until: 'Is it done?' });
-    const r7 = await en.call('wait_until', { title: 'x', timeout: 1.2 });
-    t.ok('英語の会話では英語の文。印の固定の語は言語によらず同じ', body(r6).includes('no key is chosen') && body(r7).includes('No change detected')
-      && mark(r6).wait.status === 'unverified' && mark(r6).wait.reason === 'no_key' && mark(r7).wait.status === 'timeout', body(r6) + ' / ' + body(r7));
+    const r7 = await en.call('wait_until', { title: 'x' });
+    t.ok('英語の会話では英語の文。印の固定の語は言語によらず同じ', body(r6).includes('no key is chosen') && body(r7).includes('already still')
+      && mark(r6).wait.status === 'unverified' && mark(r6).wait.reason === 'no_key' && mark(r7).wait.status === 'success', body(r6) + ' / ' + body(r7));
     en.end();
 
     h.driver.calls.length = 0;
@@ -272,9 +272,9 @@ export default async function (t) {
     const callB = async args => { const r = await b.call('wait_until', { title: 'x', ...args }); all.push(r); return r; };
 
     h2.driver.setFrames(() => 90);
-    const unchanged = await callB({ timeout: 1.2 });
-    t.ok('問いなしで変化がなくてもキーを読まず、何も送らない（timeout）', keyCalls.length === 0 && or.records.decisions.length === 0
-      && mark(unchanged).wait.status === 'timeout' && mark(unchanged).wait.answer === 'none');
+    const unchanged = await callB({});
+    t.ok('問いなしで変化がなくてもキーを読まず、何も送らない（success）', keyCalls.length === 0 && or.records.decisions.length === 0
+      && mark(unchanged).wait.status === 'success' && mark(unchanged).wait.screen === 'stable' && mark(unchanged).wait.answer === 'none');
     h2.driver.setFrames(settling);
     const r0 = await callB({});
     t.ok('問いが無ければキーを読まず、何も送らない（success）', keyCalls.length === 0 && or.records.decisions.length === 0 && mark(r0).wait.status === 'success' && mark(r0).wait.answer === 'none');

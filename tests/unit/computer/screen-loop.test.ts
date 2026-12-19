@@ -42,6 +42,25 @@ it.each(['wait', 'wait_until'])('%s は変化した最初のコマで待機を�
   } finally { vi.useRealTimers(); }
 });
 
+it('静止中も wait は指定時間まで待ち、短い wait_until は静止判定より先に時間切れになる', async () => {
+  vi.useFakeTimers();
+  try {
+    const { ctx, actions } = fixture();
+    const done = vi.fn();
+    const duration = SETTLE.firstChangeMs * 2;
+    const waiting = actions.perform(ctx, 'wait', { duration: duration / 1000 }).then(done);
+    await vi.advanceTimersByTimeAsync(duration - 1);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await waiting;
+    expect(done).toHaveBeenCalledOnce();
+
+    const short = actions.perform(ctx, 'wait_until', { timeout: SETTLE.intervalMs / 1000 });
+    await vi.advanceTimersByTimeAsync(SETTLE.intervalMs);
+    expect(await short).toMatchObject({ wait: { status: 'timeout' } });
+  } finally { vi.useRealTimers(); }
+});
+
 it.each([true, false])('条件付きの待機は画面が止まってから判定する（キーあり %s）', async enabled => {
   vi.useFakeTimers();
   try {
