@@ -159,7 +159,7 @@ export type NotesEvents = {
   /** 知らせ（無音が続いたので録音を自動で止めた） */
   'notes:notice': { id: string; kind: 'silenceStop'; minutes: number };
   /** 話している途中の文（確定前） */
-  'notes:partial': { id: string; source: 'mic' | 'system'; text: string } | null;
+  'notes:partial': { id: string; source: 'mic' | 'system'; text: string | null };
   /** 声の隠れ窓へ：録音の入口を開く・閉じる */
   'notes:capture': { epoch: number; on: boolean; paused: boolean; micId?: string; system: boolean };
   /** ノートの窓へ：見せるノート */

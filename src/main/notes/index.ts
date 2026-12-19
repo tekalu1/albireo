@@ -123,7 +123,7 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
       voiceprint, system: true,
       hooks: {
         changed: note => { if (session === made) changed(note); },
-        partial: (source, text) => broadcast('notes:partial', text ? { id, source, text } : null),
+        partial: (source, text) => broadcast('notes:partial', { id, source, text }),
       },
     });
     session = made;

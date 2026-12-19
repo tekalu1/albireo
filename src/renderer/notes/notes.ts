@@ -8,7 +8,7 @@ import { Albireo } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { readSplit, SPLIT_DEFAULT, SPLIT_KEY, SPLIT_MAX, SPLIT_MIN, splitColumn, splitFromKey, splitFromPointer, splitPercent } from './split';
 
-type Partial = { source: 'mic' | 'system'; text: string } | null;
+type Partials = Partial<Record<'mic' | 'system', { text: string; order: number }>>;
 
 /** 経過時間の 1 秒（表示の刻み。待ちではない） */
 const SECOND = 1000;
@@ -37,7 +37,8 @@ export function startNotes(root: HTMLElement): void {
   let state: NotesState | null = null;
   let list: NoteBrief[] = [];
   let query = '';
-  let partial: Partial = null;
+  let partials: Partials = {};
+  let partialSeq = 0;
   let listOpen = false;
   let wide = localStorage.getItem('albireo.notes.wide') !== '0';
   let pinned = false;
@@ -212,11 +213,14 @@ export function startNotes(root: HTMLElement): void {
     const follow = tr.scrollHeight - tr.scrollTop - tr.clientHeight < FOLLOW_SLACK;
     if (!note) { tr.innerHTML = `<div class="n-empty"><span data-icon="doc"></span><span>${esc(t('n.none'))}</span></div>`; ui.mount(tr); return; }
     const rows = note.rows.map((r) => rowHTML(r)).join('');
-    let tail = '';
-    if (partial && isRecordingThis() && partial.text) {
-      const key = partial.source === 'mic' ? note.me : (Object.keys(note.speakers).find((k) => note!.speakers[k].source === 'system') ?? '');
-      tail = `<div class="ln partial"><span class="t">${clock(elapsed())}</span><span class="sp" style="--spc:${speakerColor(key)}">${esc(key ? speakerName(key) : t('n.them'))}</span><p>${esc(partial.text)}</p></div>`;
-    }
+    const tail = isRecordingThis() ? (['mic', 'system'] as const)
+      .map((source) => partials[source] && { source, ...partials[source]! })
+      .filter((p): p is { source: 'mic' | 'system'; text: string; order: number } => !!p)
+      .sort((a, b) => a.order - b.order)
+      .map((p) => {
+        const key = p.source === 'mic' ? note!.me : (Object.keys(note!.speakers).find((k) => note!.speakers[k].source === 'system') ?? '');
+        return `<div class="ln partial" data-psrc="${p.source}"><span class="t">${clock(elapsed())}</span><span class="sp" style="--spc:${speakerColor(key)}">${esc(key ? speakerName(key) : t('n.them'))}</span><p>${esc(p.text)}</p></div>`;
+      }).join('') : '';
     tr.innerHTML = rows + tail || `<div class="n-empty"><span data-icon="${isRecordingThis() ? 'mic' : 'doc'}"></span><span>${esc(t(isRecordingThis() ? 'n.empty.rec' : 'n.empty.tr'))}</span></div>`;
     ui.mount(tr);
     if (follow) tr.scrollTop = tr.scrollHeight;
@@ -315,10 +319,10 @@ export function startNotes(root: HTMLElement): void {
   }
   async function show(id: string | null) {
     closePop();
-    if (!id) { note = null; partial = null; renderAll(); setList(true); return; }
+    if (!id) { note = null; partials = {}; renderAll(); setList(true); return; }
     const got = await bridge.invoke('notes:get', { id }).catch(() => null);
     note = got;
-    partial = null;
+    partials = {};
     renderAll();
     tr.scrollTop = tr.scrollHeight;
     if (note && listOpen) setList(false);
@@ -536,7 +540,7 @@ export function startNotes(root: HTMLElement): void {
     state = s;
     const same = prev && prev.recording === s.recording && prev.paused === s.paused && prev.noteId === s.noteId && prev.system === s.system && prev.split === s.split && prev.summarizing === s.summarizing && prev.silence === s.silence;
     if (same) { meterSet?.(s.paused ? 0 : s.level); return; }
-    if (prev?.recording && !s.recording) partial = null;
+    if (prev?.recording && !s.recording) { partials = {}; renderTranscript(); }
     renderChrome(); renderHead(); renderRec(); renderSummary();
     if (listOpen) void loadList();
   }
@@ -548,8 +552,11 @@ export function startNotes(root: HTMLElement): void {
     void loadList();
   });
   bridge.on('notes:partial', (p) => {
-    if (!note || (p && p.id !== note.id)) return;
-    partial = p ? { source: p.source, text: p.text } : null;
+    if (!note || !p || p.id !== note.id) return;
+    if (p.text) {
+      const current = partials[p.source];
+      partials[p.source] = { text: p.text, order: current?.order ?? ++partialSeq };
+    } else delete partials[p.source];
     renderTranscript();
   });
   bridge.on('notes:show', ({ id }) => { void show(id); });
