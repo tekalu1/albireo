@@ -14,6 +14,8 @@ const TASKKILL_TIMEOUT_MS = 10_000;
  *   onOutput(stream, piece) は、上限（maxOutputChars。文字数）に収まった分だけ呼ぶ
  */
 export function run(command, args = [], {
+  // Albireo の変更: 起動済みの子も同じ出力収集・停止処理に通す
+  preparedChild = null,
   cwd, env, input = null, timeoutMs = 0, signal = null, onOutput = null,
   maxOutputChars = Infinity, windowsHide = true, detached = process.platform !== 'win32',
   stdio = ['ignore', 'pipe', 'pipe'], killTree = false, shell = false,
@@ -51,7 +53,7 @@ export function run(command, args = [], {
     const childStdio = input != null && stdio[0] === 'ignore' ? ['pipe', ...stdio.slice(1)] : stdio;
     const argv = Array.isArray(args) ? args.map(String) : [];
     try {
-      child = spawn(command, argv, { cwd, env, windowsHide, detached, stdio: childStdio, shell });
+      child = preparedChild ?? spawn(command, argv, { cwd, env, windowsHide, detached, stdio: childStdio, shell });
     } catch (error) { finish({ startError: String(error?.message ?? error) }); return; }
     signal?.addEventListener?.('abort', onAbort, { once: true });
     if (timeoutMs > 0) {

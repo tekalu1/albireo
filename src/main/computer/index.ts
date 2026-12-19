@@ -73,6 +73,7 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   holdStopKey();
   elements?.reset();
   shellEnv = await browser?.environment().catch(error => { console.warn('[browser]', error); return null; }) ?? null;
+  if (current?.turnId === turnId) shellBridge?.warmPowerShell({ cwd: workDir(), env: shellEnv, signal });
   browser?.watchProfile();
 }
 
@@ -80,6 +81,7 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) {
+    shellBridge?.stopStandby();
     current = undefined;
     asks?.turnChanged(false);
     releaseStopKey();

@@ -31,7 +31,8 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createMcpBridge } from './mcp-bridge.mjs';
-import { runHostShell, hostShell } from './host-shell.mjs';
+// Albireo の変更: ターンごとに Windows PowerShell を先に起動する
+import { createPowerShellStandby, runHostShell, hostShell } from './host-shell.mjs';
 import { agentT } from './i18n.mjs';
 import { JOB_TIMEOUT_MS } from './execution-limits.mjs';
 
@@ -148,9 +149,13 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
     if ((answer.always || answer.scope === 'always') && owner.sessionId) await rememberAlwaysAllow(owner.sessionId);
   }
 
-  function prepare(owner, args, lng) {
-    const command = typeof args.command === 'string' ? args.command : '';
-    if (!command.trim()) throw new Error(agentT(lng, 'shell.commandRequired'));
+  // Albireo の変更: 予備にも run と同じ場所・環境を渡す
+  let standby;
+  function stopStandby() {
+    standby?.stop();
+    standby = undefined;
+  }
+  function shellPlan(owner, args, lng) {
     const base = owner.cwd || process.cwd();
     const cwd = path.resolve(base, typeof args.cwd === 'string' && args.cwd ? args.cwd : '.');
     if (!fs.existsSync(cwd)) throw new Error(agentT(lng, 'shell.cwdMissing', { cwd }));
@@ -158,9 +163,16 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
     const env = { ...process.env, ...(owner.env ?? {}) };
     const file = resolveShell(choice, env);
     if (!file) throw new Error(agentT(lng, 'shell.shellMissing', { shell: choice }));
+    return { cwd, shell: choice, env: { ...env, PLEIAD_SHELL: file, AGENT_HOST_SHELL: file } }; // legacy-name-ok
+  }
+
+  function prepare(owner, args, lng) {
+    const command = typeof args.command === 'string' ? args.command : '';
+    if (!command.trim()) throw new Error(agentT(lng, 'shell.commandRequired'));
+    const plan = shellPlan(owner, args, lng);
     // Albireo の変更: title をジョブに持たせる（output・stop の札に同じ文を出す）
     const title = typeof args.title === 'string' ? args.title.trim() : '';
-    return { command, title, cwd, shell: choice, env: { ...env, PLEIAD_SHELL: file, AGENT_HOST_SHELL: file } }; // legacy-name-ok
+    return { command, title, ...plan };
   }
 
   /** ジョブを始める。終わったら onJobEnd。job.done は結果の Promise。
@@ -183,6 +195,8 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
       }
       onJobPlacement(sessionId, viewOf(job), false);
       return runHostShell({ command: plan.command, cwd: plan.cwd, timeoutMs, signal: job.ac.signal, env: plan.env,
+        // Albireo の変更: start には使わない
+        standby: kind === 'run' && standby && hostShell(plan.env).name.toLowerCase() === 'powershell' ? standby : undefined,
         onOutput: (_stream, piece) => job.out.push(piece) });
     })().then((r) => {
       Object.assign(job, { endedAt: Number.isFinite(r?.endedAt) ? r.endedAt : now(), exitCode: Number.isInteger(r?.exitCode) ? r.exitCode : null,
@@ -394,6 +408,18 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
   const bridge = createMcpBridge({ path: SHELL_MCP_PATH, serverName: SHELL_SERVER, tools: (locale) => shellTools(locale), call });
   const api = {
     ...bridge,
+    // Albireo の変更: ジョブがまだ無いときも予備を片付ける
+    warmPowerShell(owner) {
+      stopStandby();
+      if (process.platform !== 'win32' || owner.signal.aborted || !fs.existsSync(owner.cwd)) return;
+      const current = createPowerShellStandby(shellPlan(owner, { shell: 'powershell' }, 'en'));
+      standby = current;
+      owner.signal.addEventListener('abort', () => {
+        if (standby === current) stopStandby();
+      }, { once: true });
+      return current;
+    },
+    stopStandby,
     jobs: (sessionId) => [...(sessions.get(sessionId)?.values() ?? [])].map(viewOf),
     job: (sessionId, jobId) => { const job = sessions.get(sessionId)?.get(jobId); return job ? { ...viewOf(job), output: job.out.tail(OUTPUT_RETURN) } : null; },
     async stop(sessionId, jobId) {
@@ -417,9 +443,10 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
     restore,
     /** アプリの終了（同期）。保持役の子は札を置き直して stop を書く（次の起動が引き取らない） */
     stopAll() {
+      stopStandby(); // Albireo の変更: アプリ終了
       for (const map of sessions.values()) for (const j of map.values()) if (j.endedAt == null) stopJob(j, 'session');
     },
-    async closeAll() { await Promise.all([...sessions.keys()].map((id) => api.stopSession(id))); },
+    async closeAll() { stopStandby(); await Promise.all([...sessions.keys()].map((id) => api.stopSession(id))); },
   };
   return api;
 }

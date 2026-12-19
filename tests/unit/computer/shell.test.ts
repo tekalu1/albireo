@@ -31,6 +31,78 @@ async function open(signal = new AbortController().signal) {
   return { bridge, call, ends, close: () => { void bridge.closeAll(); server.close(); } };
 }
 
+const windows = test.runIf(process.platform === 'win32');
+
+windows('PowerShell の予備を一度だけ使い、複数行・日本語・$_ と終了コードを保つ', async () => {
+  const { bridge, call, close } = await open();
+  try {
+    const standby = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
+    const pid = standby.pid;
+    await call('run', { shell: 'bash', command: 'echo ok' });
+    expect(standby.pid).toBe(pid);
+    const command = `$value = @'
+日本語
+複数行
+'@
+"pid=$PID;"
+$value
+1,2 | ForEach-Object { "item=$_" }
+[Console]::Error.WriteLine("標準エラー")
+exit 7`;
+    const first = await call('run', { shell: 'powershell', command });
+    expect(first.text).toContain(`pid=${pid};`);
+    expect(first.text.replaceAll('\r', '')).toContain('日本語\n複数行');
+    expect(first.text).toContain('item=2');
+    expect(first.text).toContain('標準エラー');
+    expect(bridge.jobs('albireo')).toContainEqual(expect.objectContaining({ shell: 'powershell', exitCode: 7 }));
+    const replacement = standby.pid;
+    expect(replacement).toBeTruthy();
+    const next = await call('run', { shell: 'powershell', command: '"pid=$PID;value=$value;"' });
+    expect(next.text).toContain(`pid=${replacement};`);
+    expect(next.text).not.toContain(`pid=${pid};`);
+    expect(next.text).toContain('value=;');
+  } finally { close(); }
+});
+
+windows.each(['cwd', 'env'])('予備と %s が違うときは通常起動に戻る', async key => {
+  const { bridge, call, close } = await open();
+  try {
+    const { pid } = bridge.warmPowerShell({
+      cwd: process.cwd(), signal: new AbortController().signal, env: key === 'env' ? { EXTRA_TEST_VAR: '1' } : {},
+    });
+    const result = await call('run', { shell: 'powershell', command: '"pid=$PID;"', cwd: key === 'cwd' ? 'src' : '.' });
+    expect(result.text).toMatch(/pid=\d+;/);
+    expect(result.text).not.toContain(`pid=${pid};`);
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+  } finally { close(); }
+});
+
+windows('予備で始めた run も待ち時間を過ぎたら裏に移して停止できる', async () => {
+  const { bridge, call, close } = await open();
+  try {
+    const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
+    const result = await call('run', { shell: 'powershell', command: 'Start-Sleep -Seconds 30', timeoutMs: 1000 });
+    const [job] = bridge.jobs('albireo');
+    expect(result.text).toContain(job.jobId);
+    expect(job).toMatchObject({ kind: 'start', running: true });
+    await call('stop', { jobId: job.jobId });
+    expect(bridge.job('albireo', job.jobId).stopped).toBe(true);
+    expect(() => process.kill(pid, 0)).toThrow();
+  } finally { close(); }
+});
+
+windows.each(['abort', 'closeAll'])('ジョブが無くても %s で予備を止める', async action => {
+  const { bridge, close } = await open();
+  const controller = new AbortController();
+  try {
+    const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: controller.signal });
+    expect(process.kill(pid, 0)).toBe(true);
+    if (action === 'abort') controller.abort();
+    else await bridge.closeAll();
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+  } finally { close(); }
+});
+
 test.each([true, false])('run は送り直しなら裏へ移し、人が止めれば終了する redirect=%s', async redirect => {
   const controller = new AbortController();
   const { bridge, call, close } = await open(controller.signal);

@@ -7,6 +7,9 @@
 // - 標準入力は渡さない（閉じる）。対話が要るコマンドは入力を待たずに終わるか、止めるまで止まっている
 // - 上限の時間を過ぎたら、子のプロセスごと止める
 import { run } from './process.mjs';
+// Albireo の変更: Windows PowerShell を 1 回分だけ先に起動
+import { spawn } from 'node:child_process';
+import { isDeepStrictEqual } from 'node:util';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,21 +29,60 @@ export const EXIT_CLOSE_GRACE_MS = 2000;
 // エラーは、設定より前の構文解析で出て化ける。化けた 25 本のうち 7 本）。同じスコープで走らせるので変数・関数は今までどおり。
 // 終了コードは今までどおり、最後の文の成否（`$?`。失敗なら 1）で返す。コマンドラインの上限（32767 字）に近いときは包まず、先頭の設定だけ付ける
 const PS_UTF8 = 'try{[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);$OutputEncoding=[Console]::OutputEncoding}catch{}';
+// Albireo の変更: 標準入力から読む場合も同じスコープ・終了コードにする
+const wrapPowerShell = (readCommand) => [
+  PS_UTF8,
+  readCommand,
+  // 行末のバッククォート（次の行へ続く）で終わるコマンドでも、控えの文が前の文の引数にならないよう、改行を 2 つ挟む
+  '. ([scriptblock]::Create($__plyCommand+"`n`n"+\'$global:__plyOk=$?\'))',
+  'if($global:__plyOk -eq $false){exit 1}',
+].join('\n');
 export const powershellCommand = (command) => {
   const b64 = Buffer.from(command, 'utf8').toString('base64');
-  const wrapped = [
-    PS_UTF8,
-    `$__plyCommand=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))`,
-    // 行末のバッククォート（次の行へ続く）で終わるコマンドでも、控えの文が前の文の引数にならないよう、改行を 2 つ挟む
-    '. ([scriptblock]::Create($__plyCommand+"`n`n"+\'$global:__plyOk=$?\'))',
-    'if($global:__plyOk -eq $false){exit 1}',
-  ].join('\n');
+  const wrapped = wrapPowerShell(`$__plyCommand=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64}'))`);
   return wrapped.length <= 30_000 ? wrapped : `${PS_UTF8};${command}`;
 };
 
+// Albireo の変更: 標準入力が空のまま閉じたら親が終了したので実行しない。
+const PS_STDIN = wrapPowerShell(
+  '$__plyCommand=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.Encoding]::UTF8).ReadToEnd();if(!$__plyCommand){exit 0}',
+);
+const psArgs = script => ['-NoProfile', '-NonInteractive', '-Command', script];
+
+export function createPowerShellStandby({ cwd, env }) {
+  let child;
+  function refill() {
+    try {
+      const next = spawn(env.PLEIAD_SHELL, psArgs(PS_STDIN), { cwd, env, windowsHide: true });
+      child = next;
+      const clear = () => { if (child === next) child = undefined; };
+      next.once('error', clear);
+      next.once('exit', clear);
+    } catch { /* 起動できないときは通常の run でエラーを返す */ }
+  }
+  function discard() {
+    child?.kill();
+    child = undefined;
+  }
+  refill();
+  let stopped = false;
+  return {
+    get pid() { return child?.pid; },
+    stop() { stopped = true; discard(); },
+    take(dir, variables) {
+      if (stopped) return;
+      if (dir !== cwd || !isDeepStrictEqual(variables, env)) discard();
+      const ready = child;
+      child = undefined;
+      return ready;
+    },
+    refill() { if (!stopped && !child) refill(); },
+  };
+}
+
 const argsFor = (file, command) => {
   const base = path.basename(file).toLowerCase().replace(/\.exe$/, '');
-  if (base === 'powershell' || base === 'pwsh') return ['-NoProfile', '-NonInteractive', '-Command', powershellCommand(command)];
+  if (base === 'powershell' || base === 'pwsh') return psArgs(powershellCommand(command));
   if (base === 'cmd') return ['/d', '/s', '/c', command];
   return ['-c', command];
 };
@@ -65,18 +107,23 @@ export function hostShell(env = process.env) {
  *   exitCode は分からなければ null（止めた・上限・起動できない）
  *   leftover は、シェルは終わったが出力のパイプを握ったプロセスが残った（裏で起こしたサーバーなど。その後の出力は読まない）
  */
-export function runHostShell({ command, cwd, timeoutMs, signal, onOutput = () => {}, env = process.env }) {
+// Albireo の変更: 予備は一度だけ使い、入力を渡したら次を起こす
+export function runHostShell({ standby, command, cwd, timeoutMs, signal, onOutput = () => {}, env = process.env }) {
   // シェルが終わっても、出力のパイプを握った子が残って close が来ないことがある。
   //   - 止めたとき: Git Bash のループを止めると、fork の途中の子が親を失って止まったまま残る（40 回に 1 回ほど）
   //   - 自分で終わったとき: PowerShell の `Start-Process -RedirectStandardOutput` で起こしたサーバーが、シェルの出力のパイプを継いで握り続ける
   //     （シェルの子でなくなるので、上限で木ごと止めても届かない。2026-10-18）
   // どちらも、シェルが終わってから少し待って締める。自分で終わったときは終了コードを残し、パイプが残ったこと（leftover）を返す（core/process.mjs の exitCloseGraceMs）
   const shell = hostShell(env);
-  return run(shell.file, argsFor(shell.file, command), {
+  const preparedChild = !signal?.aborted && standby?.take(cwd, env);
+  const result = run(shell.file, preparedChild ? [] : argsFor(shell.file, command), {
+    ...(preparedChild ? { preparedChild, input: command || '\n' } : {}),
     cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'],
     timeoutMs, signal, onOutput, maxOutputChars: OUTPUT_LIMIT, killTree: true,
     exitCloseGraceMs: EXIT_CLOSE_GRACE_MS, killedCloseGraceMs: KILLED_CLOSE_GRACE_MS,
   });
+  standby?.refill();
+  return result;
 }
 
 /**

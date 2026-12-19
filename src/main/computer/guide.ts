@@ -6,6 +6,6 @@
  */
 export function powershellGuide(lc: string): string {
   return lc === 'en'
-    ? 'To run PowerShell (UIA scripts, Windows APIs), use the shell tool with shell: "powershell" and put the script in a .ps1 file (Write tool) or pass it as the command. Do not call powershell.exe from the default bash: its output is not UTF-8 and non-ASCII text (window names, error messages) comes back garbled.'
-    : 'PowerShell（UIA のスクリプトや Windows の API）は、シェルの道具に shell: "powershell" を指定して走らせる。既定の bash から powershell.exe を直接呼ばない（出力が UTF-8 にならず、窓の名前やエラーの日本語が文字化けする）。長いスクリプトは .ps1 に書き（ASCII だけにする）、そのファイルを shell: "powershell" で実行する。';
+    ? 'To run PowerShell (UIA scripts, Windows APIs), set shell: "powershell" and pass the script directly as command, including multiple lines. Bash can expand $_ in powershell -Command. Do not call powershell.exe from the default bash: its output is not UTF-8 and non-ASCII text (window names, error messages) comes back garbled.'
+    : 'PowerShell（UIA のスクリプトや Windows の API）は、シェルの道具に shell: "powershell" を指定し、複数行でも command にそのまま渡す。Bash 内で powershell -Command を使うと $_ が展開される。既定の bash から powershell.exe を直接呼ばない（出力が UTF-8 にならず、窓の名前やエラーの日本語が文字化けする）。';
 }
