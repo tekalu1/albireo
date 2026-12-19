@@ -60,9 +60,12 @@ export class Engines {
   private opening?: Promise<void>;
   private loading?: Promise<void>;
   private disposed = false;
+  private gpuMissing = false;
 
   get sttReady() { return !!this.recognition || !!this.speechCpu || (!!this.cpu && !this.cpu.closed); }
   get ttsReady() { return !!this.speaker && !this.speaker.closed; }
+  /** 選ばれた GPU モデル（2B）がまだ無く、Nano で代用している。裏で取得させたい */
+  get wantsModelDownload() { return this.gpuMissing; }
 
   openTts() {
     if (this.ttsReady) return Promise.resolve();
@@ -96,26 +99,45 @@ export class Engines {
   }
 
   private async loadStt(gen: number, language: Lang, useGpu: boolean) {
+    this.gpuMissing = false;
     const model = useGpu ? gpu : nano;
     const dir = await modelPath(model);
     const gguf = model.files[0].file.endsWith('.gguf');
+    if (useGpu) {
+      const exe = gguf ? await speechPath() : undefined;
+      if (gen !== this.generation) return;
+      if (!dir || !gguf || !exe) {
+        // 選ばれた 2B がまだ無い（または実行ファイルが無い）。Nano があればそれで聞き取りを続け、2B の取得は裏で進める。
+        // Nano も無ければ取得が終わるまで待つ（取り直しの知らせを出す）
+        try {
+          await this.loadStt(gen, language, false);
+        } catch {
+          throw new Error('voice.stt.missing');
+        }
+        if (gen === this.generation) this.gpuMissing = true;
+        return;
+      }
+      const file = join(dir, model.files[0].file);
+      const worker = await openGpu(exe, file).catch(() => null);
+      if (worker) {
+        if (gen !== this.generation) await worker.stop();
+        else this.recognition = worker;
+        return;
+      }
+      // GPU の worker を開けなければ CPU の Nano に替える（Windows は GGUF、Mac は ONNX）
+      if (gen === this.generation) await this.loadStt(gen, language, false);
+      return;
+    }
     if (dir && gguf && gen === this.generation) {
       const exe = await speechPath();
       if (exe) {
-        const file = join(dir, model.files[0].file);
-        const worker = useGpu ? await openGpu(exe, file).catch(() => null) : await openCpu(exe, file, STT_THREADS).catch(() => null);
+        const worker = await openCpu(exe, join(dir, model.files[0].file), STT_THREADS).catch(() => null);
         if (worker) {
           if (gen !== this.generation) await worker.stop();
-          else if (useGpu) this.recognition = worker;
           else this.speechCpu = worker;
           return;
         }
       }
-    }
-    // GPU の worker を開けなければ CPU の Nano に替える（Windows は GGUF、Mac は ONNX）
-    if (useGpu) {
-      if (gen === this.generation) await this.loadStt(gen, language, false);
-      return;
     }
     if (gguf || !dir || gen !== this.generation) throw new Error('voice.nano.missing');
     const worker = sherpa();
@@ -195,9 +217,15 @@ export class Engines {
     this.recognition = this.speechCpu = this.cpu = undefined;
   }
 
-  close() {
-    this.disposed = true;
+  /** 窓を閉じたときなどに、マイクと読み上げを手放す（モデルは次の open で読み直せる。終了ではない） */
+  reset() {
     this.stopStt();
     this.speaker?.close();
+    this.speaker = undefined;
+  }
+
+  close() {
+    this.disposed = true;
+    this.reset();
   }
 }

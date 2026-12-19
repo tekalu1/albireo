@@ -18,6 +18,7 @@ import { Overlay } from './overlay';
 import { createAsks, type Asks } from './asks';
 import { powershellGuide } from './guide';
 import { createStopResumeGuard, type StopResumeGuard } from './stop-resume-guard';
+import { deferQuit } from './quit';
 
 export { SERVER_NAME };
 
@@ -279,14 +280,22 @@ export function registerComputer(): void {
     // Pleiad のアプリ終了（core/server.mjs の stopHeldChildren）と同じく、裏のシェルのジョブを止め終えてから終わる。
     // 止める子（taskkill）が動く前にアプリが消えると子が残るので、終了を一度止めて待つ。待つ上限は Pleiad の 2500ms と同じ
     event.preventDefault();
-    stop();
-    releaseStopKey();
-    elements?.close();
-    browser?.dispose();
-    server?.close();
-    host?.dispose();
-    // agent-browser のデーモンと Chrome は Pleiad も終了では止めない（使った会話のものは次の起動のため残し、使われなければ自分で終わる）
-    const stopped = shellBridge ? Promise.resolve(shellBridge.closeAll()).catch(() => {}) : Promise.resolve();
-    void Promise.race([stopped, new Promise(resolve => setTimeout(resolve, QUIT_STOP_WAIT_MS))]).then(() => app.quit());
+    let stopped: Promise<unknown> = Promise.resolve();
+    try {
+      stop();
+      releaseStopKey();
+      elements?.close();
+      browser?.dispose();
+      server?.close();
+      host?.dispose();
+      // agent-browser のデーモンと Chrome は Pleiad も終了では止めない（使った会話のものは次の起動のため残し、使われなければ自分で終わる）
+      if (shellBridge) stopped = Promise.resolve(shellBridge.closeAll()).catch(() => {});
+    } catch {
+      // 片付けに失敗しても終了は止めない（止めたままアプリが残ると、声の窓が無いまま動き続ける）
+    }
+    void Promise.race([stopped, new Promise(resolve => setTimeout(resolve, QUIT_STOP_WAIT_MS))]).then(() => {
+      // macOS の Quit AppleEvent の処理中に同じマイクロタスクで app.quit() を呼ぶと終了が完了しない（quit.ts）
+      deferQuit(() => app.quit());
+    });
   });
 }

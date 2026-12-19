@@ -21,7 +21,7 @@ const fake = vi.hoisted(() => {
 });
 
 vi.mock('electron', () => ({
-  app: { once: vi.fn() },
+  app: { once: vi.fn(), on: vi.fn() },
   BrowserWindow: class { constructor() { return fake.win; } },
   systemPreferences: { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true },
 }));
@@ -39,7 +39,7 @@ vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => n
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: vi.fn(async () => {}) }));
 vi.mock('../../../src/main/voice/engines', () => ({
-  Engines: class { sttReady = true; ttsReady = true; openStt = vi.fn(async () => ({})); openTts = vi.fn(async () => ({})); stopStt = vi.fn(); close = vi.fn(); },
+  Engines: class { sttReady = true; ttsReady = true; openStt = vi.fn(async () => ({})); openTts = vi.fn(async () => ({})); stopStt = vi.fn(); reset = vi.fn(); close = vi.fn(); },
 }));
 vi.mock('../../../src/main/voice/listening', () => ({
   listen: vi.fn((_engine: unknown, _lang: unknown, callbacks: unknown) => {
