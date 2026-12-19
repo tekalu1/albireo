@@ -15,6 +15,7 @@ import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { previewCount, watchPreviewCount } from '../pleiad-adapter/MainNotes';
+import { trackMainMode } from './main-mode';
 import { startNotesBar } from './notes-bar';
 
 type Shine = { color: string; hi: string; gl: number; gp: number; sp: number };
@@ -719,14 +720,15 @@ export function startMain(root: HTMLElement): () => void {
     S.stopped = true; S.hidBub = false;
     capEl().toggleAttribute('data-dim', S.cap?.who !== 'human');
   }
-  function stopAll(source: StopSource = 'button') {
+  function stopAll(source: StopSource = 'button', resting = false) {
     const working = S.running || !!S.borrow;
     clearHold();
     // 本体の共通停止で PC 操作、応答、読み上げを順に止める
     call(bridge.invoke('computer:stop', source));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); mic.style.setProperty('--lv', '0');
-    endBorrow(true);
     S.where = null; S.act = null;
+    if (resting) return; // 休止時の表示と音は setOff でまとめて切り替える
+    endBorrow(true);
     // 途中までの作業と最後の字幕は薄く残す。読み上げだけだった（頼みは終わっていた）ときは、今までどおり字幕を消す
     if (working) enterStopped(); else void clearCap();
     S.base = 'on'; render();
@@ -753,7 +755,7 @@ export function startMain(root: HTMLElement): () => void {
   const menuState = () => call(bridge.invoke('win:menuState', { muted: S.muted, off: S.off }));
   function setOff(off: boolean, { silent = false } = {}) {
     if (S.off === off) return;
-    if (off && busy()) { call(bridge.invoke('computer:stop', 'off')); }
+    if (off && (busy() || S.running || S.borrow)) stopAll('star', true);
     S.off = off;
     call(bridge.invoke('app:setOff', { off }));
     // OFF はマイクも止める。ON に戻すと、ミュートにする前のマイクの状態に戻る（Q-01）
@@ -877,7 +879,9 @@ export function startMain(root: HTMLElement): () => void {
   function zoomStar() {
     if (!ui.reduce) ui.move(wrap, { scale: overStar || S.open ? ui.num('--sz-orb-hover') / ui.num('--sz-orb') : 1 }, 'pop');
   }
-  function reveal(open: boolean, focus = false) {
+  const syncMode = trackMainMode((mode) => call(bridge.invoke('win:setMainMode', { mode })));
+  function reveal(open: boolean, focus = false, fromMain = false) {
+    syncMode(open, focus, fromMain);
     clearTimeout(intent); clearTimeout(grace); intent = grace = 0;
     if (open && focus && S.off) setOff(false);
     if (S.open !== open) {
@@ -951,7 +955,7 @@ export function startMain(root: HTMLElement): () => void {
     if (part) { clearTimeout(grace); grace = 0; }
     else if (!grace) scheduleClose();
   }
-  orb.addEventListener('focus', () => { if (orb.matches(':focus-visible')) reveal(true); });
+  orb.addEventListener('focus', () => { if (orb.matches(':focus-visible')) reveal(true, true); });
   root.addEventListener('focusout', scheduleClose);
   const onBlur = () => {
     (document.activeElement as HTMLElement | null)?.blur();
@@ -1128,7 +1132,6 @@ export function startMain(root: HTMLElement): () => void {
       else {
         (document.activeElement as HTMLElement | null)?.blur();
         reveal(false);
-        call(bridge.invoke('win:setMainMode', { mode: 'orb' }));
       }
     }
   };
@@ -1340,7 +1343,7 @@ export function startMain(root: HTMLElement): () => void {
       setAtts(ratt, reqEl.hidden ? [] : sentPics);
       paintBatt();
     }),
-    bridge.on('win:mainMode', ({ mode }) => reveal(mode === 'compose', mode === 'compose')),
+    bridge.on('win:mainMode', ({ mode }) => reveal(mode === 'compose', mode === 'compose', true)),
     bridge.on('win:layout', (l) => applyLayout(l)),
     bridge.on('win:partsAsk', ({ id }) => answerParts(id)),
     bridge.on('win:menuAction', ({ action }) => {

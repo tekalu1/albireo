@@ -23,6 +23,8 @@ import { isAiActing, isAiCalling, onAiCalling } from './ai-acting';
  * Mac では全画面の Space の上にも出す段（Pleiad の computer-overlay と同じ）
  */
 export const TOP_LEVEL = 'screen-saver';
+/** 星に着いた直後のクリックが下の窓へ抜けないよう、手前から受ける距離（DIP） */
+const APPROACH = 8;
 /** ポインターを見る間隔（ms）。窓の四角の中は細かく、外は粗く */
 const POLL_NEAR = 16;
 const POLL_FAR = 50;
@@ -259,7 +261,7 @@ function pollPointer(): void {
   // 入力欄はほかのアプリの後ろへ回したままにする（押せば前へ戻る。承認済み 2026-12-18 の P1）
   if (now && !inWindow && mode !== 'compose') raise();
   inWindow = now;
-  nearHit = now && within(p, getOrbBounds());
+  nearHit = now && within(p, getOrbBounds(), APPROACH);
   applyHit();
   pollT = setTimeout(pollPointer, now ? POLL_NEAR : POLL_FAR);
 }

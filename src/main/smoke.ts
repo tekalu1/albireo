@@ -10,7 +10,7 @@ import { SESSION } from './computer/browser';
 import { browserConfigFile, stopBrowserDaemon } from './computer/pleiad-host';
 import { broadcast, sendTo } from './ipc/handle';
 import { setAppState } from './app-ipc';
-import { setMainMode } from './windows/main-window';
+import { getMainMode, setMainMode } from './windows/main-window';
 import { buildMenu, trayIconLoaded, trayPreview } from './windows/tray';
 import { ensurePageWindow } from './settings/windows';
 
@@ -176,6 +176,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await check(`!${M}.S.open`);
     await point(true); await snap('hover');
     await check(`${M}.S.open && !document.querySelector('[data-inp]:focus')`);
+    if (getMainMode() !== 'orb') throw new Error('hover mode');
     await point(false); await sleep(1100);
     await check(`!${M}.S.open`);
     // 見えない窓の中だけでキーボードの焦点を再現する。
@@ -183,8 +184,9 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await win.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
     await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await win.webContents.debugger.sendCommand('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-    await check("document.querySelector('[data-orb]').matches(':focus-visible')");
+    await check("!!document.querySelector('[data-inp]:focus')");
     await snap('keyboard');
+    if (getMainMode() !== 'compose') throw new Error('Tab mode');
     await check(`${M}.S.open`);
     await js("document.querySelector('[data-orb]').click()");
     await check("!!document.querySelector('[data-inp]:focus')");
@@ -194,6 +196,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     await check(`${M}.S.open`);
     await esc(); await sleep(700);
     await check(`!${M}.S.open && !!document.querySelector('[data-inp]').value`);
+    if (getMainMode() !== 'orb') throw new Error('escape mode');
     await type('');
     win.webContents.debugger.detach();
     setAppState({ state: 'listening', where: null });
@@ -277,7 +280,8 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     // --- 影が窓の端で切れていない：机を敷かない透明のまま、窓の外周の画素がすべてアルファ 0 か ---
     await js(`document.body.style.background = ''`);
     const edges: string[] = [];
-    for (const theme of ['dark'] as const) {
+    {
+      const theme = 'dark';
       setMainMode('orb'); await reset();
       edges.push(`${theme}-orb:${await edgeCount(win, join(shotsA, `edge-${theme}-orb.png`))}`);
       await turn(LINES.req, LINES.done, `edge-${theme}`);

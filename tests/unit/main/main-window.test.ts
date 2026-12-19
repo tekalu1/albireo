@@ -223,7 +223,10 @@ it('画面へ聞くのは判定のときだけ。待機中（時間が経って�
 it('星の形のときは星の上で受け、開いた・閉じたその場で受ける所を合わせる', () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds();
-  fake.cursor = { x: o.x + 10, y: o.y + 10 };
+  fake.cursor = { x: o.x - 9, y: o.y + 10 };
+  vi.advanceTimersByTime(60);
+  expect(last(ignores(win))).toBe(true);
+  fake.cursor = { x: o.x - 8, y: o.y + 10 };
   vi.advanceTimersByTime(60);
   expect(last(ignores(win))).toBe(false);
   // 入力欄に焦点を移しても透明部分では受けない
