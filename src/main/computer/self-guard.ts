@@ -1,7 +1,7 @@
 // AI の PC 操作が、Albireo 自身（星・開いたパネル・吹き出し・知らせ・設定やノートなどの窓）へ入らないようにする。
 // 差し込み口は pleiad-host.ts の包み（Pleiad の写しは変えない）。Windows と Mac で同じ判定にする。
 //   - 座標の操作（appAt の問い合わせ・input の move/click/down/up/drag/scroll）: その点が Albireo の見えている UI の上なら断る。
-//     点の下の窓を OS に聞く方式（appAt の self）は、メインの窓がポインターの位置しだいでクリックを通す・通さないを切り替える
+//     メインの窓だけは、ポインターの位置しだいでクリックを通す・通さないを切り替える
 //     （main-window.ts の pollPointer）ので、問い合わせた時点のカーソルの位置で答えが変わり、当てにならない。Mac の appAt は
 //     自分の pid を除いて答えるので、そもそも self が返らない。そのため Albireo 自身の形（見えている UI の四角）で決める。
 //   - 座標の無い click・down・up は、いまのカーソルの位置で判定する。
@@ -12,6 +12,11 @@ import { ComputerError } from '../../pleiad/core/computer-use/driver.mjs';
 
 export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; width: number; height: number }
+
+export interface Surface extends Rect {
+  name?: string;
+  receives?: (physical: Point) => boolean;
+}
 
 interface Action { type?: string; x?: number; y?: number; from?: Point; via?: Point[]; to?: Point; text?: string; combo?: string }
 
@@ -52,7 +57,8 @@ export function pointsOf(op: string, args: { x?: number; y?: number; points?: Po
 
 export interface SelfGuardDeps {
   /** Albireo の見えている UI の四角（画面の座標・DIP）。星・開いたパネル・部品・見えている窓。クリックを通す窓は含めない */
-  surfaces: () => Rect[] | Promise<Rect[]>;
+  surfaces: () => Surface[] | Promise<Surface[]>;
+  onBlocked?: (hit: { op: string; name: string; boundsDip: Rect; pointDip: Point; pointPx: Point }) => void;
   /** 物理画素の点 → DIP（Windows の拡大率。Mac の座標は point で、そのまま） */
   toDip: (p: Point) => Point;
   /** いまのカーソルの位置（物理画素） */
@@ -69,7 +75,14 @@ export function createSelfGuard(deps: SelfGuardDeps) {
       // 四角を聞くのは、点（またはカーソルで見る動作）があるときだけ。キーボードだけ・ほかの問い合わせでは聞かない
       if (points.length || atCursor) {
         const rects = await deps.surfaces();
-        const onSurface = (p: Point) => { const dip = deps.toDip(p); return rects.some(r => inside(dip, r)); };
+        const onSurface = (p: Point) => {
+          const dip = deps.toDip(p);
+          const hit = rects.find(r => inside(dip, r) && (!r.receives || r.receives(p)));
+          if (!hit) return false;
+          const { x, y, width, height, name = 'main' } = hit;
+          deps.onBlocked?.({ op, name, boundsDip: { x, y, width, height }, pointDip: { x: dip.x, y: dip.y }, pointPx: { x: p.x, y: p.y } });
+          return true;
+        };
         if (points.some(onSurface)) throw refuse('point');
         if (atCursor) {
           const at = await deps.cursor();

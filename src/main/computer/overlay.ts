@@ -1,6 +1,7 @@
 // 要素の操作の光の枠。Pleiad desktop/computer-overlay.cjs と同じく透明・常に手前・フォーカスを奪わず入力を通す。
 // マウスとキーボードの操作中は Pleiad の computer-overlay が AI のカーソル表示と Esc による停止を担う。
 import { BrowserWindow, screen } from 'electron';
+import { makeClickThrough } from '../windows/mouse';
 import type { OperateMark } from '@shared/computer';
 import { sendTo } from '../ipc/handle';
 import { getOrbBounds } from '../windows/main-window';
@@ -32,7 +33,7 @@ export class Overlay {
         focusable:false,skipTaskbar:true,movable:false,resizable:false,
         webPreferences:secureWebPreferences(),
       });
-      win.setIgnoreMouseEvents(true);
+      makeClickThrough(win);
       win.setAlwaysOnTop(true,'screen-saver');
       this.highlight = win;
       win.on('closed', () => { if (this.highlight === win) this.highlight = undefined; });

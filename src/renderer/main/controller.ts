@@ -59,7 +59,8 @@ const BUSY = new Set<CharacterState>(['thinking', 'operating', 'speaking']);
 // 状態の変わり目の小さな音（Q-05）。ON/OFF・ミュート・送る・開閉・借りるは、その操作のところで鳴らす
 const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen', thinking: 'tick', operating: 'tick' };
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
-const HIT = '.b-orb, .rec-badge, .bubble, .panel, .b-toast, .att-list, .etab';
+const PARTS = ['b-orb', 'rec-badge', 'bubble', 'panel', 'b-toast', 'att-list', 'etab'];
+const HIT = PARTS.map(name => '.' + name).join(', ');
 /** 星を押してから、引いて動かすとみなすまでの距離（CSS px。承認済み 2026-12-18。これより短ければクリック） */
 const DRAG_PX = 6;
 /** 開いた画面の見出しを掴んでから、引くとみなすまでの距離（CSS px。見出しはクリックで何も起きないので短く） */
@@ -1140,9 +1141,9 @@ export function startMain(root: HTMLElement): () => void {
   function answerParts(id: number) {
     const rects = [...document.querySelectorAll<HTMLElement>(HIT)].flatMap((el) => {
       const r = el.getBoundingClientRect();
-      const css = getComputedStyle(el);
-      if (r.width < 1 || r.height < 1 || css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0) return [];
-      return [{ x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }];
+      if (r.width < 1 || r.height < 1 || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+      const name = PARTS.find(key => el.classList.contains(key))!;
+      return [{ name, x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) }];
     });
     call(bridge.invoke('win:parts', { id, rects }));
   }

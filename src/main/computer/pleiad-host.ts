@@ -2,6 +2,8 @@
 // Pleiad は core（utilityProcess）と main の 2 プロセスを messages でつなぐ。Albireo は同じ main の中で、
 // 2 つの EventEmitter を組にして同じ形のメッセージを渡す（境目の薄いつなぎはこのファイルの pair だけ）。
 // 組み立ては Pleiad の desktop/main.cjs（attachComputerService・attachComputerOverlay）と core/server.mjs（lock・bridge）に合わせる。
+import { appendFile } from 'node:fs';
+import { makeClickThrough } from '../windows/mouse';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { app, BrowserWindow, globalShortcut, nativeImage, screen } from 'electron';
@@ -84,6 +86,7 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
   const service: Any = attachComputerService(host, { electron: { screen, nativeImage }, app, log, win32, backend, reason, escape });
   overlay = attachComputerOverlay(host, {
     electron: { BrowserWindow, globalShortcut, screen },
+    makeClickThrough,
     onEscape: (owner: string | null) => {
       log('Escape pressed; stopping the operation');
       const result = service.escape({ owner, notify: false });
@@ -178,7 +181,13 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
   // Albireo 自身を操作しない（self-guard.ts）。Pleiad の禁止一覧（エージェント自身）は self を見ないので、差し込み口はこの包みにする。
   // 座標は Windows では物理画素、窓の四角は DIP なので変える（Mac はどちらも point）
   const selfGuard = (owner: string) => createSelfGuard({
-    surfaces: selfSurfaces,
+    surfaces: () => selfSurfaces(win32),
+    onBlocked: hit => {
+      log('self-guard', hit);
+      const dir = app.getPath('userData');
+      if (dir) appendFile(join(dir, 'self-guard.jsonl'), JSON.stringify({ at: new Date(), ...hit }) + '\n',
+        err => { if (err) log('self-guard log', err.code); });
+    },
     toDip: p => process.platform === 'win32' ? screen.screenToDipPoint(p) : p,
     cursor: async () => (await driver.call(owner, 'cursor', {})) ?? null,
     foregroundIsSelf: async () => (await driver.call(owner, 'foreground', {}))?.app?.self === true,

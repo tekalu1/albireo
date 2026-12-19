@@ -5,6 +5,7 @@
 //   星は好きな所へ引いて動かせ、端・四隅の近くで離すと余白の位置へ吸い付く。置いた場所で開く向きを反転する。
 //   一時的に隠すと、近い左右の端にタブだけ残る。置き場（画面・近い角・角からの距離）は設定に覚え、次の起動で戻す。
 //   開いた画面のまま、ほかのアプリを押したら星へ畳む（ピン留め・設定の板・書きかけ・AI の操作のときは畳まない）。
+import { visibleWindow } from './mouse';
 import { app, BrowserWindow, screen } from 'electron';
 import type { CharacterState, MainLayout, MainWindowMode } from '@shared/app';
 import { loadSettings, saveSettings } from '../store/settings';
@@ -453,20 +454,21 @@ export function reportOrbRect(r: Electron.Rectangle | null): void {
 }
 
 /** 画面（renderer）への、見えている部品の四角の問い合わせ（答え待ちの id → 受け取る関数）。問い合わせるのは判定のときだけ */
-const partsAsks = new Map<number, (rects: Electron.Rectangle[] | null) => void>();
+type Part = Electron.Rectangle & { name: string };
+const partsAsks = new Map<number, (rects: Part[] | null) => void>();
 let partsAskId = 0;
 
 /** 画面の答え（win:parts）を受ける。app-ipc が呼ぶ。待ちが無い（遅れて届いた）答えは捨てる */
-export function answerMainParts(id: number, rects: Electron.Rectangle[]): void {
+export function answerMainParts(id: number, rects: Part[]): void {
   partsAsks.get(id)?.(Array.isArray(rects) ? rects : []);
 }
 
 /** 画面に、窓の中の見えている部品（吹き出し・知らせ・書き込みの印・添付・端のタブなど）の四角を聞く。答えが無ければ null */
-function askParts(): Promise<Electron.Rectangle[] | null> {
-  if (!win || win.isDestroyed() || !win.isVisible()) return Promise.resolve(null);
+function askParts(): Promise<Part[] | null> {
+  if (!win || !visibleWindow(win)) return Promise.resolve(null);
   const id = ++partsAskId;
   return new Promise((resolve) => {
-    const done = (rects: Electron.Rectangle[] | null) => { clearTimeout(timer); partsAsks.delete(id); resolve(rects); };
+    const done = (rects: Part[] | null) => { clearTimeout(timer); partsAsks.delete(id); resolve(rects); };
     const timer = setTimeout(() => done(null), MAIN_PARTS_ASK_MS);
     partsAsks.set(id, done);
     win!.webContents.send('win:partsAsk', { id });
@@ -478,13 +480,15 @@ function askParts(): Promise<Electron.Rectangle[] | null> {
  * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）。
  * 画面が答えないときは、星と開いたパネルの四角だけ
  */
-export async function getMainSurfaces(): Promise<Electron.Rectangle[]> {
-  const rects: Electron.Rectangle[] = [getOrbBounds()];
-  if (mode === 'panel' && !hidden) rects.push(getPanelBounds());
+export async function getMainSurfaces(): Promise<Part[]> {
+  const main = win;
   const parts = await askParts();
-  if (parts && win && !win.isDestroyed()) {
-    const b = win.getBounds();
-    for (const r of parts) rects.push({ x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
+  if (!main || main !== win || !visibleWindow(main)) return [];
+  const rects: Part[] = [{ ...getOrbBounds(), name: hidden ? 'etab' : 'b-orb' }];
+  if (mode === 'panel' && !hidden) rects.push({ ...getPanelBounds(), name: 'panel' });
+  if (parts) {
+    const b = main.getBounds();
+    for (const r of parts) rects.push({ name: r.name, x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
   }
   return rects;
 }

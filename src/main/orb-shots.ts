@@ -4,6 +4,7 @@
 // 撮った絵と星の場所（DIP）は ALBIREO_ORB_SHOTS のフォルダーへ。並べた比べの絵は tests/shots/orb-glow-grid.py が作る。
 // ALBIREO_ORB_REAL を付けると実画面で撮る（runOrbReal：見える形で出し、後ろに白い窓を置いて画面ごと撮る）。
 import { app, BrowserWindow, desktopCapturer, screen } from 'electron';
+import { makeClickThrough } from './windows/mouse';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setAppState } from './app-ipc';
@@ -116,7 +117,7 @@ async function runOrbReal(win: BrowserWindow, dir: string, plan: Plan, shift: nu
       x: cx - WHITE_HALF.w, y: cy - WHITE_HALF.h, width: WHITE_HALF.w * 2, height: bottom - (cy - WHITE_HALF.h),
       frame: false, resizable: false, skipTaskbar: true, focusable: false, show: false, backgroundColor: '#ffffff', title: '白い窓',
     });
-    white.setIgnoreMouseEvents(true);
+    makeClickThrough(white);
     white.showInactive();
     win.setOpacity(1);
     win.setAlwaysOnTop(true, TOP_LEVEL);

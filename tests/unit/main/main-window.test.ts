@@ -37,6 +37,8 @@ class FakeWindow {
   emit(ev: string) { for (const fn of this.handlers[ev] ?? []) fn(); }
   isDestroyed() { return false; }
   isVisible() { return true; }
+  isMinimized() { return false; }
+  getOpacity() { return 1; }
   setBounds(b: { x: number; y: number; width: number; height: number }) { this.call('setBounds', b); this.bounds = { ...b }; }
   getBounds() { return { ...this.bounds }; }
   focus() { this.call('focus'); }
@@ -184,21 +186,21 @@ it('メインの窓の見えている UI の四角は、星・開いた画面・
   // 画面が答えない間は、星と開いたパネルの四角だけ
   const quiet = mw.getMainSurfaces();
   vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
-  expect(await quiet).toEqual([o]);
+  expect(await quiet).toEqual([{ ...o, name: 'b-orb' }]);
   setMainMode('panel');
   const p = getPanelBounds();
   const b = win.getBounds();
   // 窓の中の座標で答えた吹き出しは、画面の座標にして返る
   const asked = mw.getMainSurfaces();
   const { id } = asks(win).at(-1)![1] as { id: number };
-  mw.answerMainParts(id, [{ x: 10, y: 20, width: 300, height: 80 }]);
+  mw.answerMainParts(id, [{ name: 'bubble', x: 10, y: 20, width: 300, height: 80 }]);
   const got = await asked;
-  expect(got).toContainEqual(p);
-  expect(got).toContainEqual({ x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
+  expect(got).toContainEqual({ ...p, name: 'panel' });
+  expect(got).toContainEqual({ name: 'bubble', x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
   setMainMode('orb');
   const again = mw.getMainSurfaces();
   vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
-  expect(await again).not.toContainEqual(p);
+  expect(await again).not.toContainEqual({ ...p, name: 'panel' });
 });
 
 it('画面へ聞くのは判定のときだけ。待機中（時間が経っても・ポインターが動いても）は何も聞かない・測らない', async () => {
@@ -210,7 +212,7 @@ it('画面へ聞くのは判定のときだけ。待機中（時間が経って�
   vi.advanceTimersByTime(60_000);
   expect(asks(win)).toHaveLength(0);
   // 遅れて届いた答え（待ちが無い）は捨てる
-  mw.answerMainParts(999, [{ x: 0, y: 0, width: 1, height: 1 }]);
+  mw.answerMainParts(999, [{ name: 'bubble', x: 0, y: 0, width: 1, height: 1 }]);
   const asked = mw.getMainSurfaces();
   expect(asks(win)).toHaveLength(1);
   vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);

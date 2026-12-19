@@ -16,7 +16,7 @@ const TIMING = { idleMs: 6000, stopMs: 1500, exitMs: 260, keepMs: 60_000, escape
  * @param {boolean} [options.contentProtection]  オーバーレイの窓を撮影から外す（既定 true。確認で写したいときだけ false）
  * @param {string} [options.platform]  process.platform（試験で差し替える）
  */
-function createComputerOverlay({ electron, post, onEscape, reducedMotion, contentProtection = true, timing, platform = process.platform, log = (...args) => console.warn('[computer-overlay]', ...args),
+function createComputerOverlay({ electron, post, makeClickThrough, onEscape, reducedMotion, contentProtection = true, timing, platform = process.platform, log = (...args) => console.warn('[computer-overlay]', ...args),
   page = path.join(__dirname, 'computer-overlay.html'), preload = path.join(__dirname, 'computer-overlay-preload.cjs') }) {
   const { BrowserWindow, globalShortcut, screen } = electron;
   const T = { ...TIMING, ...timing };
@@ -43,7 +43,7 @@ function createComputerOverlay({ electron, post, onEscape, reducedMotion, conten
     const entry = { display, win, loaded: false, queue: [], destroyTimer: null };
     win.setAlwaysOnTop(true, 'screen-saver');
     if (mac) win.setVisibleOnAllWorkspaces?.(true, { visibleOnFullScreen: true }); // 全画面のアプリの Space でもカーソルを出す
-    win.setIgnoreMouseEvents(true);
+    makeClickThrough(win);
     if (contentProtection) win.setContentProtection(true);
     win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     win.webContents.on('will-navigate', event => event.preventDefault());
