@@ -137,6 +137,8 @@ export function createComputerBridge({ driver, lock, shots, access, askPermissio
         instructions: computerInstructions(locale, d, platform),
         // 自動添付は通常の撮影と同じロック・画面・座標を使い、履歴用のファイルを作らない。
         captureScreen: () => callTool(binding, 'screenshot', {}, false),
+        // Albireo の変更: 要素で直接操作した窓。キー操作はこの窓を前面化し、窓単位で確かめてから送る。null で要素由来の指定を外す
+        setKeyboardWindowTarget(target) { binding.keyboardWindowTarget = target ?? null; },
         close() { bindings.delete(token); for (const id of binding.turns) lock.endTurn(id); binding.turns.clear(); },
       };
     },

@@ -11,7 +11,7 @@ const refresh = 'computer_elements で番号を取り直してください。';
 export class Apps {
   private targets: WindowTarget[] = [];
   private last?: { win: WindowTarget; items: Element[] };
-  constructor(private desktop: Desktop) {}
+  constructor(private desktop: Desktop, private acted?: (win: WindowTarget) => void) {}
 
   reset() {
     this.targets = [];
@@ -70,16 +70,20 @@ export class Apps {
       this.last = undefined;
       throw new Error('computer.windowChanged: ' + refresh);
     }
+    // 窓の指定は照合の成否に関係なく明確なので、操作を送れた時点でキーの送り先にする（文字の照合の成否は結果の文に残す）。
+    this.acted?.(win);
+    let out;
     if (text === undefined && (item.role === 'TabItem' || item.role === 'Tab')) {
       this.last = undefined;
-      return 'ok: ' + refresh;
+      out = 'ok: ' + refresh;
     }
-    if (result.delivered) return 'ok: verified click delivered';
-    if (result.matched === false) return 'computer.inputUnverified';
-    if (result.matched && result.appended) return 'ok: verified original and appended text match exactly';
-    if (result.matched) return 'ok: verified input matches exactly';
-    if (result.menu?.length) return 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
-    if (result.menu) return 'computer.menuUnverified';
-    return 'ok';
+    else if (result.delivered) out = 'ok: verified click delivered';
+    else if (result.matched === false) return 'computer.inputUnverified';
+    else if (result.matched && result.appended) out = 'ok: verified original and appended text match exactly';
+    else if (result.matched) out = 'ok: verified input matches exactly';
+    else if (result.menu?.length) out = 'ok: verified menu expanded ' + JSON.stringify({name:item.name, items:result.menu});
+    else if (result.menu) return 'computer.menuUnverified';
+    else out = 'ok';
+    return out;
   }
 }

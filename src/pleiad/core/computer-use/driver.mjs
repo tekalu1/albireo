@@ -240,6 +240,11 @@ export function fakeComputerDriver({ supported = true, reason, displays = FAKE_D
               cursor = { x: at.x, y: at.y };
             }
             if (cover && args.expect && (a.type === 'click' || a.type === 'down' || a.type === 'drag') && cover.pid !== args.expect.pid && cover.path !== args.expect.path) throw new ComputerError('target_changed', 'fake: the window under the pointer changed');
+            // Albireo の変更: 要素で操作した窓へのキー入力は、送る直前に窓単位でも照合する
+            if ((a.type === 'key' || a.type === 'keyDown' || a.type === 'text') && args.expect?.hwnd) {
+              const actualWindow = foreground.hwnd ?? foreground.window?.id;
+              if (actualWindow !== args.expect.hwnd) throw new ComputerError('target_changed', 'fake: the foreground window changed');
+            }
             if (a.type === 'key' || a.type === 'keyDown') {
               if (/(^|\+)(super|win|meta)(\+|$)/i.test(String(a.combo ?? ''))) throw new ComputerError('windows_key', 'fake: windows key');
             }

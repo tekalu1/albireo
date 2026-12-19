@@ -86,7 +86,14 @@ final class HelperServer {
         case "text": try InputDriver.shared.text(args); return [:]
         case "releaseAll": return ["released": InputDriver.shared.releaseAll()]
         case "appAt": return ["app": orNull(try Apps.at(args))]
-        case "foreground": return ["app": orNull(Apps.foreground())]
+        case "foreground":
+            var app = Apps.foreground()
+            if let pid = app?["pid"] as? Int,
+               let data = try? Ax.focusedWindow(["pid": pid]),
+               let window = data["window"] as? [String: Any], !window.isEmpty {
+                app?["window"] = window
+            }
+            return ["app": orNull(app)]
         case "apps": return Apps.list()
         case "launch": try Apps.launch(args, reply: reply); return nil
         case "activate": return ["activated": try Apps.activate(args)]
@@ -104,6 +111,9 @@ final class HelperServer {
         case "moveWindowToDisplay": return try Ax.moveWindowToDisplay(args)
         case "axElements": return try Ax.elements(args)
         case "axAct": return try Ax.act(args)
+        case "axActivateWindow": return try Ax.activateWindow(args)
+        case "axFocusedWindow": return try Ax.focusedWindow(args)
+        case "axIsFocusedWindow": return try Ax.isFocusedWindow(args)
         default: throw HelperError(.failed, "unknown op: \(request.op)")
         }
     }

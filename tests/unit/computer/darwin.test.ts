@@ -208,3 +208,15 @@ test('許可を求めるのは 1 回だけのヘルパーで、答えなけれ�
   await expect(requestMacHelperPermission('screen', { command: () => '/x/helper', callOnce: async () => { throw new Error('boom'); } })).resolves.toBe(false);
   warn.mockRestore();
 });
+
+test('Mac の窓の前面化と照合は CGWindowID の窓単位でヘルパーに頼む。false は false のまま返す', async () => {
+  const call = vi.fn(async (op: string) => op === 'axActivateWindow' ? { activated: true } : op === 'axIsFocusedWindow' ? { focused: false } : {});
+  const { backend } = fakeBackend({ call });
+  const desktop = createMacDesktop({ load: () => backend });
+  const win = { hwnd: 11, pid: 200, title: 'メモ' };
+  const signal = new AbortController().signal;
+  await expect(desktop.activateWindow?.(win, signal)).resolves.toBe(true);
+  expect(call).toHaveBeenLastCalledWith('axActivateWindow', { id: 11, pid: 200 }, { signal });
+  await expect(desktop.isForegroundWindow?.(win)).resolves.toBe(false);
+  expect(call).toHaveBeenLastCalledWith('axIsFocusedWindow', { id: 11, pid: 200 });
+});

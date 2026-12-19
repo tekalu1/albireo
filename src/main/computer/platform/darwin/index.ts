@@ -255,6 +255,18 @@ export function createMacDesktop({ load = defaultLoad }: MacDesktopDeps = {}): D
         return (await b.helper.call('axAct', args, { signal })) as ActionResult;
       } catch (error) { throw macError(error); }
     },
+    async isForegroundWindow(win) {
+      const b = get();
+      try {
+        return (await b.helper.call('axIsFocusedWindow', { id: win.hwnd, pid: win.pid })).focused === true;
+      } catch { return false; }
+    },
+    async activateWindow(win, signal) {
+      const b = get();
+      try {
+        return (await b.helper.call('axActivateWindow', { id: win.hwnd, pid: win.pid }, { signal })).activated === true;
+      } catch { return false; }
+    },
     close() {
       const current = injected ?? backend;
       injected = undefined;

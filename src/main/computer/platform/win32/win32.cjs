@@ -55,6 +55,10 @@ function createWin32(koffi) {
     WindowFromPoint: user32.func('intptr_t __stdcall WindowFromPoint(ALB_CU_POINT pt)'),
     GetAncestor: user32.func('intptr_t __stdcall GetAncestor(intptr_t hwnd, uint32_t flags)'),
     GetForegroundWindow: user32.func('intptr_t __stdcall GetForegroundWindow()'),
+    SetForegroundWindow: user32.func('bool __stdcall SetForegroundWindow(intptr_t hwnd)'),
+    BringWindowToTop: user32.func('bool __stdcall BringWindowToTop(intptr_t hwnd)'),
+    AttachThreadInput: user32.func('bool __stdcall AttachThreadInput(uint32_t from, uint32_t to, bool attach)'),
+    ShowWindow: user32.func('bool __stdcall ShowWindow(intptr_t hwnd, int32_t cmd)'),
     GetWindowThreadProcessId: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t hwnd, _Out_ uint32_t *pid)'),
     GetWindowTextW: user32.func('int __stdcall GetWindowTextW(intptr_t hwnd, _Out_ uint8_t *buf, int max)'),
     GetClassNameW: user32.func('int __stdcall GetClassNameW(intptr_t hwnd, _Out_ uint8_t *buf, int max)'),
@@ -157,6 +161,23 @@ function createWin32(koffi) {
     windowAt: (x, y) => num(f.WindowFromPoint({ x, y })),
     rootOf: hwnd => num(f.GetAncestor(hwnd, 2)), // GA_ROOT
     foreground: () => num(f.GetForegroundWindow()),
+    /** 窓を前に出す 1 手。前に出たかは foreground() で確かめる。前面の制限を越えられる範囲で、今の前面のスレッドに入力処理をつないでから頼む */
+    activate(hwnd) {
+      const pid = [0];
+      const current = f.GetCurrentThreadId();
+      const foreground = f.GetForegroundWindow();
+      const foregroundThread = foreground ? f.GetWindowThreadProcessId(foreground, pid) : 0;
+      let attached = false;
+      try {
+        if (foregroundThread && foregroundThread !== current) attached = !!f.AttachThreadInput(current, foregroundThread, true);
+        if (f.IsIconic(hwnd)) f.ShowWindow(hwnd, 9); // SW_RESTORE
+        const ok = !!f.SetForegroundWindow(hwnd);
+        if (ok) f.BringWindowToTop(hwnd);
+        return ok;
+      } finally {
+        if (attached) f.AttachThreadInput(current, foregroundThread, false);
+      }
+    },
     // STARTF_USESHOWWINDOW / SW_SHOWNOACTIVATE。人の入力先を切り替えずに起動を依頼する。
     async launch(exe, args, env, cwd) {
       const command = Buffer.from('"' + exe + '" ' + args + '\0', 'utf16le');

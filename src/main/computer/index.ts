@@ -13,7 +13,7 @@ import { workDir } from '../agents/native';
 import { AGENT, agentT, computerInstructions, createBrowserBridge, createComputerHost, createShellBridge, redactForPeer, type ComputerHost, type Turn } from './pleiad-host';
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
-import { elementTools, type LocalTool } from './elements';
+import { elementTools, type KeyboardWindowTarget, type LocalTool } from './elements';
 import { Overlay } from './overlay';
 import { createAsks, type Asks } from './asks';
 import { powershellGuide } from './guide';
@@ -133,6 +133,9 @@ export function computerGuide(): string {
       ? 'Use the latest desktop image attached to the request or PC action result. Only call screenshot if the image is missing or insufficient, specifying the target display if needed. Locate controls with computer_windows and computer_elements and use computer_click or computer_type by number. If empty, use image coordinates. Negative desktop bounds are valid. Use open_application for apps. To bring an existing Albireo preview forward, call content_open with its id only (content_list if unknown).'
       : '依頼や PC 操作の結果に添えられた最新の画面を見て判断する。画像がないか情報が足りないときだけ screenshot を撮る。必要なら対象の窓がある display を指定する。computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定する。要素が空なら画像の座標を使う。上や左の画面では窓の座標が負でも正常。アプリを開くには open_application を使う。Albireo のプレビューを前に出すには content_open に id だけを渡す（不明なら content_list）。',
     lc === 'en'
+      ? 'After typing or pressing keys (for example to save, send, or delete), do not report the result as done only because the keys were sent. Check what happened in the app with a screenshot, computer_elements, or the tool result before reporting; if it is still unclear, say that it is unconfirmed.'
+      : '文字入力やキー操作（保存・送信・削除など）の後は、キーを送れただけで完了と報告しない。アプリ内でどうなったかを screenshot・computer_elements・道具の結果で確かめてから報告し、分からなければ未確認と伝える。',
+    lc === 'en'
       ? 'Group only actions you can decide in advance. If the next action depends on the screen or output, stop and inspect it first. For a straight drag use left_click_drag with start_coordinate and coordinate in one call. For a drag through multiple points, pass them in order as path. Only if automatic screenshots are unavailable, end computer_batch.actions with {"action":"screenshot"}. For an immediate desktop check after a shell command, use run with screenshot=true.'
       : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。経由点があるドラッグは、通る点を順に path に指定する。自動添付が使えない場合だけ computer_batch の actions の末尾に {"action":"screenshot"} を入れる。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。',
     browser?.instruction(shellEnv ?? {}) ?? null,
@@ -198,10 +201,16 @@ export function computerToolDefs(): ToolDef[] {
 
 let elements: ReturnType<typeof elementTools> | undefined;
 let asks: Asks | undefined;
+let keyboardWindowTarget: KeyboardWindowTarget | null = null;
+/** 要素で直接操作した窓を、Pleiad 写しのキー操作の送り先として結ぶ（server は後で作るので遅れて渡す） */
+function publishKeyboardWindowTarget(target: KeyboardWindowTarget | null) {
+  keyboardWindowTarget = target;
+  server?.setKeyboardWindowTarget(target);
+}
 
 export function registerComputer(): void {
   const overlay = new Overlay();
-  elements = elementTools(overlay, () => host?.driver.state()?.displays ?? []);
+  elements = elementTools(overlay, () => host?.driver.state()?.displays ?? [], publishKeyboardWindowTarget);
   const local = elements.tools;
   host = createComputerHost({ current: () => current, onEscape: () => stopAll('escape') });
   // registerComputer の直後に作られる主窓だけを対象にする。
@@ -263,6 +272,7 @@ export function registerComputer(): void {
       return undefined;
     },
   });
+  server.setKeyboardWindowTarget(keyboardWindowTarget);
 
   const stop = () => {
     asking.stop();

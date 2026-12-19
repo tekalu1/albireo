@@ -3,6 +3,8 @@ import { expect, test, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   infos: new Map<number, Record<string, unknown>>(),
+  foreground: 0,
+  activate: vi.fn((hwnd: number) => false),
 }));
 
 vi.mock('../../../src/main/computer/platform/win32/win32.cjs', () => ({
@@ -10,6 +12,9 @@ vi.mock('../../../src/main/computer/platform/win32/win32.cjs', () => ({
     topLevelWindows: () => [...h.infos.keys()],
     windowInfo: (hwnd: number) => h.infos.get(hwnd),
     processPath: (pid: number) => pid === process.pid ? 'C:/Apps/Albireo.exe' : 'C:/Windows/System32/notepad.exe',
+    foreground: () => h.foreground,
+    rootOf: (hwnd: number) => hwnd,
+    activate: h.activate,
   }),
 }));
 
@@ -46,4 +51,20 @@ test('プレビューの窓は要素の対象として有効で、設定など�
   ]);
   expect(() => validWindow({ hwnd: 511, pid: process.pid, title: 'Albireo preview' })).not.toThrow();
   expect(() => validWindow({ hwnd: 512, pid: process.pid, title: 'Albireo settings' })).toThrow('computer.windowChanged');
+});
+
+test('Windows の窓の前面化と照合は hwnd の窓単位で行う', async () => {
+  h.infos = new Map([[701, info(3000, 'メモ帳')]]);
+  h.foreground = 0;
+  const win = { hwnd: 701, pid: 3000, title: 'メモ帳' };
+  await expect(windowsDesktop.isForegroundWindow?.(win)).resolves.toBe(false);
+  h.activate.mockImplementation((hwnd: number) => {
+    if (hwnd === 701) h.foreground = 701;
+    return hwnd === 701;
+  });
+  await expect(windowsDesktop.activateWindow?.(win, new AbortController().signal)).resolves.toBe(true);
+  expect(h.activate).toHaveBeenCalledWith(701);
+  await expect(windowsDesktop.isForegroundWindow?.(win)).resolves.toBe(true);
+  h.activate.mockImplementation(() => false);
+  h.foreground = 0;
 });

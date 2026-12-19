@@ -6,12 +6,19 @@ import { Apps, list } from './operations';
 import type { Overlay } from './overlay';
 import { windowsDesktop } from './platform/win32';
 import { mac } from './platform/darwin';
+import type { WindowTarget } from './platform/types';
 
 export interface LocalTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
   run(input: Record<string, unknown>, signal: AbortSignal): Promise<string | ToolResult>;
+}
+
+/** 要素で直接操作した窓。キーを送る前に前面化を試み、窓単位で確かめる口 */
+export interface KeyboardWindowTarget extends WindowTarget {
+  prepare(signal?: AbortSignal): Promise<boolean>;
+  isForeground(): Promise<boolean>;
 }
 
 const int = (description: string) => ({ type: 'integer', minimum: 1, description });
@@ -27,9 +34,18 @@ function positive(value: unknown, name: string) {
   return value as number;
 }
 
-export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['windows']>[0] = () => []): { tools: LocalTool[]; reset(): void; close(): void } {
+export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['windows']>[0] = () => [],
+  keyboardTarget?: (target: KeyboardWindowTarget | null) => void): { tools: LocalTool[]; reset(): void; close(): void } {
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
-  const apps = new Apps(desktop);
+  const targetFor = (win: WindowTarget): KeyboardWindowTarget => ({
+    ...win,
+    async prepare(signal) {
+      if (await desktop.isForegroundWindow?.(win)) return true;
+      return await desktop.activateWindow?.(win, signal) ?? false;
+    },
+    isForeground: async () => await desktop.isForegroundWindow?.(win) ?? false,
+  });
+  const apps = new Apps(desktop, win => keyboardTarget?.(targetFor(win)));
   const tools: LocalTool[] = [{
     name: 'computer_windows',
     description: 'デスクトップアプリの窓の一覧（窓番号・題・アプリ）。撮影後に窓番号を選び computer_elements で要素を取る。Windows の rect は仮想デスクトップの物理画素（負も有効）。display は撮影する画面番号。' +
@@ -66,5 +82,5 @@ export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['
       return apps.act(positive(q.window, 'window'), positive(q.n, 'n'), signal, overlay.appMark, q.text, mode);
     },
   }];
-  return { tools, reset: () => apps.reset(), close: () => desktop.close() };
+  return { tools, reset: () => { apps.reset(); keyboardTarget?.(null); }, close: () => desktop.close() };
 }

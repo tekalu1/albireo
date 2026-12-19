@@ -20,17 +20,22 @@ const KEYBOARD = new Set(['text', 'key', 'keyDown', 'keyUp']);
 /** 押す・掴む動作。送る直前に、承認した対象の窓のままかを確かめる */
 const PRESS = new Set(['click', 'down', 'drag']);
 
-/** input の expect（{ pid?, path? }）。どちらも無ければ確かめない（null） */
+/** input の expect（{ pid?, path?, hwnd? }）。どれも無ければ確かめない（null）。Albireo の変更: hwnd は要素で操作した窓 */
 function expectOf(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const pid = Number.isInteger(raw.pid) && raw.pid > 0 ? raw.pid : null;
   const path = typeof raw.path === 'string' && raw.path ? raw.path : null;
-  return pid || path ? { pid, path } : null;
+  const hwnd = Number.isInteger(raw.hwnd) && raw.hwnd > 0 ? raw.hwnd : null;
+  return pid || path || hwnd ? { pid, path, hwnd } : null;
 }
 
-/** 前面（押す動作は点の下）のアプリが expect と同じか: 同じプロセスか、同じ実行ファイル（同じアプリの別の窓） */
+/** 前面（押す動作は点の下）のアプリが expect と同じか: 同じプロセスか、同じ実行ファイル。Albireo の変更: hwnd があれば窓も同じか */
 function sameApp(target, expect) {
   if (!target) return false;
+  if (expect.hwnd) {
+    const window = target.hwnd ?? target.window?.id;
+    if (window !== expect.hwnd) return false;
+  }
   if (expect.pid && target.pid === expect.pid) return true;
   return Boolean(expect.path && target.path && normalizePath(target.path) === normalizePath(expect.path));
 }

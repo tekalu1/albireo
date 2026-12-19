@@ -8,5 +8,9 @@ export interface Desktop {
   windows(): WindowTarget[];
   elements(win: WindowTarget, signal: AbortSignal): Promise<Element[]>;
   act(win: WindowTarget, item: Element, signal: AbortSignal, text?: string, mode?: InputMode): Promise<ActionResult>;
+  /** 指定した窓を前面に出し、出たことを窓単位で確かめる。出せなければ false */
+  activateWindow?(win: WindowTarget, signal?: AbortSignal): Promise<boolean>;
+  /** 指定した窓が今のキー入力の受け手（前面の窓）かを窓単位で確かめる */
+  isForegroundWindow?(win: WindowTarget): Promise<boolean>;
   close(): void;
 }

@@ -80,3 +80,21 @@ test('入力の照合結果と展開したメニューの項目を返す。入�
   expect(await apps.act(1,2,signal,vi.fn())).toBe('ok: verified menu expanded {"name":"Help","items":["About"]}');
   expect(await apps.act(1,2,signal,vi.fn())).toBe('computer.menuUnverified');
 });
+
+test('要素操作を送れた窓は、文字の照合が失敗してもキーの送り先として知らせる', async () => {
+  const signal = new AbortController().signal;
+  const win = { hwnd: 1, pid: 9, title: 'memo' };
+  const acted = vi.fn();
+  const act = vi.fn().mockResolvedValueOnce({ matched: false }).mockResolvedValueOnce({ matched: true });
+  const apps = new Apps({
+    windows: () => [win],
+    elements: async () => [{ n: 1, role: 'Document', name: 'Memo', actionable: false, fillable: true, rect: { x: 1, y: 2, w: 3, h: 4 } }],
+    act, close: vi.fn(),
+  }, acted);
+  apps.windows();
+  await apps.elements(1, signal);
+  expect(await apps.act(1, 1, signal, vi.fn(), '入力')).toBe('computer.inputUnverified');
+  expect(acted).toHaveBeenCalledWith(win);
+  expect(await apps.act(1, 1, signal, vi.fn(), '入力')).toBe('ok: verified input matches exactly');
+  expect(acted).toHaveBeenCalledTimes(2);
+});

@@ -208,9 +208,6 @@ enum Ax {
     }
 
     private static func axWindow(id: Int, pid: pid_t) throws -> AXUIElement {
-        guard let hit = onScreenWindow(id: id, pid: pid) else {
-            throw HelperError(.notFound, "window \(id) is not on screen")
-        }
         var windows = axWindows(pid: pid)
         // シート（保存の確認など）はアプリの AXWindows に載らず、親の窓の子にあることが多い
         for w in windows {
@@ -221,7 +218,11 @@ enum Ax {
                 }
             }
         }
+        // CGWindowID が正確に当たるなら、しまわれた・隠れた窓でも戻して前に出せるように AX だけで選ぶ
         if let exact = windows.first(where: { int($0, "AXWindowNumber") == id }) { return exact }
+        guard let hit = onScreenWindow(id: id, pid: pid) else {
+            throw HelperError(.notFound, "window \(id) is not on screen")
+        }
         let matches = windows.filter { frameMatches($0, hit.bounds) }
         if matches.count == 1 { return matches[0] }
         if let title = hit.entry[kCGWindowName as String] as? String, !title.isEmpty {
@@ -230,6 +231,51 @@ enum Ax {
         }
         if let first = matches.first { return first }
         throw HelperError(.notFound, "window \(id) has no accessible window")
+    }
+
+    /** 指定した窓が、そのアプリの中でキー入力を受ける前面の窓か */
+    static func isFocusedWindow(_ args: [String: Any]) throws -> [String: Any] {
+        try Permissions.requireAccessibility()
+        guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {
+            throw HelperError(.failed, "id and pid are required")
+        }
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid_t(pid) else { return ["focused": false] }
+        let window = try axWindow(id: id, pid: pid_t(pid))
+        let app = AXUIElementCreateApplication(pid_t(pid))
+        guard let focused = element(app, kAXFocusedWindowAttribute as String) else { return ["focused": false] }
+        return ["focused": CFEqual(focused, window)]
+    }
+
+    /** 指定した窓を前面に出し、アプリの前面化と窓の焦点を AX で確かめる。出せなければ失敗 */
+    static func activateWindow(_ args: [String: Any]) throws -> [String: Any] {
+        try Permissions.requireAccessibility()
+        guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {
+            throw HelperError(.failed, "id and pid are required")
+        }
+        let window = try axWindow(id: id, pid: pid_t(pid))
+        guard let running = NSRunningApplication(processIdentifier: pid_t(pid)) else {
+            throw HelperError(.notFound, "process is not running")
+        }
+        _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        _ = running.unhide()
+        guard running.activate() else { throw HelperError(.failed, "activate failed") }
+        _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
+        _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
+        _ = AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+        let focused = (try? isFocusedWindow(args))?["focused"] as? Bool
+        return ["activated": focused == true]
+    }
+
+    /** 前面アプリの今の焦点の窓（番号と題。結果の文に実際の送り先を載せるため） */
+    static func focusedWindow(_ args: [String: Any]) throws -> [String: Any] {
+        try Permissions.requireAccessibility()
+        guard let pid = intValue(args["pid"]) else { throw HelperError(.failed, "pid is required") }
+        let app = AXUIElementCreateApplication(pid_t(pid))
+        guard let focused = element(app, kAXFocusedWindowAttribute as String) else { return [:] }
+        var out: [String: Any] = [:]
+        if let id = int(focused, "AXWindowNumber") { out["id"] = id }
+        if let title = string(focused, kAXTitleAttribute as String), !title.isEmpty { out["title"] = title }
+        return ["window": out]
     }
 
     // ---- 要素の一覧 ----------------------------------------------------------------------------

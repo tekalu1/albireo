@@ -102,5 +102,25 @@ export const windowsDesktop: Desktop = {
   act(win, item, signal, text, mode) {
     return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode}, signal);
   },
+  async isForegroundWindow(win) {
+    try {
+      const api = win32();
+      const info = api.windowInfo(win.hwnd);
+      if (info.pid !== win.pid || !info.visible || info.hung || info.cloaked) return false;
+      const hwnd = api.foreground();
+      return !!hwnd && (api.rootOf(hwnd) || hwnd) === win.hwnd;
+    } catch { return false; }
+  },
+  async activateWindow(win, signal) {
+    signal?.throwIfAborted();
+    try {
+      const api = win32();
+      const info = api.windowInfo(win.hwnd);
+      if (info.pid !== win.pid || !info.visible || info.hung || info.cloaked) return false;
+      if (!api.activate(win.hwnd)) return false;
+      await new Promise(resolve => setImmediate(resolve));
+      return await this.isForegroundWindow?.(win) === true;
+    } catch { return false; }
+  },
   close: () => worker.close(),
 };

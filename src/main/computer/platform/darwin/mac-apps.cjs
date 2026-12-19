@@ -54,6 +54,7 @@ function createMacApps({ helper, selfPid = process.pid, selfExe = process.execPa
       ...(raw.executable ? { executable: path.posix.basename(raw.executable) } : {}),
       ...(raw.bundleId ? { bundleId: raw.bundleId } : {}),
       ...(Number.isInteger(raw.pid) ? { pid: raw.pid } : {}),
+      ...(raw.window && typeof raw.window === 'object' ? { window: raw.window } : {}),
       elevated: false,
       self: isSelf({ ...raw, bundlePath }),
     };

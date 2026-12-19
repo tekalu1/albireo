@@ -103,6 +103,7 @@
     "invalid": "The arguments are not valid.",
     "foreground_unknown": "Input stopped because the foreground app could not be identified. Select the intended app before retrying.",
     "foreground_changed": "The foreground app changed from {{from}} to {{app}}. Input stopped. Check the screen and select the intended app before retrying.",
+    "window_not_foreground": "Nothing was sent because the target window \"{{window}}\" ({{app}}) could not be brought to the foreground. Click that window to focus it, then send the keys again.",
     "drag_yielded": "The user took the mouse, so the drag was interrupted. The last move was sent to {{place}}. lastPathIndex is the zero-based index of the last original point sent. Take a fresh screenshot. Check that the target is still the same. To continue, do not start over. Pass only remainingPath as path. If only one point remains, no further drag is needed.",
     "drag_batch_stopped": "No subsequent computer_batch actions were run.",
     "point_changed": "Nothing was sent because the target window changed just before the press.",
@@ -110,6 +111,8 @@
     "waiting": "Another conversation is operating the computer and this is still waiting. Call the same tool again."
    },
    "onApp": " ({{app}})",
+   "keyTargetWindow": " (sent to {{app}}, window \"{{window}}\"; the key input was sent, but its effect inside the app has not been confirmed)",
+   "keyTargetApp": " (sent to {{app}}; the key input was sent, but its effect inside the app has not been confirmed)",
    "place": "({{x}}, {{y}})",
    "placeScreen": "full-screen coordinates ({{x}}, {{y}})",
    "pointAt": " Position: {{place}}.",

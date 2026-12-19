@@ -104,7 +104,8 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
     if (!hwnd) return null;
     const p = resolveProcess(hwnd);
     if (!p.pid) return null;
-    return { pid: p.pid, path: p.path, elevated: win32.processElevated(p.pid) ?? true, self: isSelf(p.pid, p.path) };
+    // Albireo の変更: hwnd は要素で操作した窓へのキー入力を、送る直前に窓単位で照合するため
+    return { pid: p.pid, path: p.path, hwnd, elevated: win32.processElevated(p.pid) ?? true, self: isSelf(p.pid, p.path) };
   }
 
   async function appFromHwnd(hwnd) {
@@ -119,6 +120,8 @@ function createApps({ win32, selfPid = process.pid, selfExe = process.execPath, 
       ...(p.path ? { path: p.path } : {}),
       ...(p.aumid ? { aumid: p.aumid } : {}),
       pid: p.pid,
+      // Albireo の変更: キー操作の結果の文に、実際に送った窓の題を載せる
+      ...(p.info.title ? { window: { id: hwnd, title: p.info.title } } : {}),
       elevated: win32.processElevated(p.pid) ?? true,
       self: isSelf(p.pid, p.path),
     };

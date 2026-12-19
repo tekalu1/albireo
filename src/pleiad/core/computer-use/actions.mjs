@@ -21,7 +21,10 @@ const fail = (reason, params) => { throw new ToolFail(reason, params); };
 /** 入力の後のカーソルが狙いからこれより離れていたら、届かなかったことにする（物理画素。SendInput の丸めと DPI の誤差より大きく取る） */
 const LANDING_TOLERANCE = 4;
 /** main の input に渡す expect（判定して通したアプリの pid とパス）。どちらも無ければ確かめさせない */
-const expectOf = app => (app?.pid || app?.path ? { ...(app.pid ? { pid: app.pid } : {}), ...(app.path ? { path: app.path } : {}) } : undefined);
+const expectOf = (app, windowTarget) => (app?.pid || app?.path ? {
+  ...(app.pid ? { pid: app.pid } : {}), ...(app.path ? { path: app.path } : {}),
+  ...(Number.isInteger(windowTarget?.hwnd) ? { hwnd: windowTarget.hwnd } : {}),
+} : undefined);
 
 const MODIFIERS = new Set(['ctrl', 'shift', 'alt']);
 // macOS は ⌘ を使う。OS の機能を呼ぶ組み合わせ（Spotlight など）は main が system_key で拒む
@@ -214,25 +217,49 @@ export function createActions({ driver, shots, access, askPermission, translate,
     throw error;
   }
 
+  // Albireo の変更: 要素で直接操作した窓へ送るため、送る前にその窓を前面化し、送る途中も窓単位で確かめる。
   async function keyboard(ctx, action, count = 1) {
+    const targetWindow = ctx.binding.keyboardWindowTarget;
+    if (targetWindow) {
+      let ready = false;
+      try { ready = await targetWindow.prepare?.(ctx.signal) === true; } catch { ready = false; }
+      if (!ready) fail('window_not_foreground', { app: targetWindow.app || '?', window: targetWindow.title || String(targetWindow.hwnd ?? '?') });
+    }
     const { app } = await call(ctx, 'foreground', {});
-    const expected = ctx.binding.keyboardTarget;
+    // 窓の指定があるときは prepare が窓単位で確かめ済みなので、アプリ単位の古い送り先には引きずられない。
+    const expected = targetWindow ? null : ctx.binding.keyboardTarget;
     if (!app?.id || (expected && app.id !== expected.id)) return changedForeground(ctx, expected, app);
     const { grant } = await authorize(ctx, app, L(ctx, 'whereForeground'));
     ctx.binding.keyboardTarget = app;
     // 承認待ちの間や、繰り返しの途中でも前面が変わり得る。
     for (let i = 0; i < count; i++) {
+      if (targetWindow) {
+        let focused = false;
+        try { focused = await targetWindow.isForeground?.() === true; } catch { focused = false; }
+        if (!focused) fail('window_not_foreground', { app: targetWindow.app || nameOf(app) || '?', window: targetWindow.title || String(targetWindow.hwnd ?? '?') });
+      }
       const current = (await call(ctx, 'foreground', {})).app;
       if (current?.id !== app.id) return changedForeground(ctx, app, current);
       try {
-        const r = await call(ctx, 'input', { actions: [action], expect: expectOf(current) });
+        const r = await call(ctx, 'input', { actions: [action], expect: expectOf(current, targetWindow) });
         activity(ctx, { cursor: r.cursor });
       } catch (e) {
         if (!(e instanceof ToolFail) || e.reason !== 'target_changed') throw e;
+        if (targetWindow) fail('window_not_foreground', { app: targetWindow.app || nameOf(app) || '?', window: targetWindow.title || String(targetWindow.hwnd ?? '?') });
         return changedForeground(ctx, app, (await call(ctx, 'foreground', {})).app);
       }
     }
     return { app, grant };
+  }
+
+  /** キー操作の結果の文に、実際に送った先と、アプリ内の結果を確かめていないことを添える */
+  function keyboardDone(ctx, key, app, params) {
+    const target = ctx.binding.keyboardWindowTarget;
+    const title = app?.window?.title || target?.title;
+    const appName = nameOf(app) || target?.app || '?';
+    return L(ctx, key, params) + (title
+      ? L(ctx, 'keyTargetWindow', { app: appName, window: String(title).slice(0, 100) })
+      : L(ctx, 'keyTargetApp', { app: appName }));
   }
 
   /** 複数の点を判定する（ドラッグの始点・経由点・終点。{ p, cursor } の並び）。grant はどれかにあれば付ける。app は始点のアプリ */
@@ -393,6 +420,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       activity(ctx, { cursor: r.cursor });
       checkLanding(ctx, { target: to, cursor: r.cursor });
       ctx.binding.keyboardTarget = app;
+      ctx.binding.keyboardWindowTarget = null;
       const route = { from: placeText(ctx, from), to: placeText(ctx, to) };
       return { text: done(ctx, 'dragged', app) + L(ctx, given ? 'pointAtDrag' : 'pointAtDragCursor', route), app: nameOf(app) || undefined, grant };
     },
@@ -409,7 +437,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
     async type(ctx, args) {
       if (typeof args.text !== 'string' || !args.text.length || args.text.length > 20_000) fail('invalid');
       const { app, grant } = await keyboard(ctx, { type: 'text', text: args.text });
-      return { text: done(ctx, 'typed', app, { count: [...args.text].length }), app: nameOf(app) || undefined, grant };
+      return { text: keyboardDone(ctx, 'typed', app, { count: [...args.text].length }), app: nameOf(app) || undefined, grant };
     },
 
     async key(ctx, args) {
@@ -417,7 +445,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const repeat = args.repeat === undefined ? undefined : args.repeat;
       if (repeat !== undefined && (!Number.isInteger(repeat) || repeat < 1 || repeat > 100)) fail('invalid');
       const { app, grant } = await keyboard(ctx, { type: 'key', combo }, repeat);
-      return { text: done(ctx, 'keyPressed', app, { combo }), app: nameOf(app) || undefined, grant };
+      return { text: keyboardDone(ctx, 'keyPressed', app, { combo }), app: nameOf(app) || undefined, grant };
     },
 
     async hold_key(ctx, args) {
@@ -432,7 +460,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
         if (held) { held = false; await driver.call(ctx.turnId, 'input', { actions: [{ type: 'keyUp', combo }] }).catch(() => {}); }
       }
       activity(ctx);
-      return { text: done(ctx, 'keyHeld', app, { combo, seconds }), app: nameOf(app) || undefined, grant };
+      return { text: keyboardDone(ctx, 'keyHeld', app, { combo, seconds }), app: nameOf(app) || undefined, grant };
     },
 
     async wait(ctx, args) {
@@ -496,6 +524,7 @@ export function createActions({ driver, shots, access, askPermission, translate,
       try { r = await call(ctx, 'launch', { app, ...(display ? { display: display.index } : {}) }); }
       catch (e) { if (e instanceof ToolFail && e.reason === 'not_found') fail('not_found', { app: nameOf(app) }); throw e; }
       ctx.binding.keyboardTarget = r.app ?? app;
+      ctx.binding.keyboardWindowTarget = null;
       if (display) ctx.binding.display = display.index;
       activity(ctx, { display });
       const key = display && r.moved === false
@@ -559,7 +588,10 @@ export function createActions({ driver, shots, access, askPermission, translate,
     else if (action.type === 'up' || action.type === 'click') ctx.binding.pressed = false;
     activity(ctx, { cursor: r.cursor });
     checkLanding(ctx, { target: p, cursor: r.cursor });
-    if (action.type === 'click' || action.type === 'down') ctx.binding.keyboardTarget = app;
+    if (action.type === 'click' || action.type === 'down') {
+      ctx.binding.keyboardTarget = app;
+      ctx.binding.keyboardWindowTarget = null;
+    }
     return { text: done(ctx, doneKey, app) + L(ctx, p ? 'pointAt' : 'pointAtCursor', { place: placeText(ctx, at) }), app: nameOf(app) || undefined, grant };
   }
 

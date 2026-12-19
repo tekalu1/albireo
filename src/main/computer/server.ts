@@ -213,6 +213,7 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
   return {
     endpoint,
     captureScreen: (): Promise<McpResult> => computer.captureScreen(),
+    setKeyboardWindowTarget: (target: unknown) => computer.setKeyboardWindowTarget?.(target),
     tools,
     list: async (signal?: AbortSignal): Promise<McpTool[]> => (await rpc('tools/list', {}, signal)).tools,
     call: (name: string, args: unknown, signal?: AbortSignal): Promise<McpResult> => rpc('tools/call', { name, arguments: args ?? {} }, signal),
