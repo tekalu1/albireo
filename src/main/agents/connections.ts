@@ -272,6 +272,11 @@ export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void>
 const ROUTER_USAGE_WAIT_MS = 150;
 export async function refreshRouterUsageWithin(agents?: AgentProfile[]): Promise<void> {
   const pending = refreshRouterUsage(agents);
+  // 判断にしか使わないキーの使用率は、今回の候補の選択には影響しない。
+  if (agents && !agents.some(a => account(a) === routerRef)) {
+    void pending.catch(() => {});
+    return;
+  }
   let timer: NodeJS.Timeout | undefined;
   try {
     await Promise.race([pending, new Promise<void>(resolve => { timer = setTimeout(resolve, ROUTER_USAGE_WAIT_MS); timer.unref?.(); })]);

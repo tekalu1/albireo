@@ -124,3 +124,20 @@ it.each(['space', 'checksum', 'network'])('取得開始後の失敗を区別す�
     if (kind === 'space') expect(events.at(-1)?.missing).toBe(50);
   } finally { Object.assign(file, original); }
 });
+
+it('判断専用の週の使用量は取得が終わる前に振り分けへ進む', async () => {
+  setup();
+  env.key = true;
+  const { refreshRouterUsageWithin } = await import('../../../src/main/agents/connections');
+  const { DEFAULT_AGENT } = await import('../../../src/shared/agent');
+  const request = vi.fn(() => new Promise<Response>(() => {}));
+  vi.stubGlobal('fetch', request);
+  vi.useFakeTimers();
+  try {
+    const done = vi.fn();
+    void refreshRouterUsageWithin([DEFAULT_AGENT]).then(done);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledOnce();
+    expect(done).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
