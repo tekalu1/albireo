@@ -1,7 +1,10 @@
 // Pleiad の pleiad_shell（core/shell-bridge.mjs）を Albireo の薄い process.mjs で動かす確かめ。
 // 実物のシェルで、run が待ちを過ぎたら止めずに裏へ移ること・output・stop・list・終わりの知らせを確かめる。
 import { createServer } from 'node:http';
-import { expect, test, vi } from 'vitest';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import * as processRunner from '../../../src/pleiad/core/process.mjs';
+import { afterEach, expect, test, vi } from 'vitest';
 import { createShellBridge, SHELL_TOOL_NAMES, shellTools } from '../../../src/pleiad/core/shell-bridge.mjs';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -31,15 +34,57 @@ async function open(signal = new AbortController().signal) {
   return { bridge, call, ends, close: () => { void bridge.closeAll(); server.close(); } };
 }
 
+// 実プロセスの起動・終了を待つ試験だけ、既存のシェル結合試験と同じ上限にする。
+const SHELL_TEST_TIMEOUT_MS = 20_000;
 const windows = test.runIf(process.platform === 'win32');
 
-windows('PowerShell の予備を一度だけ使い、複数行・日本語・$_ と終了コードを保つ', async () => {
+vi.mock('node:child_process', async importOriginal => {
+  const actual = await importOriginal<typeof import('node:child_process')>();
+  return { ...actual, spawn: vi.fn(actual.spawn) };
+});
+
+afterEach(() => {
+  vi.mocked(spawn).mockReset();
+  vi.restoreAllMocks();
+});
+
+function fakeChild(pid: number) {
+  return Object.assign(new EventEmitter(), { pid, kill: vi.fn() }) as unknown as ChildProcess;
+}
+
+// 予備の管理は実装を通し、OS の起動と実行だけを差し替える。
+function fakeProcesses() {
+  let pid = 0;
+  vi.mocked(spawn).mockImplementation(() => fakeChild(++pid));
+  return vi.spyOn(processRunner, 'run').mockResolvedValue({ exitCode: 0 });
+}
+
+windows('Bash は予備を消費せず、PowerShell の run ごとに別の予備を渡す', async () => {
+  const run = fakeProcesses();
   const { bridge, call, close } = await open();
   try {
     const standby = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
-    const pid = standby.pid;
+    const first = standby.pid;
     await call('run', { shell: 'bash', command: 'echo ok' });
-    expect(standby.pid).toBe(pid);
+    expect(standby.pid).toBe(first);
+    expect(run.mock.calls[0][2]).not.toHaveProperty('preparedChild');
+    for (const command of ['$value = 1', '$value']) {
+      const pid = standby.pid;
+      await call('run', { shell: 'powershell', command });
+      expect(run.mock.calls.at(-1)?.[2]).toMatchObject({ preparedChild: { pid }, input: command });
+      expect(standby.pid).toBeDefined();
+      expect(standby.pid).not.toBe(pid);
+    }
+    expect(spawn).toHaveBeenCalledTimes(3);
+  } finally { close(); }
+});
+
+windows('PowerShell の予備で複数行・日本語・$_ と終了コードを保つ', async () => {
+  const { bridge, call, close } = await open();
+  try {
+    const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
+    // 次の予備はこの試験では使わない。
+    vi.mocked(spawn).mockReturnValueOnce(fakeChild(0));
     const command = `$value = @'
 日本語
 複数行
@@ -55,25 +100,22 @@ exit 7`;
     expect(first.text).toContain('item=2');
     expect(first.text).toContain('標準エラー');
     expect(bridge.jobs('albireo')).toContainEqual(expect.objectContaining({ shell: 'powershell', exitCode: 7 }));
-    const replacement = standby.pid;
-    expect(replacement).toBeTruthy();
-    const next = await call('run', { shell: 'powershell', command: '"pid=$PID;value=$value;"' });
-    expect(next.text).toContain(`pid=${replacement};`);
-    expect(next.text).not.toContain(`pid=${pid};`);
-    expect(next.text).toContain('value=;');
   } finally { close(); }
-});
+}, SHELL_TEST_TIMEOUT_MS);
 
 windows.each(['cwd', 'env'])('予備と %s が違うときは通常起動に戻る', async key => {
+  const run = fakeProcesses();
   const { bridge, call, close } = await open();
   try {
     const { pid } = bridge.warmPowerShell({
       cwd: process.cwd(), signal: new AbortController().signal, env: key === 'env' ? { EXTRA_TEST_VAR: '1' } : {},
     });
-    const result = await call('run', { shell: 'powershell', command: '"pid=$PID;"', cwd: key === 'cwd' ? 'src' : '.' });
-    expect(result.text).toMatch(/pid=\d+;/);
-    expect(result.text).not.toContain(`pid=${pid};`);
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+    const child = vi.mocked(spawn).mock.results[0].value;
+    await call('run', { shell: 'powershell', command: '"pid=$PID;"', cwd: key === 'cwd' ? 'src' : '.' });
+    expect(child.pid).toBe(pid);
+    expect(child.kill).toHaveBeenCalledOnce();
+    expect(run).toHaveBeenCalledOnce();
+    expect(run.mock.calls[0][2]).not.toHaveProperty('preparedChild');
   } finally { close(); }
 });
 
@@ -81,6 +123,7 @@ windows('予備で始めた run も待ち時間を過ぎたら裏に移して停
   const { bridge, call, close } = await open();
   try {
     const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: new AbortController().signal });
+    vi.mocked(spawn).mockReturnValueOnce(fakeChild(0));
     const result = await call('run', { shell: 'powershell', command: 'Start-Sleep -Seconds 30', timeoutMs: 1000 });
     const [job] = bridge.jobs('albireo');
     expect(result.text).toContain(job.jobId);
@@ -89,17 +132,19 @@ windows('予備で始めた run も待ち時間を過ぎたら裏に移して停
     expect(bridge.job('albireo', job.jobId).stopped).toBe(true);
     expect(() => process.kill(pid, 0)).toThrow();
   } finally { close(); }
-});
+}, SHELL_TEST_TIMEOUT_MS);
 
 windows.each(['abort', 'closeAll'])('ジョブが無くても %s で予備を止める', async action => {
   const { bridge, close } = await open();
   const controller = new AbortController();
   try {
-    const { pid } = bridge.warmPowerShell({ cwd: process.cwd(), signal: controller.signal });
-    expect(process.kill(pid, 0)).toBe(true);
+    const child = fakeChild(1);
+    vi.mocked(spawn).mockReturnValueOnce(child);
+    bridge.warmPowerShell({ cwd: process.cwd(), signal: controller.signal });
+    expect(child.kill).not.toHaveBeenCalled();
     if (action === 'abort') controller.abort();
     else await bridge.closeAll();
-    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow());
+    expect(child.kill).toHaveBeenCalledOnce();
   } finally { close(); }
 });
 
@@ -170,7 +215,7 @@ test('run は待ちを過ぎても止めずに裏のジョブへ移り、output 
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(ends.some(j => j.jobId === job.jobId && j.kind === 'start' && j.stoppedBy === 'agent')).toBe(true);
   } finally { close(); }
-}, 20_000);
+}, SHELL_TEST_TIMEOUT_MS);
 
 test('start で裏で始めたジョブは output（waitMs）で終わりまで待て、終わりは endReceived になる', async () => {
   const { bridge, call, ends, close } = await open();
@@ -186,4 +231,4 @@ test('start で裏で始めたジョブは output（waitMs）で終わりまで�
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(ends.some(j => j.jobId === job.jobId)).toBe(true);
   } finally { close(); }
-}, 20_000);
+}, SHELL_TEST_TIMEOUT_MS);
