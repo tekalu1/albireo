@@ -187,7 +187,7 @@ export function startMain(root: HTMLElement): () => void {
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const etab = $('[data-etab]'), recBadge = $('[data-recbadge]');
   const chs: CharacterHandle[] = [
-    A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a') }),
+    A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a'), edgeFade: true }),
   ];
   const sh = ui.shine(comp);
   // 返事の欄と吹き出しの字幕：細い棒と、続きがあるときだけ下端をフェード

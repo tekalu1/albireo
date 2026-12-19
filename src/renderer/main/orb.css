@@ -9,10 +9,11 @@ html, body { background: transparent; overflow: hidden; }
 /* ---------- 星と吹き出し ---------- */
 .res-a { position: absolute; z-index: 60; right: var(--sp-6); bottom: var(--sp-5); }
 .res-a .b-orb { display: block; }
-/* 星のまわりの粒（キャラの絵は星の 2 倍の大きさ）が窓の下端（星から --sp-5）で切れないよう、外側をぼかして消す */
+/* キャラの絵は星の 2 倍の大きさ。惑星が届く所までは残し、窓の端（余白）に届く外側の粒と影だけを消す。
+   縦は横より窓の余白が狭いので楕円にする（透明にする所は窓の端より内側。character.js の惑星の軌道半径と対） */
 .res-a .b-orb canvas {
-  -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 星の粒を窓の余白の中で消す */
-  mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 同上 */
+  -webkit-mask-image: radial-gradient(ellipse 50% 40% at 50% 50%, #000 85%, transparent 88%); /* design-ignore: 星の粒と影を窓の余白の中で消す */
+  mask-image: radial-gradient(ellipse 50% 40% at 50% 50%, #000 85%, transparent 88%); /* design-ignore: 同上 */
 }
 .res-a { right: var(--orb-x, var(--sp-6)); bottom: var(--orb-y, var(--sp-5)); }
 .shell[data-ox="right"] .res-a { right: auto; left: var(--orb-x, var(--sp-6)); }
