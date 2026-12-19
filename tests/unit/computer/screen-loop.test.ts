@@ -4,6 +4,7 @@ import { createComputerLock } from '../../../src/pleiad/core/computer-use/lock.m
 import { createActions } from '../../../src/pleiad/core/computer-use/actions.mjs';
 import { FAKE_APPS, fakeComputerDriver } from '../../../src/pleiad/core/computer-use/driver.mjs';
 import { SETTLE } from '../../../src/pleiad/core/computer-use/settle.mjs';
+import { BYPASS_MODE, createHarness } from '../../../src/pleiad/tests/lib/computer-harness.mjs';
 
 function fixture(decider = {}) {
   const driver = fakeComputerDriver();
@@ -63,4 +64,19 @@ it.each([FAKE_APPS.terminal, null])('前面が %j でも手動撮影でき、選
   driver.setForeground(app);
   expect(await actions.perform(ctx, 'screenshot', {})).toMatchObject({ display: 2, image: { jpeg: expect.anything() } });
   expect(ctx.binding).toMatchObject({ shot: { turnId: 'turn', display: 2 } });
+});
+
+it('前面が変わっても自動添付で新しいアプリを確認した後はキー入力できる', async () => {
+  const h = await createHarness();
+  try {
+    const client = h.connect({ sessionId: 'test', mode: BYPASS_MODE });
+    await client.call('screenshot');
+    h.driver.setForeground(FAKE_APPS.calc);
+    const key = () => client.call('key', { text: 'a' });
+    expect(client.read(await key())?.computer?.reason).toBe('foreground_changed');
+    expect(h.inputs()).toHaveLength(0);
+    expect(await client.binding.captureScreen()).toMatchObject({ isError: false });
+    expect(await key()).toMatchObject({ isError: false });
+    expect(h.inputs()).toMatchObject([{ type: 'key' }]);
+  } finally { await h.close(); }
 });

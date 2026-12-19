@@ -202,9 +202,7 @@ export async function runPleiad(turn: Turn) {
   const messages = [
     // 最初に system を置くと、Pleiad Agent の既定の system は作られない。続けるときも、その回の system に替える
     // （Pleiad の refreshSystemPromptOnResume と同じ）
-    message('system', screenshot
-      ? turn.system + '\nThe current desktop is attached automatically to requests and after PC actions including computer_batch, wait and wait_until when changed and available. Use it directly. Use wait for the first change. No extra screenshot is needed.'
-      : turn.system),
+    message('system', turn.system),
     ...(saved ?? []).filter(m => !((m as Message)?.role === 'system' && !(m as { compacted?: boolean }).compacted)),
     // 中断の後に添える文（interrupt-stops.ts）は、人の発言とは別の入力にして前に置く（Pleiad の codex.mjs と同じ）
     ...(turn.note ? [message('user', turn.note)] : []),
