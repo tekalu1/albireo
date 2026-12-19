@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "アプリに文字を書き込んだ後のキー操作が、別のアプリへ送られて保存などが抜けることがあったのを直しました。",
-      "en": "Fixed keys sent after typing in an app sometimes going to another app, so actions such as saving could be lost."
-    }
-  ]
-}

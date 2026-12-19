@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "星の周りを回る惑星が、左右の端に来たときに消えて見切れる問題を直しました。",
-      "en": "Fixed an issue where the planet orbiting the star could disappear or be cut off at the left and right edges."
-    }
-  ]
-}
