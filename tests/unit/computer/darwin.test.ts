@@ -6,18 +6,6 @@ import {
 import { helperCandidates, PERMISSION_PANES } from '../../../src/main/computer/platform/darwin/mac.cjs';
 import { callOnce, callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
 
-test('macOS は窓の番号とプロセスを指定し、前面化失敗を成功にしない', async () => {
-  const call = vi.fn().mockResolvedValueOnce({ focused: false }).mockResolvedValueOnce({ focused: true });
-  const { backend } = fakeBackend({ call });
-  const desktop = createMacDesktop({ load: () => backend });
-  const signal = new AbortController().signal;
-  const win = { hwnd: 2, pid: 3, title: 'A' };
-  await expect(desktop.focus(win, false, signal)).rejects.toThrow('computer.notForeground');
-  await desktop.focus(win, false, signal);
-  expect(call).toHaveBeenCalledWith('axFocus', { id: 2, pid: 3, bounds: undefined }, { signal });
-  expect(macError({ code: 'failed', message: 'not foreground' }).message).toContain('computer_focus_window');
-});
-
 function fakeBackend(overrides: Partial<MacBackend> & { call?: MacHelper['call'] } = {}) {
   const helper: MacHelper = {
     call: overrides.call ?? vi.fn(async () => ({})),
@@ -99,6 +87,7 @@ test('許可が無いときは computer.permission にする', async () => {
   await expect(desktop.elements({ hwnd: 1, pid: 2, title: 'x' }, new AbortController().signal)).rejects.toThrow('computer.permission');
   expect(macError({ code: 'not_found' }).message).toBe('computer.windowChanged');
   expect(macError({ code: 'outside' }).message).toBe('computer.bounds');
+  expect(macError({ code: 'failed', message: 'stale' }).message).toBe('computer.windowChanged');
   expect(macError({ code: 'failed' }).message).toBe('computer.uia');
   expect(PERMISSION_PANES.accessibility).toContain('Privacy_Accessibility');
 });

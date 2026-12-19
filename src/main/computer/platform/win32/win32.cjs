@@ -54,9 +54,6 @@ function createWin32(koffi) {
     GetCursorPos: user32.func('bool __stdcall GetCursorPos(_Out_ ALB_CU_POINT *pt)'),
     WindowFromPoint: user32.func('intptr_t __stdcall WindowFromPoint(ALB_CU_POINT pt)'),
     GetAncestor: user32.func('intptr_t __stdcall GetAncestor(intptr_t hwnd, uint32_t flags)'),
-    SetForegroundWindow: user32.func('bool __stdcall SetForegroundWindow(intptr_t hwnd)'),
-    ShowWindow: user32.func('bool __stdcall ShowWindow(intptr_t hwnd, int cmd)'),
-    IsZoomed: user32.func('bool __stdcall IsZoomed(intptr_t hwnd)'),
     GetForegroundWindow: user32.func('intptr_t __stdcall GetForegroundWindow()'),
     GetWindowThreadProcessId: user32.func('uint32_t __stdcall GetWindowThreadProcessId(intptr_t hwnd, _Out_ uint32_t *pid)'),
     GetWindowTextW: user32.func('int __stdcall GetWindowTextW(intptr_t hwnd, _Out_ uint8_t *buf, int max)'),
@@ -159,12 +156,6 @@ function createWin32(koffi) {
     captureRect,
     windowAt: (x, y) => num(f.WindowFromPoint({ x, y })),
     rootOf: hwnd => num(f.GetAncestor(hwnd, 2)), // GA_ROOT
-    setForeground: hwnd => f.SetForegroundWindow(hwnd),
-    maximize(hwnd) {
-      const SW_MAXIMIZE = 3;
-      f.ShowWindow(hwnd, SW_MAXIMIZE);
-      return f.IsZoomed(hwnd);
-    },
     foreground: () => num(f.GetForegroundWindow()),
     // STARTF_USESHOWWINDOW / SW_SHOWNOACTIVATE。人の入力先を切り替えずに起動を依頼する。
     async launch(exe, args, env, cwd) {

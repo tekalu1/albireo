@@ -13,10 +13,12 @@ const UIA_TIMEOUT_MS = 20_000;
 let native: ReturnType<typeof createWin32> | undefined;
 export const win32 = () => native ??= createWin32(koffi);
 
-export function validWindow(target: WindowTarget) {
+export function validWindow(target: WindowTarget, refreshTitle = false) {
   const w = win32().windowInfo(target.hwnd);
-  if (target.pid === process.pid || target.pid !== w.pid || w.title !== target.title ||
+  if (target.pid === process.pid || target.pid !== w.pid || (!refreshTitle && w.title !== target.title) ||
     !w.visible || w.iconic || w.hung || w.cloaked || !w.rect) throw new Error('computer.windowChanged');
+  // タブで題だけ変わった窓は、要素を取り直すときに限って新しい題を覚える。
+  if (refreshTitle) target.title = w.title;
   return w.rect;
 }
 
@@ -31,10 +33,6 @@ function windows(): WindowTarget[] {
     if (exe && /[\\/](?:chrome|msedge|firefox|opera|brave|vivaldi|arc)\.exe$/i.test(exe)) return [];
     return [{ hwnd, pid: w.pid, title: w.title, rect: w.rect, app: exe ? basename(exe) : undefined }];
   });
-}
-
-function notForeground() {
-  return new Error('computer.notForeground: 対象の窓が背面です。computer_focus_window で前面に出し、computer_elements で取り直してください。');
 }
 
 class Automation {
@@ -67,10 +65,10 @@ class Automation {
     return child;
   }
 
-  request(win: WindowTarget, data: object, signal: AbortSignal) {
+  request(win: WindowTarget, data: { op: string; [key: string]: unknown }, signal: AbortSignal) {
     signal.throwIfAborted();
-    validWindow(win);
     if (this.pending) throw new Error('computer.busy');
+    validWindow(win, data.op === 'list');
     const child = this.worker ?? this.start();
     return new Promise<ActionResult & { list?: Element[] }>((resolve, reject) => {
       const cancel = () => this.close();
@@ -82,7 +80,6 @@ class Automation {
         signal.removeEventListener('abort', cancel);
         try {
           const reply = line && JSON.parse(line);
-          if (reply?.background) return reject(notForeground());
           if (reply?.stale) return reject(new Error('computer.windowChanged'));
           if (reply?.ok) return resolve(reply);
         } catch { this.close(); }
@@ -96,26 +93,11 @@ class Automation {
 const worker = new Automation();
 export const windowsDesktop: Desktop = {
   windows,
-  async focus(win, maximize) {
-    validWindow(win);
-    const api = win32();
-    if (api.foreground() !== win.hwnd) api.setForeground(win.hwnd);
-    if (api.foreground() !== win.hwnd) throw new Error('computer.notForeground: 前面化できません。computer_windows で対象を確認してください。');
-    if (maximize && !api.maximize(win.hwnd)) throw new Error('computer.maximize: 最大化できません。');
-  },
-  checkForeground(win, item) {
-    validWindow(win);
-    const expected = item.popup ?? win.hwnd;
-    if (win32().foreground() !== expected) {
-      throw notForeground();
-    }
-    return expected;
-  },
   async elements(win, signal) {
     return (await worker.request(win, {op: 'list'}, signal)).list ?? [];
   },
-  act(win, item, signal, text, mode, expectedForeground) {
-    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode, expectedForeground}, signal);
+  act(win, item, signal, text, mode) {
+    return worker.request(win, {op: text === undefined ? 'click' : 'fill', n: item.n, text, mode}, signal);
   },
   close: () => worker.close(),
 };

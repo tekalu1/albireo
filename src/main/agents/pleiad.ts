@@ -88,7 +88,7 @@ function toolRegistry(turn: Turn, screen: { pending: boolean; hideHistory: boole
         screen.hideHistory = false;
         const last = (args as { actions?: { action: string }[] } | null)?.actions;
         screen.pending = tool === 'computer_batch' && Array.isArray(last) && !['screenshot', 'zoom'].includes(last.at(-1)?.action ?? '');
-      } else if (LOCKING.has(tool) || tool === 'computer_focus_window' || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
+      } else if (LOCKING.has(tool) || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
       return { content: content(parts) };
     },
     async close() {},

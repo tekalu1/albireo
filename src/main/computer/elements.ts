@@ -31,18 +31,13 @@ export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['
   const apps = new Apps(desktop);
   const tools: LocalTool[] = [{
     name: 'computer_windows',
-    description: 'デスクトップアプリの窓の一覧（窓番号・題・アプリ）。窓番号を指定して computer_focus_window で前面化・最大化し、computer_elements で要素を取る。Windows の rect は仮想デスクトップの物理画素（負も有効）。display は撮影する画面番号。' +
+    description: 'デスクトップアプリの窓の一覧（窓番号・題・アプリ）。撮影後に窓番号を選び computer_elements で要素を取る。Windows の rect は仮想デスクトップの物理画素（負も有効）。display は撮影する画面番号。' +
       'Web のページはここに出ない（シェルの agent-browser を使う）。',
     inputSchema: schema({}),
     run: async () => JSON.stringify(apps.windows(displays())),
   }, {
-    name: 'computer_focus_window',
-    description: 'computer_windows の窓番号を指定して前面に出す。最大化する場合は maximize=true。操作後は screenshot で確認し、要素番号を取り直す。',
-    inputSchema: schema({ window: int('computer_windows の窓番号'), maximize: { type: 'boolean' } }, ['window']),
-    run: (q, signal) => apps.focus(positive(q.window, 'window'), q.maximize === true, signal),
-  }, {
     name: 'computer_elements',
-    description: '一覧は背面でも取得可能。背面なら操作前に computer_focus_window で対象を前面に出す。窓やタブが変わったら computer_windows から取り直す。直接操作できる要素の一覧（番号・役割・名前・click・fill）を返す。' +
+    description: '窓を前面に出さず、マウスも使わずに直接押せる・入れられる要素の一覧（番号・役割・名前・click・fill）を返す。' +
       'ボタンや入力欄はまずこれで探し、computer_click・computer_type で番号を指定して操作する（マウスより速く確か）。' +
       '要素が取れない・目的の要素が無いときは対象画面の screenshot と left_click などの座標の道具を使う。',
     inputSchema: schema({ window: int('computer_windows の窓番号') }, ['window']),

@@ -22,8 +22,6 @@ enum Ax {
     }
 
     private static var items: [Entry] = []
-    private static var listedTitle: String?
-    private static var tabGroups: [(AXUIElement, AXUIElement)] = []
     private static var listedWindow: Int?
     private static var listedPid: pid_t = 0
 
@@ -227,9 +225,10 @@ enum Ax {
         let matches = windows.filter { frameMatches($0, hit.bounds) }
         if matches.count == 1 { return matches[0] }
         if let title = hit.entry[kCGWindowName as String] as? String, !title.isEmpty {
-            let named = matches.filter { string($0, kAXTitleAttribute as String) == title }
-            if named.count == 1 { return named[0] }
+            if let named = matches.first(where: { string($0, kAXTitleAttribute as String) == title }) { return named }
+            if let named = windows.first(where: { string($0, kAXTitleAttribute as String) == title }) { return named }
         }
+        if let first = matches.first { return first }
         throw HelperError(.notFound, "window \(id) has no accessible window")
     }
 
@@ -260,7 +259,6 @@ enum Ax {
         let window = try axWindow(id: id, pid: pid_t(pid))
         guard let windowFrame = frame(window) else { throw HelperError(.notFound, "window \(id) has no frame") }
         var list: [[String: Any]] = []
-        tabGroups = []
         var entries: [Entry] = []
         var stack: [(AXUIElement, Int, Bool)] = children(window).reversed().map { ($0, 0, false) }
         var visited = 0
@@ -269,9 +267,6 @@ enum Ax {
             if entries.count >= 512 || visited >= 6000 { break }
             visited += 1
             let rawRole = string(el, kAXRoleAttribute as String) ?? ""
-            if rawRole == "AXTabGroup", let selected = element(el, kAXValueAttribute as String) {
-                tabGroups.append((el, selected))
-            }
             if rawRole.isEmpty { continue }
             // 窓の飾り（閉じる・最小化・全画面のボタン）は一覧に入れない
             if rawRole == "AXTitleBar" { continue }
@@ -303,10 +298,7 @@ enum Ax {
             if !actionable && !fillable { continue }
             let name = elementName(el, rawRole: rawRole, fillable: fillable)
             if name.isEmpty && !fillable { continue }
-            let isTab = rawRole == "AXRadioButton" && element(el, kAXParentAttribute as String).map {
-                string($0, kAXRoleAttribute as String) == "AXTabGroup"
-            } == true
-            let role = isTab ? "Tab" : (rawRole.hasPrefix("AX") ? String(rawRole.dropFirst(2)) : rawRole)
+            let role = rawRole.hasPrefix("AX") ? String(rawRole.dropFirst(2)) : rawRole
             var entry: [String: Any] = [
                 "n": entries.count + 1,
                 "role": role,
@@ -323,7 +315,6 @@ enum Ax {
             list.append(entry)
         }
         items = entries
-        listedTitle = string(window, kAXTitleAttribute as String)
         listedWindow = id
         listedPid = pid_t(pid)
         return ["list": list]
@@ -353,37 +344,6 @@ enum Ax {
     }
 
     /** op: click（actionable を AX の操作で押す）か fill（AXValue に書いて読み戻して照合する）。Windows の act と同じ結果の形 */
-    private static func focused(_ window: AXUIElement, _ pid: pid_t) -> Bool {
-        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let front = element(AXUIElementCreateApplication(pid), kAXFocusedWindowAttribute as String) else { return false }
-        return CFEqual(front, window)
-    }
-
-    static func focus(_ args: [String: Any]) throws -> [String: Any] {
-        try Permissions.requireAccessibility()
-        guard let id = intValue(args["id"]), let pid = intValue(args["pid"]) else {
-            throw HelperError(.failed, "id and pid are required")
-        }
-        let window = try axWindow(id: id, pid: pid_t(pid))
-        _ = NSRunningApplication(processIdentifier: pid_t(pid))?.activate()
-        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-        guard focused(window, pid_t(pid)) else { return ["focused": false] }
-        guard let bounds = args["bounds"] as? [String: Any],
-              let x = doubleValue(bounds["x"]), let y = doubleValue(bounds["y"]),
-              let width = doubleValue(bounds["width"]), let height = doubleValue(bounds["height"]) else {
-            return ["focused": true]
-        }
-        var origin = CGPoint(x: x, y: y)
-        var size = CGSize(width: width, height: height)
-        if let point = AXValueCreate(.cgPoint, &origin) {
-            _ = AXUIElementSetAttributeValue(window, kAXPositionAttribute as CFString, point)
-        }
-        if let value = AXValueCreate(.cgSize, &size) {
-            _ = AXUIElementSetAttributeValue(window, kAXSizeAttribute as CFString, value)
-        }
-        return ["focused": focused(window, pid_t(pid)), "maximized": frameMatches(window, CGRect(origin: origin, size: size))]
-    }
-
     static func act(_ args: [String: Any]) throws -> [String: Any] {
         try Permissions.requireAccessibility()
         guard let id = intValue(args["id"]), let pid = intValue(args["pid"]), let n = intValue(args["n"]), n >= 1 else {
@@ -391,14 +351,6 @@ enum Ax {
         }
         guard listedWindow == id, listedPid == pid_t(pid), n <= items.count else {
             throw HelperError(.failed, "stale")
-        }
-        let window = try axWindow(id: id, pid: pid_t(pid))
-        guard focused(window, pid_t(pid)) else { throw HelperError(.failed, "not foreground") }
-        guard listedTitle == string(window, kAXTitleAttribute as String) else { throw HelperError(.notFound, "stale") }
-        for (group, previous) in tabGroups {
-            guard let current = element(group, kAXValueAttribute as String), CFEqual(previous, current) else {
-                throw HelperError(.notFound, "stale")
-            }
         }
         let item = items[n - 1]
         let el = item.element

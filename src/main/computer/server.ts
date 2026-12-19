@@ -49,11 +49,11 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
         : 'Bash は pipefail 有効。Windows では shell: "powershell" でコードを command に直接渡す。一時 .ps1 は文字化けでコメントの次の命令が消えることがある。',
       ...(process.platform === 'win32' ? {
         open_application: en
-          ? 'For a running app this attempts to bring its window forward. Use computer_focus_window for a specific window or to maximize it.'
-          : '起動済みなら窓の前面化を試みる。窓の指定・最大化は computer_focus_window。',
+          ? 'For a running app this attempts to bring its window forward. Verify focus before typing.'
+          : '起動済みなら窓の前面化を試みる。入力前に前面の窓を確認する。',
         computer_click: en
-          ? 'Use computer_focus_window before clicking a background control.'
-          : '背面なら先に computer_focus_window で前に出す。',
+          ? 'To bring an app forward use open_application. Clicking a numbered control activates it.'
+          : '窓を前に出すには open_application を使う。要素番号をクリックするとその操作が実行される。',
       } : {}),
       computer_batch: en
         ? 'Without automatic screenshots append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
