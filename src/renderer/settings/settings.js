@@ -206,7 +206,7 @@ function dkSum() {
     if (k.st === "failed") return ["danger", t("st.sum.fast.failed")];
     if (k.st === "unset") return ["warn", t("st.sum.fast.unset")];
   }
-  if (F.on && F.way === "local" && F.dl.st === "stop") return ["warn", t("st.sum.fast.stop")];
+  if (F.on && F.way === "local" && ["stop", "checksum"].includes(F.dl.st)) return ["warn", t("st.sum.fast.stop")];
   if (F.on && F.way === "local" && F.dl.st === "space") return ["warn", t("st.sum.fast.space")];
   if (S.split && ["off", "bad"].includes(fastState())) return ["warn", t("st.sum.fast.split")];
   return null;
@@ -419,9 +419,9 @@ function fastDlRow() {
   } else if (d.st === "verify") {
     sub = `<span class="st-stl">${stat("busy", t("st.fast.verify"))}</span>`;
     ctl = `<span class="ring">${ic("u-spin")}</span>`;
-  } else if (d.st === "stop") {
+  } else if (d.st === "stop" || d.st === "checksum") {
     sub = `<span class="st-stl">${stat("danger", t("st.fast.stop"))}${sep}${got}</span>`;
-    ctl = tb(t("st.fast.resume"), 'data-act="fresume"', "");
+    ctl = tb(t(d.st === "checksum" ? "st.fast.retry" : "st.fast.resume"), 'data-act="fresume"', "");
   } else if (d.st === "space") {
     sub = `<span class="st-stl">${stat("danger", f("st.fast.space", { n: gbs(d.need) }))}</span>`;
     ctl = tb(t("st.fast.retry"), 'data-act="fresume"', "");

@@ -30,7 +30,7 @@ export async function loadFast(fast, saved, sync, issue) {
   if (state.hasKey) issue(state.issue);
   api.on("fast:openRouterIssue", issue);
   const update = (st, got, need) => {
-    Object.assign(fast.dl, { st: ["network", "checksum"].includes(st) ? "stop" : st, got, need: need || 0 });
+    Object.assign(fast.dl, { st: st === "network" ? "stop" : st, got, need: need || 0 });
   };
   const d = state.download;
   update(d.state, d.received, d.missing);
