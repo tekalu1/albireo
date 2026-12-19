@@ -108,8 +108,12 @@ enum Ax {
 
     private static func frameMatches(_ element: AXUIElement, _ bounds: CGRect) -> Bool {
         guard let f = frame(element) else { return false }
-        return abs(f.origin.x - bounds.origin.x) <= 2 && abs(f.origin.y - bounds.origin.y) <= 2 &&
-            abs(f.size.width - bounds.size.width) <= 2 && abs(f.size.height - bounds.size.height) <= 2
+        return frameMatches(f, bounds)
+    }
+
+    private static func frameMatches(_ frame: CGRect, _ bounds: CGRect) -> Bool {
+        return abs(frame.origin.x - bounds.origin.x) <= 2 && abs(frame.origin.y - bounds.origin.y) <= 2 &&
+            abs(frame.size.width - bounds.size.width) <= 2 && abs(frame.size.height - bounds.size.height) <= 2
     }
 
     private static func onScreenWindow(id: Int, pid: pid_t? = nil) -> (entry: [String: Any], bounds: CGRect)? {
@@ -123,6 +127,27 @@ enum Ax {
                   let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary),
                   bounds.width >= 1, bounds.height >= 1 else { return nil }
             return (win, bounds)
+        }
+        return nil
+    }
+
+    private static func cgWindowId(for element: AXUIElement, pid: pid_t) -> Int? {
+        if let exact = int(element, "AXWindowNumber") { return exact }
+        guard let elementFrame = frame(element),
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else { return nil }
+        let matches = list.filter { win in
+            guard (win[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
+                  let boundsDict = win[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsDict as CFDictionary) else { return false }
+            return frameMatches(elementFrame, bounds)
+        }
+        let numberOf: ([String: Any]) -> Int? = { win in
+            (win[kCGWindowNumber as String] as? NSNumber)?.intValue
+        }
+        if matches.count == 1, let id = numberOf(matches[0]) { return id }
+        if let title = string(element, kAXTitleAttribute as String), !title.isEmpty {
+            let named = matches.filter { ($0[kCGWindowName as String] as? String) == title }
+            if named.count == 1, let id = numberOf(named[0]) { return id }
         }
         return nil
     }
@@ -219,7 +244,7 @@ enum Ax {
             }
         }
         // CGWindowID が正確に当たるなら、しまわれた・隠れた窓でも戻して前に出せるように AX だけで選ぶ
-        if let exact = windows.first(where: { int($0, "AXWindowNumber") == id }) { return exact }
+        if let exact = windows.first(where: { cgWindowId(for: $0, pid: pid) == id }) { return exact }
         guard let hit = onScreenWindow(id: id, pid: pid) else {
             throw HelperError(.notFound, "window \(id) is not on screen")
         }
@@ -262,8 +287,16 @@ enum Ax {
         _ = AXUIElementPerformAction(window, "AXRaise" as CFString)
         _ = AXUIElementSetAttributeValue(window, kAXMainAttribute as CFString, kCFBooleanTrue)
         _ = AXUIElementSetAttributeValue(window, kAXFocusedAttribute as CFString, kCFBooleanTrue)
-        let focused = (try? isFocusedWindow(args))?["focused"] as? Bool
-        return ["activated": focused == true]
+        func focusedNow() -> Bool {
+            guard let data = try? isFocusedWindow(args) else { return false }
+            return (data["focused"] as? Bool) == true
+        }
+        let deadline = Date().addingTimeInterval(1.5)
+        while Date() < deadline {
+            if focusedNow() { return ["activated": true] }
+            _ = RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        return ["activated": focusedNow()]
     }
 
     /** 前面アプリの今の焦点の窓（番号と題。結果の文に実際の送り先を載せるため） */
@@ -273,7 +306,7 @@ enum Ax {
         let app = AXUIElementCreateApplication(pid_t(pid))
         guard let focused = element(app, kAXFocusedWindowAttribute as String) else { return [:] }
         var out: [String: Any] = [:]
-        if let id = int(focused, "AXWindowNumber") { out["id"] = id }
+        if let id = cgWindowId(for: focused, pid: pid_t(pid)) { out["id"] = id }
         if let title = string(focused, kAXTitleAttribute as String), !title.isEmpty { out["title"] = title }
         return ["window": out]
     }
