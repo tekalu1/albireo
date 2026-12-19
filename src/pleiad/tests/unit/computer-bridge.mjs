@@ -452,11 +452,28 @@ export default async function(t) {
       const crossing = await x.call('left_click_drag', { title: 'x', path: [[10, 10], [100, 790], [300, 300]] });
       t.ok('禁止された経由点も入力前に断る', mark(crossing).reason === 'forbidden' && !hx.inputs().length);
       const originalCall = hx.driver.call;
-      hx.driver.call = async (owner, op, args) => op === 'input' ? { yieldedAt: { x: 100, y: 200 } } : originalCall(owner, op, args);
-      const yielded = await x.call('left_click_drag', { title: 'x', path });
+      let sent = 0;
+      for (const index of [0, 1, path.length - 2, path.length - 1]) {
+        hx.driver.call = async (owner, op, args) => {
+          if (op !== 'input') return originalCall(owner, op, args);
+          sent++;
+          return { yieldedAt: { x: 100, y: 200 }, lastPathIndex: index };
+        };
+        for (const batch of [false, true]) {
+          sent = 0;
+          const yielded = batch
+            ? await x.call('computer_batch', { title: 'x', actions: [{ action: 'left_click_drag', path }, { action: 'left_click', coordinate: [10, 10] }] })
+            : await x.call('left_click_drag', { title: 'x', path });
+          const info = mark(yielded);
+          t.ok('中断した指定点から元の座標で返す ' + index, yielded.isError && info.state === 'failed' &&
+            info.reason === 'drag_yielded' && info.lastPathIndex === index &&
+            JSON.stringify(info.remainingPath) === JSON.stringify(path.slice(index)) &&
+            body(yielded).includes('(76, 152)') && body(yielded).includes('remainingPath'));
+          if (batch) t.ok('中断後のクリックを送らない', sent === 1 && info.actions.length === 1 &&
+            info.actions[0].reason === 'drag_yielded' && body(yielded).includes('後続'));
+        }
+      }
       hx.driver.call = originalCall;
-      t.ok('人に返した位置を画像の座標で知らせ、ターンは止めない', yielded.isError && mark(yielded).state === 'failed' &&
-        body(yielded).includes('人がマウス') && body(yielded).includes('(76, 152)'), body(yielded));
       const dragTerm = await x.call('left_click_drag', { start_coordinate: [10, 10], coordinate: [100, 790], title: 'x' });
       t.ok('ドラッグは終点のアプリも判定する（終点が禁止なら拒む。入力は送らない）', mark(dragTerm).reason === 'forbidden' && !hx.ops().includes('input'));
       hx.driver.calls.length = 0;

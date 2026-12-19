@@ -113,10 +113,11 @@ function createMacInput({ helper, cursor, sleep = defaultSleep, escape = null, l
       await sleep(60);
       const afterPress = checkPosition();
       if (afterPress) return afterPress;
-      for (const point of dragPoints(action)) {
+      for (const step of dragPoints(action)) {
+        const { point } = step;
         await call('mouse', { event: 'move', ...point });
         await sleep(8);
-        const interrupted = checkPosition(point);
+        const interrupted = checkPosition(step);
         if (interrupted) return interrupted;
       }
       await sleep(30);

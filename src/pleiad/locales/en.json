@@ -103,7 +103,8 @@
     "invalid": "The arguments are not valid.",
     "foreground_unknown": "Input stopped because the foreground app could not be identified. Select the intended app before retrying.",
     "foreground_changed": "The foreground app changed from {{from}} to {{app}}. Input stopped. Check the screen and select the intended app before retrying.",
-    "drag_yielded": "The user took the mouse, so the drag was interrupted. The last move was sent to {{place}}.",
+    "drag_yielded": "The user took the mouse, so the drag was interrupted. The last move was sent to {{place}}. lastPathIndex is the zero-based index of the last original point sent. Take a fresh screenshot. If the app, tool or screen changed, check the situation before drawing anything. To continue, pass only remainingPath as path. Do not redraw from the start. If only one point remains, no drawing is needed.",
+    "drag_batch_stopped": "No subsequent computer_batch actions were run.",
     "point_changed": "Nothing was sent because the target window changed just before the press.",
     "missed": "The input was sent, but the cursor is at {{actual}}, not {{target}}. The input result has not been confirmed.",
     "waiting": "Another conversation is operating the computer and this is still waiting. Call the same tool again."

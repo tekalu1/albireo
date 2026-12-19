@@ -384,7 +384,12 @@ export function createActions({ driver, shots, access, askPermission, translate,
       const { app, grant } = await authorizePoints(ctx, points);
       const r = await sendPointer(ctx, { type: 'drag', from: { x: from.x, y: from.y }, to, ...(path && { via: path.slice(1, -1) }) }, app);
       ctx.binding.pressed = false;
-      if (r.yieldedAt) fail('drag_yielded', { place: placeText(ctx, r.yieldedAt) });
+      if (r.yieldedAt) {
+        const error = new ToolFail('drag_yielded', { place: placeText(ctx, r.yieldedAt) });
+        const { lastPathIndex } = r;
+        error.partial = { lastPathIndex, remainingPath: args.path.slice(lastPathIndex) };
+        throw error;
+      }
       activity(ctx, { cursor: r.cursor });
       checkLanding(ctx, { target: to, cursor: r.cursor });
       ctx.binding.keyboardTarget = app;
@@ -531,6 +536,9 @@ export function createActions({ driver, shots, access, askPermission, translate,
       if (failure) {
         if (failure.reason === 'foreground_changed' || failure.reason === 'foreground_unknown') {
           failure.text = out.text;
+          failure.partial = { actions, grant, ...failure.partial };
+        } else if (failure.reason === 'drag_yielded') {
+          failure.text = out.text + '\n' + agentT(ctx.locale, 'computer.errors.drag_batch_stopped');
           failure.partial = { actions, grant, ...failure.partial };
         } else failure.partial = out;
         throw failure;

@@ -58,7 +58,8 @@ export function createComputerBridge({ driver, lock, shots, access, askPermissio
   function format(ctx, name, title, r, { state = 'ok', reason } = {}) {
     const lines = [r.text];
     if (r.shotId && ctx.binding.delivery.images === 'path') lines.push(agentT(ctx.locale, 'computer.shotPath', { path: shots.pathOf(r.shotId) }));
-    lines.push(computerMarker({ tool: name, state, reason, title, app: r.app, display: r.display, shot: r.shotId, w: r.shotId ? r.w : undefined, h: r.shotId ? r.h : undefined, grant: r.grant, actions: r.actions, wait: r.wait }));
+    lines.push(computerMarker({ tool: name, state, reason, title, app: r.app, display: r.display, shot: r.shotId, w: r.shotId ? r.w : undefined, h: r.shotId ? r.h : undefined, grant: r.grant, actions: r.actions, wait: r.wait,
+      lastPathIndex: r.lastPathIndex, remainingPath: r.remainingPath }));
     const content = [{ type: 'text', text: lines.filter(l => l !== undefined && l !== '').join('\n') }];
     if (r.image?.jpeg) content.push({ type: 'image', mimeType: 'image/jpeg', data: Buffer.from(r.image.jpeg).toString('base64') });
     return { isError: state !== 'ok', content };

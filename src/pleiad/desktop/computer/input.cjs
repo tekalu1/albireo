@@ -123,10 +123,11 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
       await sleep(60);
       const afterPress = checkPosition();
       if (afterPress) return afterPress;
-      for (const point of dragPoints(action)) {
+      for (const step of dragPoints(action)) {
+        const { point } = step;
         send([moveEvent(point.x, point.y)]);
         await sleep(8);
-        const interrupted = checkPosition(point);
+        const interrupted = checkPosition(step);
         if (interrupted) return interrupted;
       }
       await sleep(30);

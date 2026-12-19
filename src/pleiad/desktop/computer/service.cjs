@@ -162,7 +162,7 @@ function createComputerService({ post, win32: rawWin32 = null, backend: injected
         if (stopped.has(owner)) throw new ComputerError('stopped', 'stopped by the user');
         await gate(action, expect);
         const result = await input.perform(action, signal);
-        if (result?.yieldedAt) return { done, yieldedAt: result.yieldedAt };
+        if (result?.yieldedAt) return { done, ...result };
         done++;
       }
     } catch (error) {
