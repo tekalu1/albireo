@@ -48,8 +48,8 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
         ? 'Without automatic screenshots append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
         : '自動撮影がない場合は actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',
       left_click_drag: en
-        ? 'Set both endpoints to move, press, drag and release in one call.'
-        : '始点と終点を指定すると、移動・押下・ドラッグ・解放まで一度で済む。',
+        ? 'With path, omit both endpoint arguments.'
+        : 'path を使うときは始点と終点の引数を省く。',
     };
     const tools: McpTool[] = [
       ...local().map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),

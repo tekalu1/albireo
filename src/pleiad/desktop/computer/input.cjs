@@ -3,6 +3,7 @@
 // SendInput で入力を送る。マウスは VIRTUALDESK の絶対座標、キーはスキャンコード、文字は KEYEVENTF_UNICODE（同じ流儀の
 // sshh12/windows-computer-use-mcp の input.py・MIT。NOTICE）。押したままのキーとボタンを覚え、releaseAll で押したものだけを離す。
 // 座標は物理画素の仮想デスクトップ座標。win32 の表（win32.cjs と同じ形の偽物でも動く）と sleep は注入する。
+const { dragPoints, checkDrag } = require('./drag.cjs');
 const { ComputerError } = require('./errors.cjs');
 const { VK, EXTENDED, parseCombo, keyName } = require('./keymap.cjs');
 
@@ -33,7 +34,7 @@ function toAbsolute(value, origin, size) {
   return Math.min(65535, Math.max(0, abs));
 }
 
-/** @param {{ suspend(): () => void }|null} escape Esc の globalShortcut を外す。suspend() は戻す関数を返す（オーバーレイの suspendEscape） */
+/** @param {{ win32: object, virtualBounds: Function, sleep?: Function, escape?: { suspend(): () => void } | null }} options Esc の globalShortcut を外す。suspend() は戻す関数を返す（オーバーレイの suspendEscape） */
 function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null }) {
   const pressedKeys = new Map(); // vk → { vk, extended }
   const pressedButtons = new Set();
@@ -113,20 +114,21 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
   }
 
   async function drag(action, signal) {
-    const { from, to } = action;
-    await moveTo(from.x, from.y);
-    aborted(signal);
+    let expected = action.from;
+    const cursor = () => win32.cursor();
+    await moveTo(expected.x, expected.y);
+    checkDrag(action, expected, cursor, signal);
     try {
       buttonDown('left');
       await sleep(60);
-      const distance = Math.hypot(to.x - from.x, to.y - from.y);
-      const steps = Math.min(40, Math.max(5, Math.ceil(distance / 40)));
-      for (let i = 1; i <= steps; i++) {
-        aborted(signal);
-        send([moveEvent(Math.round(from.x + ((to.x - from.x) * i) / steps), Math.round(from.y + ((to.y - from.y) * i) / steps))]);
+      for (const point of dragPoints(action)) {
+        checkDrag(action, expected, cursor, signal);
+        send([moveEvent(point.x, point.y)]);
+        expected = point;
         await sleep(8);
       }
       await sleep(30);
+      checkDrag(action, expected, cursor, signal);
     } finally { if (pressedButtons.has('left')) buttonUp('left'); }
   }
 
@@ -231,7 +233,9 @@ function createInput({ win32, sleep = defaultSleep, virtualBounds, escape = null
           if (action.x !== undefined || action.y !== undefined) point(action.x, action.y);
           if (action.type === 'click') modifierKeys(action.modifiers);
           break;
-        case 'drag': point(action.from?.x, action.from?.y); point(action.to?.x, action.to?.y); break;
+        case 'drag':
+          for (const p of [action.from, ...(action.via ?? []), action.to]) point(p?.x, p?.y);
+          break;
         case 'key': case 'keyDown': case 'keyUp': parseCombo(action.combo, win32); break;
         case 'text': break;
         default: throw new ComputerError('failed', `unknown action: ${action?.type}`);

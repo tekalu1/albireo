@@ -10,6 +10,7 @@ import { createComputerLock } from '../../pleiad/core/computer-use/lock.mjs';
 import { createShots } from '../../pleiad/core/computer-use/shots.mjs';
 import { createComputerBridge } from '../../pleiad/core/computer-bridge.mjs';
 import { translate } from '../../pleiad/core/i18n.mjs';
+import { moved } from '../../pleiad/desktop/computer/drag.cjs';
 import { attachComputerService } from '../../pleiad/desktop/computer/service.cjs';
 import { attachComputerOverlay } from '../../pleiad/desktop/computer-overlay.cjs';
 import { loadWin32 } from '../../pleiad/desktop/computer/win32.cjs';
@@ -50,8 +51,6 @@ export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
 export const HAND_STILL_SECONDS = 3;
 const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(?:\.exe)?\b|google chrome|microsoft edge/i;
 const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
-/** 自分の入力の後、カーソルがこれより動いていれば人の手とみなす（画素、縦横の和） */
-const HUMAN_MOVE_PX = 4;
 /** カーソルの位置を見る間隔。人がマウスを動かしたら、次の入力の前に止められる短さ */
 const HUMAN_WATCH_MS = 50;
 
@@ -120,7 +119,7 @@ export function createComputerHost({ locale, current, onEscape }: { locale: () =
   let ownCursor: { x: number; y: number } | null = null;
   let watchTimer: NodeJS.Timeout | undefined;
   const cursor = () => { try { return win32?.cursor?.() ?? null; } catch { return null; } };
-  const moved = (a: { x: number; y: number }, b: { x: number; y: number }) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y) > HUMAN_MOVE_PX;
+
   function settled() { ownCursor = cursor(); }
   /** 人に返す: 押したままを離し（Pleiad の Esc の releaseAll。止めた印は付けない）、知らせを「返しました」にする */
   function yieldTo(owner: string) {

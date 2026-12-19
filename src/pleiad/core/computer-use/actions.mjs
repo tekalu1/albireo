@@ -373,11 +373,13 @@ export function createActions({ driver, shots, access, askPermission, translate,
     left_mouse_up: (ctx, args) => pointer(ctx, args, { type: 'up', button: 'left' }, 'mouseUp'),
 
     async left_click_drag(ctx, args) {
-      const to = physicalOf(ctx, args.coordinate);
-      const given = physicalOf(ctx, args.start_coordinate, { optional: true });
+      const path = args.path?.map(point => physicalOf(ctx, point));
+      const to = path?.at(-1) ?? physicalOf(ctx, args.coordinate);
+      const given = path?.[0] ?? physicalOf(ctx, args.start_coordinate, { optional: true });
       const from = given ?? await cursorPoint(ctx);
-      const { app, grant } = await authorizePoints(ctx, [{ p: from, cursor: !given }, { p: to }]);
-      const r = await sendPointer(ctx, { type: 'drag', from: { x: from.x, y: from.y }, to: { x: to.x, y: to.y } }, app);
+      const points = path ? path.map(p => ({ p })) : [{ p: from, cursor: !given }, { p: to }];
+      const { app, grant } = await authorizePoints(ctx, points);
+      const r = await sendPointer(ctx, { type: 'drag', from: { x: from.x, y: from.y }, to, ...(path && { via: path.slice(1, -1) }) }, app);
       ctx.binding.pressed = false;
       activity(ctx, { cursor: r.cursor });
       checkLanding(ctx, { target: to, cursor: r.cursor });

@@ -3,6 +3,7 @@
 // macOS の入力。input.cjs と同じ面（perform・validate・releaseAll・pressed）を、ヘルパーの CGEvent で満たす。
 // 座標は CoreGraphics のグローバル座標（point）。待ち時間は input.cjs にそろえる。
 // 押したままのキーとボタンはここでも覚え、releaseAll は名前をすぐ返し、ヘルパーへの releaseAll は投げっぱなしにする（service の releaseAll は同期）。
+const { dragPoints, checkDrag } = require('../../../../pleiad/desktop/computer/drag.cjs');
 const { ComputerError } = require('./errors.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { KVK, parseCombo, resolveKeys, keyName, systemComboOf } = require('./mac-keymap.cjs');
@@ -17,10 +18,9 @@ const MODIFIER_NAMES = { ctrl: KVK.CONTROL, shift: KVK.SHIFT, alt: KVK.OPTION, c
 const defaultSleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
- * @param {{ call(op: string, args?: object): Promise<object> }} helper
- * @param {{ suspend(): () => void }|null} escape Esc の globalShortcut を外す（オーバーレイの suspendEscape）
+ * @param {{ helper: object, cursor: Function, sleep?: Function, log?: Function, escape?: { suspend(): () => void } | null }} options Esc の globalShortcut を外す（オーバーレイの suspendEscape）
  */
-function createMacInput({ helper, sleep = defaultSleep, escape = null, log = () => {} }) {
+function createMacInput({ helper, cursor, sleep = defaultSleep, escape = null, log = () => {} }) {
   const pressedKeys = new Map(); // code → 名前
   const pressedButtons = new Set();
   let resumeEscapeHook = null;
@@ -104,21 +104,24 @@ function createMacInput({ helper, sleep = defaultSleep, escape = null, log = () 
   }
 
   async function drag(action, signal) {
-    const { from, to } = action;
-    await moveTo(from.x, from.y);
+    let expected = action.from;
+    await moveTo(expected.x, expected.y);
+    checkDrag(action, expected, cursor, signal);
     try {
       await buttonDown('left');
       await sleep(60);
-      const distance = Math.hypot(to.x - from.x, to.y - from.y);
-      const steps = Math.min(40, Math.max(5, Math.ceil(distance / 40)));
-      for (let i = 1; i <= steps; i++) {
-        aborted(signal);
-        // ボタンを押したままの移動は、ヘルパーが leftMouseDragged にする
-        await call('mouse', { event: 'move', x: Math.round(from.x + ((to.x - from.x) * i) / steps), y: Math.round(from.y + ((to.y - from.y) * i) / steps) });
+      for (const point of dragPoints(action)) {
+        checkDrag(action, expected, cursor, signal);
+        await call('mouse', { event: 'move', ...point });
+        expected = point;
         await sleep(8);
       }
       await sleep(30);
-    } finally { if (pressedButtons.has('left')) await buttonUp('left').catch(() => {}); }
+      checkDrag(action, expected, cursor, signal);
+    } finally {
+      if (signal?.aborted && pressedButtons.has('left')) releaseAll();
+      else if (pressedButtons.has('left')) await buttonUp('left');
+    }
   }
 
   async function scroll(action) {
@@ -210,7 +213,9 @@ function createMacInput({ helper, sleep = defaultSleep, escape = null, log = () 
           if (action.type === 'click') modifierKeys(action.modifiers);
           if ((action.type === 'down' || action.type === 'up') && action.button !== undefined && !BUTTONS.has(action.button)) throw new ComputerError('failed', `unknown button: ${action.button}`);
           break;
-        case 'drag': point(action.from?.x, action.from?.y); point(action.to?.x, action.to?.y); break;
+        case 'drag':
+          for (const p of [action.from, ...(action.via ?? []), action.to]) point(p?.x, p?.y);
+          break;
         case 'key': case 'keyDown': case 'keyUp': parseCombo(action.combo); break;
         case 'text': break;
         default: throw new ComputerError('failed', `unknown action: ${action?.type}`);

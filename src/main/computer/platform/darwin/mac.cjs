@@ -143,7 +143,7 @@ function loadMac({ screen, openExternal, escape = null, isPackaged = false, reso
     platform: 'darwin',
     command,
     helper,
-    input: createMacInput({ helper, escape, log, ...(sleep ? { sleep } : {}) }),
+    input: createMacInput({ helper, cursor: () => screen.getCursorScreenPoint(), escape, log, ...(sleep ? { sleep } : {}) }),
     capture: createMacCapture({ helper, selfPid }),
     apps: createMacApps({ helper, selfPid, selfExe }),
     desktop: createMacDesktopState({ helper }),

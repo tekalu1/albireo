@@ -13,7 +13,7 @@ import { ComputerError } from '../../pleiad/core/computer-use/driver.mjs';
 export interface Point { x: number; y: number }
 export interface Rect { x: number; y: number; width: number; height: number }
 
-interface Action { type?: string; x?: number; y?: number; from?: Point; to?: Point; text?: string; combo?: string }
+interface Action { type?: string; x?: number; y?: number; from?: Point; via?: Point[]; to?: Point; text?: string; combo?: string }
 
 const POINTER_AT = new Set(['move', 'scroll', 'click', 'down', 'up']);
 const AT_CURSOR = new Set(['click', 'down', 'up']);
@@ -42,7 +42,7 @@ export function pointsOf(op: string, args: { x?: number; y?: number; actions?: A
   for (const a of args?.actions ?? []) {
     const type = a?.type ?? '';
     if (KEYBOARD.has(type)) out.keyboard = true;
-    else if (type === 'drag') { for (const p of [a.from, a.to]) if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) out.points.push(p); }
+    else if (type === 'drag') { for (const p of [a.from, ...(a.via ?? []), a.to]) if (p && Number.isFinite(p.x) && Number.isFinite(p.y)) out.points.push(p); }
     else if (POINTER_AT.has(type) && Number.isFinite(a.x) && Number.isFinite(a.y)) out.points.push({ x: a.x!, y: a.y! });
     else if (AT_CURSOR.has(type)) out.atCursor = true;
   }

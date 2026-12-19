@@ -433,6 +433,23 @@ export default async function(t) {
       const drag = hx.inputs().at(-1);
       t.ok('left_click_drag: 物理の from → to', drag.type === 'drag' && drag.from.x === Math.round(10 / 0.7607257743127307) && drag.to.x === Math.round(300 / 0.7607257743127307));
       hx.driver.calls.length = 0;
+      t.ok('従来のドラッグは経由点なし', !('via' in drag));
+      const path = Array.from({ length: 25 }, (_, i) => [10 + i, 20 + i % 3]);
+      for (const batch of [false, true]) {
+        if (batch) await x.call('computer_batch', { title: 'x', actions: [{ action: 'left_click_drag', path }] });
+        else await x.call('left_click_drag', { title: 'x', path });
+        const [stroke] = hx.inputs();
+        const points = stroke && [stroke.from, ...stroke.via, stroke.to];
+        t.ok('曲線の全点を変換して一度で送る batch=' + batch, hx.inputs().length === 1 && points.length === path.length &&
+          path.every(([x, y], i) => points[i].x === Math.round(x / 0.7607257743127307) && points[i].y === Math.round(y / 0.7607257743127307)));
+        hx.driver.calls.length = 0;
+      }
+      for (const bad of [undefined, [], [[1, 2]], [[1, 2], [3]], [[1, 2], ['3', 4]], [[1, 2], [3, 4, 5]], [[1, 2], [-1, 2]]]) {
+        const result = await x.call('left_click_drag', { title: 'x', path: bad });
+        t.ok('不正な曲線は入力前に断る ' + JSON.stringify(bad), result.isError && !hx.inputs().length);
+      }
+      const crossing = await x.call('left_click_drag', { title: 'x', path: [[10, 10], [100, 790], [300, 300]] });
+      t.ok('禁止された経由点も入力前に断る', mark(crossing).reason === 'forbidden' && !hx.inputs().length);
       const dragTerm = await x.call('left_click_drag', { start_coordinate: [10, 10], coordinate: [100, 790], title: 'x' });
       t.ok('ドラッグは終点のアプリも判定する（終点が禁止なら拒む。入力は送らない）', mark(dragTerm).reason === 'forbidden' && !hx.ops().includes('input'));
       hx.driver.calls.length = 0;

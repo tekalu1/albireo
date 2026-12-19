@@ -24,7 +24,7 @@ const SPECS = {
   middle_click: { props: { coordinate: pair, text: str }, required: [] },
   double_click: { props: { coordinate: pair, text: str }, required: [] },
   triple_click: { props: { coordinate: pair, text: str }, required: [] },
-  left_click_drag: { props: { start_coordinate: pair, coordinate: pair }, required: ['coordinate'] },
+  left_click_drag: { props: { start_coordinate: pair, coordinate: pair, path: { type: 'array', items: pair, minItems: 2 } }, required: [] },
   left_mouse_down: { props: { coordinate: pair }, required: [] },
   left_mouse_up: { props: { coordinate: pair }, required: [] },
   scroll: { props: { coordinate: pair, scroll_direction: { type: 'string', enum: DIRECTIONS }, scroll_amount: { ...int, minimum: 1 } }, required: ['coordinate', 'scroll_direction', 'scroll_amount'] },
@@ -95,7 +95,7 @@ function expectedOf(schema, value, key) {
     case 'integer': return Number.isInteger(value) ? null : 'integer';
     case 'number': return typeof value === 'number' && Number.isFinite(value) ? null : 'number';
     case 'array': {
-      const name = key === 'actions' ? 'actions' : schema.items === num ? (schema.maxItems === 4 ? 'region' : 'pair') : 'strings';
+      const name = key === 'path' ? 'path' : key === 'actions' ? 'actions' : schema.items === num ? (schema.maxItems === 4 ? 'region' : 'pair') : 'strings';
       if (!Array.isArray(value)) return name;
       if (schema.minItems !== undefined && value.length < schema.minItems) return name;
       if (schema.maxItems !== undefined && value.length > schema.maxItems) return name;
@@ -119,6 +119,7 @@ export function argProblems(name, args, { batchItem: inBatch = false } = {}) {
   const problems = [];
   const unknown = Object.keys(args).filter(k => !known.has(k));
   if (unknown.length) problems.push({ kind: 'unknown', args: unknown, allowed: Object.keys(spec.props) });
+  if (name === 'left_click_drag' && args.path == null && args.coordinate == null) problems.push({ kind: 'missing', arg: 'coordinate' });
   for (const key of spec.required) if (args[key] === undefined || args[key] === null) problems.push({ kind: 'missing', arg: key });
   for (const [key, schema] of Object.entries(spec.props)) {
     const value = args[key];
@@ -145,7 +146,7 @@ const EXAMPLES = {
   middle_click: CLICK_EXAMPLE,
   double_click: CLICK_EXAMPLE,
   triple_click: CLICK_EXAMPLE,
-  left_click_drag: { start_coordinate: [100, 100], coordinate: [300, 200] },
+  left_click_drag: { path: [[100, 100], [200, 150], [300, 100]] },
   left_mouse_down: CLICK_EXAMPLE,
   left_mouse_up: CLICK_EXAMPLE,
   scroll: { coordinate: [700, 400], scroll_direction: 'down', scroll_amount: 3 },
