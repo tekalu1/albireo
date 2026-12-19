@@ -102,11 +102,23 @@ it('端末で開くコマンドは、空白のあるパスでも崩れないよ�
   expect(terminalCommand('grok', ['login'], 'aix')).toBeNull();
 });
 
-it('Copilot のログインは環境変数のトークンで済み、CLI を起こさない', async () => {
-  vi.stubEnv('COPILOT_GITHUB_TOKEN', 'test-only');
+it('Copilot のログインは環境変数のトークンがあっても session/new が通るかで見る（拒否されたトークンをログイン済みにしない）', async () => {
   findCli.mockReturnValue('copilot');
+  vi.stubEnv('COPILOT_GITHUB_TOKEN', 'rejected-token');
+  fakeApp((p, send) => {
+    if (p.method === 'initialize') send({ id: p.id, result: {} });
+    if (p.method === 'session/new') send({ id: p.id, error: { code: -32000, message: 'Authentication required' } });
+  });
+  expect(await copilotLogin('copilot', 1000)).toEqual({ loggedIn: false, account: null });
+  expect(spawn).toHaveBeenCalledTimes(1);
+  // トークンは使い捨ての置き場にも環境変数として渡る（CLI がそのまま使う）
+  expect(spawn.mock.calls[0][2].env.COPILOT_GITHUB_TOKEN).toBe('rejected-token');
+  fakeApp((p, send) => {
+    if (p.method === 'initialize') send({ id: p.id, result: {} });
+    if (p.method === 'session/new') send({ id: p.id, result: { sessionId: 's1' } });
+  });
   expect(await copilotLogin('copilot', 1000)).toEqual({ loggedIn: true, account: null });
-  expect(spawn).not.toHaveBeenCalled();
+  expect(spawn).toHaveBeenCalledTimes(2);
 });
 
 it('Copilot のログインは使い捨ての COPILOT_HOME で session/new が通るかを見る。config.json だけを写して、使い捨ての場所は消す', async () => {
