@@ -4,7 +4,7 @@
 </h1>
 
 <p align="center">Talk or type to the little star on your desktop.<br>
-  <a href="README.md">日本語</a>
+  <a href="README.ja.md">日本語</a>
 </p>
 
 <p align="center">
