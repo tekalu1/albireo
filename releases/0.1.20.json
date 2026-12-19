@@ -38,8 +38,8 @@
           "en": "The star now has a dark disc behind it, so it stays visible on light backgrounds."
         },
         {
-          "ja": "開いたページも、いつもダークの表示にそろえました。",
-          "en": "Opened pages now always use the dark look too."
+          "ja": "画面と開いたページを、いつもダークの表示にしました。設定の右上にあったライトとダークの切り替えはなくしました。",
+          "en": "The app and opened pages now always use the dark look. The light/dark switch at the top right of Settings is gone."
         },
         {
           "ja": "星にマウスを乗せたときに大きくなる動きをなくしました。",
