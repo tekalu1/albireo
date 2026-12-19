@@ -19,7 +19,8 @@ import { CONTENT_CHANNEL, PAGE_PREFIX, SCOPE } from './scope';
 const bridge = window.albireo;
 
 /** 送るコメントがあるか（入力欄が空でもコメントだけで送れる。Pleiad と同じ） */
-export const hasPreviewNotes = () => commentsGet(SCOPE).length > 0;
+export const previewCount = () => commentsGet(SCOPE).length;
+export const watchPreviewCount = (update: () => void) => commentsWatch(update);
 
 /** 絵の鍵（chat:<窓の id>:image:<番号>）から、印を描く元の絵を読む（同じ origin なので canvas は汚れない） */
 async function loadPictures(ids: string[]) {

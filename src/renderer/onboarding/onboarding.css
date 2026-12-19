@@ -86,7 +86,6 @@ body { overflow: hidden; }
   position: absolute; top: var(--sp-0); left: 0; width: 0; height: calc(100% - var(--sp-0) * 2);
   border-radius: var(--r-pill); background: var(--c-raised-2); box-shadow: var(--sh-orb);
 }
-[data-theme="light"] .steps .ind { box-shadow: 0 0 0 var(--sz-line) var(--c-app-line); }
 .steps .st {
   --h: 0; --f: 0; position: relative; z-index: 1; display: inline-flex; align-items: center; gap: var(--sp-2);
   height: var(--sz-btn-sm); padding: 0 var(--sp-3) 0 var(--sp-2); border-radius: var(--r-pill);
@@ -248,7 +247,7 @@ body { overflow: hidden; }
   .foot .ui-btn.tb { padding: 0 var(--sp-4); }
 }
 
-/* 明暗・言葉の切り替え：あいさつの画面の右上だけ（デモを英語で始められるように） */
+/* 言葉の切り替え：あいさつの画面の右上だけ（デモを英語で始められるように） */
 .ob > .prefs { position: absolute; z-index: 4; top: var(--sp-5); right: var(--sp-6); }
 .ob:not([data-phase="hello"]) > .prefs { display: none; }
 

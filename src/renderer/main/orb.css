@@ -1,9 +1,10 @@
-/* 案 A の窓（透明・大きさは変えない）。右下の星・横の吹き出し・押すと開くメインの画面・借りる知らせ。
-   値は tokens.css の変数だけ（tools/lint-ui.py）。見た目は mockups/main/desk.css の .res-a・.panel と main.css の .b-stage から。
-   窓の中の置き場は desk.html の「タスクバーの上」と同じ：右から --sp-6、下から --sp-5（窓が作業領域の右下の角に付く）。 */
+/* 承認 2026-12-19。星に240ms留まると上に設定と電源、左に入力欄。離れて560msで畳む。
+   会話と作業操作は吹き出しにまとめ、題は1行で省略し、ホバーで全文を表示する。 */
 html, body { background: transparent; overflow: hidden; }
 #root, .shell { height: 100%; }
 .shell { position: relative; }
+/* 拡大したときも窓の上下端までに光を消し切る。 */
+.shell { mask-image: linear-gradient(transparent, currentColor var(--sp-1), currentColor calc(100% - var(--sp-1)), transparent); }
 
 /* ---------- 星と吹き出し ---------- */
 .res-a { position: absolute; z-index: 60; right: var(--sp-6); bottom: var(--sp-5); }
@@ -13,32 +14,108 @@ html, body { background: transparent; overflow: hidden; }
   -webkit-mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 星の粒を窓の余白の中で消す */
   mask-image: radial-gradient(closest-side, #000 62%, transparent 80%); /* design-ignore: 同上 */
 }
-.res-a .bubble {
-  position: absolute; right: calc(var(--sz-orb) + var(--sp-3)); bottom: 0; width: max-content; max-width: var(--sz-rail-w);
-  display: grid; gap: var(--sp-2); justify-items: start; padding: var(--sp-3) var(--sp-4);
-  border-radius: var(--r-lg); background: var(--c-glass-read); box-shadow: var(--sh-pop);
+.res-a { right: var(--orb-x, var(--sp-6)); bottom: var(--orb-y, var(--sp-5)); }
+.shell[data-ox="right"] .res-a { right: auto; left: var(--orb-x, var(--sp-6)); }
+.shell[data-oy="down"] .res-a { bottom: auto; top: var(--orb-y, var(--sp-5)); }
+.res-a .b-orb[data-drag] { cursor: grabbing; }
+.shell[data-hidden] .res-a { visibility: hidden; }
+.etab {
+  --h: 0; --p: 0; --f: 0;
+  position: absolute; z-index: 60; top: var(--tab-y, 0); right: 0;
+  width: calc(var(--sz-etab-w) + (var(--sz-etab-w-hover) - var(--sz-etab-w)) * var(--h)); height: var(--sz-etab-h);
+  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-etab) 0 0 var(--r-etab); cursor: pointer; outline: none;
+  color: var(--c-ai); background: var(--c-glass-read);
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
   -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
 }
-.res-a .b-caption { text-wrap: pretty; }
-.res-a .bubble .b-caption { text-align: left; font-size: var(--fs-4); min-height: 0; max-width: none; margin: 0; }
-.res-a .bubble .b-caption:empty { display: none; }
-/* 返事の吹き出しは押せる（押すとパネルが開いて返事が残る）。長い返事は吹き出しの中でスクロールする */
-.res-a .bubble { cursor: pointer; }
-.res-a .bubble .b-caption { max-height: var(--sz-bub-h); } /* 送る・棒・下端のフェードは土台の .ui-scroll（controller で ui.scrollArea） */
+.etab[data-side="left"] { right: auto; left: 0; border-radius: 0 var(--r-etab) var(--r-etab) 0; }
+.etab .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
 
-/* ---------- 止める仕組み（承認済み 2026-12-17。docs/mockups/stop.html の ToBe） ---------- */
-/* 吹き出しの上の行：札と経過時間（左）、■ か［続ける］（右） */
-.res-a .bubble.has-row { padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-3); }
-.res-a .bubble.has-row.no-text { padding-bottom: var(--sp-2); }
-.bub-row { display: flex; align-items: center; gap: var(--sp-3); width: 100%; }
-.bw { flex: 1; min-width: 0; display: grid; justify-items: start; }
-.bslot, .panel .b-composer .send-slot { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: auto; }
+/* 吹き出し・知らせ・入力欄の列：星の左で、下を星にそろえる */
+.co-col {
+  position: absolute; right: calc(100% + var(--sp-3)); bottom: 0;
+  width: calc(100vw - var(--co-col-l) - var(--orb-x, var(--sp-6)) - var(--sz-orb) - var(--sp-3));
+  display: flex; flex-direction: column; align-items: flex-end; gap: var(--co-gap); pointer-events: none;
+}
+.co-col > * { pointer-events: auto; flex: none; transform-origin: 100% 100%; }
+
+/* ---- 吹き出し ---- */
+.bubble {
+  position: relative; display: grid; gap: var(--sp-2); width: max-content; max-width: 100%; box-sizing: border-box;
+  padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); overflow: hidden;
+  background: var(--c-glass-read); box-shadow: var(--sh-pop); color: var(--c-ink);
+}
+.bubble[data-wide] { width: 100%; padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-4); }
+.bubble[data-wide] .cap-line, .bubble[data-wide] .req-line { padding-right: var(--sp-2); }
+
+/* 頼みの行（AI が答えている間。人の色で 1 行） */
+.req-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-3); line-height: var(--lh-snug); color: var(--c-human-hi); }
+.req-line .p-req { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* 字幕（吹き出しの中は左そろえ。長い返事は中で送る） */
+.ghost { position: fixed; inset: 0; z-index: 61; pointer-events: none; }
+.cap-line .b-caption { max-width: none; min-height: 0; margin: 0; text-align: start; font-size: var(--fs-4); text-wrap: pretty; }
+/* ---- 入力欄（ホバーで星の左に出る） ---- */
+.co-comp.b-composer {
+  --shine-bg: var(--c-glass-read);
+  position: relative; width: 100%; box-sizing: border-box;
+  margin-bottom: calc((var(--sz-orb) - var(--sz-field)) / 2);
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.co-comp .inp { position: relative; flex: 1; min-width: 0; height: 100%; display: grid; }
+.co-comp .inp > * { grid-area: 1 / 1; }
+.co-comp input { width: 100%; box-sizing: border-box; }
+.co-comp .ph { align-self: center; padding: 0 var(--sp-2); font-size: var(--fs-5); color: var(--c-ink-4); pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: grid; }
+.co-comp .ph > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.co-comp .send-slot { justify-items: end; }
+/* ---- 星の上：ホバーの道具と録音の印 ---- */
+.co-above {
+  position: absolute; right: 0; bottom: calc(100% + var(--sp-2)); width: var(--sz-orb);
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); pointer-events: none;
+}
+.co-above > * { pointer-events: auto; flex: none; }
+.co-tools { display: flex; flex-direction: column; align-items: center; gap: var(--sp-2); pointer-events: none; }
+.co-tools > * { pointer-events: auto; }
+.ui-btn.co-tool {
+  --bg-a: var(--c-glass-read); --bg-b: var(--c-raised-2); --bg-c: var(--c-raised-2); --ink-a: var(--c-ink-2);
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
+}
+.ui-btn.co-tool[aria-checked="false"] { --ink-a: var(--c-ai); --ink-b: var(--c-ai-hi); }
+.co-rec {
+  --h: 0; --p: 0; --f: 0;
+  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-chip); padding: 0 var(--sp-2) 0 var(--sp-1);
+  border-radius: var(--r-pill); white-space: nowrap; font-size: var(--fs-2); color: var(--c-ink-2); font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--c-raised-2) calc(var(--h) * 100%), var(--c-glass-read));
+  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); outline: none;
+}
+.co-rec .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
+
+.shell[data-ox="right"] .co-col { right: auto; left: calc(100% + var(--sp-3)); align-items: flex-start; }
+.shell[data-oy="down"] .co-col { bottom: auto; top: 0; flex-direction: column-reverse; }
+.shell[data-oy="down"] .co-above { bottom: auto; top: calc(100% + var(--sp-2)); flex-direction: column-reverse; }
+.shell[data-oy="down"] .co-tools { flex-direction: column-reverse; }
+.shell[data-oy="down"] .co-comp { margin: calc((var(--sz-orb) - var(--sz-field)) / 2) 0 0; }
+.shell .b-toast { width: 100%; background: var(--c-glass-read); }
+.bubble { grid-template-columns: minmax(0, 1fr); }
+.bubble.has-ask .cap-line { display: none; }
+.b-act { justify-content: flex-end; }
+.p-req { margin: 0; }
+.p-comments { max-width: 100%; display: grid; justify-items: end; gap: var(--sp-2); }
+.p-comments > .go, .p-comments > .preview-list { background: var(--c-glass-read); box-shadow: var(--sh-pop); }
+.preview-list { max-width: 100%; border-radius: var(--r-lg); }
+.p-comments:has([data-count][hidden]), .up-slot:empty { display: none; }
+.up-slot { display: grid; }
+.up-slot > * { grid-area: 1 / 1; }
+.shell .up-chip, .shell .up-wait { background-color: var(--c-glass-read); height: var(--sz-btn); box-shadow: var(--sh-pop); }
+.shell .b-where { width: 100%; background: transparent; padding: 0; font-size: var(--fs-3); color: var(--c-ink); }
+.shell .b-where .tm { margin-left: auto; font-size: var(--fs-2); }
+
+.res-a .bubble .b-caption { max-height: var(--sz-bub-h); } /* 送る・棒・下端のフェードは土台の .ui-scroll（controller で ui.scrollArea） */
+.bub-row { min-width: 0; display: flex; align-items: center; gap: var(--sp-2); width: 100%; }
+.bw { flex: 1; min-width: 0; }
+.bslot, .co-comp .send-slot { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: auto; }
 .shell .b-where { white-space: nowrap; }
 .bw > .b-where { max-width: 100%; }
-/* 長い title の札が吹き出し・パネルの外へはみ出さない（列を minmax(0, 1fr) にして、札は … で切る。承認済み 2026-12-17 の 01-activity） */
-.bw, .panel .where-slot { grid-template-columns: minmax(0, 1fr); }
-.panel .where-slot { max-width: 100%; min-width: 0; }
-.where-slot > .b-where { max-width: 100%; }
 .shell .b-where > span:not(.tm):not([data-icon]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .shell .b-where > [data-icon] { flex: none; }   /* 長い title でもアイコンは縮めない */
 .shell .b-where .tm { color: var(--c-ink-3); font-variant-numeric: tabular-nums; }
@@ -48,7 +125,6 @@ html, body { background: transparent; overflow: hidden; }
 /* 聞き取りの途中の字幕（controller の liveCap）：新しい語を --sz-rise だけ下から浮かせる分を、字幕の中の下に取っておく（外へは負の余白で返し、見た目の位置は変えない）。
    取っていないと、浮いている語が「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
 .shell .b-caption[data-live] { padding-bottom: var(--sz-rise); margin-bottom: calc(var(--sz-rise) * -1); }
-/* ［続ける］（吹き出しは小さく、入力欄は送るボタンと同じ高さ。形はパネルの見出しの .up-chip と同じ） */
 .go {
   --h: 0; --p: 0; --f: 0;
   display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-btn-sm); padding: 0 var(--sp-3) 0 var(--sp-2);
@@ -64,7 +140,6 @@ html, body { background: transparent; overflow: hidden; }
 }
 
 /* ---------- 人に頼む欄（承認済み 2026-12-17 の 03-login・04-captcha） ---------- */
-/* 頼みのボタンの行：字幕の下に左寄せで置き、折り返す（04 の .b-act） */
 .b-act { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
 .ask-box { display: grid; gap: var(--sp-2); justify-self: stretch; overflow: clip; overflow-clip-margin: var(--sp-1); text-align: left; cursor: default; }
 .ask-box[hidden], .ask-box [hidden] { display: none; }
@@ -73,32 +148,8 @@ html, body { background: transparent; overflow: hidden; }
 .lg-ask .ui-field { width: 100%; }
 /* ［保存］を押せないとき（両方入るまで）：土台の押せないボタンと同じ濃さ */
 .go[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }
-/* ログインの欄を出す間は、吹き出しを細道の幅いっぱいにする */
-.res-a .bubble.has-ask { width: var(--sz-rail-w); }
-/* パネルでは、ログインの欄を出す間だけキャラを小さくし、字幕の代わりに欄を出す */
-.panel.has-ask .char { width: var(--sz-stage-xs); height: var(--sz-stage-xs); }
-.panel.has-ask .b-wave { top: calc(var(--sz-stage-xs) / 2 - var(--sz-wave-h) / 2); }
-.panel .p-log.has-ask > .cap-line { display: none; }
-.panel .ask-box { width: 100%; }
 /* 人の番の札（ブラウザーの操作待ち・ログイン情報の入力待ち）：アイコンだけ人の色 */
 .shell .b-where[data-k="handoff"] .ico, .shell .b-where[data-k="loginWait"] .ico { color: var(--c-human-hi); }
-[data-theme="light"] .shell .b-where[data-k="handoff"] .ico, [data-theme="light"] .shell .b-where[data-k="loginWait"] .ico { color: var(--c-human); }
-/* ［終わった］と ■ が並ぶと入力欄が狭くなるので、案内の文は … で切る */
-.panel .b-composer input { text-overflow: ellipsis; }
-
-/* ---------- 開いたメインの画面（星の場所から、右下を軸に開く） ---------- */
-.panel {
-  position: absolute; right: 0; bottom: 0; width: var(--sz-panel-w); height: var(--sz-panel-h);
-  display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; transform-origin: 100% 100%;
-  border-radius: var(--r-xl); background: var(--c-glass-read); box-shadow: var(--sh-win);
-  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
-}
-.panel > header { display: flex; align-items: center; gap: var(--sp-1); padding: var(--sp-2) var(--sp-2) 0 var(--sp-4); }
-.panel > header .mark { flex: 1; font-family: var(--font-display); font-size: var(--fs-6); color: var(--c-ink-2); user-select: none; }
-
-/* ---------- 更新のボタン（パネルの見出し。mockups/update の .up-slot・.up-chip・.up-wait） ---------- */
-.up-slot { display: inline-grid; justify-items: end; align-items: center; height: var(--sz-btn); width: 0; overflow: visible; }
-.up-slot > * { grid-area: 1 / 1; margin-right: var(--sp-1); }
 .up-chip {
   --h: 0; --p: 0; --f: 0;
   display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-btn-sm); padding: 0 var(--sp-3) 0 var(--sp-2);
@@ -116,40 +167,7 @@ html, body { background: transparent; overflow: hidden; }
 .up-wait .ui-btn { width: calc(var(--sz-btn-sm) - var(--sp-1)); height: calc(var(--sz-btn-sm) - var(--sp-1)); }
 .up-wait .ui-btn .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
 .spin { transform-origin: 50% 50%; }
-.panel .mid { position: relative; isolation: isolate; display: grid; place-items: center; align-content: center; gap: var(--sp-2); padding: 0 var(--sp-4); min-height: 0; }
-/* キャラ（押すと ON/OFF、操作中なら止める。parts.css の .b-stage .char と同じ焦点の輪） */
-.panel .char {
-  --f: 0; position: relative; width: var(--sz-stage-sm); height: var(--sz-stage-sm); border-radius: var(--r-pill);
-  cursor: pointer; outline: none; -webkit-tap-highlight-color: transparent;
-}
-.panel .char::after {
-  content: ""; position: absolute; inset: 22%; border-radius: inherit; pointer-events: none;
-  box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
-}
-.panel .char canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-/* 音の線：キャラの後ろ（main.css の .b-stage .b-wave を小さい画面の幅に） */
-.panel .b-wave { left: 0; right: 0; width: 100%; top: calc(var(--sz-stage-sm) / 2 - var(--sz-wave-h) / 2); z-index: -1; }
-.panel .where-slot { height: var(--sz-chip); display: grid; place-items: center; }
-.panel .b-caption { font-size: var(--fs-5); margin: 0; }
-/* 直前の 1 往復：キャラの下の残りの高さに収め、あふれた分はこの欄の中でスクロールする */
-.panel .mid { grid-template-rows: auto auto minmax(0, max-content); }
-.panel .p-log {
-  display: grid; gap: var(--sp-2); justify-items: center; align-self: stretch; width: 100%; min-height: 0;
-  padding-bottom: var(--sp-2); /* 送る・棒・下端のフェードは土台の .ui-scroll */
-}
-.panel .p-req {
-  margin: 0; max-width: var(--sz-caption); text-align: center; font-size: var(--fs-3); line-height: var(--lh-snug);
-  color: var(--c-human-hi); text-wrap: pretty;
-}
-[data-theme="light"] .panel .p-req { color: var(--c-human); }
-.panel .p-log[data-long] .b-caption, .panel .p-log[data-long] .p-req { text-align: left; justify-self: stretch; }
-
-/* ---------- 頼みに付けた絵（承認済み 2026-12-17。docs/mockups/agent-ui/05-annotation の ToBe） ---------- */
-/* 頼みの行（パネル）と人の頼みの字幕（吹き出し）の左に、その頼みで送った絵の縮み絵 */
-.req-line { display: flex; align-items: center; justify-content: center; gap: var(--sp-2); max-width: 100%; }
 .req-line:has(> .p-req[hidden]) { display: none; }
-.req-line:has(> .atts:not(:empty)) .p-req { text-align: left; }
-.panel .p-log[data-long] .req-line { justify-self: stretch; justify-content: flex-start; }
 .atts { flex: none; display: inline-flex; align-items: center; gap: var(--sp-1); }
 .atts:empty { display: none; }
 /* 縮み絵（Pleiad の .msg-att-zoom と同じく押して大きく見る。B：コンテンツの窓に出し直す）。縦横比は元の絵のまま。
@@ -166,11 +184,8 @@ html, body { background: transparent; overflow: hidden; }
 .cap-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
 .cap-line > .b-caption { min-width: 0; }
 .cap-line:has(> .atts:empty):has(> .b-caption:empty) { display: none; }
-.panel .cap-line { justify-content: center; }
-.panel .cap-line:has(> .atts:not(:empty)) .b-caption { text-align: left; }
-.panel .p-log[data-long] .cap-line { justify-self: stretch; justify-content: flex-start; }
 /* 添付の一覧（Pleiad の web/attachment-list.mjs と同じ中身。押した数の近くに浮かせる） */
-.att-list { position: fixed; z-index: 86; /* 星・パネル（60）と借りる知らせ（85）より手前 */ width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
+.att-list { position: fixed; z-index: 86; /* 星（60）と借りる知らせ（85）より手前 */ width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
   border-radius: var(--r-lg); background: var(--c-raised); box-shadow: var(--sh-pop); }
 .att-list > header { display: flex; align-items: center; gap: var(--sp-2); min-height: var(--sz-btn-sm); padding-left: var(--sp-2); font-size: var(--fs-2); font-weight: var(--fw-medium); color: var(--c-ink-3); }
 .att-list > header .ttl { flex: 1; }
@@ -180,74 +195,3 @@ html, body { background: transparent; overflow: hidden; }
 .att-list .row .tx { display: grid; min-width: 0; }
 .att-list .row .tx b { font-weight: var(--fw-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .att-list .row .tx span { font-size: var(--fs-2); color: var(--c-ink-3); }
-.panel > footer { padding: var(--sp-3); display: grid; justify-items: center; min-height: calc(var(--sz-field) + var(--sp-3) * 2); }
-
-/* ---------- 借りる知らせ（星の上。開いた画面のときはその上） ---------- */
-.shell > .b-toast { position: absolute; z-index: 85; right: var(--sp-6); bottom: calc(var(--sp-5) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
-.shell[data-mode="panel"] > .b-toast { bottom: calc(var(--sp-5) + var(--sz-panel-h) + var(--sp-3)); }
-
-/* ---------- 議事録の録音中（Issue #12。モック albireo-notetaker-ux の .recbar と星の印） ---------- */
-.panel:has(> .recbar:not([hidden])) { grid-template-rows: auto auto 1fr auto; }
-.recbar { display: flex; align-items: center; gap: var(--sp-2); margin: var(--sp-2) var(--sp-3) 0; padding: var(--sp-0) var(--sp-1) var(--sp-0) var(--sp-3); min-height: var(--sz-btn); border-radius: var(--r-pill); background: var(--c-btn); min-width: 0; }
-.recbar .rlb { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-3); font-weight: var(--fw-medium); white-space: nowrap; color: var(--c-ink); }
-.recbar .rlb .ico, .rec-badge .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
-.recbar .rlb.paused .ico, .rec-badge[data-paused="true"] .ico { color: var(--c-ink-3); }
-.recbar .tm, .rec-badge .tm { font-variant-numeric: tabular-nums; color: var(--c-ink-2); }
-.recbar .ui-meter { color: var(--c-human); }
-.recbar .sp { flex: 1; }
-/* 星の上に置く小さな印（パネルを開いている間は帯があるので出さない） */
-.rec-badge {
-  --h: 0; --p: 0; --f: 0;
-  position: absolute; right: 0; bottom: calc(var(--sz-orb) + var(--sp-1));
-  display: inline-flex; align-items: center; gap: var(--sp-1); height: var(--sz-chip); padding: 0 var(--sp-2);
-  border: 0; border-radius: var(--r-pill); font: inherit; font-size: var(--fs-2); cursor: pointer; outline: none; white-space: nowrap;
-  background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-raised-2) calc(var(--h) * 100%), var(--c-glass-read)));
-  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
-}
-.shell[data-mode="panel"] .rec-badge { display: none; }
-.b-composer .mic[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }
-
-/* ---------- 星を動かす・開く向きの反転・隠す（承認済み 2026-12-18。mockups/albireo-movable-ux.html の ToBe-A） ----------
-   本体（main-window.ts の win:layout）が、窓の付け根の辺から星・開いた画面までの距離を変数で渡す（controller の applyLayout）。
-   --orb-x・--orb-y：星まで。--pan-dx・--pan-dy：開いた画面の付け根の辺の、星からのずれ（作業領域の端で押し戻された分）。
-   --pan-x・--pan-y：開いた画面まで。data-ox="right"（右へ開く）は左右を、data-oy="down"（下へ開く）は上下を入れ替える */
-.res-a { right: var(--orb-x, var(--sp-6)); bottom: var(--orb-y, var(--sp-5)); }
-.shell[data-ox="right"] .res-a { right: auto; left: var(--orb-x, var(--sp-6)); }
-.shell[data-oy="down"] .res-a { bottom: auto; top: var(--orb-y, var(--sp-5)); }
-.shell[data-ox="right"] .res-a .bubble { right: auto; left: calc(var(--sz-orb) + var(--sp-3)); }
-.shell[data-oy="down"] .res-a .bubble { bottom: auto; top: 0; }
-.panel { right: var(--pan-dx, 0); bottom: var(--pan-dy, 0); }
-.shell[data-ox="right"] .panel { right: auto; left: var(--pan-dx, 0); transform-origin: 0 100%; }
-.shell[data-oy="down"] .panel { bottom: auto; top: var(--pan-dy, 0); transform-origin: 100% 0; }
-.shell[data-ox="right"][data-oy="down"] .panel { transform-origin: 0 0; }
-.shell[data-ox="right"] .rec-badge { right: auto; left: 0; }
-.shell[data-oy="down"] .rec-badge { bottom: auto; top: calc(var(--sz-orb) + var(--sp-1)); }
-/* 借りる知らせ：星（開いた画面）の開く側に出す。開いた画面の上（下）に入らないとき（data-toast-flip）は、窓の端の内側に重ねて出し、切らない */
-.shell > .b-toast { right: var(--orb-x, var(--sp-6)); bottom: calc(var(--orb-y, var(--sp-5)) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
-.shell[data-ox="right"] > .b-toast { right: auto; left: var(--orb-x, var(--sp-6)); }
-.shell[data-oy="down"] > .b-toast { bottom: auto; top: calc(var(--orb-y, var(--sp-5)) + max(var(--sz-orb), var(--bub-h, var(--sz-orb))) + var(--sp-3)); }
-.shell[data-mode="panel"] > .b-toast { right: var(--pan-x, var(--sp-6)); bottom: calc(var(--pan-y, var(--sp-5)) + var(--sz-panel-h) + var(--sp-3)); }
-.shell[data-mode="panel"][data-ox="right"] > .b-toast { right: auto; left: var(--pan-x, var(--sp-6)); }
-.shell[data-mode="panel"][data-oy="down"] > .b-toast { bottom: auto; top: calc(var(--pan-y, var(--sp-5)) + var(--sz-panel-h) + var(--sp-3)); }
-.shell[data-mode="panel"][data-toast-flip] > .b-toast { bottom: auto; top: var(--sp-3); }
-.shell[data-mode="panel"][data-oy="down"][data-toast-flip] > .b-toast { top: auto; bottom: var(--sp-3); }
-/* 引いている間（掴む手の形）。開いた画面の見出しは掴める（ボタンを除く） */
-.res-a .b-orb[data-drag] { cursor: grabbing; }
-.panel > header { cursor: grab; }
-.panel > header button { cursor: pointer; }
-.panel > header[data-drag] { cursor: grabbing; }
-/* ピン留め（ノートの窓の .ui-btn[data-act="pin"] と同じ。押している間は人の色） */
-.panel > header .ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); }
-/* 隠している間：星・吹き出し・開いた画面を出さず、端のタブだけ */
-.shell[data-hidden] .res-a { visibility: hidden; }
-.etab {
-  --h: 0; --p: 0; --f: 0;
-  position: absolute; z-index: 60; top: var(--tab-y, 0); right: 0;
-  width: calc(var(--sz-etab-w) + (var(--sz-etab-w-hover) - var(--sz-etab-w)) * var(--h)); height: var(--sz-etab-h);
-  display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-etab) 0 0 var(--r-etab); cursor: pointer; outline: none;
-  color: var(--c-ai); background: var(--c-glass-read);
-  box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
-  -webkit-backdrop-filter: blur(var(--sz-blur-glass)); backdrop-filter: blur(var(--sz-blur-glass));
-}
-.etab[data-side="left"] { right: auto; left: 0; border-radius: 0 var(--r-etab) var(--r-etab) 0; }
-.etab .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }

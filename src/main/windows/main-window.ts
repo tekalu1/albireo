@@ -1,17 +1,16 @@
-// 案 A：画面の角の小さな星。押すとその場でメインの画面（小）に開く。持ち主：単位 A。
+// 星の横に入力欄を出す常駐窓。
 // 1 枚の透明な窓を、大きさを変えずに置く（開閉のばねで窓が揺れないように）。
-// 窓は星・吹き出し・開いた画面・借りる知らせが入る大きさで、何も無い所のクリックは下の窓へ通す（win:hit）。
+// 窓は星・吹き出し・入力欄・借りる知らせが入る大きさで、何も無い所のクリックは下の窓へ通す（win:hit）。
 // 承認済み 2026-12-18（mockups/albireo-movable-ux.html の ToBe-A と P1。docs/ui-rules.md の「星を動かす」）：
 //   星は好きな所へ引いて動かせ、端・四隅の近くで離すと余白の位置へ吸い付く。置いた場所で開く向きを反転する。
 //   一時的に隠すと、近い左右の端にタブだけ残る。置き場（画面・近い角・角からの距離）は設定に覚え、次の起動で戻す。
-//   開いた画面のまま、ほかのアプリを押したら星へ畳む（ピン留め・設定の板・書きかけ・AI の操作のときは畳まない）。
 import { visibleWindow } from './mouse';
 import { app, BrowserWindow, screen } from 'electron';
 import type { CharacterState, MainLayout, MainWindowMode } from '@shared/app';
 import { loadSettings, saveSettings } from '../store/settings';
 import { loadPage, secureWebPreferences } from './pages';
 import {
-  clampRect, drift, fromPlace, hiddenLayout, homeOrb, layoutFor, openDir, orbAtPanel, orbFromPanel, panelRectFor,
+  clampRect, drift, fromPlace, hiddenLayout, homeOrb, layoutFor, openDir, panelRectFor,
   snapRect, tabRect, toPlace, within, type DisplayLike, type OpenDir, type Rect, type SavedPlace,
 } from './main-geom';
 import { blurAction } from './main-blur';
@@ -24,7 +23,7 @@ import { isAiActing, isAiCalling, onAiCalling } from './ai-acting';
  * Mac では全画面の Space の上にも出す段（Pleiad の computer-overlay と同じ）
  */
 export const TOP_LEVEL = 'screen-saver';
-/** ポインターが部品のこの距離（DIP）まで来たら、クリックを受ける形に切り替えておく */
+/** 星に着いた直後のクリックが下の窓へ抜けないよう、手前から受ける距離（DIP） */
 const APPROACH = 8;
 /** ポインターを見る間隔（ms）。窓の四角の中は細かく、外は粗く */
 const POLL_NEAR = 16;
@@ -44,11 +43,11 @@ let hit = false;
 let pageHit = false;
 /** 画面が「ポインターの下に止める部品がある」と言っているか（AI の入力の呼び出しの間も押せる ■・キャラ） */
 let pageStopHit = false;
-/** 本体がポインターの位置から見て、星・開いた画面の上（手前 APPROACH を含む）か */
+/** 本体がポインターの位置から見て、星の上か */
 let nearHit = false;
 
 // ---------- 置き場 ----------
-/** 星の四角（画面の座標・DIP。大きさは GEOM.ORB で測る）。開いた画面は星の角に付く */
+/** 星の四角（画面の座標・DIP。大きさは GEOM.ORB で測る） */
 let orb: Rect | null = null;
 /** 星のある画面 */
 let displayId = 0;
@@ -56,8 +55,6 @@ let displayId = 0;
 let saved: SavedPlace | undefined;
 /** 一時的に隠している（端のタブだけ） */
 let hidden = false;
-/** 開いた画面のピン留め（最前面に置く）。保存しない */
-let pinned = false;
 /** 入力欄に書きかけがある */
 let draft = false;
 /** ほかのアプリを押したので最前面を外している */
@@ -66,7 +63,7 @@ let behind = false;
 let agentState: CharacterState = 'on';
 let presentOnFull: boolean | null = null;
 /** 引いている途中。向きは掴んだときのまま（途中で反転させない） */
-let drag: null | { kind: 'orb' | 'panel'; sx: number; sy: number; orb0: Rect; panel0: Rect; dir: OpenDir } = null;
+let drag: null | { kind: 'orb'; sx: number; sy: number; orb0: Rect; dir: OpenDir } = null;
 /** 設定の板の窓（F が渡す。開いていれば畳まずに後ろへ回す） */
 let sheetProbe: () => BrowserWindow | undefined = () => undefined;
 
@@ -113,10 +110,7 @@ export function getMainLayout(): MainLayout {
   return {
     dir: l.dir,
     orb: l.orb,
-    panel: l.panel,
-    toastFlip: l.toastFlip,
     hidden: h ? { side: h.side, tabY: h.tabY } : null,
-    pinned,
     dragging: !!drag,
   };
 }
@@ -182,10 +176,9 @@ function onBlurSettled(): void {
   const sheet = sheetProbe();
   const act = blurAction({
     mode,
-    pinned,
     sheetOpen: !!sheet && !sheet.isDestroyed() && sheet.isVisible(),
     draft,
-    aiActive: isAiActing() || agentState === 'operating',
+    aiActive: isAiActing() || agentState === 'operating' || agentState === 'listening',
   });
   if (act === 'raise') raise();
   else if (act === 'behind') sendBehind();
@@ -223,7 +216,7 @@ export function createMainWindow(): BrowserWindow {
     applyFullScreenPresence();
   }
   place();
-  // 最初は全部を下へ通す。星・開いた画面の上に来たら受ける（pollPointer）。吹き出しなどは画面が win:hit で知らせる
+  // 最初は全部を下へ通す。星の上に来たら受ける（pollPointer）。吹き出しなどは画面が win:hit で知らせる
   win.setIgnoreMouseEvents(true, { forward: true });
   hit = false; pageHit = false; pageStopHit = false; nearHit = false;
   // 煙試験は画面に出さない：不透明度 0・入力は全部下へ通す・焦点を取らない形で出し、capturePage で撮る。
@@ -242,7 +235,7 @@ export function createMainWindow(): BrowserWindow {
     // AI の操作の呼び出しの間は、カーソルがどこにあってもクリックを下の窓へ通す（始まりと終わりで切り替え直す）
     onAiCalling(applyHit);
     if (!SMOKE) {
-      // ほかのアプリを押したら（Albireo のどの窓にも焦点が無くなったら）、開いた画面を畳む・後ろへ回す（main-blur.ts）
+      // ほかのアプリを押したら（Albireo のどの窓にも焦点が無くなったら）、入力欄を畳む・後ろへ回す（main-blur.ts）
       app.on('browser-window-blur', () => { setTimeout(onBlurSettled, BLUR_SETTLE_MS); });
       // Albireo の窓に焦点が戻ったら、後ろへ回したのを前へ戻す
       app.on('browser-window-focus', () => bringFront());
@@ -253,7 +246,7 @@ export function createMainWindow(): BrowserWindow {
 }
 
 /**
- * ポインターを本体で見て、星・開いた画面の上（手前 APPROACH を含む）に来たら、先にクリックを受ける形へ切り替える。
+ * ポインターを本体で見て、星の上に来たら、先にクリックを受ける形へ切り替える。
  * 画面（renderer）の win:hit だけに頼ると、forward で届く動きを待ってから切り替えるため、Windows では
  * 部品の上に来てすぐのクリックが下の窓（エクスプローラーなど）へ抜けていた（実機 で確かめた不具合）。
  */
@@ -265,10 +258,10 @@ function pollPointer(): void {
   const p = screen.getCursorScreenPoint();
   const now = win.isVisible() && within(p, win.getBounds());
   // 窓の四角に入ったら最前面を取り直す（触る前に、ほかの窓の後ろから前へ）。
-  // 開いた画面はほかのアプリの後ろへ回したままにする（押せば前へ戻る。承認済み 2026-12-18 の P1）
-  if (now && !inWindow && mode !== 'panel') raise();
+  // 入力欄はほかのアプリの後ろへ回したままにする（押せば前へ戻る。承認済み 2026-12-18 の P1）
+  if (now && !inWindow && mode !== 'compose') raise();
   inWindow = now;
-  nearHit = now && within(p, mode === 'panel' && !hidden ? getPanelBounds() : getOrbBounds(), APPROACH);
+  nearHit = now && within(p, getOrbBounds(), APPROACH);
   applyHit();
   pollT = setTimeout(pollPointer, now ? POLL_NEAR : POLL_FAR);
 }
@@ -283,15 +276,15 @@ function applyHit(): void {
   win.setIgnoreMouseEvents(!on, { forward: true });
 }
 
-export function setMainMode(m: MainWindowMode): void {
+export function setMainMode(m: MainWindowMode, { notify = true } = {}): void {
   if (m !== mode) reported = null;
   mode = m;
   if (!win || win.isDestroyed()) return;
   // 開いたら隠していたのを戻し、前へ出す
-  if (m === 'panel' && hidden) { hidden = false; place(); }
-  if (m === 'panel') bringFront();
+  if (m === 'compose' && hidden) { hidden = false; place(); }
+  if (m === 'compose') bringFront();
   // 開いたら入力欄にすぐ打てるように窓へ焦点を移す。閉じたら焦点を手放す（人の作業へ戻す）
-  if (m === 'panel' && !SMOKE) {
+  if (m === 'compose' && !SMOKE) {
     raise();
     // Dock を隠している Mac では、隠れているアプリを前面へ戻さないと窓に焦点が入らない
     if (process.platform === 'darwin') app.focus({ steal: true });
@@ -299,7 +292,8 @@ export function setMainMode(m: MainWindowMode): void {
   }
   else if (win.isFocused()) win.blur();
   if (m === 'orb') { behind = false; raise(); }
-  win.webContents.send('win:mainMode', { mode: m });
+  // 画面からの要求を送り返すと、Tab で星に残した焦点が入力欄へ移ってしまう。
+  if (notify) win.webContents.send('win:mainMode', { mode: m });
   if (pollT && !SMOKE) { clearTimeout(pollT); pollPointer(); } // 開いた・閉じたその場で受ける所を合わせる
 }
 
@@ -311,11 +305,11 @@ export function setMainHit(on: boolean, stop = false): void {
 }
 
 // ---------- 動かす（承認済み 2026-12-18 の ToBe-A） ----------
-/** 星・開いた画面の見出しを引く。x・y は画面の座標（DIP） */
-export function dragMain(phase: 'start' | 'move' | 'end' | 'cancel', kind: 'orb' | 'panel', x: number, y: number): void {
+/** 星を引く。x・y は画面の座標（DIP） */
+export function dragMain(phase: 'start' | 'move' | 'end' | 'cancel', kind: 'orb', x: number, y: number): void {
   if (phase === 'start') {
     const o = ensureOrb(), dir = dirNow();
-    drag = { kind, sx: x, sy: y, orb0: o, panel0: panelRectFor(o, dir, display().workArea), dir };
+    drag = { kind, sx: x, sy: y, orb0: o, dir };
     applyHit();
     return;
   }
@@ -327,16 +321,11 @@ export function dragMain(phase: 'start' | 'move' | 'end' | 'cancel', kind: 'orb'
   const disp = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) });
   const wa = disp.workArea;
   const dx = x - d.sx, dy = y - d.sy;
-  if (kind === 'orb') {
-    orb = clampRect({ ...d.orb0, x: Math.round(d.orb0.x + dx), y: Math.round(d.orb0.y + dy) }, wa, 0);
-  } else {
-    const p = clampRect({ ...d.panel0, x: Math.round(d.panel0.x + dx), y: Math.round(d.panel0.y + dy) }, wa, 0);
-    orb = phase === 'end' ? orbFromPanel(snapTo(p, wa), wa) : orbAtPanel(p, d.dir);
-  }
+  orb = clampRect({ ...d.orb0, x: Math.round(d.orb0.x + dx), y: Math.round(d.orb0.y + dy) }, wa, 0);
   displayId = disp.id;
   if (phase === 'end') {
-    // 端・四隅の近くで離したら、余白の位置へ吸い付く。開いた画面は、中心のある側の角に星を戻す（向きもそこで決め直す）
-    if (kind === 'orb') orb = snapTo(orb, wa);
+    // 端・四隅の近くで離したら、余白の位置へ吸い付く。
+    orb = snapTo(orb, wa);
     drag = null;
     remember();
     applyHit();
@@ -361,7 +350,7 @@ export function nudgeMain(dx: number, dy: number): void {
 
 /** 元の位置に戻す（主の画面の右下の定位置。隠していたら戻す。開いていれば畳む） */
 export function goHome(): void {
-  if (mode === 'panel') setMainMode('orb');
+  if (mode === 'compose') setMainMode('orb');
   hidden = false;
   const p = primary();
   orb = homeOrb(p.workArea);
@@ -373,7 +362,7 @@ export function goHome(): void {
 /** 一時的に隠す（近い左右の端にタブだけ残す）・戻す */
 export function setHidden(on: boolean): void {
   if (hidden === on) return;
-  if (on && mode === 'panel') setMainMode('orb');
+  if (on && mode === 'compose') setMainMode('orb');
   hidden = on;
   place();
 }
@@ -381,18 +370,10 @@ export const isHidden = (): boolean => hidden;
 
 /** もう定位置（主の画面の右下）にあって、隠しても開いてもいないか（メニューの「元の位置に戻す」を押せなくする） */
 export function isAtHome(): boolean {
-  if (hidden || mode === 'panel') return false;
+  if (hidden || mode === 'compose') return false;
   const p = primary();
   return displayId === p.id && drift(ensureOrb(), homeOrb(p.workArea)) < 1;
 }
-
-/** 開いた画面のピン留め（最前面に置く）。Albireo を終えるまで覚える */
-export function setPinned(on: boolean): void {
-  pinned = on;
-  if (on) bringFront();
-  if (win && !win.isDestroyed()) win.webContents.send('win:layout', getMainLayout());
-}
-export const isPinned = (): boolean => pinned;
 
 /** 入力欄に書きかけがあるか（画面が知らせる） */
 export function setDraft(on: boolean): void {
@@ -423,7 +404,7 @@ function applyFullScreenPresence(): void {
 
 export const getMainWindow = (): BrowserWindow | null => win;
 
-/** 画面の中のキャラの位置（星か、開いた画面のキャラ）。画面が報告した値があればそれを使う */
+/** 画面の中のキャラの位置。画面が報告した値があればそれを使う */
 let reported: Electron.Rectangle | null = null;
 
 const orbMoves = new Set<() => void>();
@@ -441,7 +422,7 @@ function orbMoved(): void {
 }
 
 const placeListeners = new Set<() => void>();
-/** 窓を置き直したら呼ぶ（F の設定の板が、開いた画面の横へ付いて行く） */
+/** 窓を置き直したら呼ぶ（F の設定の板が、入力欄の横へ付いて行く） */
 export function onPlaceChange(fn: () => void): () => void {
   placeListeners.add(fn);
   return () => placeListeners.delete(fn);
@@ -476,16 +457,15 @@ function askParts(): Promise<Part[] | null> {
 }
 
 /**
- * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・開いた画面・画面に聞いた部品。
+ * メインの窓の、いま見えている UI の四角（画面の座標・DIP）。星・入力欄・画面に聞いた部品。
  * 窓の透明な所は含まない（そこは下のアプリへクリックが通る）。AI の座標操作を断るかの判定に使う（computer/self-guard.ts）。
- * 画面が答えないときは、星と開いたパネルの四角だけ
+ * 画面が答えないときは、星の四角だけ
  */
 export async function getMainSurfaces(): Promise<Part[]> {
   const main = win;
   const parts = await askParts();
   if (!main || main !== win || !visibleWindow(main)) return [];
   const rects: Part[] = [{ ...getOrbBounds(), name: hidden ? 'etab' : 'b-orb' }];
-  if (mode === 'panel' && !hidden) rects.push({ ...getPanelBounds(), name: 'panel' });
   if (parts) {
     const b = main.getBounds();
     for (const r of parts) rects.push({ name: r.name, x: b.x + r.x, y: b.y + r.y, width: r.width, height: r.height });
@@ -499,14 +479,13 @@ export function getMainWorkArea(): Rect {
   return display().workArea;
 }
 
-/** 開く向き（F の設定の板を、開いた画面のどちら側に出すか） */
+/** 開く向き（F の設定の板を、入力欄のどちら側に出すか） */
 export function getOpenDir(): OpenDir {
   return dirNow();
 }
 
 /**
- * 開いたメインの画面（パネル）の四角（画面の座標・DIP）。閉じていても、開いたときに出る場所を返す。
- * F の設定の窓が、パネルの横に板を並べるのに使う
+ * 設定の窓を並べるために確保する領域（画面の座標・DIP）。
  */
 export function getPanelBounds(): Electron.Rectangle {
   return panelRectFor(ensureOrb(), dirNow(), display().workArea);
@@ -514,7 +493,7 @@ export function getPanelBounds(): Electron.Rectangle {
 
 /**
  * 星の位置（画面の座標・DIP）。E のコンテンツの窓が「星から出る・星へ戻る」の出どころに使う。
- * 星の形のときは星、開いた画面のときはパネルの中のキャラの四角を返す。隠しているときは端のタブ。窓が無ければ、置くはずの場所。
+ * 隠しているときは端のタブ。窓が無ければ、置くはずの場所。
  */
 export function getOrbBounds(): Electron.Rectangle {
   if (hidden) return tabRect(hiddenLayout(ensureOrb(), display().workArea));
@@ -523,12 +502,12 @@ export function getOrbBounds(): Electron.Rectangle {
   return { ...ensureOrb() };
 }
 
-/** いまの形（星か開いた画面か） */
+/** いまの形（星か入力欄か） */
 export const getMainMode = (): MainWindowMode => mode;
 
-/** 試験用：置き場とピン・書きかけを最初に戻す */
+/** 試験用：置き場と書きかけを最初に戻す */
 export function resetMainPlace(): void {
-  orb = null; saved = undefined; displayId = 0; hidden = false; pinned = false; draft = false; behind = false; drag = null;
+  orb = null; saved = undefined; displayId = 0; hidden = false; draft = false; behind = false; drag = null;
   agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb';
   for (const answer of [...partsAsks.values()]) answer(null);
 }

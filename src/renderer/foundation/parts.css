@@ -79,12 +79,11 @@ input, textarea { font: inherit; color: inherit; }
   width: var(--sz-knob); height: var(--sz-knob); border-radius: var(--r-pill); background: var(--c-raised-2);
   box-shadow: var(--sh-orb);
 }
-[data-theme="dark"] .ui-switch .knob, :root:not([data-theme]) .ui-switch .knob { background: var(--c-ink); }
+.ui-switch .knob { background: var(--c-ink); }
 
 /* Segmented（動く下地つき） */
 .ui-seg { position: relative; display: inline-flex; padding: var(--sp-0); border-radius: var(--r-pill); background: var(--c-btn); }
 .ui-seg .ind { position: absolute; top: var(--sp-0); left: 0; height: calc(100% - var(--sp-0) * 2); border-radius: var(--r-pill); background: var(--c-raised-2); box-shadow: var(--sh-orb); }
-[data-theme="light"] .ui-seg .ind { box-shadow: 0 0 0 var(--sz-line) var(--c-app-line); }
 .ui-seg button {
   --h: 0; --f: 0; position: relative; z-index: 1; height: var(--sz-btn-sm); padding: 0 var(--sp-3); border-radius: var(--r-pill);
   display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-2); font-weight: var(--fw-medium); white-space: nowrap;
@@ -143,7 +142,6 @@ input, textarea { font: inherit; color: inherit; }
   width: min(100%, var(--sz-composer)); height: var(--sz-field); padding: 0 var(--sp-1);
   border-radius: var(--r-pill);
 }
-[data-theme="light"] .b-composer { --shine-bg: var(--c-raised-2); }
 .b-composer input {
   flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: transparent;
   padding: 0 var(--sp-2); font-size: var(--fs-5); color: var(--c-ink);
@@ -177,7 +175,6 @@ input, textarea { font: inherit; color: inherit; }
 }
 .b-caption .w { --on: 0; color: color-mix(in srgb, var(--cap-on, var(--c-ink)) calc(var(--on) * 100%), var(--c-ink-4)); display: inline-block; white-space: pre; }
 .b-caption[data-who="human"] { --cap-on: var(--c-human-hi); }
-[data-theme="light"] .b-caption[data-who="human"] { --cap-on: var(--c-human); }
 .b-caption .w:empty { display: none; }
 
 /* Where：AI がいま触っている場所（アイコン＋場所の名前） */
@@ -192,6 +189,7 @@ input, textarea { font: inherit; color: inherit; }
 
 /* Orb：常駐の小さな星（中のキャラは大きめに描いてはみ出させる）。
    面は持たず透過（押せる円と焦点の輪だけ残す）。キャラの絵の形に沿って薄い影を付ける */
+.b-orb, [data-prev] { --art-disc: var(--c-orb-disc); }
 .b-orb {
   --h: 0; --f: 0; position: relative; width: var(--sz-orb); height: var(--sz-orb); border-radius: var(--r-pill);
   background: transparent; box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
@@ -233,8 +231,7 @@ input, textarea { font: inherit; color: inherit; }
 .b-wins ~ .b-ghost { z-index: 80; }
 
 /* 手前に固定したボタン（aria-pressed）：人が決めた印のサファイア */
-.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
-[data-theme="dark"] .ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human-hi); --ink-b: var(--c-human-hi); }
+.ui-btn[data-act="pin"][aria-pressed="true"] { --ink-a: var(--c-human-hi); --ink-b: var(--c-human-hi); --bg-a: var(--c-btn); }
 
 /* WindowFrame：AI が出す窓の枠（中身は後の子） */
 .b-win {

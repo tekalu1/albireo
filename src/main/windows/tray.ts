@@ -12,16 +12,16 @@ import macPng2x from '../../../resources/tray/trayTemplate@2x.png?asset';
 import { loadSettings } from '../store/settings';
 import { stopAll } from '../stop-all';
 import { sendTo } from '../ipc/handle';
-import { bringFront, getMainMode, getMainWindow, goHome, isAtHome, isBehind, isHidden, setHidden, setMainMode } from './main-window';
+import { getMainWindow, goHome, isAtHome, isHidden, setHidden, setMainMode } from './main-window';
 import { openPageWindow } from '../settings/windows';
 
 const LABELS = {
   ja: {
-    open: 'パネルを開く', close: 'パネルを閉じる', home: '元の位置に戻す', hide: '一時的に隠す', show: '表示する',
+    talk: '話しかける', sleep: '休ませる', wake: '起こす', home: '元の位置に戻す', hide: '一時的に隠す', show: '表示する',
     settings: '設定', micOff: 'マイクを切る', micOn: 'マイクを入れる', quit: 'Albireo を終了',
   },
   en: {
-    open: 'Open panel', close: 'Close panel', home: 'Move back to the corner', hide: 'Hide for now', show: 'Show',
+    talk: 'Talk to Albireo', sleep: 'Put to sleep', wake: 'Wake up', home: 'Move back to the corner', hide: 'Hide for now', show: 'Show',
     settings: 'Settings', micOff: 'Turn off mic', micOn: 'Turn on mic', quit: 'Quit Albireo',
   },
 } as const;
@@ -76,13 +76,7 @@ export function trayPreview(): { win: Array<{ px: number; url: string }>; mac: s
   return { win, mac: [macPng, macPng2x].map((p) => nativeImage.createFromPath(p).toDataURL()) };
 }
 
-const togglePanel = () => setMainMode(getMainMode() === 'panel' ? 'orb' : 'panel');
-/** トレイの左クリック：後ろへ回した画面は前へ戻す。隠していれば戻す。そうでなければ開く・閉じる（モックの tray） */
-function onTrayClick(): void {
-  if (getMainMode() === 'panel' && isBehind()) { bringFront(); return; }
-  if (isHidden()) { setHidden(false); return; }
-  togglePanel();
-}
+const onTrayClick = () => setMainMode('compose');
 
 /** 動いている作業・声・PC 操作を止め（借りたマウスも返す）、アプリを終える。確認は出さない */
 export function quitApp(): void {
@@ -95,7 +89,6 @@ export function quitApp(): void {
 /** 今の言語と状態でメニューを作る（開くたびに作り直す） */
 export function buildMenu(lang = loadSettings().lang): Menu {
   const L = LABELS[lang] ?? LABELS.ja;
-  const open = getMainMode() === 'panel';
   // 更新の行はモックと同じくメニューの先頭。あるときだけ、その下に区切りを入れる
   const top = (updateMenu?.(lang === 'en' ? 'en' : 'ja') ?? []).map((r) => (
     r.checked !== undefined
@@ -105,7 +98,11 @@ export function buildMenu(lang = loadSettings().lang): Menu {
   return Menu.buildFromTemplate([
     ...top,
     ...(top.length ? [{ type: 'separator' as const }] : []),
-    { id: 'panel', label: open ? L.close : L.open, click: togglePanel },
+    { id: 'talk', label: L.talk, click: onTrayClick },
+    { id: 'power', label: ui.off ? L.wake : L.sleep, click: () => {
+      const w = getMainWindow();
+      if (w) sendTo(w, 'win:menuAction', { action: 'power' });
+    } },
     { type: 'separator' },
     // 置き場（承認済み 2026-12-18）：元の位置に戻す（もう定位置なら押せない）・一時的に隠す / 表示する
     { id: 'home', label: L.home, enabled: !isAtHome(), click: goHome },

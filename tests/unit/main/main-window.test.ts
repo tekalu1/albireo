@@ -134,17 +134,17 @@ it('最前面はタスクバーより前の段で、星の形のときはほか�
   expect(new Set(win.calls.setAlwaysOnTop.map((c) => c[1]))).toEqual(new Set(['screen-saver']));
 });
 
-it('ポインターが開いた画面の手前に来たら、画面の知らせ（win:hit）を待たずにクリックを受ける', () => {
+it('入力欄を出したときも、透明な余白は下へ通し、画面が知らせた部品だけ受ける', () => {
   const win = createMainWindow() as unknown as FakeWindow;
   expect(last(ignores(win))).toBe(true); // 最初は全部を下へ通す
-  setMainMode('panel');
+  setMainMode('compose');
   const p = getPanelBounds();
   fake.cursor = { x: p.x - 4, y: p.y + 100 }; // パネルの左の縁の 4 DIP 手前
   vi.advanceTimersByTime(60);
-  expect(last(ignores(win))).toBe(false);
+  expect(last(ignores(win))).toBe(true);
   fake.cursor = { x: p.x + 100, y: p.y + 100 };
   vi.advanceTimersByTime(20);
-  expect(last(ignores(win))).toBe(false);
+  expect(last(ignores(win))).toBe(true);
   // パネルの外（窓の左上の余白）では下へ通す
   const b = win.getBounds();
   fake.cursor = { x: b.x + 2, y: b.y + 2 };
@@ -157,11 +157,10 @@ it('ポインターが開いた画面の手前に来たら、画面の知らせ�
   expect(last(ignores(win))).toBe(true);
 });
 
-it('AI の操作の呼び出しの間は、ポインターがパネルの上でもクリックを下へ通し、終わったら受ける形へ戻す', () => {
+it('AI の操作の呼び出しの間は、ポインターが入力欄の上でもクリックを下へ通し、終わったら受ける形へ戻す', () => {
   const win = createMainWindow() as unknown as FakeWindow;
-  setMainMode('panel');
-  const p = getPanelBounds();
-  fake.cursor = { x: p.x + 100, y: p.y + 100 }; // 人のポインターがパネルの上（入力欄を押した直後）
+  setMainMode('compose');
+  setMainHit(true);
   vi.advanceTimersByTime(60);
   expect(last(ignores(win))).toBe(false);
   const end = beginAiAct();
@@ -180,14 +179,14 @@ it('AI の操作の呼び出しの間は、ポインターがパネルの上で�
 
 const asks = (w: FakeWindow) => w.webContents.send.mock.calls.filter((c) => c[0] === 'win:partsAsk');
 
-it('メインの窓の見えている UI の四角は、星・開いた画面・画面に聞いた部品（窓の透明な所は含めない）', async () => {
+it('メインの窓の見えている UI の四角は、星・画面に聞いた部品（窓の透明な所は含めない）', async () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds();
   // 画面が答えない間は、星と開いたパネルの四角だけ
   const quiet = mw.getMainSurfaces();
   vi.advanceTimersByTime(MAIN_PARTS_ASK_MS);
   expect(await quiet).toEqual([{ ...o, name: 'b-orb' }]);
-  setMainMode('panel');
+  setMainMode('compose');
   const p = getPanelBounds();
   const b = win.getBounds();
   // 窓の中の座標で答えた吹き出しは、画面の座標にして返る
@@ -195,7 +194,7 @@ it('メインの窓の見えている UI の四角は、星・開いた画面・
   const { id } = asks(win).at(-1)![1] as { id: number };
   mw.answerMainParts(id, [{ name: 'bubble', x: 10, y: 20, width: 300, height: 80 }]);
   const got = await asked;
-  expect(got).toContainEqual({ ...p, name: 'panel' });
+  expect(got).not.toContainEqual({ ...p, name: 'panel' });
   expect(got).toContainEqual({ name: 'bubble', x: b.x + 10, y: b.y + 20, width: 300, height: 80 });
   setMainMode('orb');
   const again = mw.getMainSurfaces();
@@ -205,7 +204,7 @@ it('メインの窓の見えている UI の四角は、星・開いた画面・
 
 it('画面へ聞くのは判定のときだけ。待機中（時間が経っても・ポインターが動いても）は何も聞かない・測らない', async () => {
   const win = createMainWindow() as unknown as FakeWindow;
-  setMainMode('panel');
+  setMainMode('compose');
   fake.cursor = { x: 10, y: 10 };
   vi.advanceTimersByTime(60_000); // 待機中の 1 分
   fake.cursor = { x: 900, y: 500 };
@@ -224,47 +223,45 @@ it('画面へ聞くのは判定のときだけ。待機中（時間が経って�
 it('星の形のときは星の上で受け、開いた・閉じたその場で受ける所を合わせる', () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds();
-  fake.cursor = { x: o.x + 10, y: o.y + 10 };
+  fake.cursor = { x: o.x - 9, y: o.y + 10 };
+  vi.advanceTimersByTime(60);
+  expect(last(ignores(win))).toBe(true);
+  fake.cursor = { x: o.x - 8, y: o.y + 10 };
   vi.advanceTimersByTime(60);
   expect(last(ignores(win))).toBe(false);
-  // パネルの真ん中にポインターを置いたまま開く → その場で受ける
+  // 入力欄に焦点を移しても透明部分では受けない
   const p = getPanelBounds();
   fake.cursor = { x: p.x + 50, y: p.y + 50 };
   vi.advanceTimersByTime(20);
   expect(last(ignores(win))).toBe(true);
-  setMainMode('panel');
-  expect(last(ignores(win))).toBe(false);
+  setMainMode('compose');
+  expect(last(ignores(win))).toBe(true);
   setMainMode('orb');
   expect(last(ignores(win))).toBe(true);
 });
 
 it('ほかのアプリを押したら開いた画面を星へ畳む。焦点がほかの Albireo の窓へ移っただけなら畳まない', () => {
   createMainWindow();
-  setMainMode('panel');
+  setMainMode('compose');
   fake.focused = {}; // 設定の板などへ移った
   blurToOtherApp();
-  expect(mw.getMainMode()).toBe('panel');
+  expect(mw.getMainMode()).toBe('compose');
   fake.focused = null;
   blurToOtherApp();
   expect(mw.getMainMode()).toBe('orb');
 });
 
-it('ピン留めの間・AI が操作している間は畳まず、書きかけがあれば畳まずに後ろへ回し、押せば前へ戻す', () => {
+it('AI が操作している間は畳まず、書きかけがあれば畳まずに後ろへ回し、押せば前へ戻す', () => {
   const win = createMainWindow() as unknown as FakeWindow;
-  setMainMode('panel');
-  mw.setPinned(true);
-  blurToOtherApp();
-  expect(mw.getMainMode()).toBe('panel');
-  expect(last(win.calls.setAlwaysOnTop)).toEqual([true, 'screen-saver']);
-  mw.setPinned(false);
+  setMainMode('compose');
   const end = beginAiAct();
   blurToOtherApp();
-  expect(mw.getMainMode()).toBe('panel');
+  expect(mw.getMainMode()).toBe('compose');
   end();
   vi.advanceTimersByTime(2000); // 操作の後の少しの間が過ぎた
   mw.setDraft(true);
   blurToOtherApp();
-  expect(mw.getMainMode()).toBe('panel');
+  expect(mw.getMainMode()).toBe('compose');
   expect(mw.isBehind()).toBe(true);
   expect(last(win.calls.setAlwaysOnTop)).toEqual([false]);
   // ポインターが近づいても、開いた画面は後ろのまま（押せば前へ戻る）
@@ -275,10 +272,6 @@ it('ピン留めの間・AI が操作している間は畳まず、書きかけ�
   for (const fn of fake.appOn['browser-window-focus'] ?? []) fn();
   expect(mw.isBehind()).toBe(false);
   expect(last(win.calls.setAlwaysOnTop)).toEqual([true, 'screen-saver']);
-  // ピンの状態は画面へ知らせる
-  mw.setPinned(true);
-  const lay = last(win.webContents.send.mock.calls.filter((c) => c[0] === 'win:layout'))[1];
-  expect(lay.pinned).toBe(true);
   mw.setDraft(false);
 });
 
@@ -310,30 +303,12 @@ it('星を引いて動かすと窓が付いて行き、端の近くで離すと�
   expect(p.y + p.height).toBeLessThanOrEqual(1032);
 });
 
-it('真ん中のあたりで離すとその場に置き、開いた画面の見出しを引くと閉じたときの星は画面の角へ行く', () => {
+it('星を真ん中のあたりで離すとその場に置く', () => {
   createMainWindow();
   const o = getOrbBounds();
   mw.dragMain('start', 'orb', o.x, o.y);
   mw.dragMain('end', 'orb', 700, 300);
   expect(getOrbBounds()).toEqual({ x: 700, y: 300, width: 64, height: 64 });
-  expect(mw.getOpenDir()).toEqual({ x: 'right', y: 'down' }); // 左上の半分では右下へ
-  setMainMode('panel');
-  const p = getPanelBounds();
-  expect(p).toEqual({ x: 700, y: 300, width: 380, height: 520 });
-  // 見出しを右下の半分へ引く
-  mw.dragMain('start', 'panel', p.x + 100, p.y + 10);
-  mw.dragMain('move', 'panel', p.x + 100 + 400, p.y + 10 + 50);
-  expect(mw.getOpenDir()).toEqual({ x: 'right', y: 'down' }); // 引いている間は向きを変えない
-  mw.dragMain('end', 'panel', p.x + 100 + 400, p.y + 10 + 50);
-  const q = getPanelBounds();
-  // 中心が右下の半分なので、左上へ開く向きになり、星は開いた画面の右下の角に付く
-  expect(mw.getOpenDir()).toEqual({ x: 'left', y: 'up' });
-  const orb = mw.getMainLayout();
-  expect(orb.dir).toEqual({ x: 'left', y: 'up' });
-  setMainMode('orb');
-  const c = getOrbBounds();
-  expect(c.x + c.width).toBe(q.x + q.width);
-  expect(c.y + c.height).toBe(q.y + q.height);
 });
 
 it('矢印キーで動かし、作業領域の外へは出さない。元の位置に戻すで右下の定位置へ', () => {
@@ -363,7 +338,7 @@ it('一時的に隠すと近い端にタブだけ残し、開くと隠してい�
   expect(b.x + b.width).toBe(1920);
   const lay = last(win.webContents.send.mock.calls.filter((c) => c[0] === 'win:layout'))[1];
   expect(lay.hidden?.side).toBe('right');
-  setMainMode('panel');
+  setMainMode('compose');
   expect(mw.isHidden()).toBe(false);
   // 開いていれば、隠すと畳む
   mw.setHidden(true);

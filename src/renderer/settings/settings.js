@@ -10,7 +10,7 @@ import { loadFast, saveFast, verifyFast } from "../fast.js";
 // - ?state=… は画面写しの状態（見本のデータ。保存しない）。
 // 秒・px は書かない（tokens.css・tokens.settings.css から読む。tools/lint-ui.py）。
 import { previewVoice, testSpeaker } from "../voice/preview";
-import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyTheme, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -1720,7 +1720,7 @@ async function closeWin() {
   window.close();
 }
 $("close").addEventListener("click", () => closeWin());
-// 明暗・言葉（見出しの右）。節は増やさない。押すとこの窓にすぐ当て、保存で全部の窓に配る
+// 言葉（見出しの右）。節は増やさない。押すとこの窓にすぐ当て、保存で全部の窓に配る
 $("prefs").innerHTML = prefs();
 wirePrefs($("prefs"), (p) => save(p));
 $("back").addEventListener("click", () => go("root", { back: true }));
@@ -1753,7 +1753,7 @@ function readAgents(s) {
 }
 function readSettings(s) {
   base = s;
-  applyTheme(s);
+  applyLanguage(s);
   const c = s.call || {};
   S.call = { mic: c.micId || "", spk: c.speakerId || "", speed: c.speed || "mid", barge: c.barge !== false,
     stt: c.stt === "cohere-nano" ? "nano" : c.stt === "cohere-gpu" ? "cohere" : S.sttGpu ? "cohere" : "nano" };
@@ -1850,7 +1850,7 @@ async function boot() {
   });
   api.on("settings:changed", (s) => {
     if (!Object.keys(pending).length) base = s;
-    applyTheme(s);
+    applyLanguage(s);
   });
 }
 

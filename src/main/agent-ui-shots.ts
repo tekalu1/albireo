@@ -169,8 +169,9 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
     await new Promise<void>((r) => (win.webContents.isLoading() ? win.webContents.once('did-finish-load', () => r()) : r()));
     await sleep(LOAD);
     await js(`${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true })`);
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}'); document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
+    {
+      const theme = 'dark';
+      await js(`document.body.style.background = 'radial-gradient(90% 80% at 70% 20%, var(--c-desk-1), var(--c-desk-2))'`);
       const p = theme;
 
       // ---------- 01 札に道具の title ----------
@@ -189,13 +190,13 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
       await away();
       await shot(`${p}-01-orb-stopped`);
       await reset();
-      setMainMode('panel');
+      setMainMode('compose');
       await sleep(LOAD);
       await working();
       await operate('browser', TX.read);
       await shot(`${p}-01-panel-title`);
       await operate('browser', TX.longer);
-      await hover('[data-where-p]');
+      await hover('[data-where]');
       await shot(`${p}-01-panel-long-hover`);
       await away();
 
@@ -220,7 +221,7 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
       await shot(`${p}-02-orb-toast-again`);
 
       // ---------- 03 ログイン（預けていないサイトをその場で預けてもらう） ----------
-      for (const mode of ['orb', 'panel'] as const) {
+      for (const mode of ['orb', 'compose'] as const) {
         await reset();
         setMainMode(mode);
         await sleep(LOAD);
@@ -228,27 +229,27 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
         await operate('loginWait');
         await js(`${M}.setAsk(${JSON.stringify({ kind: 'login', site: TX.site })})`);
         await sleep(SETTLE);
-        await shot(`${p}-03-${mode}-open`);
+        await shot(`${p}-03-${mode === 'compose' ? 'panel' : mode}-open`);
         await typeInto('[data-lu]', TX.user);
         await typeInto('[data-lp]', 'dummy-pass');
         await sleep(SETTLE);
-        await shot(`${p}-03-${mode}-typed`);
+        await shot(`${p}-03-${mode === 'compose' ? 'panel' : mode}-typed`);
         await hover('[data-lsave]');
-        await shot(`${p}-03-${mode}-save-hover`);
-        await pressShot('[data-lsave]', `${p}-03-${mode}-save-press`);
-        if (mode === 'panel') {
+        await shot(`${p}-03-${mode === 'compose' ? 'panel' : mode}-save-hover`);
+        await pressShot('[data-lsave]', `${p}-03-${mode === 'compose' ? 'panel' : mode}-save-press`);
+        if (mode === 'compose') {
           await js(`${M}.setAsk(${JSON.stringify({ kind: 'login', site: TX.site, user: TX.user, failed: true })})`);
           await sleep(SETTLE);
-          await shot(`${p}-03-${mode}-failed`);
+          await shot(`${p}-03-${mode === 'compose' ? 'panel' : mode}-failed`);
         }
         await click('[data-lsave]');
         await away();
         await operate('login');
-        await shot(`${p}-03-${mode}-after`);
+        await shot(`${p}-03-${mode === 'compose' ? 'panel' : mode}-after`);
       }
 
       // ---------- 04 ロボットの確認だけを人に渡す ----------
-      for (const mode of ['orb', 'panel'] as const) {
+      for (const mode of ['orb', 'compose'] as const) {
         await reset();
         setMainMode(mode);
         await sleep(LOAD);
@@ -256,19 +257,19 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
         await operate('handoff');
         await js(`${M}.setAsk(${JSON.stringify({ kind: 'handoff', message: TX.askCaptcha })})`);
         await sleep(SETTLE);
-        await shot(`${p}-04-${mode}-ask`);
-        const done = mode === 'orb' ? '[data-bdone]' : '[data-done]';
+        await shot(`${p}-04-${mode === 'compose' ? 'panel' : mode}-ask`);
+        const done = '[data-bdone]';
         await hover(done);
-        await shot(`${p}-04-${mode}-done-hover`);
-        await pressShot(done, `${p}-04-${mode}-done-press`);
+        await shot(`${p}-04-${mode === 'compose' ? 'panel' : mode}-done-hover`);
+        await pressShot(done, `${p}-04-${mode === 'compose' ? 'panel' : mode}-done-press`);
         await click(done);
         await away();
-        await shot(`${p}-04-${mode}-after`);
+        await shot(`${p}-04-${mode === 'compose' ? 'panel' : mode}-after`);
       }
 
       // ---------- 05 描いた線を頼みの行に残す ----------
       await reset();
-      setMainMode('panel');
+      setMainMode('compose');
       await sleep(LOAD);
       await sendWithPictures(1);
       await speak(TX.cap5);
@@ -277,7 +278,7 @@ export async function runAgentUiShots(win: BrowserWindow, dir: string, fixture: 
       await hover('[data-ratt] .att');
       await shot(`${p}-05-panel-thumb-hover`);
       await pressShot('[data-ratt] .att', `${p}-05-panel-thumb-press`);
-      await click('[data-stop]');
+      await click('[data-bstop]');
       await away();
       await shot(`${p}-05-panel-stopped`);
       await reset();

@@ -23,15 +23,15 @@ export function within(p: Point, r: Rect, pad = 0): boolean {
 }
 
 // ---------- 自由に動かす星（承認済み 2026-12-18。mockups/albireo-movable-ux.html の ToBe-A） ----------
-// 星を好きな所へ動かし、置いた場所で開く向きを反転する。窓（WIN）は大きさを変えずに、星と開いた画面が入る所へ動かす。
+// 星を好きな所へ動かし、置いた場所で開く向きを反転する。窓（WIN）は大きさを変えずに、星と入力欄が入る所へ動かす。
 
 /** 寸法（DIP）。中身の寸法は tokens.css・tokens.main.css と同じ */
 export const GEOM = {
-  /** 透明な窓。幅＝余白 32 ＋ パネル 380 ＋ 影の余白 52。高さ＝余白 24 ＋ パネル 520 ＋ 隙間 12 ＋ 知らせ 56 ＋ 影の余白 68 */
+  /** 星・吹き出し・入力欄を収める透明な窓 */
   WIN: { w: 464, h: 680 },
   /** 星（--sz-orb） */
   ORB: 64,
-  /** 開いた画面（--sz-panel-w・--sz-panel-h） */
+  /** 設定の窓の配置用に確保する領域 */
   PANEL: { w: 380, h: 520 },
   /** 定位置の余白（横 --sp-6・縦 --sp-5） */
   MX: 32,
@@ -40,10 +40,6 @@ export const GEOM = {
   ZONE: 24,
   /** 作業領域の端から最低この距離は空けて収める */
   PAD: 8,
-  /** 部品の間の隙間（--sp-3） */
-  GAP: 12,
-  /** 借りる知らせの高さ（.b-toast の目安） */
-  TOAST_H: 56,
   /** 隠したときの端のタブ（--sz-etab-w・--sz-etab-h） */
   TAB: { w: 18, h: 56 },
 } as const;
@@ -100,7 +96,7 @@ export function snapRect(r: Rect, wa: Rect): Rect & { snapped: boolean } {
   return { ...clampRect({ ...r, x, y }, wa), snapped };
 }
 
-/** 開いた画面の四角。星の角（開く向きの付け根）に合わせ、作業領域の中へ収める */
+/** 設定の窓の配置用の四角。星の角（開く向きの付け根）に合わせ、作業領域の中へ収める */
 export function panelRectFor(orb: Rect, dir: OpenDir, wa: Rect): Rect {
   const { w, h } = GEOM.PANEL;
   const x = dir.x === 'left' ? right(orb) - w : orb.x;
@@ -108,28 +104,14 @@ export function panelRectFor(orb: Rect, dir: OpenDir, wa: Rect): Rect {
   return clampRect({ x, y, width: w, height: h }, wa);
 }
 
-/** 開いた画面を動かした後、閉じたときの星の場所（開いた画面の中心がある側の角。モックの orbFromPanel） */
-export function orbFromPanel(panel: Rect, wa: Rect, size: number = GEOM.ORB): Rect {
-  const q = quadrant(panel, wa);
-  return { x: q.R ? right(panel) - size : panel.x, y: q.B ? bottom(panel) - size : panel.y, width: size, height: size };
-}
-
-/** 決まった向きで、開いた画面の角に星を付ける（開いた画面を引いている間。向きを途中で変えない） */
-export function orbAtPanel(panel: Rect, dir: OpenDir, size: number = GEOM.ORB): Rect {
-  return { x: dir.x === 'left' ? right(panel) - size : panel.x, y: dir.y === 'up' ? bottom(panel) - size : panel.y, width: size, height: size };
-}
-
 /**
  * 窓の置き場と、中身の位置（窓の付け根の辺から測る）。
  * 付け根の辺は、開く向きの反対（左へ開くなら窓の右の辺、上へ開くなら窓の下の辺）。
- * orb・panel は付け根の辺から星・開いた画面までの距離。toastFlip は、開いた画面の上（下）に知らせが入らないとき、窓の端の内側に重ねて出す印
  */
 export type WindowLayout = {
   win: Rect;
   dir: OpenDir;
   orb: { x: number; y: number };
-  panel: { x: number; y: number };
-  toastFlip: boolean;
 };
 
 /** 窓を作業領域へ収める。作業領域より大きい窓は縮める（中身は付け根の辺に付くので、切れるのは影の余白から） */
@@ -140,21 +122,17 @@ function fitWindow(r: Rect, wa: Rect): Rect {
 }
 
 export function layoutFor(orb: Rect, dir: OpenDir, wa: Rect): WindowLayout {
-  const panel = panelRectFor(orb, dir, wa);
   const { w, h } = GEOM.WIN;
-  const x = dir.x === 'left' ? Math.max(right(orb), right(panel)) + GEOM.MX - w : Math.min(orb.x, panel.x) - GEOM.MX;
-  const y = dir.y === 'up' ? Math.max(bottom(orb), bottom(panel)) + GEOM.MY - h : Math.min(orb.y, panel.y) - GEOM.MY;
+  const x = dir.x === 'left' ? right(orb) + GEOM.MX - w : orb.x - GEOM.MX;
+  const y = dir.y === 'up' ? bottom(orb) + GEOM.MY - h : orb.y - GEOM.MY;
   const win = fitWindow({ x, y, width: w, height: h }, wa);
   // 付け根の辺から測る
   const fromX = (r: Rect) => (dir.x === 'left' ? right(win) - right(r) : r.x - win.x);
   const fromY = (r: Rect) => (dir.y === 'up' ? bottom(win) - bottom(r) : r.y - win.y);
-  const panelY = fromY(panel);
   return {
     win,
     dir,
     orb: { x: fromX(orb), y: fromY(orb) },
-    panel: { x: fromX(panel), y: panelY },
-    toastFlip: panelY + GEOM.PANEL.h + GEOM.GAP + GEOM.TOAST_H > win.height,
   };
 }
 

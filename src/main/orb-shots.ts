@@ -7,6 +7,9 @@ import { app, BrowserWindow, desktopCapturer, screen } from 'electron';
 import { makeClickThrough } from './windows/mouse';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { sendTo } from './ipc/handle';
+import { loadSettings } from './store/settings';
+import type { Look } from '@shared/settings';
 import { setAppState } from './app-ipc';
 import { setMainMode, TOP_LEVEL } from './windows/main-window';
 
@@ -25,14 +28,16 @@ const setArt = (value: string | null): string => value === null
   : `for (const e of [document.documentElement, document.body]) e.style.setProperty('--sh-orb-art', ${JSON.stringify(value)})`;
 
 type Plan = {
-  /** 案の名前 → テーマごとの --sh-orb-art（null はトークンの値のまま） */
-  variants: Record<string, { dark: string | null; light: string | null }>;
+  /** 案の名前 → --sh-orb-art（null はトークンの値のまま） */
+  variants: Record<string, { dark: string | null; state?: 'on' | 'off' | 'listening' | 'thinking' | 'operating' | 'speaking'; size?: 's' | 'm' | 'l'; hover?: boolean; look?: Look }>;
   /** 地の名前 → CSS の background（{img} は写真の data: URL に置き換える） */
   grounds: Record<string, string>;
   /** 写真風の地の画像（PNG・JPEG のファイル） */
   photo?: string;
   /** キャラの見た目の色（body の data-look：gold・plat・amber）。省くと設定のまま */
-  look?: string;
+  look?: Look;
+  /** 比較用に球の背景だけを外す */
+  hideDisc?: boolean;
 };
 
 export async function runOrbShots(win: BrowserWindow, dir: string, planFile: string): Promise<void> {
@@ -50,17 +55,31 @@ export async function runOrbShots(win: BrowserWindow, dir: string, planFile: str
     setMainMode('orb');
     await js(`${M}.stopAll(); ${M}.setOff(false, { silent: true }); ${M}.setMuted(false, { silent: true })`);
     setAppState({ state: 'on', where: null });
-    // 見た目の色は、この後のテーマの切り替え（__albireoMain.theme）でキャラが読み直す
-    if (plan.look) await js(`document.body.dataset.look = ${JSON.stringify(plan.look)}`);
     await sleep(1200);
     const orb = await js<{ x: number; y: number; w: number; h: number }>(`(() => { const r = document.querySelector('.res-a .b-orb').getBoundingClientRect();
       return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`);
     const size = win.getContentBounds();
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}')`);
-      await sleep(900);
+    if (plan.hideDisc) {
+      // 次の settings:changed で色と一緒に背景も読み直す。
+      await js("document.querySelector('.res-a .b-orb').style.setProperty('--art-disc', 'initial'); delete document.body.dataset.look");
+    }
+    {
+      const theme = 'dark';
       for (const [variant, v] of Object.entries(plan.variants)) {
-        const value = v[theme];
+        const value = v.dark;
+        const state = v.state ?? 'on';
+        await js(`${M}.setOff(${state === 'off'}, { silent: true })`);
+        const settings = loadSettings();
+        const look = v.look ?? plan.look ?? settings.character.look;
+        const size = v.size ?? settings.character.size;
+        sendTo(win, 'settings:changed', { ...settings, character: { ...settings.character, look, size } });
+        win.webContents.sendInputEvent({
+          type: 'mouseMove',
+          x: v.hover ? Math.round(orb.x + orb.w / 2) : 2,
+          y: v.hover ? Math.round(orb.y + orb.h / 2) : 2,
+        });
+        if (state !== 'off') setAppState({ state, where: state === 'operating' ? 'browser' : null });
+        await sleep(1100);
         await js(setArt(value));
         const used = await js<string>(`getComputedStyle(document.querySelector('.res-a .b-orb canvas')).filter`);
         for (const [ground, bg] of Object.entries(plan.grounds)) {
@@ -125,11 +144,10 @@ async function runOrbReal(win: BrowserWindow, dir: string, plan: Plan, shift: nu
     await sleep(1500);
     const sf = d.scaleFactor;
     const size = { width: Math.round(d.size.width * sf), height: Math.round(d.size.height * sf) };
-    for (const theme of ['dark', 'light'] as const) {
-      await js(`${M}.theme('${theme}')`);
-      await sleep(900);
+    {
+      const theme = 'dark';
       for (const [variant, v] of Object.entries(plan.variants)) {
-        const value = v[theme];
+        const value = v.dark;
         await js(setArt(value));
         await sleep(1200);
         const src = (await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: size }))

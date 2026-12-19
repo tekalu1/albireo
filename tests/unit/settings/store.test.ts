@@ -23,6 +23,12 @@ const { deleteSecret, getSecret, hasSecret, listSecrets, markSecretUsed, setSecr
 const { classify, testKey } = await import('../../../src/main/settings/keytest');
 const { hasUsableAgent } = await import('../../../src/main/settings/index');
 
+it('ライトモードを保存した古い設定ファイルから言語を読み込める', () => {
+  const path = join(dir, 'settings.json');
+  writeFileSync(path, JSON.stringify({ theme: 'light', lang: 'en' }));
+  expect(loadSettings(path).lang).toBe('en');
+});
+
 let dir = '';
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'albireo-f-')); resetSettingsCache(); });
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); resetSettingsCache(); });

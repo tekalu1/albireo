@@ -12,6 +12,5 @@
   --press-lift: 1.02;    /* 並べ替えで持ち上げた行の大きさ */
   --sz-set-maxh: 720px;  /* 窓の高さの上限（main の windows.ts の SHEET.maxH と同じ。一覧を開くときに伸ばせる高さ） */
 }
-:root, [data-theme="dark"] { --c-set-group: var(--c-raised); }
-[data-theme="light"] { --c-set-group: var(--c-raised-2); }
+:root { --c-set-group: var(--c-raised); }
 :root { --sz-mk-k: 56px; }   /* 足すフォームの広い欄（名前・URL・キー・モデル）の左のラベルの幅 */

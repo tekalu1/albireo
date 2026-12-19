@@ -3,7 +3,7 @@ import { app, BrowserWindow, shell } from 'electron';
 import type { CharacterState, OperatingWhere } from '@shared/app';
 import { broadcast, handle } from './ipc/handle';
 import {
-  answerMainParts, dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode, setPinned,
+  answerMainParts, dragMain, getMainLayout, getMainWindow, goHome, nudgeMain, reportOrbRect, setAgentState, setDraft, setHidden, setMainHit, setMainMode,
 } from './windows/main-window';
 import { popupMenu, setMenuState } from './windows/tray';
 import { openPageWindow } from './settings/windows';
@@ -64,7 +64,7 @@ function guardNavigation(): void {
 export function registerApp(): void {
   guardNavigation();
   handle('app:info', () => ({ version: app.getVersion(), platform: process.platform, userData: app.getPath('userData') }));
-  handle('win:setMainMode', ({ mode }) => setMainMode(mode));
+  handle('win:setMainMode', ({ mode }) => setMainMode(mode, { notify: false }));
   handle('win:open', ({ page }) => openPageWindow(page));
   handle('win:close', (_req, e) => BrowserWindow.fromWebContents(e.sender)?.close());
   handle('win:hit', ({ on, stop }) => setMainHit(on, stop));
@@ -79,7 +79,6 @@ export function registerApp(): void {
     if (action === 'home') goHome();
     else setHidden(action === 'hide');
   });
-  handle('win:pin', ({ on }) => setPinned(on));
   handle('win:draft', ({ on }) => setDraft(on));
   handle('win:layout', () => getMainLayout());
   handle('app:setOff', ({ off: o }) => {

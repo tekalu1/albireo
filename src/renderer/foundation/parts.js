@@ -6,7 +6,9 @@
   const { animate, hover, press, stagger } = window.Motion;
   const root = document.documentElement;
   const params = new URLSearchParams(location.search);
-  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches || params.get("reduce") === "1";
+  const systemReduce = matchMedia("(prefers-reduced-motion: reduce)").matches || params.get("reduce") === "1";
+
+  let reduce = systemReduce;
 
   // ---------- トークンを読む ----------
   const cs = () => getComputedStyle(root);
@@ -23,6 +25,7 @@
     for (const k of Object.keys(kf)) (/^(x|y|scale|scaleX|scaleY|rotate|width|height|left|top)$/.test(k) ? tf : other)[k] = kf[k];
     if (reduce) {
       const a = animate(el, tf, { duration: 0 });
+      a.complete();
       return Object.keys(other).length ? animate(el, other, time(fadeName)) : a;
     }
     const opt = { ...spring(kind) };
@@ -163,7 +166,7 @@
     press(el, () => {
       if (disabled(el)) return;
       fade(el, { "--p": 1 }, "--dur-fast");
-      move(el, { scale }, "press");
+      if (!reduce) move(el, { scale }, "press");
       hideTip();
       return () => { fade(el, { "--p": 0 }, "--dur-base"); move(el, { scale: 1 }, "press"); };
     });
@@ -207,8 +210,8 @@
       if (tipShown) { move(tip, { x, y, opacity: 1 }, "move"); }
       else {
         const d = num("--sz-rise") * (side === "bottom" ? -1 : 1);
-        animate(tip, { x, y: y + (reduce ? 0 : d) }, { duration: 0 });
-        move(tip, { y, opacity: 1 }, "pop");
+        tip.style.opacity = "0";
+        move(tip, { x: [x, x], y: [y + (reduce ? 0 : d), y], opacity: [0, 1] }, "pop");
       }
       tipShown = true; tipOwner = el; el.setAttribute("aria-describedby", tip.id);
     };
@@ -227,14 +230,17 @@
   }
 
   // ---------- Presence（出る・消える） ----------
+  const exits = new WeakMap();
   function show(el, { y = num("--sz-rise"), scale = .96, kind = "pop" } = {}) {
+    exits.delete(el);
     el.hidden = false;
-    animate(el, reduce ? { opacity: 0 } : { opacity: 0, y, scale }, { duration: 0 });
-    return move(el, { opacity: 1, y: 0, scale: 1 }, kind, "--dur-base");
+    el.style.opacity = "0";
+    return move(el, { opacity: [0, 1], y: [y, 0], scale: [scale, 1] }, kind, "--dur-base");
   }
   function hide(el, { y = num("--sz-rise"), scale = .96, kind = "pop" } = {}) {
     const a = move(el, { opacity: 0, y, scale }, kind, "--dur-fade");
-    return a.then(() => { el.hidden = true; });
+    exits.set(el, a);
+    return a.then(() => { if (exits.get(el) === a) el.hidden = true; });
   }
   /** 押した瞬間のふくらみ（Bulge） */
   function bulge(el, amt = 1.1) {
@@ -247,8 +253,8 @@
     const nx = document.createElement("span"); nx.className = "swap"; nx.innerHTML = icon(name, btn.dataset.size === "sm" ? "sm" : "");
     btn.append(nx);
     if (cur) { cur.dataset.out = ""; move(cur, { opacity: 0, scale: .5, rotate: -30 }, "press", "--dur-fast").then(() => cur.remove()); }
-    animate(nx, reduce ? { opacity: 0 } : { opacity: 0, scale: .5, rotate: 30 }, { duration: 0 });
-    return move(nx, { opacity: 1, scale: 1, rotate: 0 }, "pop", "--dur-fade");
+    nx.style.opacity = "0";
+    return move(nx, { opacity: [0, 1], scale: [.5, 1], rotate: [30, 0] }, "pop", "--dur-fade");
   }
 
   // ---------- Shine（光の縁を回す。色は --gl を下げて替えて上げる） ----------
@@ -286,7 +292,7 @@
     const btns = [...el.querySelectorAll("button")];
     const place = (b, instant) => {
       const kf = { x: b.offsetLeft, width: b.offsetWidth };
-      if (instant) animate(ind, kf, { duration: 0 }); else move(ind, kf, "slide");
+      if (instant) animate(ind, kf, { duration: 0 }).complete(); else move(ind, kf, "slide");
     };
     btns.forEach((b) => { bind(b, { scale: num("--press-chip") }); b.addEventListener("click", () => pick(b.dataset.v)); });
     function pick(v, instant = false) {
@@ -305,7 +311,7 @@
     const travel = () => num("--sz-switch-w") - num("--sz-switch-h");
     const set = (on, instant) => {
       el.setAttribute("aria-checked", String(on));
-      if (instant) { animate(el, { "--on": on ? 1 : 0 }, { duration: 0 }); animate(knob, { x: on ? travel() : 0 }, { duration: 0 }); return; }
+      if (instant) { el.style.setProperty("--on", on ? "1" : "0"); animate(knob, { x: on ? travel() : 0 }, { duration: 0 }).complete(); return; }
       fade(el, { "--on": on ? 1 : 0 }, "--dur-base");
       move(knob, { x: on ? travel() : 0 }, "pop");
     };
@@ -347,12 +353,17 @@
       /** 聞き取りの途中：語を 1 つずつ足す */
       push(i) {
         const s = spans[i]; if (!s) return; el.append(s);
-        animate(s, { "--on": 1 }, { duration: 0 });
+        s.style.setProperty("--on", "1");
         move(s, { opacity: [0, 1], y: [num("--sz-rise"), 0], scale: 1 }, "pop", "--dur-base");
       },
     };
   }
-  function clearCaption(el) { return fade(el, { opacity: 0 }, "--dur-fade").then(() => { el.textContent = ""; el.style.opacity = ""; }); }
+  function clearCaption(el) {
+    const first = el.firstChild;
+    return fade(el, { opacity: 0 }, "--dur-fade").then(() => {
+      if (el.firstChild === first) { el.textContent = ""; el.style.opacity = ""; }
+    });
+  }
 
   /** 中で送れる欄（.ui-scroll）の印を保つ。送っている間は data-scrolling、上・下に続きがあれば data-more-up・data-more。
    *  中身が変わったとき・大きさが変わったときも見直す。返り値は見直し（update）と後始末（off） */
@@ -534,13 +545,13 @@
   // ---------- Spotlight（光の枠を目標へ）と AI のカーソル ----------
   function spot(el, rect, { kind = "move" } = {}) {
     const first = getComputedStyle(el).opacity === "0";
-    if (first || reduce) animate(el, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, { duration: 0 });
+    if (first || reduce) animate(el, { x: rect.x, y: rect.y, width: rect.w, height: rect.h }, { duration: 0 }).complete();
     if (first) return fade(el, { opacity: 1 }, "--dur-base");
     return move(el, { x: rect.x, y: rect.y, width: rect.w, height: rect.h, opacity: 1 }, kind);
   }
   function unspot(el) { return fade(el, { opacity: 0 }, "--dur-base"); }
   function ghostTo(el, x, y, { kind = "glide" } = {}) {
-    if (getComputedStyle(el).opacity === "0") { animate(el, { x, y }, { duration: 0 }); return fade(el, { opacity: 1 }, "--dur-base"); }
+    if (getComputedStyle(el).opacity === "0") { animate(el, { x, y }, { duration: 0 }).complete(); return fade(el, { opacity: 1 }, "--dur-base"); }
     return move(el, { x, y, opacity: 1 }, kind);
   }
   function ghostClick(el) {
@@ -551,18 +562,6 @@
     return Promise.resolve();
   }
   const ghostSVG = () => `<svg viewBox="0 0 22 22"><circle class="c-ring" cx="4" cy="3" r="9"/><path class="c-fill" d="M3 2.2l14.6 7.4-6.3 2.1-2.2 6.4z"/></svg>`;
-
-  // ---------- テーマ ----------
-  function initTheme() {
-    const t = params.get("theme") || localStorage.getItem("albireo.theme") || "dark";
-    root.dataset.theme = t === "light" ? "light" : "dark";
-  }
-  function setTheme(t) {
-    localStorage.setItem("albireo.theme", t);
-    const go = () => { root.dataset.theme = t; };
-    if (document.startViewTransition && !reduce) document.startViewTransition(go); else go();
-    dispatchEvent(new CustomEvent("albireo:theme", { detail: t }));
-  }
 
   // ---------- まとめて付ける ----------
   function mount(scope = document) {
@@ -592,8 +591,7 @@
     bar.innerHTML = `<a class="home" href="${home}">${icon("back", "sm")}<span>目次</span></a><span class="ttl"></span>
       ${states.length ? `<div class="ui-seg st">${states.map((s) => `<button type="button" data-v="${s.v}" aria-pressed="${s.v === current}">${s.label}</button>`).join("")}</div>` : ""}
       <span class="gap"></span><span class="ex"></span>
-      <div class="ui-seg lg"><button type="button" data-v="ja" aria-pressed="${window.Albireo.i18n?.lang === "ja"}">ja</button><button type="button" data-v="en" aria-pressed="${window.Albireo.i18n?.lang === "en"}">en</button></div>
-      <button class="ui-btn th" type="button" aria-label="ライト/ダーク" data-tip data-tip-side="bottom"></button>`;
+      <div class="ui-seg lg"><button type="button" data-v="ja" aria-pressed="${window.Albireo.i18n?.lang === "ja"}">ja</button><button type="button" data-v="en" aria-pressed="${window.Albireo.i18n?.lang === "en"}">en</button></div>`;
     bar.querySelector(".ttl").textContent = title;
     document.body.append(bar);
     const ex = bar.querySelector(".ex");
@@ -601,10 +599,6 @@
       const b = document.createElement("button"); b.type = "button"; b.className = "ui-btn"; b.dataset.icon = e.icon;
       b.setAttribute("aria-label", e.label); b.dataset.tip = ""; b.dataset.tipSide = "bottom"; b.addEventListener("click", e.onClick); ex.append(b);
     }
-    const th = bar.querySelector(".th");
-    const setThIcon = () => { th.dataset.icon = root.dataset.theme === "light" ? "moon" : "sun"; mount(bar); };
-    setThIcon();
-    th.addEventListener("click", () => { setTheme(root.dataset.theme === "light" ? "dark" : "light"); setThIcon(); swapIcon(th, th.dataset.icon); });
     mount(bar);
     let stSeg = null;
     if (states.length) stSeg = segmented(bar.querySelector(".st"), (v) => {
@@ -616,13 +610,12 @@
     return { bar, pickState: (v) => stSeg?.pick(v, true) };
   }
 
-  initTheme();
   window.Albireo = Object.assign(window.Albireo || {}, {
     ui: {
-      params, reduce, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
+      params, get reduce() { return reduce; }, set reduce(on) { reduce = systemReduce || on; }, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
       show, hide, bulge, swapIcon, shine, segmented, switchEl, meter, caption, clearCaption, scrollArea, speak, words, wave,
       emerge, retract, rel, spot, unspot, ghostTo, ghostClick, ghostSVG, sfx, setSound, get soundOn() { return soundOn; },
-      setTheme, mockBar, clamp01, lerp, animate, stagger,
+      mockBar, clamp01, lerp, animate, stagger,
     },
   });
 })();

@@ -10,7 +10,6 @@ import { hasSecret } from './secrets';
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
   lang: 'ja',
-  theme: 'dark',
   sound: true,
   onboarded: false,
   call: { micOnAtStart: true, stt: 'auto', tts: 'supertonic', speed: 'mid', barge: true },
