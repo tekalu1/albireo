@@ -59,6 +59,27 @@ export const fillSecretTool = locale => ({
   },
 });
 
+/** Chrome のプロフィールのツール（第 10 段）。プロフィールの本体があるホストだけに載せる（createBrowserBridge の useProfiles） */
+export const PROFILE_TOOLS = ['list_browser_profiles', 'use_browser_profile'];
+const PROFILE_BROWSERS = ['chrome', 'edge'];
+export const profileTools = locale => [{
+  name: 'list_browser_profiles',
+  description: agentT(locale, 'browserBridge.listProfiles.description'),
+  inputSchema: { type: 'object', properties: {} },
+}, {
+  name: 'use_browser_profile',
+  description: agentT(locale, 'browserBridge.useProfile.description'),
+  inputSchema: {
+    type: 'object',
+    properties: {
+      profile: { type: 'string', description: agentT(locale, 'browserBridge.useProfile.profileDescription') },
+      browser: { type: 'string', enum: PROFILE_BROWSERS, description: agentT(locale, 'browserBridge.useProfile.browserDescription') },
+    },
+    required: ['profile'],
+    additionalProperties: false,
+  },
+}];
+
 /** 会話の Chrome のウィンドウで始まったダウンロードの一覧（docs/specs/web.md）。中継のあるホストだけに載せる（createBrowserBridge の useDownloads） */
 export const DOWNLOAD_TOOLS = ['list_downloads'];
 export const downloadTools = locale => [{
@@ -98,6 +119,21 @@ export function handToUserResult(locale, answer) {
 export function createBrowserBridge({ handoffs = null, closeWindow = null, fillSecret = null, blocked = async () => false } = {}) {
   const bindings = new Map();
   const fail = text => ({ isError: true, content: [{ type: 'text', text }] });
+  let profiles = null;   // { list(sessionId, locale), use(sessionId, { profile, browser }, locale) }（useProfiles で差し込む。ops の browser.listProfiles・useProfile を呼ぶ）
+  async function profileCall(binding, params) {
+    // i18n-dynamic: agent:browserBridge.useProfile.
+    const { locale } = binding;
+    let owner;
+    try { owner = await binding.owner(); } catch (error) { return fail(String(error?.message ?? error)); }
+    if (!owner?.sessionId) return fail(agentT(locale, 'browserBridge.handToUser.noTurn'));
+    const args = params.arguments && typeof params.arguments === 'object' ? params.arguments : {};
+    try {
+      if (params.name === 'list_browser_profiles') return { isError: false, content: [{ type: 'text', text: JSON.stringify(await profiles.list(owner.sessionId, locale)) }] };
+      if (typeof args.profile !== 'string' || !args.profile || (args.browser !== undefined && !PROFILE_BROWSERS.includes(args.browser)) || Object.keys(args).some(key => key !== 'profile' && key !== 'browser')) return fail(agentT(locale, 'browserBridge.invalidTool'));
+      const done = await profiles.use(owner.sessionId, { profile: args.profile, ...(typeof args.browser === 'string' ? { browser: args.browser } : {}) }, locale);
+      return { isError: false, content: [{ type: 'text', text: agentT(locale, done.changed ? 'browserBridge.useProfile.done' : 'browserBridge.useProfile.same', { name: done.name, dir: done.dir }) }] };
+    } catch (error) { return fail(String(error?.message ?? error)); }
+  }
   let downloads = null;   // { list(sessionId, { wait? }, locale, signal) }（useDownloads で差し込む。ops の browser.listDownloads を呼ぶ）
   async function downloadCall(binding, params) {
     const { locale } = binding;
@@ -116,6 +152,7 @@ export function createBrowserBridge({ handoffs = null, closeWindow = null, fillS
     // i18n-dynamic: agent:browserBridge.closeWindow.
     const { locale } = binding;
     if (params?.name !== 'close_browser_window' && await Promise.resolve().then(blocked).catch(() => true)) return fail(agentT(locale, 'browserBridge.off'));
+    if (profiles && PROFILE_TOOLS.includes(params?.name)) return profileCall(binding, params);
     if (downloads && DOWNLOAD_TOOLS.includes(params?.name)) return downloadCall(binding, params);
     if (params?.name === 'fill_secret' && fillSecret && handoffs) {
       const args = params.arguments && typeof params.arguments === 'object' && !Array.isArray(params.arguments) ? params.arguments : null;
@@ -159,6 +196,8 @@ export function createBrowserBridge({ handoffs = null, closeWindow = null, fillS
     return { isError, content: [{ type: 'text', text }] };
   }
   return {
+    /** プロフィールのツールの本体を差し込む（null で外す）。差し込んだホストだけ tools/list に載る */
+    useProfiles(adapter) { profiles = adapter ?? null; },
     /** ダウンロードの一覧のツールの本体を差し込む（null で外す）。差し込んだホストだけ tools/list に載る */
     useDownloads(adapter) { downloads = adapter ?? null; },
     // token は開き直す口の値（省略なら新しく作る。形が違う・使用中なら投げる）。
@@ -192,6 +231,7 @@ export function createBrowserBridge({ handoffs = null, closeWindow = null, fillS
       else if (m.method === 'tools/list') result = { tools: handoffs ? [...browserTools(locale), ...(fillSecret ? [fillSecretTool(locale)] : [])] : [] };   // Chrome の層が無いホストは載せない
       else if (m.method === 'tools/call') result = withElapsed(await callTool(binding, m.params), binding.elapsed?.() ?? null);   // 実行の予算: 結果の末尾に経過の 1 行
       else return reply(200, { jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Method not found' } });
+      if (m.method === 'tools/list' && handoffs && profiles) result = { tools: [...result.tools, ...profileTools(locale)] };
       if (m.method === 'tools/list' && handoffs && downloads) result = { tools: [...result.tools, ...downloadTools(locale)] };
       reply(200, { jsonrpc: '2.0', id: m.id, result });
     },

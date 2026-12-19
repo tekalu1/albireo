@@ -103,7 +103,7 @@
     "invalid": "引数が正しくありません。",
     "foreground_unknown": "前面のアプリを特定できなかったため、入力を止めました。入力先を選び直してください。",
     "foreground_changed": "前面のアプリが「{{from}}」から「{{app}}」に変わったため、入力を止めました。画面を確認し、入力先を選び直してください。",
-    "drag_yielded": "人がマウスを使い始めたのでドラッグを中断しました。最後に移動を送った位置は {{place}} です。lastPathIndex は最後に送った元の点の添字（0 始まり）です。画面を撮り直し、操作対象が変わっていないか確認してください。続ける場合は remainingPath のみを path に渡してください。残りが 1 点ならドラッグは不要です。",
+    "drag_yielded": "人がマウスを使い始めたのでドラッグを中断しました。最後に移動を送った位置は {{place}} です。lastPathIndex は最後に送った元の点の添字（0 始まり）です。画面を撮り直し、操作対象が変わっていないか確認してください。続ける場合は最初からやり直さず、remainingPath だけを path に渡してください。残りが 1 点ならドラッグは不要です。",
     "drag_batch_stopped": "computer_batch の後続の操作は実行していません。",
     "point_changed": "押す直前に対象の窓が変わったため、入力を送りませんでした。",
     "missed": "入力を送りましたが、カーソルは {{target}} ではなく {{actual}} にあります。入力結果は確認できていません。",
@@ -234,20 +234,27 @@
    }
   },
   "browser": {
-   "instructions": "この会話には専用のブラウザーの窓があります（人にも見えます）。シェルの agent-browser から操作できます。接続先と窓の設定は済んでいて、--cdp の指定やブラウザーの起動は不要です。例: agent-browser open <url>、agent-browser snapshot -i、agent-browser click @e1、agent-browser fill @e2 \"文字\"、agent-browser get text body、agent-browser screenshot。Windows では、agent-browser のデーモンが出力先を保持し、出力をパイプに通したコマンドが戻らないことがあります。ファイルへの出力で回避できます。登録済みのログイン情報は、albireo_computer の fill_secret に名前を渡すと、今のページの入力欄に入れられます。入力欄はフォーカスまたは selector で指定でき、値はエージェントに返りません。ファイルのダウンロードは、リンクやボタンを agent-browser click で押して始められ、状態と保存されたパスは albireo_computer の list_downloads で確かめられます。close_browser_window は専用のブラウザーの窓を閉じます。次に agent-browser を使うと新しい窓が開きます。",
+   "instructions": "この会話には、この PC の専用の Chrome の窓があります（人にも見えます）。シェルの agent-browser から操作できます。接続先と窓の設定は済んでいて、--cdp の指定や Chrome の起動は不要です。例: agent-browser open <url>、agent-browser snapshot -i、agent-browser click @e1、agent-browser fill @e2 \"文字\"、agent-browser get text body、agent-browser screenshot。Windows では、agent-browser のデーモンが出力先を保持し、出力をパイプに通したコマンドが戻らないことがあります。ファイルへの出力で回避できます。登録済みのログイン情報は、albireo_computer の fill_secret に名前を渡すと、今のページの入力欄に入れられます。入力欄はフォーカスまたは selector で指定でき、値はエージェントに返りません。ファイルのダウンロードは、リンクやボタンを agent-browser click で押して始められ、状態と保存されたパスは albireo_computer の list_downloads で確かめられます。close_browser_window は専用の Chrome の窓を閉じます。次に agent-browser を使うと新しい窓が開きます。",
+   "profile": {
+    "choose": "list_browser_profiles は利用可能なプロフィールと現在のプロフィール（current）を返します。各プロフィールには表示名、フォルダー名、利用者のメモがあります。Chrome のログイン状態はプロフィールごとに異なります。use_browser_profile の変更は次に開くウィンドウから有効で、すでに開いているウィンドウのプロフィールは変わりません。",
+    "list": "使ってよい Chrome のプロフィール（表示名 [use_browser_profile に渡すフォルダー名] · メモ）: {{list}}",
+    "item": "{{name}} [{{dir}}]{{note}}",
+    "note": " · {{note}}",
+    "separator": "、"
+   },
    "readonlyInstructions": "agent-browser はページを読む場合もデーモンのファイルへの書き込みが必要なため、読み取り専用モードでは利用できません。"
   },
   "browserBridge": {
    "fillSecret": {
-    "description": "登録したログイン情報（Albireo の秘密情報のうち、ユーザー名を付けて登録したもの）を、専用のブラウザーの今のページの入力欄に入れる。値はあなたに返らない。入力欄はフォーカスで指定するか、selector に CSS セレクターを渡す。",
+    "description": "登録したログイン情報（Albireo の秘密情報のうち、ユーザー名を付けて登録したもの）を、専用の Chrome の今のページの入力欄に入れる。値はあなたに返らない。入力欄はフォーカスで指定するか、selector に CSS セレクターを渡す。",
     "item": "ログイン情報の名前（Albireo の設定のキーの一覧の名前）",
     "field": "username（ユーザー名）か password（パスワード）",
     "selector": "入れる欄の CSS セレクター（省くと、今フォーカスのある欄）",
     "notFound": "ログイン情報 {{item}} は登録されていません。secrets.list で id を確かめてください。",
     "notLogin": "{{label}} はログイン情報ではありません。",
-    "noTab": "この会話のブラウザーのページがありません。agent-browser open でページを開いてから呼んでください。",
+    "noTab": "この会話の Chrome のページがありません。agent-browser open でページを開いてから呼んでください。",
     "noOrigin": "今のページの origin を読めませんでした。",
-    "outside": "今のページは、ユーザーが設定で使ってよいとした範囲の外のブラウザーのプロフィールの窓にあるので、入れません。agent-browser open で新しいタブを開いてから呼んでください（範囲の中のプロフィールに開きます）。",
+    "outside": "今のページは、ユーザーが設定で使ってよいとした範囲の外の Chrome のプロフィールの窓にあるので、入れません。agent-browser open で新しいタブを開いてから呼んでください（範囲の中のプロフィールに開きます）。",
     "missing": "{{selector}} に合う要素がありません。",
     "mismatch": "{{label}} は登録サイトと現在のページ（{{origin}}）が一致しないため、fill_secret では入力できません（登録したサイト: {{sites}}）。",
     "frame": "入力欄が iframe の中にあります。fill_secret では入れられません。",
@@ -261,29 +268,39 @@
    "invalidTool": "albireo_computer のツールの名前か引数が正しくありません。",
    "off": "ブラウザーの操作は、ユーザーの設定で「使用しない」になっています。",
    "closeWindow": {
-    "description": "専用のブラウザーの窓を閉じる。次に agent-browser を使うと新しい窓が開く。",
-    "closed": "ブラウザーのウィンドウを閉じました。次に使うときは新しいウィンドウが開きます。",
-    "none": "この会話に開いているブラウザーのウィンドウはありません。",
-    "failed": "ブラウザーのウィンドウを閉じられませんでした。",
+    "description": "専用の Chrome の窓を閉じる。次に agent-browser を使うと新しい窓が開く。",
+    "closed": "Chrome のウィンドウを閉じました。次に使うときは新しいウィンドウが開きます。",
+    "none": "この会話に開いている Chrome のウィンドウはありません。",
+    "failed": "Chrome のウィンドウを閉じられませんでした。",
     "busy": {
      "waiting": "人への依頼（hand_to_user）の答えを待っている間は、ウィンドウを閉じられません。答えが出てからもう一度呼んでください。",
-     "human": "人がブラウザーのウィンドウを引き継いでいる間は、ウィンドウを閉じられません。人が戻してからもう一度呼んでください。"
+     "human": "人が Chrome のウィンドウを引き継いでいる間は、ウィンドウを閉じられません。人が戻してからもう一度呼んでください。"
     }
    },
    "closeWindowTask": {
     "description": "",
     "argument": "この会話から直接委譲した子の taskId。省くとこの会話のウィンドウを閉じる。",
-    "none": "指定した子に開いているブラウザーのウィンドウはありません。",
+    "none": "指定した子に開いている Chrome のウィンドウはありません。",
     "refused": {
      "invalid": "task には委譲した子の taskId を文字列で指定してください。",
      "notChild": "指定したタスクは、この会話からこの PC で直接委譲した子ではありません。孫・別の会話の子・ほかのホストに任せた子のウィンドウは閉じられません。",
      "changed": "指定したタスクの持ち主が変わったため、ウィンドウを閉じませんでした。"
     }
    },
-   "connectWait": "ブラウザーの準備か許可を人に頼みました（確認のカードを出しました）。albireo_computer の hand_to_user（reason: other、message に状況）を呼んで待ち、つながったらもう一度 agent-browser を実行してください。ブラウザーを使わずに進められるなら、そうしてかまいません。",
-   "downloadDenied": "このブラウザーでは、ダウンロードの保存先を決める命令（agent-browser download・wait --download）は使えません。リンクやボタンを agent-browser click で押してダウンロードを始め、状態と保存されたパスは albireo_computer の list_downloads（wait に秒数）で確かめてください。ファイルは人のブラウザーのいつもの保存先に落ちます。",
+   "connectWait": "Chrome の準備か許可を人に頼みました（確認のカードを出しました）。albireo_computer の hand_to_user（reason: other、message に状況）を呼んで待ち、つながったらもう一度 agent-browser を実行してください。Chrome を使わずに進められるなら、そうしてかまいません。",
+   "downloadDenied": "この Chrome では、ダウンロードの保存先を決める命令（agent-browser download・wait --download）は使えません。リンクやボタンを agent-browser click で押してダウンロードを始め、状態と保存されたパスは albireo_computer の list_downloads（wait に秒数）で確かめてください。ファイルは人の Chrome のいつもの保存先に落ちます。",
+   "listProfiles": {
+    "description": "この PC の Chrome のプロフィールのうち、ユーザーが使ってよいとしたものの一覧（表示名・フォルダー名・人が付けたメモ）と、この会話の今のプロフィールを返す。仕事・個人など、ログインしているアカウントで開くサイトが変わるときに、メモを見て合うプロフィールを選ぶために呼ぶ。"
+   },
+   "useProfile": {
+    "description": "この会話の Chrome のウィンドウを開くプロフィールを、list_browser_profiles の一覧にあるものへ切り替える。今開いているウィンドウはそのまま残り、次に開くウィンドウから効く。Chrome を操作している・人への依頼を待っている・人がウィンドウを引き継いでいる間は断られる。切り替えると会話に記録が残り、人に見える。",
+    "profileDescription": "プロフィールのフォルダー名（dir。例: Default、Profile 1）か表示名（name）。",
+    "browserDescription": "ブラウザー（chrome・edge）。省けばどれからでも探す。今は chrome だけ。",
+    "done": "Chrome のプロフィールを『{{name}}』（{{dir}}）に切り替えました。今開いているウィンドウはそのままで、次に開くウィンドウからこのプロフィールになります。",
+    "same": "この会話はすでに『{{name}}』（{{dir}}）を使っています。"
+   },
    "listDownloads": {
-    "description": "専用のブラウザーの窓で始まったダウンロードを、新しい順に返す。状態（downloading・completed・canceled・failed・unknown）、ファイル名、受け取った量と全体の大きさ（バイト）、保存したパス（終わったものだけ）、始まったページの URL。wait に秒数を渡すと、進行中のものが終わるか、その秒数が過ぎるまで待ってから返す。",
+    "description": "専用の Chrome の窓で始まったダウンロードを、新しい順に返す。状態（downloading・completed・canceled・failed・unknown）、ファイル名、受け取った量と全体の大きさ（バイト）、保存したパス（終わったものだけ）、始まったページの URL。wait に秒数を渡すと、進行中のものが終わるか、その秒数が過ぎるまで待ってから返す。",
     "waitDescription": "進行中のダウンロードが終わるのを待つ秒数（0〜120）。省くと待たずに返す。"
    },
    "requestLogin": {
@@ -301,10 +318,10 @@
     "description": "ロボットの確認（CAPTCHA。「私はロボットではありません」など）が出たときだけ使う。人に頼んで待つ。Albireo の星の横に頼みの一文と［終わった］が出て、裏のブラウザーの窓が前に出る。人が確認を済ませて［終わった］を押すとこの呼び出しが戻るので、ページを見て通ったかを確かめる。まだなら、もう一度呼んで頼む。ログインは fill_secret（預けていなければ request_login）、確認コード（メール・SMS）は自分で進める。「まだ待っています」は、人がまだ終えていないことを表す。",
     "messageDescription": "人への頼みの一文（星の横に出る。例: 予約の前に、ロボットの確認が出ました。お願いできますか？）。",
     "resumed": "人が［終わった］を押しました（{{detail}}）。ロボットの確認が済んだかは、まだ分かりません。agent-browser snapshot -i でページを見て確かめ、まだなら hand_to_user でもう一度頼んでください。",
-    "connected": "ブラウザーにつながりました。もう一度 agent-browser を実行してください。",
+    "connected": "Chrome につながりました。もう一度 agent-browser を実行してください。",
     "waiting": "まだ待っています（{{minutes}} 分）。人はまだ終えていません。待つならもう一度 hand_to_user を呼んでください。",
     "declined": "人が今回のブラウザー操作を断りました。",
-    "skipped": "人が今回の作業をブラウザーなしで続けることを選びました。",
+    "skipped": "人が今回の作業を Chrome なしで続けることを選びました。",
     "aborted": "待つのをやめました（会話が止められました）。",
     "withdrawn": "Albireo の更新（再起動）のため、人への依頼を取り下げました。断られたのではありません。",
     "none": "待っている依頼がありません。",

@@ -50,7 +50,7 @@ export const AGENT = { id: 'albireo', label: 'Albireo', approvals: 'none' };
  */
 export const HAND_STILL_SECONDS = 3;
 const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(?:\.exe)?\b|google chrome|microsoft edge/i;
-const BROWSER_HINT = 'Web pages use the dedicated browser window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
+const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
 /** カーソルの位置を見る間隔。人がマウスを動かしたら、次の入力の前に止められる短さ */
 const HUMAN_WATCH_MS = 50;
 
