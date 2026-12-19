@@ -4,9 +4,10 @@
 import { realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, dirname, resolve } from 'node:path';
-import type { ToolDef } from '@shared/tools';
+import type { ToolDef, ToolResult } from '@shared/tools';
 import { loadSettings, saveSettings } from './store/settings';
 import { getTool, registerTool } from './tools/registry';
+import { toolFailure } from './tools/result';
 import { matchesGlobs, scanContext } from './computer/pleiad-host';
 import { KINDS } from '../pleiad/core/context-settings.mjs';
 import { workDir } from './agents/native';
@@ -88,7 +89,7 @@ function absolutePath(input: unknown): string {
   return isAbsolute(value) ? resolve(value) : resolve(workDir(), value);
 }
 
-async function moveWorkspace(input: unknown, lang: string): Promise<string> {
+async function moveWorkspace(input: unknown, lang: string): Promise<ToolResult> {
   const target = absolutePath((input as { path?: unknown })?.path);
   const real = (() => {
     try {
@@ -97,9 +98,9 @@ async function moveWorkspace(input: unknown, lang: string): Promise<string> {
     } catch { return null; }
   })();
   if (!real) {
-    return jp(lang)
+    return toolFailure(jp(lang)
       ? `移れませんでした。フォルダーが存在しません: ${target}`
-      : `Could not move. The folder does not exist: ${target}`;
+      : `Could not move. The folder does not exist: ${target}`);
   }
   const settings = loadSettings();
   saveSettings({ workspace: { ...(settings.workspace ?? {}), path: real } });
@@ -113,9 +114,9 @@ function targetDirectory(id: string): string {
   try { return statSync(target).isDirectory() ? target : dirname(target); } catch { return dirname(target); }
 }
 
-async function instructionsForPath(input: unknown, lang: string): Promise<string> {
+async function instructionsForPath(input: unknown, lang: string): Promise<ToolResult> {
   const id = String((input as { id?: unknown })?.id ?? '');
-  if (!id.trim()) return jp(lang) ? 'id に絶対パスを渡してください。' : 'Pass an absolute path in id.';
+  if (!id.trim()) return toolFailure(jp(lang) ? 'id に絶対パスを渡してください。' : 'Pass an absolute path in id.');
   const full = Boolean((input as { full?: unknown })?.full);
   const target = absolutePath(id);
   const dir = targetDirectory(id);
@@ -137,12 +138,12 @@ async function instructionsForPath(input: unknown, lang: string): Promise<string
   return show.map(entry => instructionsFrom(lang, entry)).join('\n\n');
 }
 
-async function loadSkill(input: unknown, lang: string): Promise<string> {
+async function loadSkill(input: unknown, lang: string): Promise<ToolResult> {
   const id = String((input as { id?: unknown })?.id ?? '');
   const full = Boolean((input as { full?: unknown })?.full);
   const scan = await scanAt(workDir());
   const skill = scan.entries.find(e => e.kind === 'skill' && e.status === 'candidate' && (e.id === id || e.name === id)) as Entry | undefined;
-  if (!skill) return jp(lang) ? `Skill が見つかりません: ${id}` : `Skill not found: ${id}`;
+  if (!skill) return toolFailure(jp(lang) ? `Skill が見つかりません: ${id}` : `Skill not found: ${id}`);
   const body = skill.content ?? '';
   if (!full && delivered.get(keyOf(skill)) === skill.hash) {
     return jp(lang)

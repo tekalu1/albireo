@@ -17,6 +17,7 @@ import { elementTools, type LocalTool } from './elements';
 import { Overlay } from './overlay';
 import { createAsks, type Asks } from './asks';
 import { powershellGuide } from './guide';
+import { createStopResumeGuard, type StopResumeGuard } from './stop-resume-guard';
 
 export { SERVER_NAME };
 
@@ -57,6 +58,7 @@ let browser: BrowserHost | undefined;
 let server: ComputerServer | undefined;
 let shellBridge: Any;
 let current: Turn | undefined;
+let stopResume: StopResumeGuard | undefined;
 let shellEnv: NodeJS.ProcessEnv | null = null;
 /** 裏のジョブが終わった知らせを会話へ渡す口（agents の registerAgent が置く。走っているターンには途中送信で、空いていれば新しいターンで渡す） */
 let shellEndHandler: ((prompt: string) => void) | undefined;
@@ -66,9 +68,10 @@ export function setShellEndHandler(fn: (prompt: string) => void): void {
   shellEndHandler = fn;
 }
 
-/** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす */
-export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
+/** 会話のターンの始まり（agents が呼ぶ）。ブラウザーの設定を書き、デーモンを先に起こす。afterStop は停止の直後の回の利用者の発言 */
+export async function beginComputerTurn(turnId: string, signal: AbortSignal, afterStop?: string) {
   current = { turnId, sessionId: SESSION, title: 'Albireo', signal };
+  stopResume = afterStop ? createStopResumeGuard(locale(), afterStop) : undefined;
   asks?.turnChanged(true);
   holdStopKey();
   elements?.reset();
@@ -77,12 +80,16 @@ export async function beginComputerTurn(turnId: string, signal: AbortSignal) {
   browser?.watchProfile();
 }
 
+/** 停止の直後の見張りに、道具の呼び出しを確かめさせる（agents の道具の実行層と server.ts の before が同じものを使う） */
+export const checkStopResumeGuard = (name: string): string | undefined => stopResume?.check(name);
+
 /** 会話のターンの終わり（agents が呼ぶ）。Pleiad と同じく、使わなかったブラウザーの置き場を片付ける（Windows で先に起こしたデーモンは次の回のため残す。browser.ts の settle） */
 export function endComputerTurn(turnId: string) {
   host?.endTurn(turnId);
   if (current?.turnId === turnId) {
     shellBridge?.stopStandby();
     current = undefined;
+    stopResume = undefined;
     asks?.turnChanged(false);
     releaseStopKey();
   }
@@ -115,6 +122,9 @@ export async function computerMcp() {
 export function computerGuide(): string {
   const lc = locale();
   return [
+    lc === 'en'
+      ? 'Albireo\'s main job is to operate the screen for the user. Use the provided PC-operation tools for actions inside apps (clicking, dragging, typing, and menus). Use the shell for work that does not need to be shown on screen, such as reading and writing files or looking up information. Do not move the mouse or keys from the shell: the PC-operation tools scale coordinates from the reduced screenshot to real pixels before acting, but the shell does not, so positions shift.'
+      : 'Albireo の主な仕事は、人の代わりに画面を操作すること。アプリの中の操作（クリック・ドラッグ・文字の入力・メニュー）は、用意した PC 操作の道具で行う。シェルは、画面に見せなくてよい処理（ファイルの読み書き・情報を調べるなど）に使う。シェルからマウスやキーを動かさない。PC 操作の道具は画面写しの縮めた座標を実寸に直して押すが、シェルは直さないので押す位置がずれる。',
     computerInstructions(lc, undefined, process.platform),
     agentT(lc, 'shell.instructions'),
     powershellGuide(lc),
@@ -122,8 +132,8 @@ export function computerGuide(): string {
       ? 'Use the latest desktop image attached to the request or PC action result. Only call screenshot if the image is missing or insufficient, specifying the target display if needed. Locate controls with computer_windows and computer_elements and use computer_click or computer_type by number. If empty, use image coordinates. Negative desktop bounds are valid. Use open_application for apps. To bring an existing Albireo preview forward, call content_open with its id only (content_list if unknown).'
       : '依頼や PC 操作の結果に添えられた最新の画面を見て判断する。画像がないか情報が足りないときだけ screenshot を撮る。必要なら対象の窓がある display を指定する。computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定する。要素が空なら画像の座標を使う。上や左の画面では窓の座標が負でも正常。アプリを開くには open_application を使う。Albireo のプレビューを前に出すには content_open に id だけを渡す（不明なら content_list）。',
     lc === 'en'
-      ? 'Group only actions you can decide in advance. If the next action depends on the screen or output, stop and inspect it first. For a straight drag use left_click_drag with start_coordinate and coordinate in one call. For a drag through multiple points, pass them in order as path. Never script mouse input in the shell. Only if automatic screenshots are unavailable, end computer_batch.actions with {"action":"screenshot"}. For an immediate desktop check after a shell command, use run with screenshot=true.'
-      : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。経由点があるドラッグは、通る点を順に path に指定する。シェルでマウス操作を書かない。自動添付が使えない場合だけ computer_batch の actions の末尾に {"action":"screenshot"} を入れる。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。',
+      ? 'Group only actions you can decide in advance. If the next action depends on the screen or output, stop and inspect it first. For a straight drag use left_click_drag with start_coordinate and coordinate in one call. For a drag through multiple points, pass them in order as path. Only if automatic screenshots are unavailable, end computer_batch.actions with {"action":"screenshot"}. For an immediate desktop check after a shell command, use run with screenshot=true.'
+      : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。経由点があるドラッグは、通る点を順に path に指定する。自動添付が使えない場合だけ computer_batch の actions の末尾に {"action":"screenshot"} を入れる。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。',
     browser?.instruction(shellEnv ?? {}) ?? null,
     asks?.guide() ?? null,
   ].filter(Boolean).join('\n');
@@ -164,6 +174,7 @@ function toResult(r: McpResult): ToolResult {
     parts: r.content.map(c => c.type === 'image'
       ? { type: 'image' as const, mime: c.mimeType, base64: c.data }
       : { type: 'text' as const, text: c.text }),
+    ...(r.isError ? { isError: true } : {}),
   };
 }
 
@@ -244,6 +255,8 @@ export function registerComputer(): void {
     before(name, args) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';
       if (!current) return undefined;
+      const held = checkStopResumeGuard(name);
+      if (held) return held;
       asking.beforeTool(name);
       setAppState({ state: 'operating', ...toolActivity(name, args) });
       return undefined;

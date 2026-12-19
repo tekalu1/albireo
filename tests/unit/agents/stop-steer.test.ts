@@ -21,6 +21,7 @@ vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
 vi.mock('../../../src/main/computer', () => ({
   beginComputerTurn: vi.fn(async () => {}), endComputerTurn: () => {}, computerGuide: () => '', computerToolDefs: () => [],
   computerShellEnv: () => null, SERVER_NAME: 'albireo_computer', toolActivity: () => ({}),
+  checkStopResumeGuard: () => undefined,
   setShellEndHandler: (fn: (prompt: string) => void) => { shellEnd.fn = fn; },
 }));
 vi.mock('../../../src/main/ipc/handle', () => ({

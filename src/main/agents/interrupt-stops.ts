@@ -52,7 +52,7 @@ const TEXT = {
     background: '裏へ移したコマンド（再実行せず output で確認）',
     reason: { user: '利用者が中断した', quit: 'Albireo を終了するために中断した' },
     tools: '実行中だったので止めたツール（結果は戻りません）:\n',
-    footer: '中断前の操作は一部が完了している可能性があります。現在の状態は画面とツールで確かめられます。',
+    footer: '中断前の操作は一部が完了している可能性があります。現在の状態は画面とツールで確かめられます。利用者が明示的に続きを頼んだときだけ、止めた作業を再開してください。',
     resume: '続けてください',
   },
   en: {
@@ -62,7 +62,7 @@ const TEXT = {
     background: 'Background commands (check output before retrying)',
     reason: { user: 'the user stopped it', quit: 'stopped to quit Albireo' },
     tools: 'Tools that were running and were stopped (their results will not come back):\n',
-    footer: 'Some operations before the interruption may already be complete. The current state is available from the screen and the tools.',
+    footer: 'Some operations before the interruption may already be complete. The current state is available from the screen and the tools. Resume the stopped work only if the user explicitly asks you to continue it.',
     resume: 'Please continue.',
   },
 } as const;

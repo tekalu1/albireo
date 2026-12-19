@@ -50,10 +50,10 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   rpc.onEvent = async packet => {
     const { id, method, params = {} } = packet;
     if (method === 'item/tool/call' && id != null && typeof params.tool === 'string') {
-      const parts = await turn.runTool(params.tool, params.arguments);
-      const contentItems = parts.map(part => part.type === 'text' ? { type: 'inputText', text: part.text } :
+      const execution = await turn.runTool(params.tool, params.arguments);
+      const contentItems = execution.parts.map(part => part.type === 'text' ? { type: 'inputText', text: part.text } :
         { type: 'inputImage', imageUrl: 'data:' + part.mime + ';base64,' + part.base64 });
-      rpc.send({ id, result: { success: true, contentItems } });
+      rpc.send({ id, result: { success: execution.isError !== true, contentItems } });
     } else if ((method === 'item/started' || method === 'item/completed') && NATIVE_TOOLS.has((params.item as { type?: string })?.type ?? '')) {
       // Codex の道具（コマンド・ファイルの変更・検索など）の始まりと終わり。Albireo の道具（dynamicToolCall）は runTool の側で数える
       const item = params.item as { id: string; type: string };

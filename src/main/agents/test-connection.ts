@@ -25,7 +25,7 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
       await run({
         profile, key, signal, images: [], tools: [], system: 'Reply with OK.',
         history: [{ id: 'test', at: Date.now(), role: 'user', text: 'Hi' }],
-        delta() {}, runTool: async () => [],
+        delta() {}, runTool: async () => ({ parts: [] }),
       });
       ms = performance.now() - start;
       noteLoginWorked(profile.kind);

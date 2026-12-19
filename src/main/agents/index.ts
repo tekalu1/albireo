@@ -10,7 +10,7 @@ import { broadcast, handle } from '../ipc/handle';
 import { decide } from '../fast/decision';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
+import { beginComputerTurn, checkStopResumeGuard, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsageWithin, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
@@ -24,7 +24,7 @@ import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
-import { AgentError, loadImage, toolParts, type Turn } from './turn';
+import { AgentError, loadImage, toolExecution, toolParts, type Turn } from './turn';
 import { plan, readNative, saveNative, toolInput, toolResult, workDir, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
 import { onWorkspaceMove, registerWorkspaceTools, resetDelivered, workspacePrompt } from '../workspace';
@@ -105,10 +105,10 @@ function makeSteers(): Steers {
   });
 }
 
-function begin(req: AgentInvoke['agent:send']['req']): AgentInvoke['agent:send']['res'] {
+function begin(req: AgentInvoke['agent:send']['req'], resumed = false): AgentInvoke['agent:send']['res'] {
   const turnId = randomUUID();
   current = { turnId, steers: makeSteers(), started: false, redirects: [] };
-  void answer(req, current);
+  void answer(req, current, false, resumed);
   return { turnId };
 }
 
@@ -123,11 +123,11 @@ export function resumeTurn(): AgentInvoke['agent:resume']['res'] {
     // 残りの保留は answer() が先に会話へ足す（保留の後にこの頼みで続く）
     held = held.slice(0, -1);
     broadcast('agent:steer', { id: lastHeld.id, state: 'delivered' });
-    return begin({ text: lastHeld.text, via: lastHeld.via, ...(lastHeld.attachments ? { attachments: lastHeld.attachments } : {}) });
+    return begin({ text: lastHeld.text, via: lastHeld.via, ...(lastHeld.attachments ? { attachments: lastHeld.attachments } : {}) }, true);
   }
   const last = readHistory().at(-1);
   if (last?.role !== 'assistant' || !last.stopped) return null;
-  return begin({ text: resumePrompt(loadSettings().lang), via: 'text' });
+  return begin({ text: resumePrompt(loadSettings().lang), via: 'text' }, true);
 }
 
 // 裏のシェルのジョブが終わった知らせ（Pleiad の core/server.mjs の deliverJobEnd と同じ）。
@@ -190,7 +190,7 @@ export async function oneShot(system: string, text: string, signal: AbortSignal)
     try {
       await attempt(agent, signal, () => ({
         system, history: [{ id: randomUUID(), at: Date.now(), role: 'user', text }], images: [], tools: [],
-        delta(part) { out += part; }, runTool: async () => [],
+        delta(part) { out += part; }, runTool: async () => ({ parts: [] }),
       }));
       return out;
     } catch (error) {
@@ -248,7 +248,7 @@ const withInput = (input: unknown) => {
   return kept ? { input: kept } : {};
 };
 
-async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable<typeof current>, continued = false) {
+async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable<typeof current>, continued = false, resumed = false) {
   const { turnId, steers } = active;
   const controller = new AbortController();
   const { signal } = controller;
@@ -386,7 +386,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
         emit({ type: 'tool', turnId, name, phase: 'start' });
         signal.throwIfAborted();
         emit({ type: 'tool', turnId, name, phase: 'end', summary });
-        return toolParts(summary);
+        return { parts: toolParts(summary), isError: true };
       }
       speaking = false;
       // 作業中の札：道具の場所と、AI が付けた title（承認済み 2026-12-17 の 01-activity）
@@ -399,6 +399,11 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       toolCalls.push(call);
       try {
         signal.throwIfAborted();
+        const held = checkStopResumeGuard(name);
+        if (held) {
+          call.result = { ...toolResult(held), isError: true };
+          return { parts: toolParts(held), isError: true };
+        }
         const result = await tool.run(input, {
           turnId, signal,
           setWhere(where) {
@@ -406,13 +411,15 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           },
         });
         signal.throwIfAborted();
-        const parts = toolParts(result);
-        call.result = toolResult(parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n'));
-        return parts;
-      } catch {
+        const execution = toolExecution(result);
+        const text = execution.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n');
+        call.result = { ...toolResult(text), ...(execution.isError ? { isError: true } : {}) };
+        return execution;
+      } catch (error) {
         signal.throwIfAborted();
-        call.result = toolResult('Tool failed');
-        return toolParts('Tool failed');
+        const text = 'Tool failed: ' + String((error as Error)?.message ?? error);
+        call.result = { ...toolResult(text), isError: true };
+        return { parts: toolParts(text), isError: true };
       } finally {
         call.endAt = Date.now();
         openTools.delete(seq);
@@ -441,7 +448,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     workImages = [...earlier, ...fresh];
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
     // ブラウザーの準備・振り分け・添付の読み込み・作業場所の指示は互いに待つものが無いので並べて進める（LLM を呼ぶ前に全部そろえる）
-    const computerReady = beginComputerTurn(turnId, signal).catch(() => undefined);
+    const afterStop = !continued && !resumed && interrupted && interrupted.reason !== 'redirect' ? req.text : undefined;
+    const computerReady = beginComputerTurn(turnId, signal, afterStop).catch(() => undefined);
     const tools = [...listTools(), ...computerToolDefs()];
     const { character, routing } = settings;
     // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、

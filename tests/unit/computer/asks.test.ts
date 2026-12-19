@@ -43,7 +43,9 @@ test('ログインできなかったときは、預けたユーザー名を入�
   expect(h.asks.at(-1)).toEqual({ kind: 'login', site: 'rooms.example.com', user: 'taro', failed: true });
   expect(await asks.answer({ kind: 'login', user: 'taro', password: '' })).toEqual({ ok: false });
   await asks.answer({ kind: 'login', cancel: true });
-  expect(await result).toContain('やめ');
+  const cancelled = await result;
+  expect(cancelled).toMatchObject({ isError: true });
+  expect(typeof cancelled !== 'string' && cancelled.parts[0]?.type === 'text' && cancelled.parts[0].text).toContain('やめ');
   expect(h.saved).toEqual([]);
 });
 
@@ -52,7 +54,9 @@ test('■ で止めたら待つのをやめて欄を閉じる', async () => {
   const ac = new AbortController();
   const result = tool.run({ site: 'rooms.example.com' }, ac.signal);
   asks.stop();
-  expect(await result).toContain('止め');
+  const aborted = await result;
+  expect(aborted).toMatchObject({ isError: true });
+  expect(typeof aborted !== 'string' && aborted.parts[0]?.type === 'text' && aborted.parts[0].text).toContain('止め');
   expect(h.asks.at(-1)).toBeNull();
   ac.abort();
 });

@@ -6,8 +6,10 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentKind, ContentMark, ContentTable, ContentWindowState } from '@shared/content';
+import type { ToolResult } from '@shared/tools';
 import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
+import { toolFailure, toolResultText } from '../tools/result';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
 import { embedsExternalPage, externalPage } from './external';
@@ -83,10 +85,10 @@ async function rereadShown(s: Shown): Promise<Partial<Shown>> {
   return { bytes: img.bytes, mime: img.mime, w: img.w, h: img.h };
 }
 
-export async function openContent(input: OpenInput): Promise<string> {
+export async function openContent(input: OpenInput): Promise<ToolResult> {
   if (input.id !== undefined) {
     const result = focusContent(input.id);
-    if (result === 'missing') return '開いているタブが見つかりません。content_list で id を確認してください。';
+    if (result === 'missing') return toolFailure('開いているタブが見つかりません。content_list で id を確認してください。');
     return result === 'focused' ? '指定したタブと窓を前に出しました。' : 'タブを選択し、窓を前に出すよう要求しました。前面になったかは未確認です。';
   }
   const kind: ContentKind = input.kind ?? (input.file ? 'file' : input.table ? 'table' : input.html !== undefined ? 'html' : input.image ? 'explain' : 'markdown');
@@ -96,33 +98,33 @@ export async function openContent(input: OpenInput): Promise<string> {
   let body: Omit<Shown, 'id' | 'n' | 'openedAt' | 'title' | 'kind'>;
   try {
     if (kind === 'explain' || kind === 'annotate') {
-      if (!input.image) return `${kind} の窓には image（画像のパス・URL・data: の URL）が要ります。`;
+      if (!input.image) return toolFailure(`${kind} の窓には image（画像のパス・URL・data: の URL）が要ります。`);
       const img = await loadContentImage(input.image);
       body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, marks: input.marks?.length ? input.marks : undefined, file: localFile(input.image) };
     } else if (kind === 'table') {
-      if (!input.table?.columns?.length) return 'table の窓には table.columns と table.rows が要ります。';
+      if (!input.table?.columns?.length) return toolFailure('table の窓には table.columns と table.rows が要ります。');
       body = { name: `${title || 'table'}.csv`, coarse: 'table', what: 'doc', text: tableCsv(input.table), delimiter: ',' };
     } else if (kind === 'html') {
       body = { name: `${title || 'page'}.html`, coarse: 'html', what: 'html', text: String(input.html ?? '') };
     } else if (kind === 'file') {
-      if (!input.file) return 'file の窓には file（PC のファイルのパス）が要ります。';
+      if (!input.file) return toolFailure('file の窓には file（PC のファイルのパス）が要ります。');
       body = { ...(await fileContent(input.file)), file: resolve(input.file) };
     } else {
       body = { name: `${title || 'document'}.md`, coarse: 'markdown', what: 'doc', text: String(input.markdown ?? '') };
     }
   } catch (e) {
-    return `窓を出せませんでした: ${(e as Error).message}`;
+    return toolFailure(`窓を出せませんでした: ${(e as Error).message}`);
   }
   if (body.coarse === 'html' && body.text && (/^\s*(?:https?:)?\/\/[^\s<>]+\s*$/i.test(body.text) || embedsExternalPage(body.text))) return externalPage;
   const s = addShown({ id, kind, title, openedAt: Date.now(), ...body });
-  if (!showTab(s)) { forgetShown(id); return '窓を出せませんでした（主の窓がまだありません）。'; }
+  if (!showTab(s)) { forgetShown(id); return toolFailure('窓を出せませんでした（主の窓がまだありません）。'); }
   starFx();
   return `窓にタブを出しました（id: ${id}・${kind}）。`;
 }
 
-export async function closeContent(id?: string): Promise<string> {
+export async function closeContent(id?: string): Promise<ToolResult> {
   const tabs = openTabs();
-  if (id && !tabs.has(id)) return `窓 ${id} はありません。`;
+  if (id && !tabs.has(id)) return toolFailure(`窓 ${id} はありません。content_list で出ているタブを確認してください。`);
   const close: string[] = [], keep: string[] = [];
   for (const [tid, { pinned }] of tabs) {
     if (id && tid !== id) continue;
@@ -133,7 +135,8 @@ export async function closeContent(id?: string): Promise<string> {
   const parts: string[] = [];
   if (close.length) parts.push(`${close.length} 枚を閉じました（${close.join('・')}）。`);
   if (keep.length) parts.push(`人がピンを付けた窓のタブ（${keep.join('・')}）は閉じません。閉じるのは人です。`);
-  return parts.join('') || '閉じる窓はありません。';
+  const text = parts.join('') || '閉じる窓はありません。';
+  return id && keep.includes(id) ? toolFailure(text) : text;
 }
 
 const isImage = (s: Shown | undefined) => !!s && s.coarse === 'image';
@@ -148,14 +151,14 @@ export function resolveDrawId(raw: string): string {
   return imgs.length === 1 ? imgs[0]! : id;
 }
 
-export function drawContent(rawId: string, marks: ContentMark[]): string {
+export function drawContent(rawId: string, marks: ContentMark[]): ToolResult {
   const id = resolveDrawId(rawId);
   const s = getShown(id);
   if (!s || !openTabs().has(id)) {
     const open = list().map((x) => `${x.id}（${x.kind}）`).join('・');
-    return open ? `窓 ${rawId} はありません。いま出ている窓: ${open}。` : `窓 ${rawId} はありません。いま出ている窓はありません。`;
+    return toolFailure(open ? `窓 ${rawId} はありません。いま出ている窓: ${open}。` : `窓 ${rawId} はありません。いま出ている窓はありません。`);
   }
-  if (!isImage(s)) return `窓 ${id} は画像の窓ではありません（${s.kind}）。`;
+  if (!isImage(s)) return toolFailure(`窓 ${id} は画像の窓ではありません（${s.kind}）。`);
   s.marks = [...(s.marks ?? []), ...marks];
   const m = getMainWindow();
   if (m && !m.isDestroyed()) sendTo(m, 'content:changed', { id });
@@ -250,7 +253,7 @@ export function registerContent(): void {
     const s = id ? getShown(id) : undefined;
     if (s) { showTab(s); return; }
     const msg = await openContent({ kind: 'file', file, title: name });
-    const opened = /id: (c\d+)/.exec(msg)?.[1];
+    const opened = /id: (c\d+)/.exec(toolResultText(msg))?.[1];
     if (opened) reopened.set(file, opened);
   });
   // e2e（tests/e2e/flow-content.mjs）が AI を呼ばずに入口を呼ぶための口。ALBIREO_E2E_CONTENT のときだけ置く

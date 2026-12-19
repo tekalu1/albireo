@@ -1,6 +1,7 @@
 // 議事録の AI の道具。始める・止めるは、人が自分の言葉で頼んだときだけ。一覧と読むのは閲覧だけ（ノートを変えない）。
 // notes_read の返す文字起こし・要約は、接続先の AI に送られる。
 import { registerTool } from '../tools/registry';
+import { toolFailure } from '../tools/result';
 import { clock, toMarkdown } from './record';
 import { getNote, listNotes, notesState, startNotes, stopNotes } from './index';
 
@@ -24,7 +25,7 @@ export function registerNotesTools(): void {
     inputSchema: { type: 'object', properties: { title: { type: 'string', description: '議事録の題（分かれば。会議の名前など）' } } },
     async run(input: { title?: string }) {
       const result = await startNotes(typeof input?.title === 'string' ? input.title : undefined);
-      return result.ok ? `議事録を始めました（id: ${result.id}）。ノートの窓とパネルの帯から、一時停止・停止ができます。` : `始められませんでした: ${REASON[result.reason]}`;
+      return result.ok ? `議事録を始めました（id: ${result.id}）。ノートの窓とパネルの帯から、一時停止・停止ができます。` : toolFailure(`始められませんでした: ${REASON[result.reason]}`);
     },
   });
   registerTool({
@@ -33,7 +34,7 @@ export function registerNotesTools(): void {
     inputSchema: { type: 'object', properties: {} },
     async run() {
       const before = notesState();
-      if (!before.recording) return '録音中の議事録はありません。';
+      if (!before.recording) return toolFailure('録音中の議事録はありません。');
       await stopNotes();
       return `議事録を止めました（id: ${before.noteId}、${clock(before.elapsedMs)}）。`;
     },
@@ -55,7 +56,7 @@ export function registerNotesTools(): void {
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
     async run(input: { id?: string }) {
       const note = typeof input?.id === 'string' ? getNote(input.id) : null;
-      if (!note) return 'その id の議事録はありません。notes_list で調べてください。';
+      if (!note) return toolFailure('その id の議事録はありません。notes_list で調べてください。');
       const text = toMarkdown(note);
       return text.length > READ_LIMIT_CHARS ? text.slice(0, READ_LIMIT_CHARS) + '\n\n（長いので、ここから先は省きました）' : text;
     },

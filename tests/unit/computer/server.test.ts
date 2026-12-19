@@ -7,7 +7,7 @@ import { SHELL_TOOL_NAMES } from '../../../src/pleiad/core/shell-bridge.mjs';
 import { createComputerServer } from '../../../src/main/computer/server';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
-function server(local: any[] = [], refused?: string) {
+function server(local: any[] = [], refused?: string, lang = 'ja') {
   const calls: string[] = [];
   const shellCalls: string[] = [];
   const reply = (res: any, text: string) => {
@@ -35,7 +35,7 @@ function server(local: any[] = [], refused?: string) {
     reply(res, 'shell');
   } };
   const browserBridge = (createBrowserBridge as any)({ handoffs: { ask() {}, wait: async () => ({}) }, closeWindow: async () => ({ closed: true }), fillSecret: async () => ({ ok: true, text: 'filled' }) });
-  const s = createComputerServer({ computerBridge, browserBridge, shellBridge, local: () => local, owner: async () => ({ turnId: 't', sessionId: 'albireo', signal: new AbortController().signal }), locale: () => 'ja', before: name => name === refused ? 'off' : undefined });
+  const s = createComputerServer({ computerBridge, browserBridge, shellBridge, local: () => local, owner: async () => ({ turnId: 't', sessionId: 'albireo', signal: new AbortController().signal }), locale: () => lang, before: name => name === refused ? 'off' : undefined });
   return { s, calls, shellCalls };
 }
 
@@ -103,4 +103,39 @@ test('鍵の無い呼び出しは断り、道具は名前で Pleiad の橋・シ
   expect(shellCalls).toEqual(['run', 'list']);
   expect((await s.call('close_browser_window', {})).isError).toBe(false);
   s.close();
+});
+
+test('要素の道具の失敗は内部の鍵を出さず、次に取る動作と失敗の印の行を返す', async () => {
+  const local = [
+    { name: 'computer_elements', description: 'd', inputSchema: { type: 'object' }, run: async () => { throw new Error('computer.window: 6'); } },
+    { name: 'computer_type', description: 'd', inputSchema: { type: 'object' }, run: async () => 'computer.inputUnverified' },
+  ];
+  const { s } = server(local);
+  try {
+    const missing = await s.call('computer_elements', { title: '要素を読む', window: 6 });
+    expect(missing.isError).toBe(true);
+    const text = missing.content[0].type === 'text' ? missing.content[0].text : '';
+    expect(text).toContain('窓 6 は今はありません。computer_windows で一覧を取り直してください。');
+    expect(text).not.toContain('computer.window');
+    const line = text.split('\n').at(-1)!;
+    expect(line.startsWith('[pleiad_computer] ')).toBe(true);
+    expect(JSON.parse(line.slice('[pleiad_computer] '.length))).toMatchObject({ tool: 'computer_elements', state: 'failed', reason: 'window' });
+
+    const unverified = await s.call('computer_type', { title: '文字を入れる', window: 1, n: 2, text: 'x' });
+    expect(unverified.isError).toBe(true);
+    expect(unverified.content[0]).toMatchObject({ type: 'text' });
+    expect(unverified.content[0].type === 'text' && unverified.content[0].text).toContain('文字が入ったか確かめられませんでした');
+    expect(unverified.content[0].type === 'text' && unverified.content[0].text).not.toContain('computer.inputUnverified');
+  } finally { s.close(); }
+});
+
+test('要素の道具の失敗の文は英語でも次に取る動作を示す', async () => {
+  const local = [{ name: 'computer_elements', description: 'd', inputSchema: { type: 'object' }, run: async () => { throw new Error('computer.window: 6'); } }];
+  const { s } = server(local, undefined, 'en');
+  try {
+    const result = await s.call('computer_elements', { title: 'read', window: 6 });
+    const text = result.content[0].type === 'text' ? result.content[0].text : '';
+    expect(result.isError).toBe(true);
+    expect(text).toContain('Window 6 no longer exists. List the windows again with computer_windows.');
+  } finally { s.close(); }
 });

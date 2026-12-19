@@ -6,8 +6,9 @@
 // - Albireo の要素の道具（computer_windows など）は、ここで呼ぶ
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
-import { browserTools, claimToken, COMPUTER_TOOL_NAMES, computerTools, downloadTools, fillSecretTool, shellTools, SHELL_TOOL_NAMES } from './pleiad-host';
+import { browserTools, claimToken, COMPUTER_TOOL_NAMES, computerTools, computerMarker, downloadTools, fillSecretTool, shellTools, SHELL_TOOL_NAMES } from './pleiad-host';
 import type { LocalTool } from './elements';
+import { isLocalFailureText, localErrorKey, localFailureText } from './local-errors';
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
 type Any = any;
@@ -90,11 +91,31 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
   async function callLocal(name: string, args: Record<string, unknown>): Promise<McpResult> {
     const tool = local().find(t => t.name === name);
     if (!tool) return { isError: true, content: [{ type: 'text', text: `unknown tool: ${name}` }] };
+    const lc = locale() === 'en' ? 'en' as const : 'ja' as const;
+    const failure = (raw: string): McpResult => {
+      const key = localErrorKey(raw);
+      const reason = key.startsWith('computer.') ? key.slice('computer.'.length) : undefined;
+      const marker = name.startsWith('computer_') ? '\n' + computerMarker({
+        tool: name, state: 'failed', reason, title: typeof args.title === 'string' ? args.title : undefined,
+      }) : '';
+      const text = localFailureText(raw, lc) + marker;
+      return { isError: true, content: [{ type: 'text', text }] };
+    };
     const info = await owner();
     try {
-      return { content: [{ type: 'text', text: await tool.run(args, info.signal) }] };
+      const result = await tool.run(args, info.signal);
+      if (typeof result !== 'string') {
+        return {
+          content: result.parts.map(part => part.type === 'image'
+            ? { type: 'image' as const, mimeType: part.mime, data: part.base64 }
+            : { type: 'text' as const, text: part.text }),
+          ...(result.isError ? { isError: true } : {}),
+        };
+      }
+      if (isLocalFailureText(result)) return failure(result);
+      return { content: [{ type: 'text', text: result }] };
     } catch (error) {
-      return { isError: true, content: [{ type: 'text', text: String((error as Error)?.message ?? error) }] };
+      return failure(String((error as Error)?.message ?? error));
     }
   }
 

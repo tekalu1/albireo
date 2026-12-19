@@ -7,6 +7,8 @@ import { setAppState } from '../app-ipc';
 import { broadcast } from '../ipc/handle';
 import { LOGIN_PREFIX, listSecrets, setSecret } from '../store/secrets';
 import type { ComputerAnswer, ComputerAsk } from '@shared/computer';
+import type { ToolResult } from '@shared/tools';
+import { toolFailure } from '../tools/result';
 import type { LocalTool } from './elements';
 import { agentT, BROWSER_WAIT_SLICE_MS, createChromeHandoffs, normalizeSite } from './pleiad-host';
 import type { BrowserHost } from './browser';
@@ -48,7 +50,7 @@ export function createAsks({ browser, locale, session, live }: { browser: () => 
   }
 
   // ---------- ログイン情報（request_login） ----------
-  let login: { site: string; resolve(text: string): void } | null = null;
+  let login: { site: string; resolve(result: string | ToolResult): void } | null = null;
   const lt = (key: string, params?: object) => agentT(locale(), `browserBridge.requestLogin.${key}`, params);
 
   const requestLogin: LocalTool = {
@@ -63,28 +65,28 @@ export function createAsks({ browser, locale, session, live }: { browser: () => 
     },
     run(args, signal) {
       const site = (normalizeSite as Any)(args.site) as string | null;
-      if (!site) return Promise.resolve(lt('invalidSite'));
+      if (!site) return Promise.resolve(toolFailure(lt('invalidSite')));
       // 前の頼みが開いていれば、やめたとして閉じてから出し直す
-      login?.resolve(lt('cancelled', { site: login.site }));
+      login?.resolve(toolFailure(lt('cancelled', { site: login.site })));
       const user = listSecrets().find(s => s.name === LOGIN_PREFIX + site)?.user;
       const failed = args.failed === true;
       setAppState({ state: 'operating', where: 'loginWait' });
       show({ kind: 'login', site, ...(failed && user ? { user } : {}), ...(failed ? { failed } : {}) });
-      return new Promise<string>((resolve) => {
-        const done = (text: string) => {
+      return new Promise<string | ToolResult>((resolve) => {
+        const done = (result: string | ToolResult) => {
           signal.removeEventListener('abort', abort);
           if (login?.resolve === done) login = null;
           if (shown?.kind === 'login') show(null);
-          resolve(text);
+          resolve(result);
         };
-        const abort = () => done(lt('aborted'));
+        const abort = () => done(toolFailure(lt('aborted')));
         if (signal.aborted) { abort(); return; }
         signal.addEventListener('abort', abort, { once: true });
         login = { site, resolve: done };
-      }).then((text) => {
+      }).then((result) => {
         // AI に戻った直後は「考えています」（03：鍵の札 → 考えています）
         if (!signal.aborted) setAppState({ state: 'thinking', where: null });
-        return text;
+        return result;
       });
     },
   };
@@ -96,7 +98,7 @@ export function createAsks({ browser, locale, session, live }: { browser: () => 
       return { ok: handoffs.answer(session, page ?? {}) };
     }
     if (!login) return { ok: false };
-    if ('cancel' in req) { login.resolve(lt('cancelled', { site: login.site })); return { ok: true }; }
+    if ('cancel' in req) { login.resolve(toolFailure(lt('cancelled', { site: login.site }))); return { ok: true }; }
     const user = String(req.user ?? '').trim(), password = String(req.password ?? '');
     if (!user || !password.trim()) return { ok: false };
     try { setSecret(LOGIN_PREFIX + login.site, password, user); }
@@ -109,7 +111,7 @@ export function createAsks({ browser, locale, session, live }: { browser: () => 
   /** 止めた（■・止めるキー）。開いている頼みを閉じる（窓は前に残す。人が触っている途中かもしれない） */
   function stop() {
     handoffs.forget(session);
-    login?.resolve(lt('aborted'));
+    login?.resolve(toolFailure(lt('aborted')));
     afterDone = null;
     if (shown) show(null);
   }

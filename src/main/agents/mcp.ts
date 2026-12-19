@@ -29,8 +29,11 @@ export async function toolServer(turn: Turn) {
         result = { tools: turn.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) };
       } else if (method === 'tools/call' && turn.tools.some(t => t.name === params.name)) {
         turn.signal.throwIfAborted();
-        const parts = await turn.runTool(params.name, params.arguments);
-        result = { content: parts.map(p => p.type === 'text' ? p : { type: 'image', mimeType: p.mime, data: p.base64 }) };
+        const execution = await turn.runTool(params.name, params.arguments);
+        result = {
+          content: execution.parts.map(p => p.type === 'text' ? p : { type: 'image', mimeType: p.mime, data: p.base64 }),
+          ...(execution.isError ? { isError: true } : {}),
+        };
       }
       const error = result ? undefined : { code: -32601, message: 'Unsupported request' };
       res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id, result, error }));

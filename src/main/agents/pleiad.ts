@@ -82,14 +82,14 @@ function toolRegistry(turn: Turn, screen: { pending: boolean; hideHistory: boole
     isMcpTool: (name: string) => typeof name === 'string' && name.startsWith(PREFIX),
     async callTool(name: string, args: unknown) {
       const tool = name.slice(PREFIX.length);
-      const parts = await turn.runTool(tool, args ?? {});
-      if (parts.some(p => p.type === 'image')) {
+      const execution = await turn.runTool(tool, args ?? {});
+      if (execution.parts.some(p => p.type === 'image')) {
         previousScreen = undefined;
         screen.hideHistory = false;
         const last = (args as { actions?: { action: string }[] } | null)?.actions;
         screen.pending = tool === 'computer_batch' && Array.isArray(last) && !['screenshot', 'zoom'].includes(last.at(-1)?.action ?? '');
       } else if (LOCKING.has(tool) || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
-      return { content: content(parts) };
+      return { content: content(execution.parts), ...(execution.isError ? { isError: true } : {}) };
     },
     async close() {},
   };

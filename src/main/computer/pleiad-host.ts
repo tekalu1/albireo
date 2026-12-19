@@ -31,6 +31,7 @@ export { nativeInstructionEntries } from '../../pleiad/core/context-session.mjs'
 export { scanContext } from '../../pleiad/core/context-scan.mjs';
 export { matchesGlobs } from '../../pleiad/core/context-settings.mjs';
 export { redactForPeer } from '../../pleiad/core/redact.mjs';
+export { computerMarker } from '../../pleiad/core/computer-use/display.mjs';
 import { broadcast } from '../ipc/handle';
 import { beginAiAct } from '../windows/ai-acting';
 import { screenDecider } from './screen-decision';

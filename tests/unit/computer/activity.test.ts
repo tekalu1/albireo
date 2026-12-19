@@ -19,6 +19,9 @@ test('途中の判断で区切り、ドラッグと結果の撮影をまとめ�
   expect(guide).toContain('left_click_drag に start_coordinate と coordinate');
   expect(guide).toContain('{"action":"screenshot"}');
   expect(guide).toContain('run に screenshot=true');
+  expect(guide.startsWith('Albireo の主な仕事は、人の代わりに画面を操作すること。')).toBe(true);
+  expect(guide).toContain('シェルは直さないので押す位置がずれる');
+  expect(guide).not.toContain('シェルでマウス操作を書かない');
 });
 
 test('PC 操作・要素の道具はアプリで、文は AI が付けた title', () => {

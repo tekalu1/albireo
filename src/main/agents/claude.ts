@@ -69,11 +69,12 @@ function toolServer(definitions: Turn['tools'], runTool: Turn['runTool']) {
     const schema = z.fromJSONSchema(inputSchema);
     if (!(schema instanceof z.ZodObject)) throw new AgentError('tool');
     return tool(name, description, schema.shape, async input => {
-      const parts = await runTool(name, input);
+      const execution = await runTool(name, input);
       return {
-        content: parts.map(part => part.type === 'text' ? part : {
+        content: execution.parts.map(part => part.type === 'text' ? part : {
           type: 'image' as const, mimeType: part.mime, data: part.base64,
         }),
+        ...(execution.isError ? { isError: true } : {}),
       };
     });
   });

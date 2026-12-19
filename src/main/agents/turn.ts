@@ -41,7 +41,13 @@ export interface Turn {
   /** 前の回を人が止めたときの中断の記録（interrupt-stops.ts）。人の発言とは別に、その前へ置く */
   note?: string;
   delta(text: string): void;
-  runTool(name: string, input: unknown): Promise<Part[]>;
+  runTool(name: string, input: unknown): Promise<ToolExecution>;
+}
+
+/** 道具の結果。parts は AI へ返す中身、isError は MCP の失敗の印 */
+export interface ToolExecution {
+  parts: Part[];
+  isError?: boolean;
 }
 
 /** 新しく始めるときに送る文 */
@@ -71,6 +77,12 @@ export function toolParts(result: unknown): Part[] {
     return result.parts;
   }
   return [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result ?? null) }];
+}
+
+/** 道具の返り値（文字列か parts）に、失敗の印を付けた形 */
+export function toolExecution(result: unknown): ToolExecution {
+  const failed = typeof result === 'object' && result !== null && (result as { isError?: unknown }).isError === true;
+  return { parts: toolParts(result), ...(failed ? { isError: true } : {}) };
 }
 
 /**

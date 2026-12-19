@@ -18,4 +18,8 @@ export interface ToolContext {
   setWhere(where: 'browser' | 'app' | 'mouse' | null): void;
 }
 
-export type ToolResult = string | { parts: ({ type: 'text'; text: string } | { type: 'image'; mime: string; base64: string })[] };
+export type ToolResult = string | {
+  parts: ({ type: 'text'; text: string } | { type: 'image'; mime: string; base64: string })[];
+  /** MCP の isError。道具が動かなかった・確かめられなかったとき true */
+  isError?: boolean;
+};

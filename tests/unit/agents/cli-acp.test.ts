@@ -35,7 +35,7 @@ function setup(kind: Kind, model = '') {
     signal: AbortSignal.timeout(5000), key: '', system: 'instructions',
     prompt: 'hello', images: [], onSession: vi.fn(), onContext: vi.fn(),
     tools: [{ name: 'test_time', description: 'time', inputSchema: { type: 'object' }, run: async () => '' }],
-    delta: vi.fn(), runTool: vi.fn(async () => [{ type: 'text' as const, text: '14:38' }]),
+    delta: vi.fn(), runTool: vi.fn(async () => ({ parts: [{ type: 'text' as const, text: '14:38' }] })),
   };
   function send(packet: object) { child.stdout.write(JSON.stringify(packet) + '\n'); }
   return { turn, child, send };

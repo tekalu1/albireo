@@ -1,6 +1,7 @@
 // Albireo にしか無い道具: マウスを動かさずに、アプリのボタンや入力欄を直接押す・入れる（Windows は UI Automation、Mac は AX）。
 // 撮影後に要素で操作できる場合は座標を使わずに済む。
 // シェルの道具（run・start・output・stop・list）は Pleiad の shell-bridge を server.ts から呼ぶ。
+import type { ToolResult } from '@shared/tools';
 import { Apps, list } from './operations';
 import type { Overlay } from './overlay';
 import { windowsDesktop } from './platform/win32';
@@ -10,7 +11,7 @@ export interface LocalTool {
   name: string;
   description: string;
   inputSchema: Record<string, unknown>;
-  run(input: Record<string, unknown>, signal: AbortSignal): Promise<string>;
+  run(input: Record<string, unknown>, signal: AbortSignal): Promise<string | ToolResult>;
 }
 
 const int = (description: string) => ({ type: 'integer', minimum: 1, description });

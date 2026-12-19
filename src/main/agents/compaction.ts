@@ -68,7 +68,7 @@ async function run({ agent, system }: Job, nativeId: string, signal: AbortSignal
       prompt: '/compact', resume: { id: nativeId, prompt: '/compact', images: [] },
       onSession(id) { if (id === null) saveNative(null); },
       delta() {},
-      runTool: async () => [],
+      runTool: async () => ({ parts: [] }),
     });
   }
   // 止めた圧縮は大きさを残す（次の回の終わりにまた予約する）

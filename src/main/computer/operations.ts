@@ -42,7 +42,7 @@ export class Apps {
 
   target(id: number) {
     const win = this.targets[id-1];
-    if (!win) throw new Error('computer.window');
+    if (!win) throw new Error('computer.window: ' + id);
     return win;
   }
 

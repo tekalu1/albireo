@@ -170,7 +170,7 @@ export interface ChatMessage {
    * 終わりは結果が返ったときだけ付く（止めた回の走っていた道具には無い）。input と result は、エージェントを替えたときの引き継ぎ
    * （src/pleiad/core/context-rebuild.mjs の索引と直近のやりとり）に使う分だけを短くして残す（src/main/agents/native.ts の toolInput・toolResult）
    */
-  toolCalls?: { name: string; at: number; endAt?: number; input?: unknown; result?: { text: string } }[];
+  toolCalls?: { name: string; at: number; endAt?: number; input?: unknown; result?: { text: string; isError?: boolean } }[];
 }
 
 /** 作業中に足した頼みを渡したか、停止で保留したか */
