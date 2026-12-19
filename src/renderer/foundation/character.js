@@ -664,6 +664,9 @@ function createCharacter(canvas, opts = {}) {
   }
 
   function frame(now) {
+    // 見えていない間（パネルを開いて星を隠している間・端のタブに隠している間）は描かない。
+    // visibility: hidden は IntersectionObserver では交差したままなので、ここで確かめる
+    if (document.hidden || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityPropertyCheck: true }))) { last = now; return; }
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const t = (now - t0) / 1000;
     const reduce = isReduce();

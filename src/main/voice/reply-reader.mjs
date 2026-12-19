@@ -4,7 +4,7 @@
 // 読むのは返事の本文だけ。コードのブロック・表・長い作業ログは読まず、ブロックの終わりに「コードは画面に出しました」と短く言う（種類ごとに 1 ターンに 1 回）。
 // 1 文目が閉じた時点ですぐ出す（返事の全体を待たない）。文の切れ目は 。！？ と、ASCII の .!? のあとに空白か改行が来たとき、改行（段落・箇条書きの 1 項目）。
 // 各ブロックの 1 文目だけは、読点（、，,）が来て 8 字を超えていればそこで切る（最初の音を早くする。小さく割りすぎると抑揚が途切れ、短い断片は遅く読まれるので 8 字を下限にする）。
-// 切れ目が来ないまま 80 字に届いたら、直近の読点か空白で切る（無ければその場で）。
+// 切れ目が来ないまま 80 字に届いたら、直近の読点か空白で切る（無ければその場で）。1 文目だけは 40 字で切る（最初の音を早くする）。
 // 1 ターンに読む量には上限（既定 1500 字）がある。超えた分は読まない。
 //
 // 行頭で種類を決める（行の始まりが分かれば、その行の途中でも文を出せる）: ``` / ~~~ のフェンス（閉じるまで）・先頭の |（表）・4 字以上の字下げ（コード）・
@@ -18,6 +18,7 @@ const LIST_MARK = /^(?:[-*+]|\d+[.)])\s/;
 const CLOSERS = /^[」』）)”’"'\]】〕》〉]+/u;
 
 export const FIRST_MIN_CHARS = 8;
+export const FIRST_MAX_CHARS = 40;
 export const SENTENCE_MAX_CHARS = 80;
 export const TURN_MAX_CHARS = 1500;
 
@@ -41,7 +42,7 @@ export function cleanSentence(raw) {
  * @param {{ code: string, table: string, log: string }} o.phrases 言い添えの文（辞書から引いたもの）
  * @param {number} [o.turnMaxChars]
  */
-export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS, firstMinChars = FIRST_MIN_CHARS, maxChars = SENTENCE_MAX_CHARS }) {
+export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS, firstMinChars = FIRST_MIN_CHARS, firstMaxChars = FIRST_MAX_CHARS, maxChars = SENTENCE_MAX_CHARS }) {
   let line = '';             // いまの行（改行まで）
   let kind = null;           // null（未決）| 'prose' | 'skip'
   let skipKind = 'code';
@@ -73,7 +74,7 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     if ('。！？'.includes(ch)) closeSentence();
     else if ('.!?'.includes(ch)) asciiEnd = true;
     else if (first && '、，,'.includes(ch) && sent.length >= firstMinChars) closeSentence();
-    else if (sent.length >= maxChars) {
+    else if (sent.length >= (first ? firstMaxChars : maxChars)) {
       let at = -1;
       for (const mark of ['、', '，', ',', ' ']) at = Math.max(at, sent.lastIndexOf(mark));
       if (at >= firstMinChars) { const rest = sent.slice(at + 1); sent = sent.slice(0, at + 1); closeSentence(); sent = rest; }

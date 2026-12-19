@@ -416,14 +416,17 @@
   // ---------- 音の線（Wave）：キャラの後ろの細い線。話す＝トパーズ、聞く＝サファイア ----------
   function wave(canvas) {
     const ctx = canvas.getContext("2d");
-    let level = 0, target = 0, tone = "ai", mix = 0, alive = true;
+    let level = 0, target = 0, tone = "ai", mix = 0, alive = true, raf = 0;
     const col = () => ({ ai: cs().getPropertyValue("--c-ai").trim(), human: cs().getPropertyValue("--c-human").trim(), idle: cs().getPropertyValue("--c-ink-4").trim() });
     let c = col();
     new MutationObserver(() => { c = col(); }).observe(root, { attributes: true, attributeFilter: ["data-theme"] });
     const draw = (now) => {
+      raf = 0;
       if (!alive) return;
-      const dpr = Math.min(devicePixelRatio || 1, 2);
       const w = canvas.clientWidth, h = canvas.clientHeight;
+      // パネルを閉じている間（大きさが 0）・隠している間は描かず、次に resume() が呼ばれるまで止める
+      if (!w || !h || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityPropertyCheck: true }))) return;
+      const dpr = Math.min(devicePixelRatio || 1, 2);
       if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
       level += (target - level) * (target > level ? .35 : .08);
@@ -443,10 +446,18 @@
         ctx.stroke();
       }
       ctx.globalAlpha = 1;
-      requestAnimationFrame(draw);
+      raf = requestAnimationFrame(draw);
     };
-    requestAnimationFrame(draw);
-    return { set(v, who = "ai") { target = clamp01(v); if (v > .02) tone = who; }, destroy() { alive = false; } };
+    const resume = () => { if (alive && !raf) raf = requestAnimationFrame(draw); };
+    // 隠れて止まった後、大きさが戻ったら（パネルが開いたら）自分で再開する
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => { if (canvas.clientWidth && canvas.clientHeight) resume(); }) : null;
+    ro?.observe(canvas);
+    resume();
+    return {
+      set(v, who = "ai") { target = clamp01(v); if (v > .02) tone = who; },
+      resume,
+      destroy() { alive = false; cancelAnimationFrame(raf); raf = 0; ro?.disconnect(); },
+    };
   }
 
   // ---------- 位置：拡大・縮小された入れ物の中でも、入れ物の px で返す ----------

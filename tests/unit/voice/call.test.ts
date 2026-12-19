@@ -2,6 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { listen } from '../../../src/main/voice/listening';
 import { pcmOf, rmsOfS16 } from '../../../src/main/voice/pcm.mjs';
 import { createReplyReader } from '../../../src/main/voice/reply-reader.mjs';
+import { holdFor } from '../../../src/main/voice/turn-hold.mjs';
 import { downsample, floatTo16BitPcm, s16leToFloat32 } from '../../../src/renderer/voice/pcm.mjs';
 import { phrases, replies } from '../../../src/main/voice/reply';
 import type { Settings } from '@shared/settings';
@@ -28,6 +29,15 @@ it('画面に出したコード・表・ログの決まり文句は自動で足�
   reader.push('見てください。\n```\nsecret\n```\n| a | b |\n');
   reader.end();
   expect(lines).toEqual(['見てください。']);
+});
+
+it('1 文目は句読点が来なくても 40 字で切り、最初の音を早く出す', () => {
+  const lines: string[] = [];
+  const reader = createReplyReader({ say: text => lines.push(text), phrases });
+  reader.push('あ'.repeat(50));
+  expect(lines).toEqual(['あ'.repeat(40)]);
+  reader.end();
+  expect(lines).toEqual(['あ'.repeat(40), 'あ'.repeat(10)]);
 });
 
 it('取り込みは 48 → 16 kHz、読み上げは 44.1 → 24 kHz にし、音量と符号を保つ', () => {
@@ -84,6 +94,33 @@ it('文末は最後の声から約780msで確定し、発話開始は物音と�
   expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
   await vi.advanceTimersByTimeAsync(125);
   expect(transcript).toHaveBeenLastCalledWith('こんにちは。', true);
+  mic.close();
+});
+
+it('文末の言い切り（て・た・る など）は短く待ち、助詞で終わる続きは長く待つ', () => {
+  expect(holdFor('見せて', 1200)).toBe(780);
+  expect(holdFor('明日の天気を調べて', 1200)).toBe(780);
+  expect(holdFor('ファイルを開いた', 1200)).toBe(780);
+  expect(holdFor('それで', 1200)).toBe(1800);
+  expect(holdFor('明日の天気を', 1200)).toBe(1800);
+});
+
+it('まとめ待ちの期限ちょうどで送る（100ms の見回しで遅らせない）', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(10_000);
+  const transcript = vi.fn();
+  const mic = listen({ transcribe: async () => ({ text: '見せて', model: 'cohere-transcribe-2.0' as const, tookMs: 5 }) }, 'ja',
+    { transcript, start: vi.fn(), discard: vi.fn(), error: vi.fn() });
+  for (let i = 0; i < 9; i++) {
+    mic.push(new Uint8Array(3200).fill(i < 4 ? 20 : 0));
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
+  // 最後の声は 10,300。文末の待ちは 780ms なので 11,080 で送る
+  await vi.advanceTimersByTimeAsync(179);
+  expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(transcript).toHaveBeenLastCalledWith('見せて', true);
   mic.close();
 });
 

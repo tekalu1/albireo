@@ -264,6 +264,18 @@ export async function refreshRouterUsage(agents?: AgentProfile[]): Promise<void>
   return pending;
 }
 
+/** 振り分けの前に使用率の取り直しを待つ上限。遅いときは前の値のまま進み、取り直しは裏で続ける（回の始まりを待たせない） */
+const ROUTER_USAGE_WAIT_MS = 150;
+export async function refreshRouterUsageWithin(agents?: AgentProfile[]): Promise<void> {
+  const pending = refreshRouterUsage(agents);
+  let timer: NodeJS.Timeout | undefined;
+  try {
+    await Promise.race([pending, new Promise<void>(resolve => { timer = setTimeout(resolve, ROUTER_USAGE_WAIT_MS); timer.unref?.(); })]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 export async function weeklyUsage(agents: AgentProfile[]) {
   // 使用率の画面では、まだエージェントに割り当てていない鍵も対象。
   await refreshRouterUsage();

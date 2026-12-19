@@ -12,7 +12,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
 import { beginComputerTurn, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
-import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsage, retry, startRequest, weeklyUsage } from './connections';
+import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsageWithin, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
 import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
@@ -53,7 +53,8 @@ let held: SteerItem[] = [];
  */
 let workImages: string[] = [];
 function emit(e: AgentStreamEvent): void {
-  if (e.type !== 'user') broadcast('agent:stream', e);
+  // 差分（delta）は画面の窓が使わない（読み上げはこの購読が直接受ける）。トークンごとの IPC を全窓へ流さない
+  if (e.type !== 'user' && e.type !== 'delta') broadcast('agent:stream', e);
   for (const fn of listeners) {
     try { fn(e); } catch { /* 読み上げ側の失敗で応答を中断しない */ }
   }
@@ -154,7 +155,7 @@ function shellNotice(prompt: string): void {
 // Claude Code などの CLI の候補は、その PC に無ければ実行で notInstalled になり、次の候補へ進む（別のエージェントに差し替えない）。
 async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
   startRequest();
-  await refreshRouterUsage(agents.filter(a => a.enabled));
+  await refreshRouterUsageWithin(agents.filter(a => a.enabled));
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
   const light = candidates(agents, 1, status, routing);
@@ -177,7 +178,7 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
 export async function oneShot(system: string, text: string, signal: AbortSignal): Promise<string> {
   const { agents, routing } = loadSettings();
   startRequest();
-  await refreshRouterUsage(agents.filter(a => a.enabled));
+  await refreshRouterUsageWithin(agents.filter(a => a.enabled));
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
   const order = candidates(agents, 1, status, routing);
@@ -439,22 +440,28 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     const earlier = sameWork ? workImages.filter((p) => !fresh.includes(p)) : [];
     workImages = [...earlier, ...fresh];
     // どの発話でも全部の道具を渡す（言い回しで絞らない）。PC 操作とブラウザーは albireo_computer の道具
-    await beginComputerTurn(turnId, signal);
-    signal.throwIfAborted();
+    // ブラウザーの準備・振り分け・添付の読み込み・作業場所の指示は互いに待つものが無いので並べて進める（LLM を呼ぶ前に全部そろえる）
+    const computerReady = beginComputerTurn(turnId, signal).catch(() => undefined);
     const tools = [...listTools(), ...computerToolDefs()];
     const { character, routing } = settings;
+    // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
+    // 読めなくなっていたら（人が消したなど）その絵だけ外す
+    const imagesReady = Promise.all([
+      Promise.all(fresh.map(loadImage)).catch(() => { throw new AgentError('image'); }),
+      Promise.all(earlier.map((p) => loadImage(p).catch(() => null))),
+    ]);
+    imagesReady.catch(() => undefined); // 振り分けで先に止まったとき、待ち手の無い失敗にしない
+    const contextPromptReady = workspacePrompt(settings.lang);
+    contextPromptReady.catch(() => undefined);
     const order = await select(settings, req.text, working);
     signal.throwIfAborted();
-    const contextPrompt = await workspacePrompt(settings.lang);
+    const contextPrompt = await contextPromptReady;
     signal.throwIfAborted();
     agentId = order[0].id;
     if (order.length === 1) start();
-    // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
-    // 読めなくなっていたら（人が消したなど）その絵だけ外す
-    const images = [
-      ...await Promise.all(fresh.map(loadImage)).catch(() => { throw new AgentError('image'); }),
-      ...(await Promise.all(earlier.map((p) => loadImage(p).catch(() => null)))).filter((x): x is string => !!x),
-    ];
+    const [loaded, earlierLoaded] = await imagesReady;
+    await computerReady;
+    const images = [...loaded, ...earlierLoaded.filter((x): x is string => !!x)];
     // 続けるときは、結んだ会話がまだ知らない発言の絵だけを渡す（前の作業の絵は、その会話に残っている）
     signal.throwIfAborted();
     // 保留分も初回の頼みも、送れるところまで準備してから一度だけ記録する。
