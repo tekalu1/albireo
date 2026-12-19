@@ -359,15 +359,6 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       active.redirected = stopped;
       active.priorCalls = toolCalls.filter(c => c.endAt !== undefined);
     } else {
-      if (stopped.reason !== 'redirect') {
-        const last = toolCalls.reduce<(typeof toolCalls)[number] | undefined>((prev, call) =>
-          call.endAt && call.endAt >= (prev?.endAt ?? 0) ? call : prev, undefined);
-        const title = (last?.input as { title?: string } | undefined)?.title;
-        const action = typeof title === 'string' && title.trim() || last?.name;
-        const en = settings.lang === 'en';
-        if (!reply.trim()) reply = en ? 'Stopped.' : '止めました。';
-        if (action) reply += en ? '\nLast operation to finish: ' + action : '\n最後に終了した操作は「' + action + '」です。';
-      }
       try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     }
     keepSession();

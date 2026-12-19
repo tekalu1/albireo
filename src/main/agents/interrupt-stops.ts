@@ -82,18 +82,8 @@ export function interruptionNote(lang: 'ja' | 'en', stopped: ChatMessage['stoppe
   const running = tools.filter(x => x.jobId);
   const sections = halted.length ? [t.tools + halted.map(x => toolItem(x, lang)).join('\n')] : [];
   if (running.length) sections.push(t.background + '\n' + running.map(x => toolItem(x, lang)).join('\n'));
-  const source = stopped.source && {
-    button: ['停止ボタン', 'stop button'], star: ['星', 'star'], bubble: ['吹き出しの停止ボタン', 'bubble stop button'],
-    notice: ['通知の停止ボタン', 'notice stop button'], shortcut: ['停止キー', 'stop shortcut'], escape: ['Esc', 'Escape'],
-    voice: ['音声の停止指示', 'spoken stop request'], off: ['オフへの切り替え', 'switched off'],
-    agent: ['応答停止の要求', 'agent stop request'], quit: [TEXT.ja.reason.quit, TEXT.en.reason.quit],
-  }[stopped.source]?.[lang === 'en' ? 1 : 0];
-  if (stopped.shellActive) sections.unshift(lang === 'en'
-    ? 'A shell command was in progress. The origin of any click is unknown.'
-    : 'シェルの実行中でした。クリックが人の操作か合成入力かは不明です。');
-  if (running.length && stopped.reason !== 'redirect') sections.push(t.redirect);
   const heading = stopped.reason === 'redirect' ? t.redirect
-    : (halted.length ? t.heading : t.headingNone).replace('{reason}', source ?? t.reason[stopped.reason] ?? t.reason.user);
+    : (halted.length ? t.heading : t.headingNone).replace('{reason}', t.reason[stopped.reason] ?? t.reason.user);
   const body = [heading, ...sections, t.footer].join('\n\n');
   return `${OPEN}\n${body}\n${CLOSE}\n\n`;
 }

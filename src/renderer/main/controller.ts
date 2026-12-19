@@ -1234,7 +1234,7 @@ export function startMain(root: HTMLElement): () => void {
       if (ev.type === 'end' && ev.stopped) {
         if (ev.text) last.reply = ev.text;
         enterStopped();
-        if (ev.text && S.cap?.text !== ev.text) showCap(ev.text, 'ai');
+        if (!S.cap && ev.text) showCap(ev.text, 'ai');
         paint();
         return;
       }

@@ -262,7 +262,7 @@ it('応答を待つ時間では打ち切らない。止めるのは人の停止�
   handlers.get('agent:stop')!();
   await vi.advanceTimersByTimeAsync(1);
   expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(events.at(-1)).toMatchObject({ type: 'end', turnId, text: '止めました。', stopped: true });
+  expect(events.at(-1)).toMatchObject({ type: 'end', turnId, text: '', stopped: true });
   release(stream({ content: '古い返事' }));
   await vi.advanceTimersByTimeAsync(1);
   expect(JSON.stringify(events)).not.toContain('古い返事');

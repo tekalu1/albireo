@@ -169,7 +169,8 @@ it('送り直しの準備中に止めたら、続けるで保留と裏のジョ�
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認します' }));
   const messages = body(mock, 1).messages;
   expect(messages.at(-2).content).toContain('裏へ移したコマンド');
-  expect(messages.at(-2).content).toContain('追加された言葉から判断');
+  expect(messages.at(-2).content).toContain('利用者が中断した');
+  expect(messages.at(-2).content).not.toContain('追加された言葉から判断');
   expect(messages.at(-2).content).toContain('jobId: sh-test');
   expect(messages.at(-1).content).toBe('出力も確認して');
   expect(history().filter(m => m.text === '出力も確認して')).toHaveLength(1);
@@ -184,11 +185,11 @@ it('停止処理が戻るまでにモデルの HTTP 要求を取り消す', asyn
   await vi.waitFor(() => expect(mock).toHaveBeenCalled());
   handlers.get('agent:stop')!();
   expect(mock.mock.calls[0][1].signal.aborted).toBe(true);
-  expect(history().at(-1)?.text).toBe('止めました。');
+  expect(history().at(-1)).toMatchObject({ text: '', stopped: { reason: 'user' } });
   expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true });
 });
 
-it('シェル実行中の吹き出し停止は、直前に終わった操作と停止元を残す', async () => {
+it('シェル実行中の吹き出し停止は、停止元を記録だけに残し、返事に文を足さない', async () => {
   registerTool({ name: 'test_read', description: '確認', inputSchema: { type: 'object' }, run: async () => 'ok' });
   const tool = slowTool('run');
   const mock = vi.fn().mockResolvedValueOnce(stream(call('test_read', '{"title":"画面を確認"}')))
@@ -198,14 +199,16 @@ it('シェル実行中の吹き出し停止は、直前に終わった操作と�
   await tool.started;
   stopAll('bubble');
   expect(history().at(-1)).toMatchObject({
-    text: '止めました。\n最後に終了した操作は「画面を確認」です。',
+    text: '',
     stopped: { source: 'bubble', shellActive: true },
   });
   handlers.get('agent:resume')!();
   await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
   const note = body(mock, 2).messages.at(-2).content;
-  expect(note).toContain('吹き出しの停止ボタン');
-  expect(note).toContain('合成入力かは不明');
+  expect(note).toContain('利用者が中断した');
+  expect(note).not.toContain('吹き出しの停止ボタン');
+  expect(note).not.toContain('シェルの実行中');
+  expect(note).not.toContain('合成入力');
 });
 
 it('声の停止指示は送り直さず停止元を記録する', async () => {
