@@ -2,7 +2,7 @@
 // - 録音は声の隠れ窓が持つ。この窓は見るだけで、閉じても録音は続く（notes:close は窓を隠すだけ）。
 // - 中身は本体から届く Note（notes:changed）と状態（notes:state）を描き直す。話している途中の文（notes:partial）は薄く出す。
 // - 広め（2 列）と細め（タブ）は窓の幅で切り替わる（@container）。切り替えのボタンは本体に窓の幅を頼む（notes:layout）。
-// - 要約と AI の参照では、文字起こしが接続先の AI に送られる（要約の欄の下に常に書く）。
+// - 要約と AI の参照では、文字起こしが接続先の AI に送られる。
 import type { Note, NoteBrief, NoteRow, NotesState, NoteSummaryItem } from '@shared/notes';
 import { Albireo } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
@@ -153,14 +153,9 @@ export function startNotes(root: HTMLElement): void {
     renderBanner(on);
     if (!on) { meterSet = null; return; }
     const st = state!;
-    const sys = st.system;
-    const sysOff = sys !== 'on';
-    const sysText = sys === 'on' ? t('n.src.pc') : sys === 'off' || sys === 'unsupported' ? t('n.src.pcOff') : t('n.src.pcLost');
     box.innerHTML = `
-      <span class="lbx${st.paused ? ' paused' : ''}"><span data-icon="${st.paused ? 'pause' : 'rec'}"></span><span>${esc(t(st.paused ? 'n.paused' : 'n.rec'))}</span><span class="tm" data-tm>${clock(elapsed())}</span></span>
+      <span class="lbx${st.paused ? ' paused' : ''}" aria-label="${esc(t(st.paused ? 'n.paused' : 'n.rec'))}"><span data-icon="${st.paused ? 'pause' : 'rec'}"></span><span class="tm" data-tm>${clock(elapsed())}</span></span>
       <span class="ui-meter" data-meter aria-hidden="true"></span>
-      <span class="src" aria-label="${esc(t('n.src.mic'))}" data-tip data-tip-side="bottom"><span data-icon="mic"></span></span>
-      <span class="src${sysOff ? ' off' : ''}" aria-label="${esc(sysText)}" data-tip data-tip-side="bottom"><span data-icon="${sysOff ? 'alert' : 'sound'}"></span></span>
       <span class="acts">
         <button class="ui-btn" type="button" data-size="sm" data-act="${st.paused ? 'resume' : 'pause'}" data-icon="${st.paused ? 'play' : 'pause'}" aria-label="${esc(t(st.paused ? 'n.resume' : 'n.pause'))}" data-tip data-tip-side="bottom"></button>
         <button class="ui-btn" type="button" data-size="sm" data-act="stop" data-icon="stop" aria-label="${esc(t('n.stop'))}" data-tip data-tip-side="bottom"></button>

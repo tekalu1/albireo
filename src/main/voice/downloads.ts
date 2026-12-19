@@ -114,20 +114,26 @@ async function install(model: Model, report: (n: number) => void) {
   preparingVoice = installModel(tts, report);
   try { await preparingVoice; } finally { preparingVoice = undefined; }
   const offset = bytes(tts);
-  await download(root(), VOICE_MODEL, n => report(offset + n));
-  const voiceDone = offset + VOICE_MODEL.bytes;
-  await installModel(model, n => report(voiceDone + n));
-  const done = voiceDone + bytes(model);
-  if (!usesSpeech(model) || await speechPath()) return;
-  const dir = bin();
-  const zip = await download(dir, archive, n => report(done + n));
-  const staging = join(dir, 'extract');
-  await mkdir(staging, { recursive: true });
-  if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
-  else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, speech.file], { windowsHide: true });
-  const exe = join(staging, speech.file);
-  if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
-  await rename(exe, join(dir, speech.file));
+  await installModel(model, n => report(offset + n));
+  const modelDone = offset + bytes(model);
+  if (usesSpeech(model) && !await speechPath()) {
+    const dir = bin();
+    const zip = await download(dir, archive, n => report(modelDone + n));
+    const staging = join(dir, 'extract');
+    await mkdir(staging, { recursive: true });
+    if (mac) await promisify(execFile)('/usr/bin/ditto', ['-x', '-k', zip, staging]);
+    else await promisify(execFile)(system('tar.exe'), ['-xf', zip, '-C', staging, speech.file], { windowsHide: true });
+    const exe = join(staging, speech.file);
+    if (!await valid(exe, speech)) throw new Error('voice.download.checksum');
+    await rename(exe, join(dir, speech.file));
+  }
+  const speechDone = modelDone + (usesSpeech(model) ? archive.bytes : 0);
+  try {
+    await download(root(), VOICE_MODEL, n => report(speechDone + n));
+  } catch {
+    // campplus は話者分けだけに使う。これが取れなくても文字起こしを止めず、初回録音時の取得に任せる
+    report(speechDone + VOICE_MODEL.bytes);
+  }
 }
 
 type Listener = (progress: DownloadProgress) => void;

@@ -48,9 +48,6 @@ body { background: var(--c-bg); color: var(--c-ink); font-family: var(--font); f
 .n-rec .lbx .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
 .n-rec .lbx.paused .ico { color: var(--c-ink-3); }
 .n-rec .tm { font-variant-numeric: tabular-nums; color: var(--c-ink-2); }
-.n-rec .src { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-2); color: var(--c-ink-2); white-space: nowrap; }
-.n-rec .src .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
-.n-rec .src.off { color: var(--c-warn); }
 .n-rec .ui-meter { color: var(--c-human); }
 .n-rec .acts { display: flex; gap: var(--sp-1); align-items: center; margin-left: auto; }
 .n-split { margin: 0 var(--sp-3) var(--sp-2); font-size: var(--fs-2); color: var(--c-ink-3); flex: none; }

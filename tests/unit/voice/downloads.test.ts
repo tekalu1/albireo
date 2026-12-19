@@ -1,9 +1,16 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { VOICE_MODEL } from '../../../src/main/notes/voiceprint-model';
+
+const downloadMock = vi.hoisted(() => vi.fn());
+vi.mock('../../../src/main/voice/model-download', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/voice/model-download')>();
+  return { ...actual, download: downloadMock };
+});
 
 const paths = vi.hoisted(() => ({ userData: '', home: '' }));
 vi.mock('electron', () => ({
@@ -28,6 +35,7 @@ beforeEach(async () => {
   paths.home = join(base, 'home');
   await mkdir(paths.userData, { recursive: true });
   await mkdir(paths.home, { recursive: true });
+  downloadMock.mockReset();
 });
 afterEach(async () => {
   Object.defineProperty(process, 'platform', originalPlatform);
@@ -78,6 +86,28 @@ it('Windows x64 では GPU の 2B を選べ、GPU なしの既定は Nano Q8 GGU
   expect(m.nano.files[0].file).toBe('cohere-transcribe-456M-v2.0-Q8_0.gguf');
   expect(m.voiceDownloads()[0].label).toBe('Cohere Transcribe 2.0 Nano');
   expect(m.voiceDownloads()[0].bytes).toBe(size(m.nano) + size(m.tts) + VOICE_MODEL.bytes + 30189743);
+});
+
+it('話者分けのモデルが取れなくても声の取得は終わり、文字起こしのモデルは置かれる', async () => {
+  setPlatform('darwin', 'x64');
+  vi.resetModules();
+  choice = 'cohere-nano';
+  downloadMock.mockImplementation(async (dir: string, file: { file: string; url: string; bytes: number }, report: (n: number) => void) => {
+    if (file.url === VOICE_MODEL.url) throw new Error('voice.download.network');
+    await mkdir(dir, { recursive: true });
+    const dest = join(dir, file.file);
+    await writeFile(dest, 'x');
+    report(file.bytes);
+    return dest;
+  });
+  const m = await import('../../../src/main/voice/downloads');
+  const progress: { received: number; total: number; done: boolean; error?: string }[] = [];
+  await m.startVoiceDownload('stt', p => progress.push(p));
+  for (const file of m.nano.files) expect(existsSync(join(paths.userData, 'models', m.nano.dirName, file.file))).toBe(true);
+  expect(existsSync(join(paths.userData, 'models', VOICE_MODEL.file))).toBe(false);
+  expect(progress.at(-1)).toMatchObject({ done: true, received: m.voiceDownloads()[0].bytes, total: m.voiceDownloads()[0].bytes });
+  expect(progress.at(-1)?.error).toBeUndefined();
+  expect(downloadMock.mock.calls.map(([, file]) => (file as { url: string }).url).at(-1)).toBe(VOICE_MODEL.url);
 });
 
 const asset = {
