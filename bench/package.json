@@ -1,0 +1,15 @@
+{
+  "name": "albireo-release-bench",
+  "private": true,
+  "type": "module",
+  "description": "Albireo の PC 操作の出来を、出した版ごとに数で残すベンチマーク（docs/bench/harness.md）",
+  "scripts": {
+    "prepare-release": "node prepare.mjs",
+    "bench": "node run.mjs",
+    "summarize": "node summarize.mjs",
+    "selftest": "node selftest.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.60.0"
+  }
+}
