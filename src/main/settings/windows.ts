@@ -1,7 +1,8 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
 import { app, BrowserWindow } from 'electron';
 import { loadPageWithRetry, secureWebPreferences } from '../windows/pages';
-import { getMainWorkArea, getOpenDir, getPanelBounds, onPlaceChange, setSheetProbe, TOP_LEVEL } from '../windows/main-window';
+import { SHEET, sheetRect } from './sheet-geom';
+import { getMainWindow, getMainWorkArea, getOpenDir, getPanelBounds, onPlaceChange, setSheetProbe, TOP_LEVEL } from '../windows/main-window';
 
 type Page = 'settings' | 'onboarding';
 const open = new Map<string, BrowserWindow>();
@@ -11,47 +12,26 @@ const SIZE: Record<Page, { width: number; height: number; minWidth: number; minH
   onboarding: { width: 960, height: 640, minWidth: 720, minHeight: 560 },
 };
 
-// 設定は案 A：パネル（A の getPanelBounds()）の横に、隙間 12 で板を出す。
-// 窓は板（--sz-set-w 432）＋影の余白（--sp-5 24）×2。
-// 板はパネルの開く向きの側に出す（承認済み 2026-12-18）：左へ開くならパネルの左、右へ開くなら右。
-// 上へ開くなら板の下端をパネルの下端に、下へ開くなら板の上端をパネルの上端にそろえる。作業領域の中へ収める
-const SHEET = { w: 432, pad: 24, gap: 12, maxH: 720 };
-export function sheetBounds(): { x: number; y: number; width: number; height: number } {
-  const wa = getMainWorkArea();
+export function sheetBounds(height?: number) {
   const panel = getPanelBounds();
-  const dir = getOpenDir();
-  const width = SHEET.w + SHEET.pad * 2;
-  const x = dir.x === 'left' ? panel.x - SHEET.gap + SHEET.pad - width : panel.x + panel.width + SHEET.gap - SHEET.pad;
-  const left = Math.max(wa.x, Math.min(x, wa.x + wa.width - width));
-  if (dir.y === 'up') {
-    const bottom = Math.min(wa.y + wa.height, panel.y + panel.height + SHEET.pad);
-    const height = Math.min(SHEET.maxH, bottom - wa.y);
-    return { x: left, y: bottom - height, width, height };
-  }
-  const top = Math.max(wa.y, panel.y - SHEET.pad);
-  return { x: left, y: top, width, height: Math.min(SHEET.maxH, wa.y + wa.height - top) };
-}
-/** いまの窓の高さのまま、付け根の辺（上へ開くなら下端、下へ開くなら上端）をそろえた四角 */
-function sheetAt(h: number): { x: number; y: number; width: number; height: number } {
-  const b = sheetBounds();
-  const height = Math.round(Math.min(b.height, Math.max(MIN_H, h)));
-  return { x: b.x, y: getOpenDir().y === 'up' ? b.y + b.height - height : b.y, width: b.width, height };
+  const main = getMainWindow();
+  const bounds = main && !main.isDestroyed() ? main.getBounds() : panel;
+  return sheetRect(getMainWorkArea(), panel, bounds, getOpenDir(), height);
 }
 
 // 窓の高さを板の中身に合わせる（中身の短い画面で窓の下半分が空かないように）。
 // 設定の窓は付け根の辺（上へ開くなら下端、下へ開くなら上端）をパネルにそろえたまま、反対の辺だけ動かす。画面写しの窓（枠つき）は今の下端を保ち、高さの差だけ動かす。
 // height は中身に要る高さ、inner は今の innerHeight（どちらも CSS px。枠・メニューの分は差で消える）。
-const MIN_H = 320;
 export function fitSheet(win: BrowserWindow | null, height: number, inner: number): void {
   if (!win || win.isDestroyed() || !Number.isFinite(height) || !Number.isFinite(inner)) return;
   const now = win.getBounds();
   if (win === pageWindow('settings')) {
-    const b = sheetAt(height);
-    if (now.height === b.height && now.x === b.x && now.y === b.y) return;
+    const b = sheetBounds(height);
+    if (now.width === b.width && now.height === b.height && now.x === b.x && now.y === b.y) return;
     win.setBounds(b);
     return;
   }
-  const d = Math.round(Math.min(SHEET.maxH, Math.max(MIN_H, height)) - inner);
+  const d = Math.round(Math.min(SHEET.maxH, Math.max(SHEET.minH, height)) - inner);
   if (d) win.setBounds({ y: now.y - d, height: now.height + d });
 }
 
@@ -123,7 +103,7 @@ function followMain(): void {
   setSheetProbe(() => pageWindow('settings'));
   onPlaceChange(() => {
     const w = pageWindow('settings');
-    if (w) w.setBounds(sheetAt(w.getBounds().height));
+    if (w) w.setBounds(sheetBounds(w.getBounds().height));
   });
 }
 
