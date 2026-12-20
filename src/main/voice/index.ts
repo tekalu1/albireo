@@ -22,6 +22,7 @@ import { voiceRequests } from './requests';
 import { CONTEXT_MS, isStopWord, judgeSpeaker, shouldUpdate } from './self-voice';
 import { closeVad, createSpeechDetector } from './vad';
 import { closeProfileParts, enrollProfile, forgetProfile, onProfileChange, prepareEnroll, profileStatus, speakerGate, updateProfile } from './voice-profile';
+import { applyPoint, setVoiceDriver } from '../pointer-sync';
 import { sleepFarewell, sleepKind } from './sleep-command.mjs';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
@@ -90,6 +91,8 @@ export function registerVoice(): void {
     speaking(text, done, wordIndex, tone) {
       toMain('voice:speaking', { text, done, wordIndex, tone });
     },
+    // 話している箇所の指差し（[[point:N]]）。その文が鳴り始めた時に動かす
+    pointing: point => applyPoint(point),
     activity(playing) {
       if (listening || operating) return;
       if (playing) setAppState({ state: 'speaking', where: null });
@@ -98,6 +101,9 @@ export function registerVoice(): void {
       else idleState();
     },
   });
+
+  // 読み上げが鳴る回は、指差しを読み上げの時計で動かす（鳴らない回は pointer-sync が返事の流れで動かす）
+  setVoiceDriver(() => active() && engine.ttsReady);
 
   // 声の頼みにも、プレビューのコメントと書き込みの下書きを足す（content/pleiad-host.ts。Pleiad の送り方と同じ）
   const requests = voiceRequests(sendWithNotes, reply, on => toVoice({ type: 'hold', on }));

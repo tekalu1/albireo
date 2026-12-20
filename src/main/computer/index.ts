@@ -14,6 +14,7 @@ import { AGENT, agentT, computerInstructions, createBrowserBridge, createCompute
 import { createBrowser, SESSION, type BrowserHost } from './browser';
 import { createComputerServer, SERVER_NAME, type ComputerServer, type McpResult } from './server';
 import { elementTools, type KeyboardWindowTarget, type LocalTool } from './elements';
+import { setScreenPointer } from '../pointer-sync';
 import { Overlay } from './overlay';
 import { screenTools, scrolls } from './screen-tools';
 import { createAsks, type Asks } from './asks';
@@ -227,11 +228,13 @@ export function registerComputer(): void {
     if (win && !win.isDestroyed()) host?.focus?.watch(win);
   });
   const boardTools = screenTools(overlay);
+  setScreenPointer((index) => overlay.focusAi(index));
   if (process.env['ALBIREO_E2E_CONTENT'] || process.env['ALBIREO_E2E_OVERLAY']) {
     (globalThis as Record<string, unknown>)['__albireoOverlay'] = {
       annotate: (args: Record<string, unknown>) => overlay.annotate(args),
       clear: () => overlay.clearAi(),
       state: () => overlay.state(),
+      focus: (index: number | null) => overlay.focusAi(index),
     };
   }
   browser = createBrowser({ userData: app.getPath('userData'), locale });

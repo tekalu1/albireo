@@ -6,7 +6,8 @@
  * 印（ContentMark）の置き場所の箱を、画面の座標（getBoundingClientRect と同じ。left・top・width・height）で返す。見つからなければ null。
  * root は探す範囲、skip は探さない要素（AI の層そのもの）。
  * @param {Element} root
- * @param {{ line?: number; endLine?: number; selector?: string; targetText?: string }} m
+ * rect・circle の targetText は、語句だけでなく、それを含む最も内側の見た目の塊（段落・項目・行・節）の箱にする（意味のまとまりを囲む）。
+ * @param {{ shape?: string; line?: number; endLine?: number; selector?: string; targetText?: string }} m
  * @param {Element | null} skip
  * @returns {{ left: number; top: number; width: number; height: number } | null}
  */
@@ -47,6 +48,14 @@ export function findAnchor(root, m, skip) {
     const doc = root.ownerDocument;
     if (needle && doc) {
       const fold = (s) => s.replace(/\s+/g, ' ').toLowerCase();
+      const enclose = m.shape === 'rect' || m.shape === 'circle';
+      const BLOCK = 'section,article,figure,tr,li,blockquote,pre,details,td,th,p,h1,h2,h3,h4,h5,h6,.source-line,div';
+      // 囲む印の塊（root そのもの・root の外・本文の全体は塊にしない）
+      const blockOf = (el) => {
+        const b = el.closest(BLOCK);
+        if (!b || b === root || !root.contains(b) || own(b) || b.tagName === 'BODY' || b.tagName === 'HTML') return null;
+        return b;
+      };
       // 1 つの文字の塊の中にあれば、その語句だけの箱（下線や丸がちょうど語句に掛かる）
       const walker = doc.createTreeWalker(root, 4 /* NodeFilter.SHOW_TEXT */);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -56,6 +65,11 @@ export function findAnchor(root, m, skip) {
         let at = data.indexOf(needle);
         if (at < 0) at = data.toLowerCase().indexOf(needle.toLowerCase());
         if (at < 0) continue;
+        if (enclose) {
+          const block = blockOf(parent);
+          const box = block && union([block.getBoundingClientRect()]);
+          if (box) return box;
+        }
         const range = doc.createRange();
         range.setStart(node, at);
         range.setEnd(node, at + needle.length);

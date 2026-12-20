@@ -4,8 +4,18 @@
 .ai-layer{position:absolute;inset:0;z-index:4;pointer-events:none;user-select:none;-webkit-user-select:none}
 .ai-ink{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .ai-ink path{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
-.ai-ink .under{stroke:var(--surface-qr);stroke-width:calc(var(--hair) * 7);stroke-opacity:.9}
-.ai-ink .over{stroke:currentColor;stroke-width:calc(var(--hair) * 3)}
+.ai-ink .under{stroke:var(--surface-qr);stroke-width:calc(var(--hair) * 4.5);stroke-opacity:.9}
+.ai-ink .over{stroke:currentColor;stroke-width:calc(var(--hair) * 2)}
+
+/* 話している箇所（[[point:N]]）。ほかの印は薄く、話している印はそのまま */
+.ai-dim{opacity:.16}
+.ai-active{opacity:1}
+/* 話している印の光の面（文書の座標。AiLayer.tsx が位置と大きさを毎こま書く）と、その左から指す矢印の指し手 */
+.ai-spot{position:absolute;border-radius:var(--r-s);box-shadow:0 0 0 calc(var(--hair) * 2) var(--surface-qr),0 0 var(--sp-4) var(--sp-1) var(--shadow);pointer-events:none}
+.ai-ptr{position:absolute;width:var(--sp-5);height:var(--sp-5);transform-origin:20% 15%;transform:translate(-55%, -15%) scale(calc(1 / var(--z, 1)));
+  color:var(--tag-yellow);pointer-events:none}
+.ai-ptr svg{display:block;width:100%;height:100%;overflow:visible}
+.ai-ptr path{fill:currentColor;stroke:var(--surface-qr);stroke-width:calc(var(--hair) * 2);stroke-linejoin:round}
 
 .ai-c-red{color:var(--tag-red)}
 .ai-c-orange{color:var(--tag-orange)}

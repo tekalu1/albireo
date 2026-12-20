@@ -61,7 +61,10 @@ const server = createServer((req, res) => {
     if (!req.url.endsWith('/chat/completions')) { res.writeHead(404); res.end(); return; }
     let json = {};
     try { json = JSON.parse(body); } catch { /* 空 */ }
-    const chunks = replies.shift() ?? DEFAULT;
+    // 返事は差分の列か { chunks, gap }（gap は差分の間の待ち ms。[[point:N]] の指差しが順に動くのを見る）
+    const next = replies.shift() ?? DEFAULT;
+    const chunks = Array.isArray(next) ? next : next.chunks;
+    const gap = Array.isArray(next) ? 60 : next.gap ?? 60;
     const images = imagesOf(json.messages);
     received.push({ at: Date.now(), stream: !!json.stream, text: lastUser(json.messages), images: images.length, imageHeads: images.map((u) => u.slice(0, 40)), reply: chunks.join('') });
     // 添付の画像は取り出して残す（検品用）
@@ -79,7 +82,7 @@ const server = createServer((req, res) => {
     const send = (o) => res.write(`data: ${JSON.stringify(o)}\n\n`);
     send({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: '' }, finish_reason: null }] });
     for (const c of chunks) {
-      await sleep(60);
+      await sleep(gap);
       send({ ...base, choices: [{ index: 0, delta: { content: c }, finish_reason: null }] });
     }
     send({ ...base, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 1, completion_tokens: chunks.length, total_tokens: chunks.length + 1 } });
@@ -566,6 +569,136 @@ try {
     await f.shot(main, '11-step4-sent-thumb');
     if (!/画面メモ|Screen memo/.test(got.text)) throw new Error(`本文に画面メモの 1 行が無い: ${got.text}`);
     return `模擬 AI: 画像 ${got.images} 枚・本文「${got.text.replace(/\n+/g, ' / ').slice(0, 80)}」`;
+  });
+  // ================= 声に合わせた指差し（[[point:N]]） =================
+  // 画面を読み上げで動かさない回（E2E は音を出さない）なので、返事の差分ごとにすぐ指し、返事の終わりから少し待って外す（pointer-sync の代わりの道）
+  const POINT_REPLY = ['全体は1人一致のときだけ自動実行する安全設計です。', '[[point:1]]前半で一覧をOCRして処方データと照合します。', '[[point:2]]1人に絞れたときだけ自動で実行します。', '[[point:3]][[tone:highlight]]迷うときは誤入力を防ぐため自動で止めます。'];
+  const POINT_LABELS = ['患者の照合', '1人なら自動実行', '迷ったら安全停止'];
+  const threadHasPoint = () => { const file = join(userData, 'thread.jsonl'); return existsSync(file) && readFileSync(file, 'utf8').includes('[[point:'); };
+
+  await f.step('指差し A: 画面に 3 つの印を描き、[[point:1→2→3]] を 700ms 間隔で流すと、指す印が 1→2→3 と動き、ほかが 0.16 に薄まり、札の無い矢印と星の目線が動き、終わると外れる', async () => {
+    await ov(app, 'clear');
+    await ov(app, 'annotate', { mode: 'replace', marks: [
+      { shape: 'rect', color: 'blue', x: 0.08, y: 0.2, w: 0.24, h: 0.2, label: POINT_LABELS[0] },
+      { shape: 'rect', color: 'green', x: 0.4, y: 0.2, w: 0.24, h: 0.2, label: POINT_LABELS[1] },
+      { shape: 'rect', color: 'red', x: 0.7, y: 0.5, w: 0.22, h: 0.2, label: POINT_LABELS[2] },
+    ] });
+    ovp = await overlayPage(app);
+    await sleep(1000);
+    const tags = await ovp.evaluate(() => document.querySelector('#board svg')?.textContent ?? '');
+    for (const [i, l] of POINT_LABELS.entries()) if (!tags.includes(String(i + 1)) || !tags.includes(l)) throw new Error(`番号の札が無い「${l}」: ${tags}`);
+    await main.evaluate(() => { window.__looks = []; window.albireo.on('computer:look', (p) => window.__looks.push(p)); });
+    replies.push({ chunks: POINT_REPLY, gap: 700 });
+    const asked = askAgent(main, 'この画面の流れを説明して');
+    const seen = [];
+    const views = {};
+    const t0 = Date.now();
+    while (Date.now() - t0 < 20_000 && seen.at(-1) !== 3) {
+      const idx = (await ov(app, 'state')).board.activeIndex ?? null;
+      if (idx !== null && idx !== seen.at(-1)) {
+        seen.push(idx);
+        await sleep(380);
+        views[idx] = await ovp.evaluate(() => {
+          const gh = document.querySelector('#gh');
+          const tag = gh?.querySelector('.tag');
+          return {
+            active: document.querySelectorAll('#board .mk-active').length,
+            dim: [...document.querySelectorAll('#board .mk-dim')].map((g) => g.getAttribute('opacity')),
+            bare: gh?.classList.contains('bare') ?? false,
+            tagShown: !!tag && getComputedStyle(tag).display !== 'none',
+            gh: gh && (() => { const r = gh.getBoundingClientRect(); return { x: Math.round(r.x), y: Math.round(r.y) }; })(),
+          };
+        });
+        if (idx === 1) await f.shot(ovp, '12-point-desktop-1');
+        if (idx === 2) await f.shot(ovp, '13-point-desktop-2');
+      }
+      await sleep(80);
+    }
+    const r = await asked;
+    if (r.error || r.timeout) throw new Error(`返事: ${r.error ?? 'timeout'}`);
+    await settled(main);
+    const cap = await capText(main);
+    const released = await waitFor(async () => { const s = await ov(app, 'state'); return s.board.activeIndex == null && !s.speechPointing ? s : undefined; }, { what: '指差しが外れる', timeout: 10_000 });
+    const looks = await main.evaluate(() => window.__looks);
+    if (seen.join(',') !== '1,2,3') throw new Error(`指した順 ${seen.join(',')}`);
+    for (const i of [1, 2, 3]) {
+      const v = views[i];
+      if (v.active !== 1 || v.dim.length !== 2 || v.dim.some((o) => o !== '0.16')) throw new Error(`印 ${i}: ${JSON.stringify(v)}`);
+      if (!v.bare || v.tagShown) throw new Error(`矢印に札が出ている ${i}: ${JSON.stringify(v)}`);
+    }
+    const pos = [1, 2, 3].map((i) => JSON.stringify(views[i].gh));
+    if (new Set(pos).size !== 3) throw new Error(`矢印が動いていない ${pos}`);
+    const lookPts = looks.filter((p) => p && Number.isFinite(p.x)).map((p) => `${p.x.toFixed?.(2) ?? p.x},${p.y.toFixed?.(2) ?? p.y}`);
+    if (new Set(lookPts).size < 3) throw new Error(`星の目線が動かない ${JSON.stringify(looks)}`);
+    if (/\[\[point:/i.test(r.text + cap) || threadHasPoint()) throw new Error(`印が漏れた: ${r.text} / ${cap}`);
+    await ov(app, 'clear');
+    return `指した順 ${seen.join('→')}・薄い印の不透明度 ${views[1].dim.join('/')}・矢印 ${pos.join(' → ')}（札なし）・目線 ${new Set(lookPts).size} か所・外れた後 activeIndex=${released.board.activeIndex ?? null}・字幕「${cap.trim().slice(0, 40)}…」に印なし・thread.jsonl に印なし`;
+  });
+
+  const pointCode = join(WORK, 'dispense-flow.ts');
+  writeFileSync(pointCode, Array.from({ length: 140 }, (_, i) => {
+    const n = i + 1;
+    if (n === 3) return 'export function matchPatient3(list: string[]) { // 一覧を OCR して照合';
+    if (n === 60) return 'export function autoRun60(hit: string) { // 1 人に絞れたら自動実行';
+    if (n === 120) return 'export function safeStop120(reason: string) { // 迷ったら止める';
+    return `const step${n} = ${n}; // 行 ${n}`;
+  }).join('\n') + '\n');
+  await f.step('指差し B: プレビューの長いコードの 3..7・60..68・120..128 行に印を描き、[[point:1→2→3]] を流すと、指し手（.ai-ptr）が動き、ほかが薄まり（.ai-dim）、60 行・120 行へ自動で送られる', async () => {
+    ids.point = /id: (c\d+)/.exec(await call(app, 'openContent', { file: pointCode }))?.[1];
+    pw = await previewPage(app);
+    const fr0 = await waitFor(async () => frameOf(pw, ids.point), { what: '指差し用のコードのタブ' });
+    await fr0.waitForLoadState('load');
+    await sleep(1500);
+    await call(app, 'drawContent', ids.point, [
+      { shape: 'rect', color: 'blue', line: 3, endLine: 7, label: POINT_LABELS[0] },
+      { shape: 'rect', color: 'green', line: 60, endLine: 68, label: POINT_LABELS[1] },
+      { shape: 'rect', color: 'red', line: 120, endLine: 128, label: POINT_LABELS[2] },
+    ], { mode: 'replace', scroll: true });
+    await sleep(1800);
+    const measure = () => frameOf(pw, ids.point).evaluate(() => {
+      const lineOf = (key) => {
+        const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+        for (let n = w.nextNode(); n; n = w.nextNode()) if (n.nodeValue.includes(key)) { const r = n.parentElement.getBoundingClientRect(); return { top: Math.round(r.top), bottom: Math.round(r.bottom) }; }
+        return null;
+      };
+      const ptr = document.querySelector('.ai-ptr')?.getBoundingClientRect();
+      return {
+        active: [...document.querySelectorAll('.ai-tag.ai-active')].map((t) => t.textContent),
+        dim: document.querySelectorAll('.ai-ink g.ai-dim').length,
+        ptr: ptr ? { x: Math.round(ptr.x), y: Math.round(ptr.y) } : null,
+        l3: lineOf('matchPatient3'), l60: lineOf('autoRun60'), l120: lineOf('safeStop120'), vh: innerHeight,
+      };
+    });
+    replies.push({ chunks: POINT_REPLY, gap: 1100 });
+    const asked = askAgent(main, 'このコードの流れを説明して');
+    const views = [];
+    const t0 = Date.now();
+    while (Date.now() - t0 < 25_000 && views.length < 3) {
+      const m = await measure().catch(() => null);
+      const label = m?.active?.[0];
+      if (label && label !== views.at(-1)?.label) {
+        await sleep(750);
+        const v = { label, ...(await measure()) };
+        views.push(v);
+        await f.shot(pw, `${14 + views.length - 1}-point-preview-${views.length}`);
+      }
+      await sleep(80);
+    }
+    const r = await asked;
+    if (r.error || r.timeout) throw new Error(`返事: ${r.error ?? 'timeout'}`);
+    await settled(main);
+    const gone = await waitFor(async () => { const m = await measure(); return !m.ptr && m.dim === 0 ? m : undefined; }, { what: '指し手が外れる', timeout: 10_000 });
+    const order = views.map((v) => POINT_LABELS.findIndex((l) => v.label.includes(l)) + 1);
+    if (order.join(',') !== '1,2,3') throw new Error(`指した順 ${order.join(',')} ${JSON.stringify(views)}`);
+    for (const v of views) if (!v.ptr || v.dim < 2) throw new Error(`指し手・薄め ${JSON.stringify(v)}`);
+    // 自動で送られるので窓の中の位置は同じになり得る。文書の中の位置（3 行目からの距離）で、指し手が印ごとに動いたかを見る
+    const docY = views.map((v) => v.ptr.y - v.l3.top);
+    if (!(docY[0] < docY[1] && docY[1] < docY[2])) throw new Error(`指し手が動かない ${docY}`);
+    const inView = (l, vh) => l && l.top >= 0 && l.bottom <= vh;
+    if (!inView(views[1].l60, views[1].vh)) throw new Error(`60 行が見えない ${JSON.stringify(views[1])}`);
+    if (!inView(views[2].l120, views[2].vh)) throw new Error(`120 行が見えない ${JSON.stringify(views[2])}`);
+    if (/\[\[point:/i.test(r.text) || threadHasPoint()) throw new Error('印が漏れた');
+    return views.map((v, i) => `${i + 1}:「${v.label}」指し手 ${JSON.stringify(v.ptr)}（文書の中 ${docY[i]}px）・薄い印 ${v.dim}・60 行 top ${v.l60?.top}・120 行 top ${v.l120?.top}`).join(' / ') + ` → 終わると指し手なし（薄め ${gone.dim}）`;
   });
 } finally {
   writeJson(join(SHOTS, 'flow-ux-improve.json'), { ...f.toJSON(), mock: received.map(({ imageHeads, ...r }) => r) });

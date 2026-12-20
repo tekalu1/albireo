@@ -223,6 +223,18 @@ const TONE_EN =
   'Use [[tone:ask]] for a sentence at the end of your reply that asks the user a question, for confirmation or for a choice, and waits for their answer. ' +
   'Put no tag on other sentences (they are normal by default). Never write tags inside code blocks (```).';
 
+/**
+ * 説明を頼まれたときの印の付け方と話し方（画面・プレビューの印と [[point:N]]）。
+ * 印は語ごとに付けず、意味のまとまり 2〜4 個を大きめに囲む。話す箇所に合わせて指差しを読み上げと同じ時計で動かす
+ */
+const EXPLAIN_EN =
+  'When the user asks you to explain what is on the screen or in a preview, first mark 2 to 4 meaning chunks (not individual words): enclose each chunk generously with rect or circle, ' +
+  'and give each a short role heading (12 characters or fewer) as its label (what the chunk does or means; never copy the text on screen). ' +
+  'Then speak: one sentence with the conclusion first, then one sentence per chunk that starts with the hidden tag [[point:1]], [[point:2]], ... matching the mark number, ' +
+  'saying only the role or your judgment (do not read the screen text aloud). Write [[point:off]] when you move away from the marks. ' +
+  'The pointer moves to each mark as that sentence is spoken; the tag is removed before the text is shown or read. ' +
+  'Stop after those 2 to 4 chunks; go into details only when the user asks a follow-up. Never write point tags inside code blocks (```).';
+
 export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile, lang: Settings['lang'] = 'en') {
   const style = { polite: 'Be polite.', casual: 'Be friendly.', short: 'Give just the essential point.' };
   return [
@@ -243,6 +255,7 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     quietFor(lang),
     via === 'voice' && silentFor(lang),
     TONE_EN,
+    EXPLAIN_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
     // 声のとき。話すかどうかは上の黙る方針（quietFor）に従い、ここでは話すときの形だけを決める（上書きしない）
@@ -276,9 +289,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
   /** 印を剥がした本文を返事に足して流す。tone は、その本文の頭の直前に印があったこと */
   function sendPieces(pieces: TonePiece[]) {
     for (const piece of pieces) {
-      if (!piece.text) continue;
+      if (!piece.text && !piece.point) continue;
       reply += piece.text;
-      emit({ type: 'delta', turnId, text: piece.text, ...(piece.tone ? { tone: piece.tone } : {}) });
+      emit({ type: 'delta', turnId, text: piece.text, ...(piece.tone ? { tone: piece.tone } : {}), ...(piece.point ? { point: piece.point } : {}) });
     }
   }
   let committed = false;

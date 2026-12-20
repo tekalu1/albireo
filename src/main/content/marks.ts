@@ -3,6 +3,7 @@
 // 「戻る所の要約（focus）」「画像に描き込む SVG」を受け持つ。
 import { MARK_COLORS, MARK_SHAPES, type ContentDrawMode, type ContentMark, type ContentStep, type MarkColor } from '@shared/content';
 import { markGeometry } from '@shared/content-marks';
+import { ROLE_LABEL_MAX, clampLabel } from '@shared/screen-board';
 
 /** 1 回に受ける印の数・えんぴつの点の数・文字の長さの上限（多すぎる指定で窓が重くならないように） */
 export const MARKS_LIMIT = 64;
@@ -36,7 +37,10 @@ export function normalizeMarks(raw: unknown): ContentMark[] {
     for (const k of ['x', 'y', 'w', 'h', 'x2', 'y2'] as const) { const v = finite(o[k]); if (v !== undefined) m[k] = v; }
     const line = posInt(o['line']), endLine = posInt(o['endLine']);
     if (line !== undefined) { m.line = line; if (endLine !== undefined && endLine > line) m.endLine = endLine; }
-    const selector = str(o['selector'], TEXT_CHARS), targetText = str(o['targetText'], TEXT_CHARS), label = str(o['label'], LABEL_CHARS);
+    const selector = str(o['selector'], TEXT_CHARS), targetText = str(o['targetText'], TEXT_CHARS);
+    // 番号の横の見出しは 1 行・短く（文字に重ねない。長い説明は comment の札か声で）。comment の札の文はそのまま
+    const raw = str(o['label'], LABEL_CHARS);
+    const label = raw && shape !== 'comment' ? clampLabel(raw, ROLE_LABEL_MAX) : raw;
     if (selector) m.selector = selector;
     if (targetText) m.targetText = targetText;
     if (label) m.label = label;
@@ -76,6 +80,10 @@ export interface MarkState {
   focusIndex?: number;
   /** 直近に指した所の要約 */
   focus?: string;
+  /** 話している箇所の印の番号（[[point:N]]。null・省略は指していない） */
+  activeIndex?: number | null;
+  /** 指すたびに増える番号 */
+  pointSeq?: number;
 }
 
 /** 描き方に従って印を替える（state をその場で書き換える）。新しく描いた印の数を返す */
@@ -88,6 +96,8 @@ export function applyDraw(state: MarkState, marks: ContentMark[], opts: { mode?:
   state.focusIndex = Math.max(0, next.length - added.length);
   state.scroll = opts.scroll !== false && added.length > 0;
   state.drawSeq = (state.drawSeq ?? 0) + 1;
+  // 描き直したら、前の印の番号での指差しは外す（番号が替わる）
+  if (mode !== 'append') state.activeIndex = null;
   if (opts.step === null) state.step = undefined;
   else if (opts.step) state.step = opts.step;
   if (added.length) state.focus = focusOf(added);
@@ -143,6 +153,8 @@ export function markedSvg(image: { w: number; h: number; mime?: string; bytes: B
       continue;
     }
     n++;
+    // point は線も札も描かない（番号だけ数える。指すのはページの層）
+    if (m.shape === 'point') continue;
     const [x, y] = g.start;
     parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" stroke="${HALO}" stroke-width="${Math.max(2, sw / 2)}"/>`,
       `<text x="${x}" y="${y}" fill="${HALO}" font-family="sans-serif" font-weight="700" font-size="${font}" text-anchor="middle" dominant-baseline="central">${n}</text>`);

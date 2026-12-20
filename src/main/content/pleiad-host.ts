@@ -22,11 +22,12 @@ import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
 import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-import { getMainWindow } from '../windows/main-window';
+import { lookAt } from '@shared/screen-board';
+import { getMainWindow, getOrbBounds } from '../windows/main-window';
 import { focusTab } from './focus';
 import { desktopDraftSent, linkDesktopDraft, type DesktopDraftPicture } from '../computer/board-link';
 import { withMarksScript } from './html-marks';
-import { markedSvg, type MarkState } from './marks';
+import { focusOf as focusSummary, markedSvg, type MarkState } from './marks';
 import { APP_ORIGIN, HTML_ORIGIN } from './origin';
 import { trackPreviewWindowTrust } from './preview-window-registry';
 
@@ -93,7 +94,8 @@ const idOfUrl = (url: string) => { try { const u = new URL(url); return u.origin
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 /** ページへ渡す AI の層の中身（api/content と pleiad:page-command の ai-marks） */
 export function aiState(s: Shown): ContentAiState {
-  return { marks: s.marks ?? [], step: s.step ?? null, seq: s.drawSeq ?? 0, scroll: !!s.scroll, focusIndex: s.focusIndex ?? 0 };
+  return { marks: s.marks ?? [], step: s.step ?? null, seq: s.drawSeq ?? 0, scroll: !!s.scroll, focusIndex: s.focusIndex ?? 0,
+    activeIndex: s.activeIndex ?? null, pointSeq: s.pointSeq ?? 0 };
 }
 /** 画像のバイト列（AI の印があれば描き込んだ SVG。px の分からない画像には描けない） */
 function rawOf(s: Shown): { body: Buffer; type: string } | null {
@@ -147,6 +149,47 @@ function pageCommand(id: string, detail: Record<string, unknown>): number {
  * まだページが無い・読み込み中のときは、ページが api/content を読んだときに同じ中身を受ける（seq で 2 度は動かさない）
  */
 export const pushMarks = (s: Shown) => pageCommand(s.id, { type: 'ai-marks', ...aiState(s) });
+
+/**
+ * 話している箇所の印を指す（[[point:N]]。pointer-sync.ts から）。N は印に出ている番号（comment を除いた順）。null で外す。
+ * ページは読み直さない（画像の版も変えない）。タブが裏なら前に出し、星の目をプレビューの窓へ向ける
+ */
+export function pointContent(id: string, activeIndex: number | null): void {
+  const s = shown.get(id);
+  if (!s) return;
+  const count = (s.marks ?? []).filter((m) => m.shape !== 'comment').length;
+  const next = activeIndex !== null && Number.isInteger(activeIndex) && activeIndex >= 1 && activeIndex <= count ? activeIndex : null;
+  if (next === null && (s.activeIndex ?? null) === null) return;
+  s.activeIndex = next;
+  s.pointSeq = (s.pointSeq ?? 0) + 1;
+  if (next !== null) {
+    const marks = (s.marks ?? []).filter((m) => m.shape !== 'comment');
+    s.focus = focusSummary([marks[next - 1]!]) ?? s.focus;
+    if (!tabInFront(id)) focusContent(id);
+  }
+  pageCommand(s.id, { type: 'ai-point', activeIndex: next, pointSeq: s.pointSeq });
+  lookAtPreview(next === null ? null : id);
+}
+/** タブが窓の前のタブで、窓が見えているか */
+function tabInFront(id: string): boolean {
+  const url = tabUrl(id);
+  for (const e of windows?.entries.values() ?? []) {
+    if (e.win.isDestroyed() || !e.shown) continue;
+    const tab = e.tabs.find((t) => t.url === url);
+    if (tab) return e.active === tab.id && e.win.isVisible() && !e.win.isMinimized();
+  }
+  return false;
+}
+/** 星の目をプレビューの窓（タブの入った窓の真ん中）へ向ける。null で正面 */
+function lookAtPreview(id: string | null): void {
+  const main = getMainWindow();
+  if (!main || main.isDestroyed()) return;
+  const url = id ? tabUrl(id) : null;
+  const entry = url ? [...windows?.entries.values() ?? []].find((e) => !e.win.isDestroyed() && e.tabs.some((t) => t.url === url)) : undefined;
+  if (!entry) { sendTo(main, 'computer:look', null); return; }
+  const b = entry.win.getBounds(), orb = getOrbBounds();
+  sendTo(main, 'computer:look', lookAt({ x: b.x + b.width / 2, y: b.y + b.height / 2 }, { x: orb.x + orb.width / 2, y: orb.y + orb.height / 2 }));
+}
 
 // ---------- ページの API（Pleiad のサーバーの /_pleiad/s/<会話>/api/* の代わり） ----------
 const htmlKeys = new Map<string, string>();

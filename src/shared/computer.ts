@@ -41,7 +41,8 @@ export type ComputerAnswer =
  */
 export const SCREEN_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink'] as const;
 export type ScreenColor = typeof SCREEN_COLORS[number];
-export const SCREEN_SHAPES = ['pencil', 'rect', 'circle', 'arrow', 'underline', 'comment'] as const;
+/** point は線を描かない指差しの置き場所（声の [[point:N]] で指す所） */
+export const SCREEN_SHAPES = ['pencil', 'rect', 'circle', 'arrow', 'underline', 'comment', 'point'] as const;
 export type ScreenShape = typeof SCREEN_SHAPES[number];
 
 /** AI が画面に描く印。座標はオーバーレイの窓（そのディスプレイ）の DIP（左上が 0,0） */
@@ -80,6 +81,8 @@ export interface ScreenBoard {
   hidden: boolean;
   /** 上のパレットを出す（AI の書き込みがある・人が描いている） */
   palette: boolean;
+  /** 声で今指している AI の印（1 始まり）。null・省略は指していない */
+  activeIndex?: number | null;
 }
 
 export type ComputerInvoke = {
@@ -116,7 +119,7 @@ export type ComputerEvents = {
   /** 画面の書き込みの様子（overlay の窓へ） */
   'computer:board': ScreenBoard;
   /** AI の指差し（AI のカーソルと光の枠を滑らせ、しばらくして消える）。null で消す。座標はオーバーレイの窓の DIP */
-  'computer:point': { x: number; y: number; w: number; h: number; label?: string } | null;
+  'computer:point': { x: number; y: number; w: number; h: number; label?: string; bare?: boolean; spot?: boolean } | null;
   /** 星の目線（-1〜1。右・下が正）。AI が指した・描いた所の向き。null で正面に戻す（主の窓へ） */
   'computer:look': { x: number; y: number } | null;
 };

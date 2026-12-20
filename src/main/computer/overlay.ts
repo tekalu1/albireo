@@ -10,6 +10,7 @@ import { SCREEN_COLORS } from '@shared/computer';
 import { center, lookAt, markBox, union } from '@shared/screen-board';
 import { handle, sendTo } from '../ipc/handle';
 import { getMainWindow, getOrbBounds, setMainMode } from '../windows/main-window';
+import { noteScreenAnnotated } from '../pointer-sync';
 import { setClickThrough } from '../windows/mouse';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import type { Element } from './platform/types';
@@ -60,6 +61,8 @@ export class Overlay {
   private board: ScreenBoard = emptyBoard();
   private hover = false;
   private pointing = false;
+  /** 声の [[point:N]] で印を指している（focusAi。読み終える・止めるまで消さない） */
+  private speechPointing = false;
   private marking = false;
   private escHeld = false;
   private markTimer?: NodeJS.Timeout;
@@ -117,7 +120,7 @@ export class Overlay {
   /** 画面へ今の状態を送り、要らなくなったら窓を閉じる */
   private publish() {
     const b = this.board;
-    b.palette = b.ai.length > 0 || b.human.length > 0 || b.mode !== 'pass';
+    b.palette = b.ai.some((m) => m.shape !== 'point') || b.human.length > 0 || b.mode !== 'pass';
     if (!b.palette) { this.hover = false; b.hidden = false; }
     const win = this.win;
     if (!win || win.isDestroyed()) return;
@@ -235,10 +238,41 @@ export class Overlay {
       return `Pointed at ${Math.round(target.x)},${Math.round(target.y)} on display ${display.id} (fades by itself).`;
     }
     this.board.ai = mode === 'append' ? [...this.board.ai, ...local].slice(-AI_MARKS_LIMIT) : local;
+    if (mode !== 'append') this.board.activeIndex = null;
     this.board.hidden = false;
+    noteScreenAnnotated();
     this.publish();
     this.look(union(this.board.ai.map(markBox)));
     return `Drew ${local.length} mark(s); ${this.board.ai.length} shown on the screen. They stay until screen_clear, scrolling, or the person switches apps.`;
+  }
+
+  /**
+   * 声の [[point:N]] に合わせて N 番目の印を指す（1 始まり）。ほかの印を薄くし、ゴーストの矢印と光の枠を滑らせ、星の目線も向ける。
+   * null・範囲の外で解く（指しただけの point の印しか無ければ書き込みも閉じる）。指した間は消さない（解くのは読み終え・停止）
+   */
+  focusAi(index: number | null) {
+    const ai = this.board.ai;
+    const win = this.win;
+    if (index !== null && Number.isInteger(index) && index >= 1 && index <= ai.length) {
+      clearTimeout(this.pointTimer);
+      const targetMark = ai[index - 1]!;
+      const box = markBox(targetMark);
+      this.board.activeIndex = index;
+      this.speechPointing = true;
+      this.pointing = true;
+      if (win && !win.isDestroyed()) sendTo(win, 'computer:point', { ...box, bare: true, spot: targetMark.shape === 'point' });
+      this.publish();
+      this.look(box);
+      return;
+    }
+    if (!this.speechPointing && this.board.activeIndex == null) return;
+    this.board.activeIndex = null;
+    this.speechPointing = false;
+    this.pointing = false;
+    if (win && !win.isDestroyed()) sendTo(win, 'computer:point', null);
+    if (ai.length && ai.every((m) => m.shape === 'point')) this.board.ai = [];
+    this.publish();
+    this.look(null);
   }
 
   private point(box: { x: number; y: number; w: number; h: number }, label?: string) {
@@ -252,6 +286,8 @@ export class Overlay {
   }
   private endPoint() {
     clearTimeout(this.pointTimer);
+    this.board.activeIndex = null;
+    this.speechPointing = false;
     if (!this.pointing) return;
     this.pointing = false;
     const win = this.win;
@@ -350,6 +386,7 @@ export class Overlay {
       visible: Boolean(win?.isVisible()),
       bounds: win?.getBounds() ?? null,
       pointing: this.pointing,
+      speechPointing: this.speechPointing,
       mouse: this.board.mode !== 'pass' ? 'draw' : this.hover ? 'hover' : 'pass',
     } as const;
   }

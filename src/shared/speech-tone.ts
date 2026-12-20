@@ -10,6 +10,10 @@
 //
 // 流れの途中で割れて届いても（"[[to" "ne:ale" "rt]]危ないです"）、[ から始まって印の頭と一致している間だけ手元に止め、
 // 1 文字でも外れたら（[リンク](URL)・arr[0]・[x]）止めていた文字をそのまま本文として流す。終わり（flush）に残った断片も本文として出す。
+//
+// 指差しの印（[[point:N]]）: 説明の文の頭に置き、「ここから話す文は N 番目の印の所」と知らせる（声の再生に合わせて画面の印を指す。main の pointer-sync.ts）。
+// 形は [[point:N]]・[point:N]（N は 1〜99）、[[point:off]]・[[point:0]]（指すのをやめる）、面を決める [[point:screen:N]]・[[point:c1:N]]（c1 はプレビューの窓の id）。
+// 剥がし方（括弧の書き損じ・直後の空白・コードの塊）は調子の印と同じ。調子の印と続けて書いてもよい（[[point:3]][[tone:highlight]]結論です）。
 
 export type SpeechTone = 'normal' | 'highlight' | 'alert' | 'ask';
 
@@ -20,8 +24,54 @@ const TAGS: ReadonlyArray<{ text: string; tone: SpeechTone }> = TONES.flatMap((t
   { text: `[tone:${tone}]`, tone },
 ]);
 
-/** 本文の一区切り。tone があれば、この文字の直前に印があった（ここから新しい文の調子） */
-export type TonePiece = { text: string; tone?: SpeechTone };
+/**
+ * 指差しの印（[[point:N]]）。index は 1 始まりの印の番号（null は指すのをやめる）。
+ * target は指す面（'screen'＝デスクトップの画面・'c1' などのプレビューの窓。省くと直近に印を置いた面）
+ */
+export type SpeechPoint = { index: number | null; target?: string };
+
+/** 本文の一区切り。tone があれば、この文字の直前に印があった（ここから新しい文の調子）。point は、この文字の直前に指差しの印があった */
+export type TonePiece = { text: string; tone?: SpeechTone; point?: SpeechPoint };
+
+/** 指差しの印の番号の上限（2 桁まで） */
+const POINT_DIGITS = 2;
+const POINT_HEAD = 'point:';
+/** 指差しの印の中身（面:番号 か 番号）。番号は 1〜99・0・off */
+const POINT_BODY = new RegExp(`^(?:(screen|c\\d+):)?(\\d{1,${POINT_DIGITS}}|off)$`);
+/** 印の中身の途中（まだ足りないだけで、続けば印になりうる） */
+function pointBodyPrefix(body: string): boolean {
+  if (!body) return true;
+  if ('screen'.startsWith(body) || /^c\d*$/.test(body)) return true;
+  const m = /^(?:screen|c\d+):(.*)$/.exec(body);
+  const rest = m ? m[1]! : body;
+  if (!rest) return !!m;
+  return new RegExp(`^\\d{1,${POINT_DIGITS}}$`).test(rest) || 'off'.startsWith(rest);
+}
+/** 指差しの印の中身を読む（形が違えば undefined） */
+function readPoint(body: string): SpeechPoint | undefined {
+  const m = POINT_BODY.exec(body);
+  if (!m) return undefined;
+  const n = m[2] === 'off' ? 0 : Number(m[2]);
+  return { index: n >= 1 ? n : null, ...(m[1] ? { target: m[1] } : {}) };
+}
+/**
+ * 指差しの印として s（小文字）を見る。full は印が閉じた（double は [[ で始まる）、prefix は印の途中。どちらでもなければ null
+ */
+function matchPoint(s: string): { full?: { point: SpeechPoint; double: boolean }; prefix?: boolean } | null {
+  const double = s.startsWith('[[');
+  const inner = s.slice(double ? 2 : 1);
+  if (POINT_HEAD.startsWith(inner)) return { prefix: true };
+  if (!inner.startsWith(POINT_HEAD)) return null;
+  const rest = inner.slice(POINT_HEAD.length);
+  const close = double ? ']]' : ']';
+  if (rest.endsWith(close)) {
+    const point = readPoint(rest.slice(0, -close.length));
+    if (point) return { full: { point, double } };
+  }
+  // 閉じの途中（[[point:1] の後に ] が来るかもしれない）
+  if (double && rest.endsWith(']') && readPoint(rest.slice(0, -1))) return { prefix: true };
+  return pointBodyPrefix(rest) ? { prefix: true } : null;
+}
 
 /** 文の終わりの記号（この後に字が来たら、印の無い新しい文＝ normal）。ASCII の . ! ? は後ろに空白が来たときだけ（3.14・v1.2 で切らない） */
 const SENTENCE_END = /[。．！？]/u;
@@ -41,6 +91,7 @@ export function overallTone(seen: ReadonlySet<SpeechTone>, last: SpeechTone): Sp
 export function createToneStreamParser() {
   let held = '';                 // 印の頭と一致している間、手元に止めている文字
   let pending: SpeechTone | undefined; // 剥がした印の調子（次に出す本文の頭に付ける）
+  let pendingPoint: SpeechPoint | undefined; // 剥がした指差しの印（次に出す本文の頭に付ける）
   let eatSpace = false;          // 印の直後の半角空白 1 つを捨てる
   let eatClose = false;          // 一重の印の直後の余った ] 1 つを捨てる（[tone:alert]] の書き損じ）
   let lineHead = '';             // いまの行の頭（コードの塊の始まり・終わりを見る）
@@ -54,13 +105,16 @@ export function createToneStreamParser() {
   let out: TonePiece[] = [];
   function emitText(s: string) {
     if (!s) return;
-    if (pending !== undefined) {
-      out.push({ text: s, tone: pending });
-      current = pending;
-      closed = false;
-      asciiEnd = false;
-      if (pending !== 'normal') seen.add(pending);
-      pending = undefined;
+    if (pending !== undefined || pendingPoint !== undefined) {
+      out.push({ text: s, ...(pending !== undefined ? { tone: pending } : {}), ...(pendingPoint ? { point: pendingPoint } : {}) });
+      pendingPoint = undefined;
+      if (pending !== undefined) {
+        current = pending;
+        closed = false;
+        asciiEnd = false;
+        if (pending !== 'normal') seen.add(pending);
+        pending = undefined;
+      }
     } else {
       const lastPiece = out[out.length - 1];
       if (lastPiece) lastPiece.text += s; else out.push({ text: s });
@@ -110,6 +164,27 @@ export function createToneStreamParser() {
     }
     const next = held + ch;
     const lower = next.toLowerCase();
+    const pt = matchPoint(lower);
+    if (pt?.full) {
+      held = '';
+      pendingPoint = pt.full.point;
+      eatSpace = true;
+      eatClose = !pt.full.double;
+      return;
+    }
+    if (pt?.prefix) { held = next; return; }
+    // 閉じが 1 つ足りない書き損じ（[[point:1] 本文）も指差しの印として読む
+    const heldLower = held.toLowerCase();
+    if (heldLower.startsWith('[[') && heldLower.endsWith(']')) {
+      const short = matchPoint(heldLower + ']');
+      if (short?.full) {
+        held = '';
+        pendingPoint = short.full.point;
+        eatSpace = true;
+        feed(ch);
+        return;
+      }
+    }
     const full = TAGS.find((t) => t.text === lower);
     if (full) {
       held = '';
@@ -163,7 +238,13 @@ export function createToneStreamParser() {
         if (pending !== 'normal') seen.add(pending);
       }
       pending = undefined;
+      // 本文の続かない指差しの印（返事の末尾の [[point:off]] など）は、空の本文に載せて知らせる
+      if (pendingPoint !== undefined && !rest) {
+        out.push({ text: '', point: pendingPoint });
+        pendingPoint = undefined;
+      }
       emitText(rest);
+      pendingPoint = undefined;
       const result = out;
       out = [];
       return result;
@@ -180,7 +261,7 @@ export function parseToneText(text: string): { text: string; pieces: TonePiece[]
   const merged: TonePiece[] = [];
   for (const p of pieces) {
     const last = merged[merged.length - 1];
-    if (last && p.tone === undefined) last.text += p.text; else merged.push({ ...p });
+    if (last && p.tone === undefined && p.point === undefined) last.text += p.text; else merged.push({ ...p });
   }
   return { text: merged.map((p) => p.text).join(''), pieces: merged, tone: parser.tone() };
 }

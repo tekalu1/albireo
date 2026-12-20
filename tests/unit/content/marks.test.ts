@@ -1,7 +1,7 @@
 // AI の印（8 色・全種類の窓・ステップ解説）の単体の試験。窓（electron）に頼らない部分（形・整え・描き方・SVG・HTML の受け手）を見る。
 import { describe, expect, it } from 'vitest';
 import { MARK_COLORS, type ContentMark } from '../../../src/shared/content';
-import { markGeometry } from '../../../src/shared/content-marks';
+import { markGeometry, markIndexOf } from '../../../src/shared/content-marks';
 import { readFileSync } from 'node:fs';
 import { applyDraw, focusOf, MARK_HEX, markedSvg, normalizeMarks, normalizeStep, type MarkState } from '../../../src/main/content/marks';
 import { htmlMarksScript, withMarksScript } from '../../../src/main/content/html-marks';
@@ -107,12 +107,25 @@ describe('戻る所の要約（focusOf）', () => {
 });
 
 describe('印の形（markGeometry）', () => {
-  it('行・要素の箱を囲む（周りに余白）', () => {
+  it('行・要素の箱を大きめの余白で囲み（文字に重ねない）、札は枠の右上の角に置く', () => {
     const g = markGeometry({ shape: 'rect', line: 3 }, { x: 100, y: 200, w: 300, h: 22 }, { w: 800, h: 2000 }, UNIT);
     expect(g.paths).toHaveLength(1);
-    expect(g.paths[0]).toMatch(/^M100 196H/);
+    // 行の指定は横を pad×2（8）、縦を 1 だけ離し、上下の隣行の文字に線を乗せない
+    expect(g.paths[0]).toMatch(/^M96 199H404A4 4 0 0 1 408 203V219/);
     expect(g.area).toEqual({ x: 100, y: 200, w: 300, h: 22 });
+    expect(g.tag).toEqual([416, 211]);
     expect(g.tagAlign).toBe('left');
+  });
+  it('座標だけの枠は pad の余白、札は文書の右の端を越えない', () => {
+    const g = markGeometry({ shape: 'rect', x: 700, y: 10, w: 100, h: 20 }, null, { w: 800, h: 600 }, UNIT);
+    expect(g.paths[0]).toMatch(/^M700 6H/);
+    expect(g.tag).toEqual([800, 6]);
+    expect(g.tagAlign).toBe('right');
+  });
+  it('point は線を描かない（指す先だけ）', () => {
+    const g = markGeometry({ shape: 'point', line: 3 }, { x: 100, y: 200, w: 300, h: 22 }, { w: 800, h: 2000 }, UNIT);
+    expect(g.paths).toEqual([]);
+    expect(g.area).toEqual({ x: 100, y: 200, w: 300, h: 22 });
   });
   it('座標は 0〜1 なら全体の割合、1 より大きいと px', () => {
     const g = markGeometry({ shape: 'rect', x: 0.5, y: 10, w: 0.25, h: 20 }, null, { w: 800, h: 600 }, UNIT);
@@ -172,5 +185,31 @@ describe('HTML の受け手', () => {
   });
   it('</body> が無ければ末尾に足す', () => {
     expect(withMarksScript('<p>x</p>', 'http://a')).toMatch(/^<p>x<\/p><script/);
+  });
+});
+
+describe('説明の見出しと話している印', () => {
+  it('comment 以外の label は 1 行・14 字まで（超えたら …）。comment の札の文は切らない', () => {
+    const [a, b, c] = normalizeMarks([
+      { shape: 'rect', line: 1, label: 'あいうえおかきくけこさしすせそ' },
+      { shape: 'point', line: 2, label: '短い' },
+      { shape: 'comment', line: 3, label: 'あいうえおかきくけこさしすせそたちつてと' },
+    ]);
+    expect(a!.label).toBe('あいうえおかきくけこさしす…');
+    expect(b).toMatchObject({ shape: 'point', label: '短い' });
+    expect(c!.label).toBe('あいうえおかきくけこさしすせそたちつてと');
+  });
+  it('描き直すと指していた番号を外す（足すときは保つ）', () => {
+    const s: MarkState = { activeIndex: 2 };
+    applyDraw(s, [{ shape: 'rect', line: 1 }], { mode: 'append' });
+    expect(s.activeIndex).toBe(2);
+    applyDraw(s, [{ shape: 'rect', line: 1 }], { mode: 'replace' });
+    expect(s.activeIndex).toBeNull();
+  });
+  it('番号（comment を除いた順）から印の添字を引く', () => {
+    const marks = [{ shape: 'comment' }, { shape: 'rect' }, { shape: 'comment' }, { shape: 'point' }] as ContentMark[];
+    expect(markIndexOf(marks, 1)).toBe(1);
+    expect(markIndexOf(marks, 2)).toBe(3);
+    expect(markIndexOf(marks, 3)).toBe(-1);
   });
 });

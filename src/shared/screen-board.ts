@@ -29,6 +29,25 @@ export interface BoardStyle {
   ring: number;
   pillMax: number;
   family: string;
+  /** AI の枠（rect）・丸（circle）を外側へ広げる余白（文字の際を指されても線が字に乗らない）。省くと広げない */
+  aiPad?: number;
+  /** 声で別の印を指している間の、ほかの AI の印の濃さ（既定 DIM_OPACITY） */
+  dim?: number;
+  /** 複数の印を待っている・読み終えたときの落ち着いた濃さ（画面が読む。いまの絵では使わない） */
+  calm?: number;
+}
+
+/** 札に出す役割の見出しの長さの上限（comment のほか。画面の文の丸写しで図を塞がない） */
+export const ROLE_LABEL_MAX = 14;
+/** comment の札の長さの上限 */
+export const COMMENT_LABEL_MAX = 48;
+/** 声で別の印を指している間の、ほかの印の濃さの既定（tokens.css の --op-mk-dim と同じ） */
+export const DIM_OPACITY = 0.16;
+/** 札の文を 1 行にして max 字に丸める（超えたら max-1 字と …） */
+export function clampLabel(label: string, max: number): string {
+  const text = label.replace(/\s+/g, ' ').trim();
+  const chars = [...text];
+  return chars.length > max ? chars.slice(0, max - 1).join('') + '…' : text;
 }
 
 /** 札に出す文の長さの上限（AI が長い文を渡しても画面を塞がない） */
@@ -37,6 +56,7 @@ export const LABEL_MAX = 160;
 export const LABEL_LINES = 4;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
+// 薄さは小数 2 桁まで（r1 だと 0.16 が 0.2 になる）
 export const escapeXml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // ---------- 箱 ----------
@@ -52,7 +72,7 @@ const ptsBox = (pts: number[][]): Box => union(pts.map(([x = 0, y = 0]) => ({ x,
 export function markBox(m: ScreenMark): Box {
   if (m.shape === 'pencil' && m.points?.length) return ptsBox(m.points);
   if (m.shape === 'arrow') return ptsBox([[m.x, m.y], [m.x2 ?? m.x, m.y2 ?? m.y]]);
-  if (m.shape === 'rect' || m.shape === 'circle' || m.shape === 'underline') {
+  if (m.shape === 'rect' || m.shape === 'circle' || m.shape === 'underline' || m.shape === 'point') {
     const w = m.w ?? 0, h = m.h ?? 0;
     return { x: Math.min(m.x, m.x + w), y: Math.min(m.y, m.y + h), w: Math.abs(w), h: Math.abs(h) };
   }
@@ -150,9 +170,20 @@ const pathOf = (pts: number[][]) => pts.length === 1
   ? `M${r1(pts[0]![0]!)} ${r1(pts[0]![1]!)}l0 0`
   : pts.map(([x = 0, y = 0], i) => `${i ? 'L' : 'M'}${r1(x)} ${r1(y)}`).join('');
 
-function markGeo(m: ScreenMark, st: BoardStyle): Geo[] {
-  if (m.shape === 'pencil') return [{ tag: 'path', d: pathOf(m.points?.length ? m.points : [[m.x, m.y]]) }];
+/** rect・circle の描く箱。aiPad があれば外側へ広げる（窓の中に収める） */
+function drawBox(m: ScreenMark, st: BoardStyle, size?: { w: number; h: number }): Box {
   const b = markBox(m);
+  const pad = st.aiPad ?? 0;
+  if (!(pad > 0) || (m.shape !== 'rect' && m.shape !== 'circle')) return b;
+  const x0 = Math.max(0, b.x - pad), y0 = Math.max(0, b.y - pad);
+  const x1 = size ? Math.min(size.w, b.x + b.w + pad) : b.x + b.w + pad, y1 = size ? Math.min(size.h, b.y + b.h + pad) : b.y + b.h + pad;
+  return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
+}
+
+function markGeo(m: ScreenMark, st: BoardStyle, size?: { w: number; h: number }): Geo[] {
+  if (m.shape === 'pencil') return [{ tag: 'path', d: pathOf(m.points?.length ? m.points : [[m.x, m.y]]) }];
+  if (m.shape === 'point') return [];
+  const b = drawBox(m, st, size);
   if (m.shape === 'rect') return [{ tag: 'rect', x: b.x, y: b.y, w: b.w, h: b.h, rx: Math.min(st.radius, b.w / 2, b.h / 2) }];
   if (m.shape === 'circle') return [{ tag: 'ellipse', cx: b.x + b.w / 2, cy: b.y + b.h / 2, rx: Math.max(b.w / 2, st.stroke), ry: Math.max(b.h / 2, st.stroke) }];
   if (m.shape === 'underline') return [{ tag: 'path', d: pathOf([[b.x, b.y + b.h], [b.x + b.w, b.y + b.h]]) }];
@@ -195,12 +226,39 @@ function commentSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: number 
   return `<g class="mk mk-comment">${strokes([{ tag: 'path', d: pathOf([[m.x, m.y], [cx, cy]]) }], color, st)}${pillSvg(pill, color, st)}</g>`;
 }
 
-/** AI の印 1 つ */
-export function markSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: number }): string {
+/**
+ * 番号と役割の見出しの小さな札（色の地に白い字・細い白い縁。1 行）。(x, y) は札の右下の角（right）か左下の角。
+ * 枠の右上の外の角に置き、図の真ん中を塞がない
+ */
+function tagSvg(n: number, label: string | undefined, color: string, st: BoardStyle, size: { w: number; h: number }, at: { x: number; y: number; right: boolean }): string {
+  const text = label?.trim() ? `${n} · ${clampLabel(label, ROLE_LABEL_MAX)}` : String(n);
+  const w = textWidth(text, st.font) + 2 * st.padX, h = st.font * 1.3 + 2 * st.padY;
+  let x = at.right ? at.x - w : at.x, y = at.y - h;
+  if (y < 0) y = at.y;
+  x = Math.min(Math.max(0, x), Math.max(0, size.w - w));
+  y = Math.min(Math.max(0, y), Math.max(0, size.h - h));
+  const rx = h / 2;
+  return `<g class="mk-tag">` +
+    `<rect x="${r1(x)}" y="${r1(y)}" width="${r1(w)}" height="${r1(h)}" rx="${r1(rx)}" fill="${color}" stroke="${st.paper}" stroke-width="${r1(st.ring)}"/>` +
+    `<text x="${r1(x + st.padX)}" y="${r1(y + h / 2)}" fill="${st.paper}" font-family="${escapeXml(st.family)}" font-weight="700" font-size="${r1(st.font)}" dominant-baseline="central">${escapeXml(text)}</text></g>`;
+}
+/** 番号の札を置く所（枠・丸は右上の外の角、矢印は始まり、下線は右の端、えんぴつは囲みの右上） */
+function tagAt(m: ScreenMark, st: BoardStyle, size: { w: number; h: number }): { x: number; y: number; right: boolean } {
+  if (m.shape === 'arrow') return { x: m.x, y: m.y, right: false };
+  const b = m.shape === 'rect' || m.shape === 'circle' ? drawBox(m, st, size) : markBox(m);
+  if (m.shape === 'circle') return { x: b.x + b.w, y: b.y + b.h * 0.15, right: true };
+  return { x: b.x + b.w, y: b.y, right: true };
+}
+
+/** AI の印 1 つ。n を渡すと、長い白い札の代わりに番号と役割の見出しの小さな札を付ける */
+export function markSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: number }, n?: number): string {
   if (m.shape === 'comment') return commentSvg(m, st, size);
+  if (m.shape === 'point') return '';
   const color = st.colors[m.color] ?? st.colors.red;
-  const lines = strokes(markGeo(m, st), color, st);
-  const label = m.label?.trim() ? pillSvg(pillNear(m.shape === 'arrow' ? { x: m.x, y: m.y, w: 0, h: 0 } : markBox(m), m.label, st, size), color, st) : '';
+  const lines = strokes(markGeo(m, st, size), color, st);
+  if (n !== undefined) return `<g class="mk mk-${m.shape}">${lines}${tagSvg(n, m.label, color, st, size, tagAt(m, st, size))}</g>`;
+  const label = m.label?.trim()
+    ? pillSvg(pillNear(m.shape === 'arrow' ? { x: m.x, y: m.y, w: 0, h: 0 } : drawBox(m, st, size), m.label, st, size), color, st) : '';
   return `<g class="mk mk-${m.shape}">${lines}${label}</g>`;
 }
 /** 人の描き足し 1 つ */
@@ -208,11 +266,25 @@ export function inkSvg(item: ScreenInk, st: BoardStyle): string {
   return `<g class="ink">${strokes(inkGeo(item, st), st.colors[item.c] ?? st.colors.red, st)}</g>`;
 }
 
+/** 書き込みの層。numbered は印に番号の札を付ける（画面の表示）。activeIndex（1 始まり）は声で今指している印 */
+export interface BoardLayers {
+  ai: ScreenMark[];
+  human: ScreenInk[];
+  activeIndex?: number | null;
+  numbered?: boolean;
+}
+
 /**
  * 書き込みの全部を 1 枚の SVG にする。size は窓の DIP の大きさ（viewBox）。out は出す画素の大きさ（画面の写しに焼き込むときは写しの大きさ）。
- * AI の印の上に人の線を重ねる
+ * AI の印の上に人の線を重ねる。activeIndex が 1〜印の数なら、その印をくっきり、ほかの AI の印を薄く（st.dim）描く
  */
-export function boardSvg(layers: { ai: ScreenMark[]; human: ScreenInk[] }, size: { w: number; h: number }, st: BoardStyle, out: { w: number; h: number } = size): string {
-  const body = layers.ai.map((m) => markSvg(m, st, size)).join('') + layers.human.map((i) => inkSvg(i, st)).join('');
+export function boardSvg(layers: BoardLayers, size: { w: number; h: number }, st: BoardStyle, out: { w: number; h: number } = size): string {
+  const active = typeof layers.activeIndex === 'number' && layers.activeIndex >= 1 && layers.activeIndex <= layers.ai.length ? layers.activeIndex : null;
+  const ai = layers.ai.map((m, i) => {
+    const svg = markSvg(m, st, size, layers.numbered && m.shape !== 'comment' && m.shape !== 'point' ? i + 1 : undefined);
+    if (active === null || !svg) return svg;
+    return i + 1 === active ? `<g class="mk-active" opacity="1">${svg}</g>` : `<g class="mk-dim" opacity="${Math.round((st.dim ?? DIM_OPACITY) * 100) / 100}">${svg}</g>`;
+  });
+  const body = ai.join('') + layers.human.map((i) => inkSvg(i, st)).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${r1(out.w)}" height="${r1(out.h)}" viewBox="0 0 ${r1(size.w)} ${r1(size.h)}">${body}</svg>`;
 }

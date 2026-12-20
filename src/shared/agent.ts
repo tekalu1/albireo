@@ -1,7 +1,7 @@
 // 単位 B（エージェントの実行と振り分け）の型と IPC。持ち主：単位 B。
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
-import type { SpeechTone } from './speech-tone';
+import type { SpeechPoint, SpeechTone } from './speech-tone';
 
 /**
  * openai-compatible は Pleiad Agent（API のキーで使う接続先：Fireworks・OpenRouter・OpenAI・Anthropic・カスタム）。
@@ -182,7 +182,8 @@ export interface AgentSteerEvent { id: string; state: 'delivered' | 'held' }
 export type AgentStreamEvent =
   | { type: 'start'; turnId: string; agentId: string }
   /** text は調子の印（[[tone:…]]）を剥がした本文。tone は、text の頭の直前に印があった（ここからの文の調子。@shared/speech-tone） */
-  | { type: 'delta'; turnId: string; text: string; tone?: SpeechTone }
+  // point は、text の頭の直前に指差しの印（[[point:N]]）があった（ここから話す文は N 番目の印の所。text は空のこともある）
+  | { type: 'delta'; turnId: string; text: string; tone?: SpeechTone; point?: SpeechPoint }
   | { type: 'tool'; turnId: string; name: string; phase: 'start' | 'end'; summary?: string }
   /** stopped は人が止めた（途中までの返事。画面は「止めました」と［続ける］を出す） */
   // tone は返事の全体の調子（最後の文が ask なら ask、そうでなければ alert ＞ highlight ＞ normal）

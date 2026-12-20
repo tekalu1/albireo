@@ -5,6 +5,8 @@
 // - 画像は main が印を絵に描き込む（content/marks.ts の markedSvg）ので、ここはステップの札だけ。
 // - 人の書き込み（Pleiad の ink.ts・comments.ts）には書かない。人が送る絵とコメント（MainNotes.tsx・sendWithNotes）に AI の印は入らない。
 // - 送る（スクロール）は Preview の回すの操作（wheel）を同じ量だけ起こす。Pleiad の写しに手を入れずに、Preview の移動の決まり（端で止まる）に乗る。
+// - 話している箇所（ai.activeIndex。[[point:N]] の N＝印に出ている番号）は、ほかの印を薄くし（.ai-dim）、矢印の指し手（.ai-ptr）と
+//   光の面（.ai-spot）をその印へ滑らせる。新しく指した印が見えない所にあれば、面の上から 3 割の高さへ送る。画像（印は絵に描き込み済み）も指し手と面は出す。
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ContentAiState, MarkColor } from '@shared/content';
@@ -12,7 +14,7 @@ import { findAnchor } from '@shared/content-anchor.mjs';
 import { markGeometry, type MarkBox, type MarkUnit } from '@shared/content-marks';
 import './ai-layer.css';
 
-type Drawn = { key: number; color: MarkColor; paths: string[]; tag: [number, number]; right: boolean; text: string; note: boolean };
+type Drawn = { key: number; color: MarkColor; paths: string[]; tag: [number, number] | null; right: boolean; text: string; note: boolean; n: number | null };
 
 /** 印の大きさ（文書の px）を Pleiad の余白のトークンから読む（pad＝--sp-1・head＝--sp-3・reach＝--sp-6） */
 function unitOf(el: Element): MarkUnit {
@@ -23,14 +25,41 @@ function unitOf(el: Element): MarkUnit {
 
 /** 送った後に印を置く高さ（面の上からの割合） */
 const SCROLL_AT = 0.3;
+/** 指し手が次の印へ滑る時間 */
+const GLIDE_MS = 320;
+
+type Box = { x: number; y: number; w: number; h: number };
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** 文書の箱（doc）の中の box が面（.pv-stage）から外れていれば、面の上から SCROLL_AT の所へ送る（Preview の wheel に乗る） */
+function scrollInto(doc: HTMLElement, box: Box, z: number, reach: number) {
+  const stage = doc.closest('.pv-stage'), world = doc.closest('.pv-world');
+  if (!stage || !world?.classList.contains('ready')) return false;
+  const dr = doc.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+  const top = dr.top + box.y * z, bottom = dr.top + (box.y + box.h) * z;
+  const left = dr.left + box.x * z, right = dr.left + (box.x + box.w) * z;
+  const inY = top >= sr.top && (bottom <= sr.bottom || bottom - top > sr.height);
+  const inX = left >= sr.left && (right <= sr.right || right - left > sr.width);
+  const dy = inY ? 0 : top - (sr.top + sr.height * SCROLL_AT);
+  const dx = inX ? 0 : left - (sr.left + reach);
+  if (dx || dy) stage.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, deltaMode: 0, bubbles: true, cancelable: true }));
+  return true;
+}
 
 export function AiLayer({ container, ai, image, lines }: { container: HTMLElement; ai: ContentAiState | null; image: boolean; lines: number }) {
   const [doc, setDoc] = useState<HTMLElement | null>(null);
   const [over, setOver] = useState<HTMLElement | null>(null);
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const [drawn, setDrawn] = useState<Drawn[]>([]);
+  // 話している印の箱（文書の座標）。無ければ指していない。spotOnly は線の無い印（画像・point）だけ光の枠を出す
+  const [target, setTarget] = useState<Box | null>(null);
+  const [spotOnly, setSpotOnly] = useState(false);
   const layer = useRef<HTMLDivElement>(null);
+  const ptr = useRef<HTMLDivElement>(null);
+  const spot = useRef<HTMLDivElement>(null);
+  const at = useRef<Box | null>(null);
   const scrolled = useRef(0);
+  const pointScrolled = useRef(-1);
   const tick = useRef(0);
   const aiRef = useRef(ai);
   aiRef.current = ai;
@@ -38,15 +67,20 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
   const measure = useCallback(() => {
     tick.current = 0;
     const state = aiRef.current;
-    if (!doc || !doc.isConnected || !state || image || doc.classList.contains('doc-html')) { setDrawn((d) => (d.length ? [] : d)); return; }
+    if (!doc || !doc.isConnected || !state || doc.classList.contains('doc-html')) { setDrawn((d) => (d.length ? [] : d)); setTarget(null); return; }
     const dr = doc.getBoundingClientRect();
     const W = doc.offsetWidth, H = doc.offsetHeight;
     const z = W ? dr.width / W : 1;
-    const unit = unitOf(doc);
+    // 画像は印を絵に描き込み済み（main の markedSvg と同じ形・余白 0 で場所だけ測る）。線と札は描かない
+    const unit = image ? { ...unitOf(doc), pad: 0 } : unitOf(doc);
     const out: Drawn[] = [];
     let focus: MarkBox | null = null;
+    let active: MarkBox | null = null;
+    let activeNeedsSpot = false;
+    const want = Number.isInteger(state.activeIndex) && (state.activeIndex ?? 0) >= 1 ? state.activeIndex! : null;
     let n = 0;
     state.marks.forEach((m, i) => {
+      if (image && (m.shape === 'pencil' ? !m.points?.length : m.x === undefined || m.y === undefined)) return;
       let anchor: MarkBox | null = null;
       if (m.line !== undefined || m.selector || m.targetText) {
         const r = findAnchor(doc, m, layer.current);
@@ -59,27 +93,57 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
       }
       const g = markGeometry(m, anchor, { w: W, h: H }, unit);
       const note = m.shape === 'comment';
-      if (!note) n++;
-      out.push({ key: i, color: m.color ?? 'red', paths: g.paths, tag: g.tag, right: g.tagAlign === 'right', note,
-        text: note ? (m.label || '…') : m.label ? `${n}  ${m.label}` : String(n) });
+      const num = note ? null : ++n;
+      if (num !== null && num === want) { active = g.area; activeNeedsSpot = image || m.shape === 'point'; }
       if (i === state.focusIndex) focus = g.area;
+      // point は線も札も描かない（指す先だけ）。画像は描き込み済み
+      if (image || m.shape === 'point') return;
+      out.push({ key: i, color: m.color ?? 'red', paths: g.paths, tag: g.tag, right: g.tagAlign === 'right', note, n: num,
+        text: note ? (m.label || '…') : m.label ? `${num} · ${m.label}` : String(num) });
     });
     setDrawn(out);
+    const hit = active as MarkBox | null;
+    setSpotOnly(activeNeedsSpot);
+    setTarget((prev) => (hit && prev && prev.x === hit.x && prev.y === hit.y && prev.w === hit.w && prev.h === hit.h ? prev : hit));
+    // 新しく指した印が見えない所にあれば送る（指すごとに 1 度だけ。開き直した後は前に指した所へ送らない）
+    const seq = state.pointSeq ?? 0;
+    if (pointScrolled.current < 0) pointScrolled.current = seq;
+    if (hit && seq > pointScrolled.current) {
+      if (scrollInto(doc, hit, z, unit.reach)) pointScrolled.current = seq;
+      return;
+    }
     // 新しく描いた最初の印まで送る（描くごとに 1 度だけ。Preview の用意ができてから）
     const box = focus as MarkBox | null;
     if (!state.scroll || state.seq <= scrolled.current || !box) return;
-    const stage = doc.closest('.pv-stage'), world = doc.closest('.pv-world');
-    if (!stage || !world?.classList.contains('ready')) return;
-    scrolled.current = state.seq;
-    const sr = stage.getBoundingClientRect();
-    const top = dr.top + box.y * z, bottom = dr.top + (box.y + box.h) * z;
-    const left = dr.left + box.x * z, right = dr.left + (box.x + box.w) * z;
-    const inY = top >= sr.top && bottom <= sr.bottom;
-    const inX = left >= sr.left && (right <= sr.right || right - left > sr.width);
-    const dy = inY ? 0 : top - (sr.top + sr.height * SCROLL_AT);
-    const dx = inX ? 0 : left - (sr.left + unit.reach);
-    if (dx || dy) stage.dispatchEvent(new WheelEvent('wheel', { deltaX: dx, deltaY: dy, deltaMode: 0, bubbles: true, cancelable: true }));
+    if (scrollInto(doc, box, z, unit.reach)) scrolled.current = state.seq;
   }, [doc, image, lines]);
+
+  // 指し手と光の面を、話している印へ滑らせる（数の位置を毎こま書き換える。動きを減らす設定ではすぐ移す）
+  useEffect(() => {
+    if (!target) { at.current = null; return; }
+    const from = at.current && !reduceMotion() ? at.current : target;
+    const place = (b: Box) => {
+      at.current = b;
+      const p = ptr.current, s = spot.current;
+      if (p) {
+        const u = unitOf(p);
+        p.style.left = `${Math.max(u.pad, b.x - u.pad * 2)}px`;
+        p.style.top = `${b.y + Math.min(b.h, u.reach) / 2}px`;
+      }
+      if (s) { s.style.left = `${b.x}px`; s.style.top = `${b.y}px`; s.style.width = `${b.w}px`; s.style.height = `${b.h}px`; }
+    };
+    if (from === target) { place(target); return; }
+    const t0 = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const k = Math.min(1, (now - t0) / GLIDE_MS), e = 1 - (1 - k) ** 3;
+      const mix = (a: number, b: number) => a + (b - a) * e;
+      place({ x: mix(from.x, target.x), y: mix(from.y, target.y), w: mix(from.w, target.w), h: mix(from.h, target.h) });
+      if (k < 1) raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [target, drawn]);
   const schedule = useCallback(() => { if (!tick.current) tick.current = requestAnimationFrame(measure); }, [measure]);
   useEffect(() => () => { if (tick.current) cancelAnimationFrame(tick.current); tick.current = 0; }, [measure]);
 
@@ -119,7 +183,8 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
     try { origin = new URL(frame.src).origin; } catch { return; }
     const post = () => {
       const state = aiRef.current;
-      if (state) win.postMessage({ type: 'albireo:ai-marks', marks: state.marks, seq: state.seq, scroll: state.scroll, focusIndex: state.focusIndex }, origin);
+      if (state) win.postMessage({ type: 'albireo:ai-marks', marks: state.marks, seq: state.seq, scroll: state.scroll, focusIndex: state.focusIndex,
+        activeIndex: state.activeIndex ?? null, pointSeq: state.pointSeq ?? 0 }, origin);
     };
     const ready = (event: MessageEvent) => { if (event.source === win && event.data?.type === 'albireo:ai-ready') post(); };
     window.addEventListener('message', ready);
@@ -128,15 +193,22 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
   }, [frame, ai, image]);
 
   const step = ai?.step;
+  const pointing = target !== null;
+  // 指している間は、話している印のほかを薄くする（comment の札も薄くする）
+  const fade = (d: Drawn) => (!pointing ? '' : d.n !== null && d.n === ai?.activeIndex ? ' ai-active' : ' ai-dim');
   return <>
-    {doc && drawn.length > 0 && createPortal(<div ref={layer} className="ai-layer" data-ai-layer aria-hidden="true">
+    {doc && (drawn.length > 0 || pointing) && createPortal(<div ref={layer} className="ai-layer" data-ai-layer aria-hidden="true">
+      {pointing && spotOnly && <div ref={spot} className="ai-spot" />}
       <svg className="ai-ink">
-        {drawn.map((d) => <g key={d.key} className={`ai-c-${d.color}`}>
+        {drawn.map((d) => <g key={d.key} className={`ai-c-${d.color}${fade(d)}`}>
           {d.paths.map((p, i) => <g key={i}><path className="under" d={p} /><path className="over" d={p} /></g>)}
         </g>)}
       </svg>
-      {drawn.map((d) => <div key={d.key} className={`ai-tag ai-c-${d.color}${d.note ? ' note' : ''}${d.right ? ' right' : ''}`}
+      {drawn.map((d) => d.tag && <div key={d.key} className={`ai-tag ai-c-${d.color}${d.note ? ' note' : ''}${d.right ? ' right' : ''}${fade(d)}`}
         style={{ left: d.tag[0], top: d.tag[1] }}><span>{d.text}</span></div>)}
+      {pointing && <div ref={ptr} className="ai-ptr">
+        <svg viewBox="0 0 24 24"><path d="M5 3L19 11.5L12.2 13.4L9.2 20L5 3Z" /></svg>
+      </div>}
     </div>, doc)}
     {step && over && createPortal(<div className="ai-step" data-ai-layer role="status" aria-live="polite">
       <b>{step.current} / {step.total}</b>{step.title && <span>{step.title}</span>}

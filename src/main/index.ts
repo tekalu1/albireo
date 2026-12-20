@@ -1,12 +1,13 @@
 // Albireo の本体の入口。窓を作り、各単位の register を呼ぶだけ。
 // 各単位は自分のフォルダーの index.ts の register 関数の中身を育てる（このファイルは親だけが直す）。
 import { app, BrowserWindow, nativeTheme } from 'electron';
-import { registerAgent } from './agents';
+import { registerAgent, subscribeStream } from './agents';
 import { registerApp } from './app-ipc';
 import { registerComputer } from './computer';
 import { registerContent } from './content';
 import { enableSystemAudioFeatures, registerNotes } from './notes';
 import { registerSettings } from './settings';
+import { registerPointerSync } from './pointer-sync';
 import { runSmoke } from './smoke';
 import { registerUpdate } from './update';
 import { registerVoice } from './voice';
@@ -25,6 +26,7 @@ app.whenReady().then(async () => {
   registerApp();
   registerSettings();
   registerAgent();
+  registerPointerSync(subscribeStream);
   registerComputer();
   registerVoice();
   registerContent();

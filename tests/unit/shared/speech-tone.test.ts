@@ -138,3 +138,67 @@ describe('文ごとの調子と、返事の全体の調子', () => {
     expect(parseToneText('消えます。[[tone:alert]]').tone).toBe('alert');
   });
 });
+
+// 指差しの印（[[point:N]]）。話している箇所の印の番号を読み上げと同じ時計で動かす
+describe('指差しの印', () => {
+  /** 差分を順に入れて flush まで。出た区切りをそのまま返す */
+  function pieces(chunks: string[]) {
+    const parser = createToneStreamParser();
+    const out: TonePiece[] = [];
+    for (const c of chunks) out.push(...parser.push(c));
+    out.push(...parser.flush());
+    return out;
+  }
+  const text = (ps: TonePiece[]) => ps.map((p) => p.text).join('');
+
+  it('二重・一重括弧の番号を読み、直後の空白 1 つを捨てる', () => {
+    expect(parseToneText('[[point:1]] 前半で照合します。').pieces).toEqual([{ text: '前半で照合します。', point: { index: 1 } }]);
+    expect(parseToneText('[point:12]後半です。').pieces).toEqual([{ text: '後半です。', point: { index: 12 } }]);
+  });
+
+  it('off と 0 は指差しを外す（index null）', () => {
+    for (const tag of ['[[point:off]]', '[point:off]', '[[point:0]]']) {
+      expect(parseToneText(`${tag}おわり。`).pieces).toEqual([{ text: 'おわり。', point: { index: null } }]);
+    }
+  });
+
+  it('対象（screen・c1）を読む', () => {
+    expect(parseToneText('[[point:screen:1]]画面です。').pieces[0].point).toEqual({ index: 1, target: 'screen' });
+    expect(parseToneText('[[point:c1:2]]表です。').pieces[0].point).toEqual({ index: 2, target: 'c1' });
+    expect(parseToneText('[[point:screen:off]]x').pieces[0].point).toEqual({ index: null, target: 'screen' });
+    expect(parseToneText('[[point:c1:off]]x').pieces[0].point).toEqual({ index: null, target: 'c1' });
+  });
+
+  it('括弧の数のずれも印として読む', () => {
+    expect(parseToneText('[[point:2]x').pieces).toEqual([{ text: 'x', point: { index: 2 } }]);
+    expect(parseToneText('[point:2]]x').pieces).toEqual([{ text: 'x', point: { index: 2 } }]);
+  });
+
+  it('1 文字ずつ割れて届いても漏らさない', () => {
+    const ps = pieces([...'全体です。[[point:1]]前半です。[[point:2]] 後半です。']);
+    expect(text(ps)).toBe('全体です。前半です。後半です。');
+    expect(ps.filter((p) => p.point).map((p) => [p.point?.index, p.text[0]])).toEqual([[1, '前'], [2, '後']]);
+  });
+
+  it('調子と指差しが続けて付いても両方残す（順番は問わない）', () => {
+    expect(parseToneText('[[point:3]][[tone:highlight]]止めます。').pieces).toEqual([{ text: '止めます。', tone: 'highlight', point: { index: 3 } }]);
+    expect(parseToneText('[[tone:alert]] [[point:2]]危険です。').pieces).toEqual([{ text: '危険です。', tone: 'alert', point: { index: 2 } }]);
+  });
+
+  it('印が最後に残ったら、空の本文で指差しだけを流す', () => {
+    const parser = createToneStreamParser();
+    expect(parser.push('終わりです。[[point:off]]')).toEqual([{ text: '終わりです。' }]);
+    expect(parser.flush()).toEqual([{ text: '', point: { index: null } }]);
+  });
+
+  it('コードブロックの中は剥がさない', () => {
+    const src = '```\n[[point:1]]\n```';
+    expect(parseToneText(src).text).toBe(src);
+  });
+
+  it('ふつうの [ ] や範囲外の番号は壊さない', () => {
+    for (const s of ['[リンク](https://example.com)', 'arr[0] と [point] と [[point:100]] と [[point:x]]']) {
+      expect(parseToneText(s).text).toBe(s);
+    }
+  });
+});

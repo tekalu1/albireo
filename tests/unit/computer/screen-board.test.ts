@@ -91,3 +91,43 @@ describe('箱', () => {
     expect(union([])).toBeNull();
   });
 });
+
+// 説明の印を文字に重ねない（余白・番号の札・薄くする）。承認済みの改修（指差しの不具合の修正）
+describe('説明の印（番号・余白・話している印）', () => {
+  const padded: BoardStyle = { ...style, aiPad: 12, dim: 0.16 };
+  const three: ScreenMark[] = [
+    { shape: 'rect', color: 'red', x: 100, y: 100, w: 200, h: 80, label: '患者の照合' },
+    { shape: 'rect', color: 'blue', x: 400, y: 100, w: 200, h: 80, label: '1人なら自動実行' },
+    { shape: 'circle', color: 'green', x: 100, y: 300, w: 200, h: 80, label: '迷ったら安全停止' },
+  ];
+
+  test('aiPad は rect・circle の枠を外へ広げ、画面の端で止める', () => {
+    const svg = boardSvg({ ai: [{ shape: 'rect', color: 'red', x: 100, y: 100, w: 200, h: 80 }], human: [] }, size, padded);
+    expect(svg).toContain('x="88" y="88" width="224" height="104"');
+    const edge = boardSvg({ ai: [{ shape: 'rect', color: 'red', x: 0, y: 0, w: 50, h: 50 }], human: [] }, size, padded);
+    expect(edge).toContain('x="0" y="0" width="62" height="62"');
+  });
+
+  test('numbered は枠の右上の外に「番号 見出し」の札を出す（point と comment には番号を付けない）', () => {
+    const svg = boardSvg({ ai: [...three, { shape: 'point', color: 'red', x: 10, y: 10, w: 10, h: 10 }], human: [], numbered: true }, size, padded);
+    expect(svg).toContain('>1 · 患者の照合<');
+    expect(svg).toContain('>2 · 1人なら自動実行<');
+    expect(svg).toContain('>3 · 迷ったら安全停止<');
+    expect(svg).not.toContain('>4');
+  });
+
+  test('activeIndex は話している印だけを残し、ほかを 0.16 に薄くする', () => {
+    const svg = boardSvg({ ai: three, human: [], numbered: true, activeIndex: 2 }, size, padded);
+    expect(svg.match(/class="mk-dim" opacity="0.16"/g)).toHaveLength(2);
+    expect(svg.match(/class="mk-active" opacity="1"/g)).toHaveLength(1);
+    expect(svg.indexOf('mk-active')).toBeLessThan(svg.indexOf('>2 · 1人なら自動実行<'));
+    // 範囲の外・null は薄くしない
+    expect(boardSvg({ ai: three, human: [], activeIndex: 9 }, size, padded)).not.toContain('mk-dim');
+    expect(boardSvg({ ai: three, human: [], activeIndex: null }, size, padded)).not.toContain('mk-dim');
+  });
+
+  test('point は線を描かず、箱だけを持つ（指す先）', () => {
+    expect(boardSvg({ ai: [{ shape: 'point', color: 'red', x: 10, y: 10, w: 40, h: 20 }], human: [] }, size, style)).not.toMatch(/<path|<rect|<ellipse/);
+    expect(markBox({ shape: 'point', color: 'red', x: 10, y: 10, w: 40, h: 20 })).toEqual({ x: 10, y: 10, w: 40, h: 20 });
+  });
+});

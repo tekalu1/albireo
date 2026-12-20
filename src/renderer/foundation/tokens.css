@@ -78,11 +78,14 @@
   --c-mk-red: #cf4d4d; --c-mk-orange: #d9822b; --c-mk-yellow: #c9a227; --c-mk-green: #3f9b6c;
   --c-mk-blue: #3a77c9; --c-mk-purple: #8a5cc7; --c-mk-pink: #c95b9b; --c-mk-ink: #1f2026;
   --c-mk-paper: #ffffff; --c-mk-edge: rgb(0 0 0 / .28); --c-mk-text: #1f2026;
-  --sz-mk-stroke: var(--sp-1); --sz-mk-halo: var(--sp-2); --sz-mk-rim: var(--sz-line); --sz-mk-head: var(--sp-4);
-  --sz-mk-pill: var(--sz-tip); --sz-mk-ring: var(--sz-ring);
+  /* 線は細い枠（文字を潰さない）。AI の枠・丸は外側へ --sz-mk-pad だけ広げて、文字との間にゆとりを作る */
+  --sz-mk-stroke: var(--sz-ring); --sz-mk-halo: var(--sp-1); --sz-mk-rim: var(--sz-line); --sz-mk-head: var(--sp-4);
+  --sz-mk-pill: var(--sz-tip); --sz-mk-ring: var(--sz-ring); --sz-mk-pad: var(--sp-3);
   --fs-mk: var(--fs-4);
   /* 隠したときの書き込みの濃さ */
   --op-mk-hidden: .18;
+  /* 声で別の枠を指している間の、ほかの枠の濃さ（dim）と、複数の枠を待っている・読み終えたときの落ち着いた濃さ（calm） */
+  --op-mk-dim: .16; --op-mk-calm: .56;
 }
 
 :root {

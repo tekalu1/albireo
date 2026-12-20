@@ -36,3 +36,6 @@ body { overflow: hidden; background: transparent; pointer-events: none; }
 .ov-chip[data-c="purple"] { background: var(--c-mk-purple); }
 .ov-chip[data-c="pink"] { background: var(--c-mk-pink); }
 .ov-chip[data-c="ink"] { background: var(--c-mk-ink); }
+
+/* 声に合わせた指差し（focusAi）。印に番号の札があるので、ゴーストの札を隠して矢印だけを見せる */
+.b-ghost.bare .tag { display: none; }

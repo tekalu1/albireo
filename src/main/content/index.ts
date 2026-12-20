@@ -14,7 +14,8 @@ import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
 import { embedsExternalPage, externalPage } from './external';
 import { applyDraw, normalizeMarks, normalizeStep } from './marks';
-import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, pushMarks, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { noteContentAnnotated, setContentPointer } from '../pointer-sync';
+import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, pointContent, pushMarks, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -188,6 +189,8 @@ export function drawContent(rawId: string | undefined, rawMarks: unknown, opts: 
   const mode = (['replace', 'append', 'clear'] as const).find((v) => v === opts.mode) ?? 'append';
   const step = normalizeStep(opts.step);
   const drawn = applyDraw(s, marks, { mode, scroll: opts.scroll, step });
+  // 次の [[point:N]] はこのタブの印を指す
+  if (drawn > 0) noteContentAnnotated(id);
   // 画像は印を絵に描き込むので読み直させる（主の窓が BroadcastChannel でページへ伝える）。
   // ほかはページの AI の層へ直に届け、ページを作り直さない（スクロールの位置を保つ）。届かなかったページは読み直したときに受ける
   const m = getMainWindow();
@@ -209,7 +212,7 @@ export const listContent = (): ContentWindowState[] => list();
 const MARK_SCHEMA = {
   type: 'object',
   properties: {
-    shape: { type: 'string', enum: [...MARK_SHAPES], description: 'circle・rect＝囲む / underline＝下線 / arrow・line＝指す / pencil＝えんぴつの線（points） / comment＝説明の札だけ' },
+    shape: { type: 'string', enum: [...MARK_SHAPES], description: 'circle・rect＝囲む（targetText なら、その語句を含む段落・行・節の塊ごと囲む） / underline＝下線 / arrow・line＝指す / pencil＝えんぴつの線（points） / comment＝説明の札だけ / point＝線を描かず、話しながら指す先だけ' },
     color: { type: 'string', enum: [...MARK_COLORS], description: '色（既定 red）。ink は文字の色' },
     line: { type: 'number', description: 'コード・テキストの行（1 始まり）。表は CSV の行（1 行目が見出し）。コードではいちばんずれない' },
     endLine: { type: 'number', description: '範囲の終わりの行（省くと line の 1 行）' },
@@ -222,7 +225,7 @@ const MARK_SCHEMA = {
     x2: { type: 'number', description: 'arrow・line の終わり（省くと行・要素を右から指す）' },
     y2: { type: 'number' },
     points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'pencil の点の列 [[x, y], …]（各点は 2 つの数。座標の決まりは x・y と同じ）' },
-    label: { type: 'string', description: '番号の横に並べる説明（短く）。comment は札の文' },
+    label: { type: 'string', description: '番号の横に並べる役割の見出し（12 文字まで。画面の文を写さない）。comment は札の文' },
   },
   required: ['shape'],
 };
@@ -283,7 +286,9 @@ function registerTools(): void {
       + '置き場所は、コードは line（と endLine）、Markdown・表・HTML は selector か targetText、画像は x・y（0〜1 は割合、1 より大きいと px）がずれにくい。'
       + 'mode: append＝足す（既定）/ replace＝前の印を消して描く / clear＝全部消す。'
       + 'コードや設計書をステップ解説するときは、詳しいことは画面に出したまま、mode: replace と step（{ current, total, title }）を付けて今の所だけを囲み、要点だけを短く話す。'
-      + '途中で人が声で割り込んで質問したら、まず答え、その後 content_list の step と focus を見て元の所へ戻り（同じ印を描き直して）続きを説明する。',
+      + '途中で人が声で割り込んで質問したら、まず答え、その後 content_list の step と focus を見て元の所へ戻り（同じ印を描き直して）続きを説明する。'
+      + '全体を説明するときは、語ごとに囲まず、意味のまとまり 2〜4 個を rect か circle で大きめに囲み（印には順に 1, 2, … の番号が付く）、label は 12 文字までの役割の見出しにする（画面の文を写さない）。'
+      + '話すときは結論を 1 文、続けてまとまりごとに 1 文を [[point:1]]・[[point:2]] … で始めて役割と判断だけを言う（読み上げに合わせて指差しがその印へ動き、見えない所なら送る）。まず 2〜4 個で止め、詳しくは聞かれてから。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -300,6 +305,7 @@ function registerTools(): void {
 }
 
 export function registerContent(): void {
+  setContentPointer(pointContent);
   registerTools();
   registerPleiadHost();
   onReread(rereadShown);
@@ -325,6 +331,6 @@ export function registerContent(): void {
   });
   // e2e（tests/e2e/flow-content.mjs）が AI を呼ばずに入口を呼ぶための口。ALBIREO_E2E_CONTENT のときだけ置く
   if (process.env['ALBIREO_E2E_CONTENT']) {
-    (globalThis as Record<string, unknown>)['__albireoContent'] = { openContent, closeContent, drawContent, listContent, peekSend, windows: windowsSummary };
+    (globalThis as Record<string, unknown>)['__albireoContent'] = { openContent, closeContent, drawContent, listContent, peekSend, pointContent, windows: windowsSummary };
   }
 }

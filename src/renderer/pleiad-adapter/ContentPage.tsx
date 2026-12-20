@@ -122,6 +122,12 @@ export function ContentPage({ container }: { container: HTMLElement }) {
       const type = detail?.type;
       if (type === 'view') setSource(detail.view === 'source');
       if (type === 'ai-marks') { setAi(prev => newer(prev, detail as ContentAiState)); return; }
+      // 話している箇所の印（[[point:N]]）。印は替えず、指す番号だけを替える（古い知らせは捨てる）
+      if (type === 'ai-point') {
+        const { activeIndex, pointSeq } = detail as { activeIndex: number | null; pointSeq: number };
+        setAi(prev => (prev && (prev.pointSeq ?? 0) < pointSeq ? { ...prev, activeIndex, pointSeq } : prev));
+        return;
+      }
       if (type === 'reread' || (type === 'changed' && !touched.current)) reread();
       else if (type === 'changed') setPending(true);
     }

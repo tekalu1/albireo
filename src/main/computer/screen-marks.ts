@@ -2,7 +2,7 @@
 // 座標の決まり: 0〜1 は対象の画面の割合。1 を超える値は直前の screenshot の画像の画素（画像 → 物理座標 → DIP）。
 // 撮影が無いときは、1 を超える値を対象の画面の DIP とみなす。
 import { SCREEN_COLORS, SCREEN_SHAPES, type ScreenColor, type ScreenMark, type ScreenShape } from '@shared/computer';
-import { LABEL_MAX } from '@shared/screen-board';
+import { COMMENT_LABEL_MAX, ROLE_LABEL_MAX, clampLabel } from '@shared/screen-board';
 
 export const MARKS_MAX = 20;
 /** 鉛筆の点の数の上限 */
@@ -70,7 +70,8 @@ export function parseAnnotate(args: Record<string, unknown>): { mode: AnnotateMo
     if (shape === 'pencil' && !out.points?.length) fail(`marks[${i}] (pencil) needs points`);
     if (m.label !== undefined) {
       if (typeof m.label !== 'string') fail(`marks[${i}].label must be a string`);
-      const label = (m.label as string).trim().slice(0, LABEL_MAX);
+      // comment のほかは 1 行・ROLE_LABEL_MAX 字の役割の見出し（画面の文を写した長い札で図を塞がない）
+      const label = clampLabel(m.label as string, shape === 'comment' ? COMMENT_LABEL_MAX : ROLE_LABEL_MAX);
       if (label) out.label = label;
     }
     if (shape === 'comment' && !out.label) fail(`marks[${i}] (comment) needs label`);

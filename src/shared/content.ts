@@ -10,7 +10,8 @@ export type ContentKind = 'explain' | 'annotate' | 'table' | 'markdown' | 'html'
 /** AI の印の色（Pleiad の web/ui/preview/ink.ts の INK_COLORS と同じ 8 色。ink は文字の色） */
 export const MARK_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink'] as const;
 export type MarkColor = typeof MARK_COLORS[number];
-export const MARK_SHAPES = ['circle', 'rect', 'arrow', 'line', 'underline', 'pencil', 'comment'] as const;
+// point は線を描かず、話しながら指す先だけ（[[point:N]]）
+export const MARK_SHAPES = ['circle', 'rect', 'arrow', 'line', 'underline', 'pencil', 'comment', 'point'] as const;
 export type MarkShape = typeof MARK_SHAPES[number];
 
 /**
@@ -65,6 +66,10 @@ export interface ContentAiState {
   scroll: boolean;
   /** 新しく描いた最初の印の番号（marks の添字。送る先） */
   focusIndex: number;
+  /** 話している箇所の印の番号（[[point:N]] の N。印に出ている番号＝comment を除いた順。null・省略は指していない） */
+  activeIndex?: number | null;
+  /** 指すたびに増える番号（指した印が見えない所にあれば、新しく指した時に 1 度だけ送る） */
+  pointSeq?: number;
 }
 
 export interface ContentTable {

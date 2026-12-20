@@ -1,6 +1,7 @@
 import type { StopSource } from '@shared/agent';
 
-const order = ['computer', 'agent', 'voice'] as const;
+// 指差し（pointer-sync）は先に外す（読み上げを止めた後に残らない）
+const order = ['pointer-sync', 'computer', 'agent', 'voice'] as const;
 type Part = typeof order[number];
 const handlers: Partial<Record<Part, (source: StopSource) => void>> = {};
 

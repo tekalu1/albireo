@@ -23,6 +23,19 @@ export interface MarkDrawn {
 }
 
 /**
+ * 印に出ている番号（comment を除いた順。1 始まり）から marks の添字を引く。無ければ -1。
+ * [[point:N]] の N はこの番号（人が見ている番号と同じ）
+ */
+export function markIndexOf(marks: readonly ContentMark[], n: number): number {
+  let k = 0;
+  for (let i = 0; i < marks.length; i++) {
+    if (marks[i]!.shape === 'comment') continue;
+    if (++k === n) return i;
+  }
+  return -1;
+}
+
+/**
  * 印の線と札の位置を決める。anchor は行・要素・語句の箱（無ければ null で、座標は文書の全体の中）。doc は文書の全体の大きさ。
  * 座標は 0〜1 なら枠（anchor か文書）の割合、1 より大きいと枠の左上からの px。
  */
@@ -44,17 +57,21 @@ export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: n
   let tag: [number, number] = [area.x + area.w + p * 2, area.y + Math.min(area.h, unit.reach) / 2];
   const shape = m.shape;
   if (shape === 'rect') {
-    const bx = area.x - p, by = area.y - p, bw = area.w + p * 2, bh = area.h + p * 2;
+    // 枠は文字に重ねない: 行の指定は上下の隣行に乗らないよう縦だけ抑えて横を離し、要素の箱は四方を離す。札は右上の角に置く
+    const px = anchor ? unit.pad * 2 : unit.pad;
+    const py = anchor ? (m.line !== undefined ? 1 : unit.pad * 1.5) : unit.pad;
+    const bx = area.x - px, by = area.y - py, bw = area.w + px * 2, bh = area.h + py * 2;
     const r = Math.max(0, Math.min(unit.pad, bw / 2, bh / 2));
     paths.push(`M${pt(bx + r, by)}H${r1(bx + bw - r)}A${r} ${r} 0 0 1 ${pt(bx + bw, by + r)}V${r1(by + bh - r)}A${r} ${r} 0 0 1 ${pt(bx + bw - r, by + bh)}`
       + `H${r1(bx + r)}A${r} ${r} 0 0 1 ${pt(bx, by + bh - r)}V${r1(by + r)}A${r} ${r} 0 0 1 ${pt(bx + r, by)}Z`);
-    start = [bx, by];
+    const side = m.line !== undefined && bx + bw <= doc.w * 0.8;
+    const rTag: [number, number] = side ? [bx + bw + unit.pad * 2, by + Math.min(bh / 2, unit.head)] : [Math.min(bx + bw - unit.pad, doc.w), by];
+    return { paths, start: [bx, by], tag: rTag, tagAlign: side ? 'left' : 'right', area };
   } else if (shape === 'circle') {
     const rx = Math.max(area.w / 2 + p * 2, unit.pad), ry = Math.max(area.h / 2 + p * 2, unit.pad);
     const cx = area.x + area.w / 2, cy = area.y + area.h / 2;
     paths.push(`M${pt(cx - rx, cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${pt(cx + rx, cy)}A${r1(rx)} ${r1(ry)} 0 1 0 ${pt(cx - rx, cy)}Z`);
-    start = [area.x, area.y];
-    tag = [cx + rx + p, cy - ry / 2];
+    return { paths, start: [area.x, area.y], tag: [Math.min(r1(cx + rx * 0.85), doc.w), r1(cy - ry)], tagAlign: 'right', area };
   } else if (shape === 'underline') {
     const uy = area.y + area.h + p / 2;
     paths.push(`M${pt(area.x, uy)}H${r1(area.x + area.w)}`);

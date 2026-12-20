@@ -81,17 +81,24 @@ function setTag(label:string|null) {
   if (label) { who.removeAttribute('data-i18n'); who.textContent = label; }
   else { who.dataset.i18n = 'tag.ai'; who.textContent = i18n.t('tag.ai'); }
 }
-/** 指差し: ゴーストが滑って指し、光の枠で示す。消すのは本体（POINT_MS の後の null） */
-async function point(p:{x:number;y:number;w:number;h:number;label?:string}|null) {
+/**
+ * 指差し: ゴーストが滑って指し、光の枠で示す。消すのは本体（POINT_MS の後の null）。
+ * bare は声に合わせた指差し（focusAi）。印にはもう番号の札があるので、ゴーストの札を隠して矢印だけを滑らせ、押す動きもしない
+ */
+async function point(p:{x:number;y:number;w:number;h:number;label?:string;bare?:boolean;spot?:boolean}|null) {
   const seq = ++generation;
-  if (!p) { release(); setTag(null); return; }
+  if (!p) { release(); setTag(null); ghost.classList.remove('bare'); return; }
   const box = padded(p);
   startGhost();
+  ghost.classList.toggle('bare', !!p.bare);
   setTag(p.label ?? null);
-  if (p.w > 0 || p.h > 0) ui.spot(light,box); else ui.unspot(light);
+  const showSpot = (!p.bare || !!p.spot) && (p.w > 0 || p.h > 0);
+  if (showSpot) ui.spot(light,box); else ui.unspot(light);
   ui.fade(ghost,{opacity:1},'--dur-base');
-  await ui.move(ghost,{x:p.x + p.w/2,y:p.y + p.h/2},'glide');
-  if (seq === generation) await ui.ghostClick(ghost);
+  const gx = p.bare && !p.spot && p.w > 0 ? Math.max(ui.num('--sp-1'), p.x - ui.num('--sp-3')) : p.x + p.w/2;
+  const gy = p.bare && !p.spot && p.h > 0 ? p.y + Math.min(p.h * .38, ui.num('--sp-7')) : p.y + p.h/2;
+  await ui.move(ghost,{x:gx,y:gy},'glide');
+  if (seq === generation && !p.bare) await ui.ghostClick(ghost);
 }
 
 // ---------- 書き込み ----------
@@ -109,11 +116,14 @@ function style(): BoardStyle {
     stroke: ui.num('--sz-mk-stroke'), halo: ui.num('--sz-mk-halo'), rim: ui.num('--sz-mk-rim'), head: ui.num('--sz-mk-head'),
     font: ui.num('--fs-mk'), padX: ui.num('--sp-2'), padY: ui.num('--sp-1'), radius: ui.num('--r-md'), gap: ui.num('--sp-2'),
     ring: ui.num('--sz-mk-ring'), pillMax: ui.num('--sz-mk-pill'), family: v('--font'),
+    aiPad: ui.num('--sz-mk-pad'), dim: ui.num('--op-mk-dim'), calm: ui.num('--op-mk-calm'),
   };
 }
 const humanNow = () => (stroke ? [...board.human, stroke] : board.human);
 function render() {
-  boardEl.innerHTML = boardSvg({ ai: board.ai, human: humanNow() }, { w: innerWidth, h: innerHeight }, style());
+  // 線の印があるときは番号の札を付け、声で指している印（activeIndex）のほかを薄くする
+  boardEl.innerHTML = boardSvg({ ai: board.ai, human: humanNow(), activeIndex: board.activeIndex ?? null, numbered: board.ai.some((m) => m.shape !== 'point') },
+    { w: innerWidth, h: innerHeight }, style());
 }
 
 let palShown = false, memoShown = false;
@@ -190,7 +200,7 @@ async function compose(seq: number, shot: Uint8Array | null) {
   const bmp = shot ? await createImageBitmap(new Blob([shot as BlobPart], { type: 'image/png' })) : null;
   const W = bmp?.width ?? Math.max(1, Math.round(innerWidth * devicePixelRatio));
   const H = bmp?.height ?? Math.max(1, Math.round(innerHeight * devicePixelRatio));
-  const layers = { ai: board.hidden ? [] : board.ai, human: board.human };
+  const layers = { ai: board.hidden ? [] : board.ai, human: board.human, numbered: false, activeIndex: null };
   const svg = boardSvg(layers, { w: innerWidth, h: innerHeight }, style(), { w: W, h: H });
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

@@ -23,6 +23,19 @@ describe('parseAnnotate', () => {
     expect(() => parseAnnotate({ marks: [{ shape: 'pencil', x: 0, y: 0, points: [[1, 2, 3]] }] })).toThrow(/points/);
     expect(() => parseAnnotate({ marks: [{ shape: 'rect', x: '1', y: 0, w: 1, h: 1 }] })).toThrow(/x must be a number/);
   });
+  test('説明の見出し（comment 以外の label）は 1 行・14 字まで。超えたら 13 字と …。comment の札は 48 字まで', () => {
+    const one = (label: string, shape = 'rect') => parseAnnotate({ marks: [{ shape, x: 0, y: 0, w: 1, h: 1, label }] }).marks[0]!.label;
+    expect(one('患者の照合')).toBe('患者の照合');
+    expect(one('あいうえおかきくけこさしすせ')).toBe('あいうえおかきくけこさしすせ');
+    expect(one('あいうえおかきくけこさしすせそ')).toBe('あいうえおかきくけこさしす…');
+    expect(one('一覧を\n照合')).toBe('一覧を 照合');
+    const long = 'あ'.repeat(60);
+    expect([...one(long, 'comment')!]).toHaveLength(48);
+    expect(one(long, 'comment')!.endsWith('…')).toBe(true);
+  });
+  test('point は線を描かない指す先（x・y だけでも受ける）', () => {
+    expect(parseAnnotate({ marks: [{ shape: 'point', x: 10, y: 20, w: 30, h: 40 }] }).marks[0]).toMatchObject({ shape: 'point', x: 10, y: 20 });
+  });
   test('8 色と 6 つの形を受ける', () => {
     for (const color of ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink']) {
       expect(parseAnnotate({ marks: [{ shape: 'underline', x: 0, y: 0, w: 1, color }] }).marks[0]!.color).toBe(color);

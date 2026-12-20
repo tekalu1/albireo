@@ -1,6 +1,6 @@
 import type { AgentStreamEvent } from '@shared/agent';
 import type { Settings } from '@shared/settings';
-import type { SpeechTone } from '@shared/speech-tone';
+import type { SpeechPoint, SpeechTone } from '@shared/speech-tone';
 import type { Playback } from '@shared/voice';
 import type { Engines } from './engines';
 import { createReplyReader } from './reply-reader.mjs';
@@ -16,6 +16,11 @@ interface Output {
   /** tone はその文の調子（返事を作る AI が文の頭に付けた印。無ければ normal） */
   speaking(text: string, done: boolean, wordIndex?: number, tone?: SpeechTone): void;
   level(value: number): void;
+  /**
+   * 指差しを動かす（返事を作る AI が文の頭に付けた [[point:N]]）。その文が鳴り始めた時に出す（読み上げと同じ時計）。
+   * null は指差しを外す（読み終わった・止めた）
+   */
+  pointing?(point: SpeechPoint | null): void;
 }
 
 /** 合成中と再生中を区別する。口・字幕は再生側の時計で動かす。 */
@@ -29,6 +34,15 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   }
   /** 文ごとの調子（読み上げの区切りの id ごと。前の文の調子は引きずらない） */
   const tones = new Map<number, SpeechTone>();
+  /** 文ごとの指差し（まだ鳴り始めていない区切りの id ごと。鳴り始めたら出して消す） */
+  const points = new Map<number, SpeechPoint>();
+  // この返事で指差しを動かしたか（外すのは動かしたときだけ）
+  let pointed = false;
+  function point(next: SpeechPoint | null) {
+    if (!next && !pointed) return;
+    pointed = next !== null && next.index !== null;
+    output.pointing?.(next);
+  }
   let turn: string | undefined;
   let current = 0;
   let received = false;
@@ -44,6 +58,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   /** 返事の流れが終わり、読み上げも全部鳴り終わったときだけ待機へ戻す（流れの途中・文と文の間では戻さない） */
   function settle() {
     if (texts.size || reader) return;
+    point(null);
     if (playing) { held = false; activity(false); }
     else if (held) { held = false; output.activity(false); }
   }
@@ -55,9 +70,10 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       },
     },
     send: {
-      seg(id: number, text: string, meta?: { tone?: SpeechTone }) {
+      seg(id: number, text: string, meta?: { tone?: SpeechTone; point?: SpeechPoint }) {
         texts.set(id, text);
         tones.set(id, meta?.tone ?? 'normal');
+        if (meta?.point) points.set(id, meta.point);
         output.play({ type: 'seg', id, text, lang: settings().lang });
       },
       chunk(id: number, bytes: Uint8Array) { output.play({ type: 'chunk', id, bytes }); },
@@ -66,6 +82,9 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         texts.delete(id);
         resolveSay(id, true);
         tones.delete(id);
+        // 鳴らせなかった文の指差しも、その文の順番で動かす
+        const missed = points.get(id);
+        if (missed) { points.delete(id); point(missed); }
         settle();
         output.play({ type: 'fail', id });
         output.error();
@@ -75,7 +94,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   let reader: ReturnType<typeof createReplyReader> | undefined;
   // 割り込みで止めた後（Pleiad の halted）。同じ回の続きの文は読まずに捨て、人の発言が足されたら読み直す
   let halted = false;
-  const newReader = () => createReplyReader({ phrases, say: (text, info) => { if (!halted) speaker.speak(text, { tone: info.tone ?? 'normal' }); } });
+  const newReader = () => createReplyReader({ phrases, say: (text, info) => { if (!halted) speaker.speak(text, { tone: info.tone ?? 'normal', ...(info.point ? { point: info.point } : {}) }); } });
 
   /** 今鳴っている音と合成待ちだけを止める。回と読み取り手は触らない */
   function silence() {
@@ -90,6 +109,8 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     current = 0;
     texts.clear();
     tones.clear();
+    points.clear();
+    point(null);
     held = false;
     activity(false);
   }
@@ -145,7 +166,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         return;
       }
       if (event.type === 'error') return stop();
-      if (event.type === 'delta' && event.text) { received = true; reader.push(event.text, event.tone); }
+      if (event.type === 'delta' && (event.text || event.point)) { if (event.text) received = true; reader.push(event.text, event.tone, event.point); }
       if (event.type === 'tool' && event.phase === 'start') reader.end();
       if (event.type === 'end') {
         if (!received) reader.push(event.text);
@@ -175,6 +196,9 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       if (current !== id) {
         current = id;
         activity(true);
+        // 文が鳴り始めた: この文の指差しへ動かす
+        const next = points.get(id);
+        if (next) { points.delete(id); point(next); }
         output.speaking(text, false, 0, tone);
       } else if (wordIndex !== undefined && wordIndex > 0) {
         output.speaking(text, false, wordIndex, tone);

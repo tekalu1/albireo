@@ -16,6 +16,10 @@
 // 生の印 [[tone:X]] が混じった差分を入れても、ここでも剥がして同じに扱う（二重の守り。読む文に印は残らない）。
 // 印はそこから始まる文の調子。読点・長さで割った後ろの区切りも同じ文なので引き継ぎ、文の終わり（。！？・. の後の空白・改行）で normal に戻す。
 // 印の手前に読みかけの文があれば、そこで区切る（印は文の頭に付くもの）。say の info.tone で渡す（無ければ normal）。
+//
+// 指差しの印（[[point:N]]）も同じく文の頭に付く。push(delta, tone, point) の point、または生の印を剥がしたもの。
+// 流れの中では私用領域の字（0xE100 + 番号の札）で位置を持ち、その字から始まる文の 1 つ目の区切りの say の info.point で渡す。
+// 読点・長さで割った後ろの区切りには付けない（指差しは前の区切りのまま。動かすのは印のある所だけ）。
 
 import { createToneStreamParser } from '../../shared/speech-tone';
 
@@ -33,7 +37,11 @@ export const TURN_MAX_CHARS = 1500;
 // 印の位置を文字の流れの中で持つための、表に出ない字（私用領域）。行の種類の判定と読む文からは外す
 const MARKS = { normal: '\uE000', highlight: '\uE001', alert: '\uE002', ask: '\uE003' };
 const MARK_TONE = new Map(Object.entries(MARKS).map(([tone, ch]) => [ch, tone]));
-const MARK_RE = /[\uE000-\uE003]/g;
+// 指差しの印の札。0xE100 からの字に、このターンの何番目の印かを持たせる（字の範囲の中で回す）
+const POINT_BASE = 0xE100;
+const POINT_SLOTS = 0x700;
+const MARK_RE = /[\uE000-\uE8FF]/g;
+const isMark = (ch) => MARK_TONE.has(ch) || (ch.charCodeAt(0) >= POINT_BASE && ch.charCodeAt(0) < POINT_BASE + POINT_SLOTS);
 const bare = (s) => s.replace(MARK_RE, '');
 
 /** 読み上げる 1 文にする（記法を外す）。読むものが無ければ '' */
@@ -53,7 +61,7 @@ export function cleanSentence(raw) {
 
 /**
  * @param {object} o
- * @param {(sentence: string, info: { first: boolean, skip?: string, tone: 'normal' | 'highlight' | 'alert' | 'ask' }) => void} o.say  読む文（skip は「コードは画面に出しました」のような言い添えの種類。tone はその文の調子）
+ * @param {(sentence: string, info: { first: boolean, skip?: string, tone: 'normal' | 'highlight' | 'alert' | 'ask', point?: { index: number | null, target?: string } }) => void} o.say  読む文（skip は「コードは画面に出しました」のような言い添えの種類。tone はその文の調子。point はこの文から指す印）
  * @param {{ code: string, table: string, log: string }} o.phrases 言い添えの文（辞書から引いたもの）
  * @param {number} [o.turnMaxChars]
  */
@@ -71,6 +79,9 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
   let spoken = 0;            // このターンに読んだ字数
   let tone = 'normal';       // いま読んでいる文の調子（印で決まり、文の終わりで normal に戻る）
   let tags = createToneStreamParser(); // 生の印が混じったときに剥がす
+  let points = [];           // 指差しの印の札（字の番号 → 印）
+  let pointCount = 0;        // このターンに出した札の数
+  let pendingPoint;          // 次に出す文に付ける指差し（無ければ undefined）
 
   /** 読みかけの文を出す。split は読点・長さで割った途中の区切り（同じ文が続くので調子を残す） */
   const closeSentence = (split = false) => {
@@ -80,11 +91,13 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     if (!text) return;
     const toneOf = tone;
     if (!split) tone = 'normal';
+    const pointOf = pendingPoint;
+    pendingPoint = undefined;
     if (spoken + text.length > turnMaxChars) return;
     spoken += text.length;
     const wasFirst = first;
     first = false;
-    say(text, { first: wasFirst, tone: toneOf });
+    say(text, { first: wasFirst, tone: toneOf, ...(pointOf ? { point: pointOf } : {}) });
   };
 
   const addProse = (ch) => {
@@ -94,6 +107,13 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
       if (cleanSentence(sent)) closeSentence();
       else asciiEnd = false;
       tone = marked;
+      return;
+    }
+    if (isMark(ch)) {
+      // 指差しの印も文の頭。読みかけの文があればそこで区切り、ここからの文に指差しを付ける
+      if (cleanSentence(sent)) closeSentence();
+      else asciiEnd = false;
+      pendingPoint = points[ch.charCodeAt(0) - POINT_BASE];
       return;
     }
     if (asciiEnd && /\s/.test(ch)) { closeSentence(); return; }
@@ -119,7 +139,7 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     const skip = plain.length - trimmed.length + prefix;
     let i = 0;
     for (const ch of line) {
-      if (MARK_TONE.has(ch)) { addProse(ch); continue; }
+      if (isMark(ch)) { addProse(ch); continue; }
       if (i++ >= skip) addProse(ch);
     }
   };
@@ -164,9 +184,16 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
       else if (kind === 'prose') addProse(ch);
     }
   };
+  /** 指差しの印を札の字にする */
+  const pointChar = (point) => {
+    const slot = pointCount++ % POINT_SLOTS;
+    points[slot] = point;
+    return String.fromCharCode(POINT_BASE + slot);
+  };
   const pushPieces = (pieces) => {
     for (const piece of pieces) {
       if (piece.tone) pushChars(MARKS[piece.tone] ?? '');
+      if (piece.point) pushChars(pointChar(piece.point));
       pushChars(bare(piece.text));
     }
   };
@@ -176,12 +203,13 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
      * text.delta の差分を入れる。tone は、この差分の頭の直前に文の調子の印があったこと（agents/index.ts が剥がしたもの）
      * @param {string} delta
      * @param {'normal' | 'highlight' | 'alert' | 'ask'} [tone]
+     * @param {{ index: number | null, target?: string }} [point] この差分の頭の直前にあった指差しの印
      */
-    push(delta, tone) {
-      if (tone && MARKS[tone]) {
-        pushPieces(tags.flush());
-        pushChars(MARKS[tone]);
-      }
+    push(delta, tone, point) {
+      const toneMark = tone && MARKS[tone];
+      if (toneMark || point) pushPieces(tags.flush());
+      if (toneMark) pushChars(MARKS[tone]);
+      if (point) pushChars(pointChar(point));
       pushPieces(tags.push(String(delta ?? '')));
     },
     /** text.end: 残りを読み、読まなかったもの（コード・表・ログ）を言い添える。次の本文は新しいブロック */
@@ -205,7 +233,7 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     reset() {
       line = ''; kind = null; sent = ''; asciiEnd = false; inFence = false; fenceOpening = false;
       first = true; skipped = new Set(); announced = new Set(); spoken = 0;
-      tone = 'normal'; tags = createToneStreamParser();
+      tone = 'normal'; tags = createToneStreamParser(); points = []; pointCount = 0; pendingPoint = undefined;
     },
   };
 }
