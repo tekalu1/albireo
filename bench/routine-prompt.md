@@ -1,14 +1,14 @@
-# 委譲の子への依頼文（MSI で動く）
+# 委譲の子への依頼文（測定用の PC で動く）
 
-ルーティン（依頼元の PC の Pleiad）が、新しい版を見に行くたびに MSI に子を立て、次の「---」から下をそのまま渡す。
-鍵の値はここにも依頼文にも書かない（Pleiad の秘密情報か、MSI の手元の 1Password の参照から渡る）。
+ルーティン（依頼元の PC の Pleiad）が、新しい版を見に行くたびに測定用の PC に子を立て、次の「---」から下をそのまま渡す。
+鍵の値はここにも依頼文にも書かない（Pleiad の秘密情報か、測定用の PC の手元の 1Password の参照から渡る）。
 
 ---
 
 tekalu1/albireo に新しい Release が出ていたら、その版で「AI が PC をどれだけうまく操作できるか」のベンチマークを回して、結果の PR を main 向けに出してください。
 新しい版が無い・今は回せないときは、そう報告するだけで終わりです。報告は日本語で。
 
-## 作業の場所（MSI）
+## 作業の場所（測定用の PC）
 
 - 起点の checkout：`%USERPROFILE%\work\albireo-release-bench`（ここの `bench/auto.mjs` を走らせる。中身は変えない）
 - 結果を作る worktree：`%USERPROFILE%\work\albireo-bench-auto`（auto.mjs が毎回作り直す。枝は `bench/results-<版>`）
@@ -43,6 +43,7 @@ tail -n 1 ~/albireo-bench-work/auto.log
 ## 3. push と PR（committed のとき）
 
 1. JSON の `worktree` で `git show --stat HEAD` を見る。変わっているのが `bench/results/<版>.jsonl` と `docs/bench/releases.md` の 2 つだけかを確かめる。ほかがあれば push せず、「失敗（<版>・unexpected-files）」と報告。
+   続けて、worktree の根で `python -X utf8 tools/lint-publish.py` と `python -X utf8 tools/lint-publish.py --commits origin/main..HEAD` を流し、どちらも OK かを確かめる（公開前の検査。CI でも同じものが走る）。引っかかれば push せず、「失敗（<版>・lint-publish）」と、当たったファイル・行・種類を報告。
 2. `git push -u origin bench/results-<版>`
 3. `gh pr create -R tekalu1/albireo --base main --head bench/results-<版> --title "bench: <版> の PC 操作のベンチマークの結果"`
    - 本文は `docs/bench/releases.md` の <版> の表をもとに、短く：

@@ -107,11 +107,11 @@ ALBIREO_BENCH_KEY_REF=… OP=… bash bench/op.sh node bench/sandbox/sandbox.mjs
 `bench/auto.mjs` が 1 本で、新しい Release を見つける → 人が使っていないかを見る → 測る → 結果を確かめる → commit まで行う。
 測るコードの元はいつも `origin/main`。push と PR は呼んだ側が行う。
 
-- 呼ぶのは Pleiad のルーティン。ルーティンは依頼元の PC で動き、MSI に委譲の子を立てて [bench/routine-prompt.md](../../bench/routine-prompt.md) をそのまま渡す。
+- 呼ぶのは Pleiad のルーティン。ルーティンは依頼元の PC で動き、測定用の PC に委譲の子を立てて [bench/routine-prompt.md](../../bench/routine-prompt.md) をそのまま渡す。
   子は auto.mjs を走らせ、commit ができていれば、変わったのが結果の 2 つのファイル（`bench/results/<版>.jsonl` と `docs/bench/releases.md`）だけかを確かめてから push と PR まで行う。
-- 鍵は MSI の Pleiad の秘密情報から子のシェルに渡る（`bench/op.sh`：`FIREWORKS_API_KEY` があればそれ、無ければ 1Password の参照）。
+- 鍵は測定用の PC の Pleiad の秘密情報から子のシェルに渡る（`bench/op.sh`：`FIREWORKS_API_KEY` があればそれ、無ければ 1Password の参照）。
 - 測り方は 0.1.21・0.1.23 と同じ：全部の頼みを画面で直接（2 つの AI）、`--sandbox` を付けると `file-ops`・`browser-read` を Sandbox でも測る。1 回に約 70 分。
 - 最後のキー・マウスの入力から 30 分たっていないとき、メモ帳・ペイント・電卓が開いているときは見送り、次の回にまた見る。
 - 結果のファイルは、決まった項目と形（数・真偽・短い記号）だけかを確かめてから commit する。
-- 公開リポジトリに MSI のセルフホストのランナーは付けない（外の PR のコードが MSI で走るのを避ける）。GitHub Actions では走らせない。
+- 公開リポジトリに測定用の PC のセルフホストのランナーは付けない（外の PR のコードが測定用の PC で走るのを避ける）。GitHub Actions では走らせない。
 - 頼めばいつでも、ルーティンを今すぐ 1 回走らせるか、上のコマンドで手で走らせる。

@@ -1,7 +1,7 @@
 // 新しい Release があれば、ベンチマークを回して結果の commit を作る（ルーティンが呼ぶ 1 本のコマンド）。
 //   node bench/auto.mjs [--min-idle 30] [--reps 3] [--sandbox]
 // 終わりに 1 行の JSON を出す：{"state":"no-new"|"postponed"|"committed"|"failed", ...}
-// push と PR は、呼んだ側（MSI に立てた委譲の子）が、変わったのが結果の 2 つのファイルだけかを確かめてから行う（bench/routine-prompt.md）。
+// push と PR は、呼んだ側（測定用の PC に立てた委譲の子）が、変わったのが結果の 2 つのファイルだけかを確かめてから行う（bench/routine-prompt.md）。
 // 鍵は bench/op.sh を通して渡す（FIREWORKS_API_KEY が環境にあればそれ、無ければ 1Password の参照）。
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';

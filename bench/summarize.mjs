@@ -33,7 +33,7 @@ const out = [
   '- 理由：失敗の理由の記号と回数',
   '',
 ];
-const MODE = { direct: 'MSI の画面で直接', sandbox: 'Windows Sandbox' };
+const MODE = { direct: '測定用の PC の画面で直接', sandbox: 'Windows Sandbox' };
 const load = (f) => readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.skipped);
 
 // 新しい版と、その前に測った版の比べ（成功の割合が半分以上減った頼みに ⚠）
