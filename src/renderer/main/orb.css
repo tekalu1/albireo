@@ -38,16 +38,18 @@ html, body { background: transparent; overflow: hidden; }
 .bubble[data-tone="ask"] { box-shadow: var(--sh-bub-ask); }
 
 /* 吹き出し・知らせ・入力欄の列：星の左で、下を星にそろえる。
-   入力欄が入る帯（--co-slot）を列の下に常に空けておき、吹き出しの下端をその上に固定する（入力欄の開閉で動かない。承認済み 2026-12-20） */
+   入力欄を開くときだけ、入力欄以外の部品をまとめてずらす。各部品の transform とは独立して動かす。 */
 .co-col {
   position: absolute; right: calc(100% + var(--sp-3)); bottom: 0;
   width: calc(100vw - var(--co-col-l) - var(--orb-x, var(--sp-6)) - var(--sz-orb) - var(--sp-3));
   display: flex; flex-direction: column; align-items: flex-end; gap: var(--co-gap); pointer-events: none;
-  padding-bottom: var(--co-slot);
+  --co-open: 0;
+  --co-shift: calc(-1 * var(--co-slot));
 }
+.co-col > :not(.co-comp) { translate: 0 calc(var(--co-shift) * var(--co-open)); }
 .co-col > * { pointer-events: auto; flex: none; transform-origin: 100% 100%; }
 
-/* ---- 吹き出し（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しの枠を動かさない」） ---- */
+/* ---- 吹き出し（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しを星の横に置く」） ---- */
 /* 幅は列いっぱい（既定 340px）に固定。中身に合わせて幅を変えない */
 .bubble {
   position: relative; display: grid; gap: var(--sp-2); width: 100%; box-sizing: border-box;
@@ -78,7 +80,7 @@ html, body { background: transparent; overflow: hidden; }
 .ai-win { height: var(--sz-bub-cap-h); min-width: 0; }
 .bubble[data-note] .ai-win { height: auto; max-height: var(--sz-bub-cap-h); }
 .ai-win > .b-caption { width: 100%; }
-/* ---- 入力欄（ホバーで星の左に出る。列の下の帯に重ね、開閉で吹き出しを動かさない） ---- */
+/* ---- 入力欄（ホバーで星の左に出る。星と同じ高さに固定する） ---- */
 .co-comp.b-composer {
   --shine-bg: var(--c-glass-read);
   position: absolute; left: 0; bottom: calc((var(--sz-orb) - var(--sz-field)) / 2);
@@ -114,7 +116,7 @@ html, body { background: transparent; overflow: hidden; }
 .co-rec .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
 
 .shell[data-ox="right"] .co-col { right: auto; left: calc(100% + var(--sp-3)); align-items: flex-start; }
-.shell[data-oy="down"] .co-col { bottom: auto; top: 0; flex-direction: column-reverse; padding-bottom: 0; padding-top: var(--co-slot); }
+.shell[data-oy="down"] .co-col { bottom: auto; top: 0; flex-direction: column-reverse; --co-shift: var(--co-slot); }
 .shell[data-oy="down"] .co-above { bottom: auto; top: calc(100% + var(--sp-2)); flex-direction: column-reverse; }
 .shell[data-oy="down"] .co-tools { flex-direction: column-reverse; }
 .shell[data-oy="down"] .co-comp { bottom: auto; top: calc((var(--sz-orb) - var(--sz-field)) / 2); }

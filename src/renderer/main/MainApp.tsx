@@ -82,7 +82,7 @@ export function MainApp() {
             </div>
             {/* 頼みの行（青）。頼みで送った絵の縮み絵を左に置く（承認済みモック 05-annotation） */}
             <div className="req-line"><span className="atts" data-ratt /><p className="p-req" data-req-p hidden /></div>
-            {/* 聞き取りの窓（2 行に固定。承認済み 2026-12-20 の「吹き出しの枠を動かさない」） */}
+            {/* 聞き取りの窓（2 行に固定。承認済み 2026-12-20 の「吹き出しを星の横に置く」） */}
             <div className="listen-win" data-lwin hidden>
               <span className="atts" data-batt />
               <p className="b-caption" data-lcap aria-hidden="true" />
