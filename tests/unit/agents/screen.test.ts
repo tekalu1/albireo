@@ -27,6 +27,14 @@ it.each(['screenshot', 'zoom'])('最後が %s ならその画像だけを返す'
   expect(captureScreen).not.toHaveBeenCalled();
 });
 
+it('末尾の screenshot より前に一括操作が失敗したら、止まった画面を撮って返す', async () => {
+  const input = { actions: [{ action: 'zoom' }, { action: 'left_click' }, { action: 'screenshot' }] };
+  const error = { type: 'text' as const, text: 'left_click failed' };
+  const result = await afterAction('computer_batch', input, { parts: [error, earlier], isError: true }, signal, 'stopped');
+  expect(captureScreen).toHaveBeenCalledOnce();
+  expect(result).toEqual({ parts: [error, image], isError: true });
+});
+
 it('途中の画像を最後の画面に替え、撮影失敗時にも途中の画像を返さない', async () => {
   const input = { actions: [{ action: 'zoom' }, { action: 'key' }] };
   const run = () => afterAction('computer_batch', input, { parts: [text, earlier] }, signal, 'batch');

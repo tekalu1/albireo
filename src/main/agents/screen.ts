@@ -23,8 +23,8 @@ export async function afterAction(name: string, input: unknown, result: ToolExec
   const batch = name === 'computer_batch';
   const last = batch && Array.isArray(actions) ? actions.at(-1)?.action : name;
   // 一括操作の途中の画像は、その後の操作を反映していない。
-  const finalShot = last === 'screenshot' || last === 'zoom';
-  if ((!batch || (finalShot && !result.isError)) && result.parts.some(p => p.type === 'image')) {
+  const finalShot = (last === 'screenshot' || last === 'zoom') && (!batch || !result.isError);
+  if ((!batch || finalShot) && result.parts.some(p => p.type === 'image')) {
     return { ...result, parts: describeScreen(result.parts, sessionId) };
   }
   const text = result.parts.filter(p => p.type === 'text');
