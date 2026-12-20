@@ -28,6 +28,14 @@ describe('版の比べ方', () => {
     expect(compareVersions('0.4.1', '0.4.2')).toBeLessThan(0);
     expect(compareVersions('0.5.0', '0.5.0-beta.1')).toBeGreaterThan(0);
     expect(compareVersions('0.2.0-beta.2', '0.2.0-beta.1')).toBeGreaterThan(0);
+    // 先行版の数字は数値として比べる（文字列比較だと beta.10 < beta.2 になる）
+    expect(compareVersions('0.2.0-beta.10', '0.2.0-beta.2')).toBeGreaterThan(0);
+    expect(compareVersions('0.2.0-beta.2', '0.2.0-beta.10')).toBeLessThan(0);
+    expect(compareVersions('0.2.0-beta.2', '0.2.0-beta.2')).toBe(0);
+    // 同じ並びの短い方が古く、数字の識別子は文字の識別子より古い
+    expect(compareVersions('0.2.0-beta', '0.2.0-beta.1')).toBeLessThan(0);
+    expect(compareVersions('0.2.0-1', '0.2.0-alpha')).toBeLessThan(0);
+    expect(compareVersions('0.2.0-alpha.1', '0.2.0-alpha.beta')).toBeLessThan(0);
     expect(compareVersions('x', '0.4.2')).toBeNull();
   });
   it('正式版のときは先行版を新しい版とみなさない（先行版のときだけ見る）', () => {
@@ -36,6 +44,8 @@ describe('版の比べ方', () => {
     expect(isNewerVersion('v0.4.1', '0.4.2')).toBe(false);
     expect(isNewerVersion('v0.6.0-beta.1', '0.4.2')).toBe(false);
     expect(isNewerVersion('v0.2.0-beta.2', '0.2.0-beta.1')).toBe(true);
+    expect(isNewerVersion('v0.2.0-beta.10', 'v0.2.0-beta.2')).toBe(true);
+    expect(isNewerVersion('v0.2.0-beta.2', 'v0.2.0-beta.10')).toBe(false);
     expect(isNewerVersion('nonsense', '0.4.2')).toBe(false);
   });
 });
