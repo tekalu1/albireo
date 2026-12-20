@@ -1,1 +1,0 @@
-{"kind":"fix","items":[{"ja":"画面やプレビューの説明で印が文字に重なって見づらくなる問題と、話している箇所に合わせて指差しが動かない問題を修正しました。","en":"Fixed screen and preview annotations overlapping text during explanations, and fixed the pointer not moving to each marked area as it is spoken."}]}
