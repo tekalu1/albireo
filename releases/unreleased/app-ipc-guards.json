@@ -1,0 +1,13 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "アプリの画面が任意のローカルファイルへ移れる問題を直し、mailto: などの外部リンクを開けなかったときの失敗を止めました。",
+      "en": "Fixed an issue where app windows could navigate to arbitrary local files and where failing to open external links such as mailto: went unhandled."
+    },
+    {
+      "ja": "アプリの窓が、予期しない操作で閉じたり表示が乱れたりしないようにしました。",
+      "en": "Made app windows more resilient to unexpected actions so they do not close or lose their layout."
+    }
+  ]
+}
