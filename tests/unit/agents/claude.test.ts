@@ -8,12 +8,13 @@ import { availability } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
 import { createSteers } from '../../../src/main/agents/steer';
 
-const { query } = vi.hoisted(() => ({ query: vi.fn() }));
+const { query, server } = vi.hoisted(() => ({ query: vi.fn(), server: vi.fn() }));
 vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe', cliPath: (p: string) => p }));
 vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
-vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
-  ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query,
-}));
+vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => {
+  const sdk = await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>();
+  return { ...sdk, query, createSdkMcpServer: server.mockImplementation(sdk.createSdkMcpServer) };
+});
 const home = vi.hoisted(() => ({ dir: '' }));
 vi.mock('node:os', async importOriginal => {
   const actual = await importOriginal<typeof import('node:os')>();
@@ -47,6 +48,18 @@ function session(events: unknown[]) {
 }
 
 const success = { type: 'result', subtype: 'success', result: 'Hello!' };
+
+it('Claude Code のサーバーは操作結果の文と画像をそのまま渡す', async () => {
+  const req = turn();
+  req.tools = [{ name: 'left_click', description: 'クリック', inputSchema: { type: 'object', properties: {} }, run: vi.fn() }];
+  const text = { type: 'text' as const, text: 'ok' };
+  req.runTool = async () => ({ parts: [text, { type: 'image', mime: 'image/png', base64: 'YQ==' }] });
+  session([success]);
+  await runClaude(req);
+  const [tool] = server.mock.calls[0][0].tools;
+  expect(tool.name).toBe('left_click');
+  expect(await tool.handler({})).toEqual({ content: [text, { type: 'image', mimeType: 'image/png', data: 'YQ==' }] });
+});
 
 it.each([
   [{ type: 'assistant', error: 'unknown', message: { content: [{ type: 'text', text: 'API Error: 412 Account is suspended' }] } }, 'billing'],

@@ -57,8 +57,8 @@ export function createComputerServer({ computerBridge, browserBridge, shellBridg
           : '窓を前に出すには open_application を使う。要素番号をクリックするとその操作が実行される。',
       } : {}),
       computer_batch: en
-        ? 'Without automatic screenshots append {"action":"screenshot"} to actions. Stop there if the next action depends on the image.'
-        : '自動撮影がない場合は actions の末尾に {"action":"screenshot"} を入れる。画像で次の操作を決める場合はそこで区切る。',
+        ? 'The result includes the screen after the last action. End the batch when the next action depends on the image.'
+        : '最後の動作の後の画面が結果に添えられる。画像で次の操作を決める場合はそこで区切る。',
       left_click_drag: en
         ? 'With path, omit both endpoint arguments.'
         : 'path を使うときは始点と終点の引数を省く。',

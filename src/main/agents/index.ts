@@ -25,6 +25,7 @@ import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
 import { agentModels } from './models';
+import { afterAction, screenAction } from './screen';
 import { AgentError, loadImage, toolExecution, toolParts, type Turn } from './turn';
 import { plan, readNative, saveNative, toolInput, toolResult, workDir, type Native } from './native';
 import { beforeTurn, scheduleCompaction, setCompactionBusy, stopCompaction } from './compaction';
@@ -466,7 +467,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           },
         });
         signal.throwIfAborted();
-        const execution = toolExecution(result);
+        const execution = screenAction(name) && allowed.some(t => t.name === 'screenshot')
+          ? await afterAction(name, input, toolExecution(result), signal, session?.id ?? turnId)
+          : toolExecution(result);
         const text = execution.parts.flatMap(part => part.type === 'text' ? [part.text] : []).join('\n');
         call.result = { ...toolResult(text), ...(execution.isError ? { isError: true } : {}) };
         return execution;

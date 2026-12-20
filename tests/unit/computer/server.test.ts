@@ -44,7 +44,7 @@ test('run は指定時だけシェルの結果と撮影を順に返す。失敗�
   try {
     for (const lang of ['ja', 'en']) {
       const tools = s.tools(lang);
-      expect(tools.find(t => t.name === 'computer_batch')?.description).toContain('{"action":"screenshot"}');
+      expect(tools.find(t => t.name === 'computer_batch')?.description).toContain(lang === 'ja' ? '最後の動作の後の画面' : 'screen after the last action');
       expect(tools.find(t => t.name === 'run')?.description).toContain('shell: "powershell"');
       if (process.platform === 'win32') expect(tools.find(t => t.name === 'open_application')?.description).toContain(lang === 'ja' ? '前面化' : 'forward');
       expect(tools.find(t => t.name === 'run')?.inputSchema.properties).toMatchObject({ screenshot: { type: 'boolean' } });

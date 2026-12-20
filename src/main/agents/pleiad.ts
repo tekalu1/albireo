@@ -7,13 +7,13 @@
 // - 作業中に足した頼み（steer.ts）は session.steer で渡し、次の区切りで折り込まれた知らせ（user.prompt.submitted の steer）で
 //   「渡った」とする（claude.ts の echo の突き合わせと同じ）。止めたときは session.abort()。
 // - 道具の回数・無応答の見張りは置かない（以前の openai.ts と同じ。止めるのは人だけ）。
-import { LOCKING } from '../../pleiad/core/computer-use/tools.mjs';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { DEFAULT_AGENT } from '@shared/agent';
 import { REQUEST_IMAGES } from '@shared/execution-limits';
 import { captureScreen, SERVER_NAME } from '../computer';
 import { checkChat, sendChat } from './connections';
 import { readAgentSession, workDir, writeAgentSession } from './native';
+import { describeScreen, screenAction } from './screen';
 import { AgentError, checkProviderError, modelId, promptOf, toolParts, type Part, type Turn } from './turn';
 
 /** Pleiad Agent の MCP の道具の名前の形（mcp__<server>__<tool>）。Claude Code の道具の名前と同じ */
@@ -70,7 +70,7 @@ export function boundImages(messages: Message[], remaining = REQUEST_IMAGES): Me
 }
 
 /** Albireo の道具を、Pleiad Agent の MCP の道具の口（McpToolRegistry と同じ形）で渡す。プロセスの中で呼ぶ */
-function toolRegistry(turn: Turn, screen: { pending: boolean; remember(parts: Part[]): boolean }) {
+function toolRegistry(turn: Turn, remember: (tool: string, parts: Part[]) => void) {
   const content = (parts: Part[]) => parts.map(part => part.type === 'text'
     ? { type: 'text', text: part.text }
     : { type: 'image', mimeType: part.mime, data: part.base64 });
@@ -83,10 +83,7 @@ function toolRegistry(turn: Turn, screen: { pending: boolean; remember(parts: Pa
     async callTool(name: string, args: unknown) {
       const tool = name.slice(PREFIX.length);
       const execution = await turn.runTool(tool, args ?? {});
-      if (screen.remember(execution.parts)) {
-        const last = (args as { actions?: { action: string }[] } | null)?.actions;
-        screen.pending = tool === 'computer_batch' && Array.isArray(last) && !['screenshot', 'zoom'].includes(last.at(-1)?.action ?? '');
-      } else if (LOCKING.has(tool) || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
+      remember(tool, execution.parts);
       return { content: content(execution.parts), ...(execution.isError ? { isError: true } : {}) };
     },
     async close() {},
@@ -174,9 +171,6 @@ export async function compactPleiad(setup: Pick<Turn, 'profile' | 'key' | 'signa
   return !!result?.compacted;
 }
 
-// 自動撮影は会話に保存しない。続きの回との比較には直前の指紋だけを残す。
-let previousScreen: { sessionId: string; digest: string } | undefined;
-
 export async function runPleiad(turn: Turn) {
   const { signal } = turn;
   const { createAgentSession, createMessage, settings, runProviderImpl, failure } = await prepare(turn);
@@ -209,47 +203,34 @@ export async function runPleiad(turn: Turn) {
   ];
   turn.onSession?.(sessionId);
 
-  // 自動撮影も道具が返した画像も、この回の間だけ最後の 1 枚を覚える。
-  let latest: Block | undefined;
-  let label = '';
-  let unchanged = false;
-  const screen = {
-    pending: turn.initialScreen?.needed === true && !images.length,
-    remember(parts: Part[]) {
-      const image = parts.findLast(p => p.type === 'image');
-      if (!image) return false;
-      label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
-      const digest = createHash('sha256').update(label).update(image.base64).digest('hex');
-      unchanged = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
-      previousScreen = { sessionId, digest };
-      latest = { kind: 'image', mime: image.mime, dataBase64: image.base64 };
-      return true;
-    },
-  };
-  let initialCapture = screen.pending ? turn.initialScreen?.capture : undefined;
-  // 直前の操作が複数あっても、次の要求を作るときに一度だけ撮る。要約や接続試験では撮らない。
+  // 依頼と追加指示の画面だけを別途撮る。操作後の画面は道具の結果に入っている。
+  let pending = turn.initialScreen?.needed === true && !images.length;
+  let initialCapture = pending ? turn.initialScreen?.capture : undefined;
+  let attachment: Block[] | undefined;
+  let failed = false;
+  function remember(tool: string, parts: Part[]) {
+    const image = parts.some(p => p.type === 'image');
+    if (!image && !screenAction(tool)) return;
+    attachment = undefined;
+    failed = !image;
+  }
   const withScreen = async (args: ProviderArgs) => {
     if (!screenshot || turn.compact || (!turn.prompt && !resume)) return runProviderImpl(args);
-    if (!latest && !screen.pending) return runProviderImpl(args);
-    if (screen.pending) {
+    if (pending) {
       signal.throwIfAborted();
-      const capture = initialCapture;
+      const result = await (initialCapture ?? captureScreen(signal)).catch(() => undefined);
+      signal.throwIfAborted();
       initialCapture = undefined;
-      const result = await Promise.resolve(capture ?? captureScreen(signal)).catch(() => null);
-      signal.throwIfAborted();
-      screen.pending = !screen.remember(result ? toolParts(result) : []);
+      pending = false;
+      attachment = describeScreen(result ? toolParts(result) : [], sessionId).map(p => p.type === 'text'
+        ? { kind: 'text', text: p.text } : { kind: 'image', mime: p.mime, dataBase64: p.base64 });
+      failed = !attachment.some(b => b.kind === 'image');
     }
-    let text = label;
-    if (screen.pending) text = 'Screen capture failed. Any image shown is from before this action.';
-    else if (unchanged) text += '\nScreen unchanged since the last action.';
-    unchanged = false;
-    const current = { role: 'user', content: [{ kind: 'text', text }, ...(latest ? [latest] : [])] };
-    // runProviderImpl の boundImages が履歴の古い画像を除く。初回の撮影失敗時にも古い画像は送らない。
-    const history = latest ? args.messages : boundImages(args.messages, 0);
-    return runProviderImpl({ ...args, messages: [...history, current] });
+    const history = failed ? boundImages(args.messages, 0) : args.messages;
+    return runProviderImpl({ ...args, messages: attachment ? [...history, { role: 'user', content: attachment }] : history });
   };
   const session = await createAgentSession({
-    settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn, screen),
+    settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn, remember),
   });
   // 会話の詰め直し（長くなったときの要約）も、同じ鍵の経路で呼ぶ
   session.runProviderImpl = runProviderImpl;
@@ -278,7 +259,7 @@ export async function runPleiad(turn: Turn) {
     ['usage.recorded', event => { if (typeof event.inputTokens === 'number' && event.inputTokens > 0) turn.onContext?.(event.inputTokens); }],
     ['user.prompt.submitted', event => {
       // 区切りで折り込まれた途中送信（渡った）。最初の頼みの知らせで、流し込みを始める
-      if (event.steer) { screen.pending = true; steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
+      if (event.steer) { pending = true; steers?.echo(event.clientMessageId as string | undefined, text(event.content)); return; }
       if (!steers || pump) return;
       pump = (async () => {
         // 渡せなかった分（回が終わった後・中断で捨てられた分）は流し込み済みのまま残り、rest() で後から送る・保留にする

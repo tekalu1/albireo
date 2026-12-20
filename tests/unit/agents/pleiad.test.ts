@@ -140,6 +140,27 @@ it('画面が変わらなくても、run や screenshot の後も最新の画面
   expect(JSON.stringify(requests[2])).not.toContain('Screen unchanged');
 });
 
+it('操作後の撮影に失敗したら前の画像を送らず、次の要求で撮り直さない', async () => {
+  for (const name of ['screenshot', 'left_click']) {
+    registerTool({ name, description: name, inputSchema: { type: 'object' }, run: async () => 'ok' });
+  }
+  captureScreen.mockResolvedValueOnce({ parts: [{ type: 'image', mime: 'image/png', base64: png(1) }] })
+    .mockResolvedValueOnce(undefined);
+  const mock = vi.fn();
+  for (const id of ['first', 'second']) {
+    mock.mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id,
+      function: { name: 'mcp__albireo_computer__left_click', arguments: '{}' } }] }));
+  }
+  mock.mockResolvedValueOnce(stream({ content: '完了' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: '操作して', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '完了' }));
+  expect(captureScreen).toHaveBeenCalledTimes(2);
+  expect(mock.mock.calls[1][1].body).toContain('image_url');
+  expect(mock.mock.calls[2][1].body).not.toContain('image_url');
+  expect(mock.mock.calls[2][1].body).toContain('Screen capture failed');
+});
+
 it('最初は頼みに添えた画像だけを送り、操作の後に初めて画面を撮って送る', async () => {
   useFast();
   const attachment = 'data:image/png;base64,' + png(5);
