@@ -69,7 +69,10 @@ window.Albireo.i18n.add({
     "pt.ve.fail.model": "準備ができませんでした。ネットにつながっているか確かめて、もう一度お試しください",
     "pt.ve.fail.storage": "この PC では声を安全にしまえないため、覚えられませんでした",
     "pt.ve.fail.busy": "ほかの窓で声を覚えている途中です。終わってからお試しください",
-    "pt.ve.fail.mic": "マイクが使えません。マイクの許可と、つながっているかを確かめてください",
+    "pt.ve.fail.denied": "マイクの使用が許可されていません。OS の設定で Albireo にマイクを許可してから、もう一度お試しください",
+    "pt.ve.fail.nodevice": "マイクが見つかりません。マイクがつながっているかを確かめてください",
+    "pt.ve.fail.micbusy": "マイクを開けませんでした。ほかのアプリが使っていないか確かめて、もう一度お試しください",
+    "pt.ve.fail.audio": "録音の準備ができませんでした。もう一度お試しください。続くときは Albireo を開き直してください",
   },
   en: {
     "pt.ok": "Connected",
@@ -136,6 +139,9 @@ window.Albireo.i18n.add({
     "pt.ve.fail.model": "Couldn't get ready. Check your internet connection and try again",
     "pt.ve.fail.storage": "This PC can't store your voice safely, so it wasn't saved",
     "pt.ve.fail.busy": "Another window is learning your voice. Try again when it's done",
-    "pt.ve.fail.mic": "Can't use the mic. Check mic access and that it's connected",
+    "pt.ve.fail.denied": "Albireo isn't allowed to use the mic. Allow it in your system settings and try again",
+    "pt.ve.fail.nodevice": "Can't find a mic. Check that it's connected",
+    "pt.ve.fail.micbusy": "Couldn't open the mic. Check that no other app is using it and try again",
+    "pt.ve.fail.audio": "Couldn't get recording ready. Try again, or reopen Albireo if it keeps happening",
   },
 });
