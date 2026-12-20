@@ -628,23 +628,49 @@ function createCharacter(canvas, opts = {}) {
   }
   const ro = new ResizeObserver(resize); ro.observe(canvas); resize();
   function stopLoop() { if (raf) cancelAnimationFrame(raf); raf = 0; }
+  /** いま描いてよいか（画面と交差している・窓が裏に回っていない・CSS で隠されていない） */
+  const isShown = () => visible && !document.hidden && (!canvas.checkVisibility || canvas.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true }));
+  // 隠れている間は rAF を回さない（電池にやさしい。承認済み 2026-12-19「画面が見えない間は描画を止め」）。
+  // visibility: hidden は IntersectionObserver では交差したままなので、document の可視の変化と
+  // 先祖の属性（data-hidden・hidden・style・class）の変化を見て、見える状態に戻ったら起こす
+  let wake = null;
+  function unwatch() {
+    if (!wake) return;
+    wake();
+    wake = null;
+  }
+  function watchVisibility() {
+    if (wake || dead) return;
+    const onVis = () => { if (isShown()) resume(); };
+    const mo = new MutationObserver(onVis);
+    for (let el = canvas; el; el = el.parentElement) mo.observe(el, { attributes: true, attributeFilter: ["style", "class", "hidden", "data-hidden"] });
+    document.addEventListener("visibilitychange", onVis);
+    wake = () => { mo.disconnect(); document.removeEventListener("visibilitychange", onVis); };
+  }
+  function resume() {
+    if (dead || raf || !isShown()) return;
+    unwatch();
+    last = performance.now();
+    raf = requestAnimationFrame(tick);
+  }
   function tick(now) {
     raf = 0;
     if (dead) return;
+    if (!isShown()) { watchVisibility(); return; }
     // 待機中は 30fps に落とす（電池にやさしい）。描かないフレームは時刻を見るだけにして、描画を減らす。
     // ポインタが乗っている間と、動いている間は毎フレーム描く（タイマーと違い、窓が隠れても止まらず遅れない）
     if (IDLE_STATES.has(state) && !pointer.in && now - lastDraw < IDLE_FRAME_MS - 1) {
-      if (visible) raf = requestAnimationFrame(tick);
+      raf = requestAnimationFrame(tick);
       return;
     }
     lastDraw = now;
     frame(now);
-    if (visible) raf = requestAnimationFrame(tick);
+    raf = requestAnimationFrame(tick);
   }
   const io = new IntersectionObserver((es) => {
     visible = es[0].isIntersecting;
     if (!visible) stopLoop();
-    else if (!raf && !dead) raf = requestAnimationFrame(tick);
+    else resume();
   });
   io.observe(canvas);
 
@@ -788,7 +814,7 @@ function createCharacter(canvas, opts = {}) {
     } else if (idleNow) {
       fx.nextMeteor -= dt;
       if (fx.nextMeteor <= 0) {
-        if (fx.yawn < 0 && fx.burst < 0) { startMeteor(); fx.nextMeteor = rand(IDLE.meteorGap[0], IDLE.meteorGap[1]); }
+        if (fx.yawn < 0 && fx.burst < 0 && fx.gaze.hold <= 0) { startMeteor(); fx.nextMeteor = rand(IDLE.meteorGap[0], IDLE.meteorGap[1]); }
         else fx.nextMeteor = IDLE.retry;
       }
     }
@@ -808,7 +834,7 @@ function createCharacter(canvas, opts = {}) {
   function frame(now) {
     // 見えていない間（パネルを開いて星を隠している間・端のタブに隠している間）は描かない。
     // visibility: hidden は IntersectionObserver では交差したままなので、ここで確かめる
-    if (document.hidden || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityPropertyCheck: true }))) { last = now; return; }
+    if (document.hidden || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true }))) { last = now; return; }
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     const t = (now - t0) / 1000;
     const reduce = isReduce();
@@ -949,7 +975,7 @@ function createCharacter(canvas, opts = {}) {
     },
     refreshTheme() { art = readArt(canvas); },
     destroy() {
-      dead = true; stopLoop(); ro.disconnect(); io.disconnect(); mq.removeEventListener("change", onReduceChange);
+      dead = true; stopLoop(); unwatch(); ro.disconnect(); io.disconnect(); mq.removeEventListener("change", onReduceChange);
       pt.removeEventListener("pointermove", onMove); pt.removeEventListener("pointerleave", onLeave);
     },
   };

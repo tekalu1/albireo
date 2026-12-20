@@ -6,9 +6,22 @@
   const { animate, hover, press, stagger } = window.Motion;
   const root = document.documentElement;
   const params = new URLSearchParams(location.search);
-  const systemReduce = matchMedia("(prefers-reduced-motion: reduce)").matches || params.get("reduce") === "1";
-
+  // OS の「動きを減らす」（prefers-reduced-motion）は実行中に切り替わっても、その場で UI の動きに効かせる。
+  // 画面ごと（albireo:reduce の出来事）に追いつけないものは、次に動かすときに ui.reduce を見て決まる
+  const paramReduce = params.get("reduce") === "1";
+  const mq = matchMedia("(prefers-reduced-motion: reduce)");
+  let systemReduce = mq.matches || paramReduce;
+  let appReduce = false;
   let reduce = systemReduce;
+  const syncReduce = () => {
+    const next = systemReduce || appReduce;
+    if (next === reduce) return;
+    reduce = next;
+    dispatchEvent(new CustomEvent("albireo:reduce", { detail: reduce }));
+  };
+  const onSystemReduce = () => { systemReduce = mq.matches || paramReduce; syncReduce(); };
+  if (typeof mq.addEventListener === "function") mq.addEventListener("change", onSystemReduce);
+  else if (mq.addListener) mq.addListener(onSystemReduce);
 
   // ---------- トークンを読む ----------
   const cs = () => getComputedStyle(root);
@@ -436,7 +449,7 @@
       if (!alive) return;
       const w = canvas.clientWidth, h = canvas.clientHeight;
       // パネルを閉じている間（大きさが 0）・隠している間は描かず、次に resume() が呼ばれるまで止める
-      if (!w || !h || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityPropertyCheck: true }))) return;
+      if (!w || !h || (canvas.checkVisibility && !canvas.checkVisibility({ visibilityProperty: true, checkVisibilityCSS: true }))) return;
       const dpr = Math.min(devicePixelRatio || 1, 2);
       if (canvas.width !== Math.round(w * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, w, h);
@@ -612,7 +625,7 @@
 
   window.Albireo = Object.assign(window.Albireo || {}, {
     ui: {
-      params, get reduce() { return reduce; }, set reduce(on) { reduce = systemReduce || on; }, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
+      params, get reduce() { return reduce; }, set reduce(on) { appReduce = !!on; syncReduce(); }, num, sec, spring, time, move, fade, icon, sprite, mount, bind, bindTip, showTip, hideTip,
       show, hide, bulge, swapIcon, shine, segmented, switchEl, meter, caption, clearCaption, scrollArea, speak, words, wave,
       emerge, retract, rel, spot, unspot, ghostTo, ghostClick, ghostSVG, sfx, setSound, get soundOn() { return soundOn; },
       mockBar, clamp01, lerp, animate, stagger,

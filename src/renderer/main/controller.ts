@@ -1795,6 +1795,9 @@ export function startMain(root: HTMLElement): () => void {
     },
     onLook: () => chs.forEach((c) => c.refreshTheme()),
   });
+  // OS の「動きを減らす」を実行中に切り替えたときも、設定を替えたときと同じく星の拡大を戻す（ui.reduce は parts.js が更新する）
+  const onReduce = () => { if (ui.reduce) ui.move(wrap, { scale: 1 }); };
+  addEventListener('albireo:reduce', onReduce);
 
   // 経過時間を 1 秒ごとに進める（作業中だけ描き直す）
   const tick = setInterval(() => { if (S.t0 && BUSY.has(S.view)) paintWhere(); }, SECOND);
@@ -1824,6 +1827,7 @@ export function startMain(root: HTMLElement): () => void {
     scrolls.forEach((s) => s.off());
     offs.forEach((f) => f());
     removeEventListener('albireo:lang', onLang);
+    removeEventListener('albireo:reduce', onReduce);
     removeEventListener('keydown', onKey);
     removeEventListener('pointerdown', onListOut, true);
     removeEventListener('keydown', loudOrbFocus, true);
