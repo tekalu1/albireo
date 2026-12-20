@@ -20,6 +20,7 @@ import type { ContentAiState, ContentKind, ContentNotes, SentPicture } from '@sh
 import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
+import { imageDetail } from '../image-detail';
 import { logCrash } from '../crash-log';
 import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
@@ -99,10 +100,16 @@ export function aiState(s: Shown): ContentAiState {
   return { marks: s.marks ?? [], step: s.step ?? null, seq: s.drawSeq ?? 0, scroll: !!s.scroll, focusIndex: s.focusIndex ?? 0,
     activeIndex: s.activeIndex ?? null, pointSeq: s.pointSeq ?? 0 };
 }
+// 大きな画像を札のために本体で展開しない。4K までは画像内の文字・線も避ける。
+const MAX_DETAIL_PIXELS = 4096 * 2160;
 /** 画像のバイト列（AI の印があれば描き込んだ SVG。px の分からない画像には描けない） */
 function rawOf(s: Shown): { body: Buffer; type: string } | null {
   if (s.bytes) {
-    if (s.coarse === 'image' && s.marks?.length && s.w && s.h) return { body: Buffer.from(markedSvg({ w: s.w, h: s.h, mime: s.mime, bytes: s.bytes }, s.marks)), type: 'image/svg+xml' };
+    if (s.coarse === 'image' && s.marks?.length && s.w && s.h) {
+      const detail = s.w * s.h <= MAX_DETAIL_PIXELS ? imageDetail(s.bytes) : undefined;
+      const svg = markedSvg({ w: s.w, h: s.h, mime: s.mime, bytes: s.bytes }, s.marks, detail);
+      return { body: Buffer.from(svg), type: 'image/svg+xml' };
+    }
     return { body: s.bytes, type: s.mime ?? 'application/octet-stream' };
   }
   if (s.text !== undefined) return { body: Buffer.from(s.text, 'utf8'), type: 'text/plain; charset=utf-8' };

@@ -285,6 +285,7 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     'Check all columns and cells before calling content_open. Preserve names, quoted source data and numbers. Follow explicit requests for a different table language.',
     via === 'voice' && silentFor(lang),
     TONE_EN,
+    `Write all screen and preview annotation labels, comments and step titles in ${lang === 'en' ? 'English' : 'Japanese'} (the interface language), even when tools or messages use another language.`,
     EXPLAIN_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',

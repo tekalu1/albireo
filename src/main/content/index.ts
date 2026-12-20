@@ -231,8 +231,8 @@ const MARK_SCHEMA = {
     color: { type: 'string', enum: [...MARK_COLORS], description: '色（既定 red）。ink は文字の色' },
     line: { type: 'number', description: 'コード・テキストの行（1 始まり）。表は CSV の行（1 行目が見出し）。コードではいちばんずれない' },
     endLine: { type: 'number', description: '範囲の終わりの行（省くと line の 1 行）' },
-    selector: { type: 'string', description: 'CSS セレクター（Markdown・表・HTML。例 h2:nth-of-type(2)・table tr:nth-child(3)・#submit）' },
-    targetText: { type: 'string', description: 'この語句を含む最初の所（見出し・本文の語句。1 つの塊の中ならその語句だけを指す）' },
+    selector: { type: 'string', description: 'CSS selector for Markdown or HTML. For tables, prefer targetText. In tbody tr:nth-child(n), the first data row is 1 (header excluded).' },
+    targetText: { type: 'string', description: 'First occurrence of this text. For tables, use unique text from the target cell on its own, without line or selector.' },
     x: { type: 'number', description: '左上（arrow・line は始まり）。0〜1 は割合、1 より大きいと px。line・selector・targetText と一緒なら、その行・要素の箱の中の位置。無ければ画像・文書の全体の中' },
     y: { type: 'number' },
     w: { type: 'number' },
@@ -240,7 +240,7 @@ const MARK_SCHEMA = {
     x2: { type: 'number', description: 'arrow・line の終わり（省くと行・要素を右から指す）' },
     y2: { type: 'number' },
     points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'pencil の点の列 [[x, y], …]（各点は 2 つの数。座標の決まりは x・y と同じ）' },
-    label: { type: 'string', description: '番号の横に並べる役割の見出し（12 文字まで。画面の文を写さない）。comment は札の文' },
+    label: { type: 'string', description: 'Write in the interface language. Give a short role heading (up to 12 characters) or the comment text. Do not copy the text on screen.' },
   },
   required: ['shape'],
 };
@@ -248,7 +248,7 @@ const STEP_SCHEMA = {
   type: ['object', 'null'],
   properties: { current: { type: 'number' }, total: { type: 'number' }, title: { type: 'string' } },
   required: ['current', 'total'],
-  description: 'ステップ解説の進み具合（例 { current: 2, total: 4, title: "トークン検証" }）。窓の上に「2 / 4 · 題」と出す。null で消す',
+  description: 'Step progress shown above the preview. Write the title in the interface language. Pass null to clear.',
 };
 
 function registerTools(): void {
@@ -300,7 +300,7 @@ function registerTools(): void {
     name: 'content_draw',
     description: '印（注釈）を描くための道具。replace でも表の列や文書の中身は変えられない。中身を変えるには content_open に id を付けず、修正後の表（table）や文書の全体を渡して新しいタブに出す。id を渡すと既存のタブを前に出すだけ。'
       + '出ているタブ（画像・コード・Markdown・表・HTML のどれでも）に AI の印を 8 色で描き、最初の新しい印まで自動で送る（ページは読み直さず、人のスクロールの位置を保つ）。'
-      + '置き場所は、コードは line（と endLine）、Markdown・表・HTML は selector か targetText、画像は x・y（0〜1 は割合、1 より大きいと px）がずれにくい。'
+      + '置き場所は、コードは line（と endLine）、表は目的のセルに固有の targetText を優先し、行全体なら見出しを 1 と数えて line を使う。Markdown・HTML は targetText か selector、画像は x・y（0〜1 は割合、1 より大きいと px）がずれにくい。'
       + 'mode: append＝印を足す（既定）/ replace＝前の印だけを描き直す / clear＝AI の印だけを全部消す。'
       + 'コードや設計書をステップ解説するときは、詳しいことは画面に出したまま、mode: replace と step（{ current, total, title }）を付けて今の所だけを囲み、要点だけを短く話す。'
       + '途中で人が声で割り込んで質問したら、まず答え、その後 content_list の step と focus を見て元の所へ戻り（同じ印を描き直して）続きを説明する。'

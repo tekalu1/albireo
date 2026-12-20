@@ -7,6 +7,8 @@ import type { ContentMark } from './content';
 /** 文書の座標の箱（左上と幅・高さ。単位は文書・画像の px） */
 export interface MarkBox { x: number; y: number; w: number; h: number }
 
+export type MarkAnchor = MarkBox & { table?: boolean };
+
 /** 描く大きさ（文書の px）。pad＝箱の周りの余白、head＝矢じりの長さ、reach＝行・要素を指す矢印の長さ */
 export interface MarkUnit { pad: number; head: number; reach: number }
 
@@ -39,7 +41,7 @@ export function markIndexOf(marks: readonly ContentMark[], n: number): number {
  * 印の線と札の位置を決める。anchor は行・要素・語句の箱（無ければ null で、座標は文書の全体の中）。doc は文書の全体の大きさ。
  * 座標は 0〜1 なら枠（anchor か文書）の割合、1 より大きいと枠の左上からの px。
  */
-export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: number; h: number }, unit: MarkUnit): MarkDrawn {
+export function markGeometry(m: ContentMark, anchor: MarkAnchor | null, doc: { w: number; h: number }, unit: MarkUnit): MarkDrawn {
   const frame = anchor ?? { x: 0, y: 0, w: doc.w, h: doc.h };
   const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
   const len = (v: number | undefined, d: number) => (v === undefined ? 0 : Math.abs(v) <= 1 ? v * d : v);
@@ -47,7 +49,7 @@ export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: n
   const atY = (v: number | undefined) => frame.y + len(v, frame.h);
   const x = num(m.x), y = num(m.y), w = num(m.w), h = num(m.h);
   const area = anchor && x === undefined && y === undefined
-    ? { ...anchor }
+    ? { x: anchor.x, y: anchor.y, w: anchor.w, h: anchor.h }
     : { x: atX(x), y: atY(y), w: len(w, frame.w), h: len(h, frame.h) };
   const p = anchor ? unit.pad : 0;
   const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -57,9 +59,10 @@ export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: n
   let tag: [number, number] = [area.x + area.w + p * 2, area.y + Math.min(area.h, unit.reach) / 2];
   const shape = m.shape;
   if (shape === 'rect') {
-    // 枠は文字に重ねない: 行の指定は上下の隣行に乗らないよう縦だけ抑えて横を離し、要素の箱は四方を離す。札は右上の角に置く
-    const px = anchor ? unit.pad * 2 : unit.pad;
-    const py = anchor ? (m.line !== undefined ? 1 : unit.pad * 1.5) : unit.pad;
+    // 表の行・セルは既に余白を含むので、境界に沿わせる。コードの行は縦だけ抑えて横を離す。
+    const table = anchor?.table && x === undefined && y === undefined;
+    const px = table ? 0 : anchor ? unit.pad * 2 : unit.pad;
+    const py = table ? 0 : anchor ? (m.line !== undefined ? 1 : unit.pad * 1.5) : unit.pad;
     const bx = area.x - px, by = area.y - py, bw = area.w + px * 2, bh = area.h + py * 2;
     const r = Math.max(0, Math.min(unit.pad, bw / 2, bh / 2));
     paths.push(`M${pt(bx + r, by)}H${r1(bx + bw - r)}A${r} ${r} 0 0 1 ${pt(bx + bw, by + r)}V${r1(by + bh - r)}A${r} ${r} 0 0 1 ${pt(bx + bw - r, by + bh)}`
@@ -84,9 +87,12 @@ export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: n
     } else if (anchor) {
       // 行・要素を指す矢印: 箱の右から指す（右に入らなければ左から）
       const cy = area.y + area.h / 2;
+      // 表の語句には同じ行から短く指す。端では番号の札も入る側を使う。
+      const tableArrow = anchor.table && shape === 'arrow';
+      const reach = tableArrow ? unit.head : unit.reach;
       ex = area.x + area.w + p; ey = cy;
-      sx = ex + unit.reach; sy = cy - unit.reach / 2;
-      if (sx > doc.w) { ex = area.x - p; sx = ex - unit.reach; }
+      sx = ex + reach; sy = tableArrow ? cy : cy - reach / 2;
+      if (sx + (tableArrow ? unit.reach : 0) > doc.w && (!tableArrow || area.x > reach + p)) { ex = area.x - p; sx = ex - reach; }
     } else {
       sx = area.x; sy = area.y; ex = area.x + area.w; ey = area.y + area.h;
     }
@@ -99,7 +105,9 @@ export function markGeometry(m: ContentMark, anchor: MarkBox | null, doc: { w: n
     start = [sx, sy];
     tag = sx >= ex ? [sx + p, sy] : [sx - p, sy];
     const lx = Math.min(sx, ex), ly = Math.min(sy, ey);
-    return { paths, start, tag, tagAlign: sx >= ex ? 'left' : 'right', area: { x: lx, y: ly, w: Math.abs(ex - sx), h: Math.abs(ey - sy) } };
+    // 読み上げ中の指し手は、矢印の軸を基準にすると指す文字にかぶる。自動配置では語句の箱を基準にする。
+    const focus = shape === 'arrow' && anchor && x2 === undefined && y2 === undefined ? area : { x: lx, y: ly, w: Math.abs(ex - sx), h: Math.abs(ey - sy) };
+    return { paths, start, tag, tagAlign: sx >= ex ? 'left' : 'right', area: focus };
   } else if (shape === 'pencil') {
     const pts = (Array.isArray(m.points) ? m.points : [])
       .filter((q) => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1]))

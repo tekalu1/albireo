@@ -20,7 +20,7 @@ const MARK_SCHEMA = {
     color: { type: 'string', enum: [...SCREEN_COLORS] },
     x: coord, y: coord, w: coord, h: coord, x2: coord, y2: coord,
     points: { type: 'array', maxItems: POINTS_MAX, items: { type: 'array', items: coord, minItems: PAIR, maxItems: PAIR } },
-    label: { type: 'string' },
+    label: { type: 'string', description: 'Write the label in the interface language.' },
   },
   required: ['shape', 'x', 'y'],
   additionalProperties: false,

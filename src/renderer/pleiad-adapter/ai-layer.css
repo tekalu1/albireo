@@ -12,7 +12,7 @@
 .ai-active{opacity:1}
 /* 話している印の光の面（文書の座標。AiLayer.tsx が位置と大きさを毎こま書く）と、その左から指す矢印の指し手 */
 .ai-spot{position:absolute;border-radius:var(--r-s);box-shadow:0 0 0 calc(var(--hair) * 2) var(--surface-qr),0 0 var(--sp-4) var(--sp-1) var(--shadow);pointer-events:none}
-.ai-ptr{position:absolute;width:var(--sp-5);height:var(--sp-5);transform-origin:20% 15%;transform:translate(-55%, -15%) scale(calc(1 / var(--z, 1)));
+.ai-ptr{position:absolute;width:var(--sp-5);height:var(--sp-5);transform-origin:100% 15%;transform:translate(-100%, -15%) scale(calc(1 / var(--z, 1)));
   color:var(--tag-yellow);pointer-events:none}
 .ai-ptr svg{display:block;width:100%;height:100%;overflow:visible}
 .ai-ptr path{fill:currentColor;stroke:var(--surface-qr);stroke-width:calc(var(--hair) * 2);stroke-linejoin:round}
@@ -27,7 +27,7 @@
 .ai-c-ink{color:var(--ink)}
 
 /* 番号と説明の札（comment は note。角を少し丸めた箱）。札の左の端の真ん中が印の点。right は札の右の端 */
-.ai-tag{position:absolute;max-width:calc(var(--sp-6) * 10);padding:var(--hair) var(--sp-2);border-radius:var(--r-pill);
+.ai-tag{position:absolute;width:max-content;max-width:calc(var(--sp-6) * 10);padding:var(--hair) var(--sp-2);border-radius:var(--r-pill);
   background:currentColor;box-shadow:0 0 0 calc(var(--hair) * 2) var(--surface-qr);
   transform-origin:0 50%;transform:translateY(-50%) scale(calc(1 / var(--z, 1)));
   font:700 var(--fs-s)/var(--lh) var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -35,9 +35,10 @@
 .ai-tag.note{padding:var(--sp-1) var(--sp-3);border-radius:var(--r-s);font-weight:600;white-space:normal;width:max-content}
 .ai-tag span{color:var(--surface-qr)}
 
-/* ステップ解説の札（2 / 4 · 題）。プレビューの面の上の真ん中に、押せない札として出す。
+/* ステップ解説の札（2 / 4 · 題）。表示面の上に専用の余白を取り、スクロール中も本文に重ねない。
    暗いコードの面（端末面と同じ暗さ）でも札と分かるよう、細い縁と影を付ける */
-.pv-over>.ai-step{position:absolute;top:var(--sp-2);left:50%;z-index:5;display:flex;align-items:baseline;gap:var(--sp-2);
+.pv-row:has(>.ai-step){padding-top:calc(var(--fs-s) * var(--lh) + var(--sp-2) * 2)}
+.pv-row>.ai-step{position:absolute;top:var(--sp-1);left:50%;z-index:5;display:flex;align-items:baseline;gap:var(--sp-2);
   max-width:calc(100% - var(--sp-6));padding:var(--sp-1) var(--sp-3);border-radius:var(--r-pill);transform:translateX(-50%);
   background:var(--surface-console);color:var(--ink-console);box-shadow:0 0 0 var(--hair) var(--line-strong),0 var(--sp-1) var(--sp-3) var(--shadow);font-size:var(--fs-s);line-height:var(--lh);pointer-events:none;white-space:nowrap}
 .ai-step b{font-variant-numeric:tabular-nums}

@@ -697,6 +697,15 @@ it('操作後の続行宣言を同じ会話に戻し、実行済みの操作や�
   expect(handlers.get('agent:history')!().slice(-2).map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
 });
 
+it('画面とプレビューの印・手順の題は設定言語で書くよう音声と文字の両方で伝える', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  for (const via of ['voice', 'text'] as const) {
+    for (const [lang, language] of [['en', 'English'], ['ja', 'Japanese']] as const) {
+      expect(instructions(character, via, undefined, lang)).toContain(`screen and preview annotation labels, comments and step titles in ${language}`);
+    }
+  }
+});
+
 it('音声でも文字でも、個人情報・署名には人の指定を求め、印で文字を隠さないよう案内する', () => {
   const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
   for (const via of ['voice', 'text'] as const) {

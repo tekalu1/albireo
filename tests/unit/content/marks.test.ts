@@ -116,6 +116,22 @@ describe('印の形（markGeometry）', () => {
     expect(g.tag).toEqual([416, 211]);
     expect(g.tagAlign).toBe('left');
   });
+  it('表の枠は隣の行や列に広がらない', () => {
+    const row = { x: 10, y: 60, w: 580, h: 28, table: true };
+    const g = markGeometry({ shape: 'rect', selector: 'tbody tr' }, row, img, UNIT);
+    expect(g.paths[0]).toContain('M14 60H586A4 4 0 0 1 590 64');
+    expect(g.paths[0]).toContain('586 88H14');
+  });
+  it('表の矢印は同じ行から短く指し、読み上げの基準は数字そのもの。右端では向きを替える', () => {
+    const m = { shape: 'arrow', targetText: '21.50' } as const;
+    const text = { x: 100, y: 60, w: 40, h: 16 };
+    const g = markGeometry(m, { ...text, table: true }, img, UNIT);
+    expect(g.paths[0]).toBe('M156 68L144 68');
+    expect(g.area).toEqual(text);
+    const edge = markGeometry(m, { ...text, x: 560, table: true }, img, UNIT);
+    expect(edge.paths[0]).toBe('M544 68L556 68');
+    expect(edge.tagAlign).toBe('right');
+  });
   it('座標だけの枠は pad の余白、札は文書の右の端を越えない', () => {
     const g = markGeometry({ shape: 'rect', x: 700, y: 10, w: 100, h: 20 }, null, { w: 800, h: 600 }, UNIT);
     expect(g.paths[0]).toMatch(/^M700 6H/);
@@ -169,6 +185,20 @@ describe('画像に描き込む SVG（markedSvg）', () => {
     // 番号は線のある印だけ（comment と座標の無い印は数えない）
     expect(svg).toContain('>2</text>');
     expect(svg).not.toContain('>3</text>');
+  });
+  it('矢印の見出しと丸い番号を一緒に移し、画像の文字を避ける', () => {
+    const marks: ContentMark[] = [{ shape: 'arrow', x: 295, y: 150, x2: 220, y2: 150, label: 'Rate' }];
+    // 画像の右半分は文字で埋まっている。番号も見出しもその左に収める。
+    const detail = { cols: 2, rows: 1, cells: Uint8Array.of(0, 1) };
+    const svg = markedSvg(img, marks, detail);
+    expect(svg).toContain('>1</text>');
+    expect(svg).toContain('>Rate</text>');
+    expect(Number(/<circle cx="([^"]+)"/.exec(svg)![1])).toBeLessThan(300);
+    expect(Number(/<text x="([^"]+)"[^>]*>Rate/.exec(svg)![1])).toBeLessThan(300);
+    detail.cells.fill(1);
+    const dense = markedSvg(img, marks, detail);
+    expect(dense).not.toContain('<circle');
+    expect(dense).toContain('M295 150L220 150');
   });
   it('色を省くと赤', () => {
     expect(markedSvg(img, [{ shape: 'underline', x: 10, y: 10, w: 100, h: 0 }])).toContain(`stroke="${MARK_HEX.red}"`);

@@ -1,6 +1,6 @@
 // HTML のタブ（Pleiad の HtmlFrame の iframe。HTML_ORIGIN の別の origin）の中に AI の印を描く小さな受け手。持ち主：単位 E。
 // html-marks.ts が、この関数を文字（toString）のまま HTML の末尾に入れて配る。外の名前（import・ほかの関数・定数）を中で使わないこと
-// （形を決める markGeometry と、置き場所を探す findAnchor と、8 色の表は引数で受ける）。
+// （形を決める markGeometry と、置き場所を探す findAnchor・positionTags と、8 色の表は引数で受ける）。
 // 印は文書の座標で文書の中に置く（document.documentElement の子）。HTML の中をスクロールしても、印は文書と一緒に動いてずれない。
 // 人の書き込み（Pleiad の ink・comments）とは別の層で、押せない（pointer-events: none）。
 // 話している箇所（albireo:ai-point の activeIndex。印に出ている番号）は、ほかの印を薄くし、矢印の指し手を滑らせ、見えない所なら送る。
@@ -9,9 +9,10 @@
  * @param {string} appOrigin ページ（親）の origin。これ以外からの知らせは受けない
  * @param {Function} geometry @shared/content-marks の markGeometry
  * @param {Function} findAnchor @shared/content-anchor.mjs の findAnchor
+ * @param {Function} positionTags @shared/content-anchor.mjs の positionTags
  * @param {Record<string, string>} hex 8 色の表（marks.ts の MARK_HEX）
  */
-export function htmlMarksClient(appOrigin, geometry, findAnchor, hex) {
+export function htmlMarksClient(appOrigin, geometry, findAnchor, positionTags, hex) {
   if (window.parent === window) return;
   const NS = 'http://www.w3.org/2000/svg';
   const unit = { pad: 4, head: 12, reach: 48 };
@@ -56,7 +57,7 @@ export function htmlMarksClient(appOrigin, geometry, findAnchor, hex) {
       const anchored = m.line !== undefined || !!m.selector || !!m.targetText;
       const r = anchored ? findAnchor(body || de, m, root) : null;
       if (anchored && !r) return;
-      const anchor = r ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height } : null;
+      const anchor = r ? { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height, table: r.table } : null;
       const g = geometry(m, anchor, { w: W, h: H }, unit);
       const color = hex[m.color] || hex.red;
       const comment = m.shape === 'comment';
@@ -82,16 +83,23 @@ export function htmlMarksClient(appOrigin, geometry, findAnchor, hex) {
           group.appendChild(p);
         }
       }
-      const text = comment ? (m.label || '…') : m.label ? `${n} · ${m.label}` : String(n);
       const tag = document.createElement('div');
-      tag.textContent = text;
+      tag.dataset.aiTag = m.shape;
+      tag.textContent = comment ? (m.label || '…') : String(n);
+      if (!comment && m.label) {
+        const caption = document.createElement('span');
+        caption.dataset.caption = '';
+        caption.textContent = ` · ${m.label}`;
+        tag.appendChild(caption);
+      }
       tag.style.cssText = `all:initial;position:absolute;left:${g.tag[0]}px;top:${g.tag[1]}px;transform:translate(${g.tagAlign === 'right' ? '-100%' : '0'},-50%);`
-        + `max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box;padding:${comment ? '4px 10px' : '2px 8px'};`
+        + `width:max-content;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;box-sizing:border-box;padding:${comment ? '4px 10px' : '2px 8px'};`
         + `border-radius:${comment ? '8px' : '999px'};background:${color};color:#ffffff;box-shadow:0 0 0 2px #ffffff,0 1px 4px rgba(0,0,0,.25);`
         + 'font:600 12px/1.5 system-ui,-apple-system,"Segoe UI","Hiragino Sans","Yu Gothic UI",sans-serif;pointer-events:none';
       tag.style.opacity = fade;
       root.appendChild(tag);
     });
+    positionTags(body || de, root, new DOMRect(-scrollX, -scrollY, W, H), 1, unit.pad);
     pointAt(root, target);
     if (state.scroll && state.seq > scrolled && focus) {
       scrolled = state.seq;
@@ -112,7 +120,7 @@ export function htmlMarksClient(appOrigin, geometry, findAnchor, hex) {
     ptr.setAttribute('width', '22');
     ptr.setAttribute('height', '22');
     ptr.setAttribute('viewBox', '0 0 24 24');
-    ptr.setAttribute('style', 'position:absolute;overflow:visible;pointer-events:none;transform:translate(-55%,-15%)');
+    ptr.setAttribute('style', 'position:absolute;overflow:visible;pointer-events:none;transform:translate(-100%,-15%)');
     const arrow = document.createElementNS(NS, 'path');
     arrow.setAttribute('d', 'M5 3L19 11.5L12.2 13.4L9.2 20L5 3Z');
     arrow.setAttribute('fill', '#f2b45c');
@@ -121,7 +129,7 @@ export function htmlMarksClient(appOrigin, geometry, findAnchor, hex) {
     arrow.setAttribute('stroke-linejoin', 'round');
     ptr.appendChild(arrow);
     root.appendChild(ptr);
-    const to = { x: Math.max(28, area.x - unit.pad * 2), y: area.y + Math.min(area.h, unit.reach) / 2 };
+    const to = { x: Math.max(unit.head, area.x), y: area.y + Math.min(area.h, unit.reach) / 2 };
     const from = ptrAt && !reduce() ? { ...ptrAt } : to;
     const place = (p) => { ptrAt = p; ptr.style.left = `${p.x}px`; ptr.style.top = `${p.y}px`; };
     const t0 = performance.now();

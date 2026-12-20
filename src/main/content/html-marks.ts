@@ -2,13 +2,13 @@
 // 受け手（html-marks-client.mjs）・形（@shared/content-marks）・置き場所（@shared/content-anchor.mjs）は、関数の文字のまま入れる。
 // 印そのもの（と送る先）は、ページ（AiLayer.tsx）が postMessage で届ける（albireo:ai-marks）。受け手は用意ができたら albireo:ai-ready を返す。
 import { markGeometry } from '@shared/content-marks';
-import { findAnchor } from '@shared/content-anchor.mjs';
+import { findAnchor, positionTags } from '@shared/content-anchor.mjs';
 import { htmlMarksClient } from './html-marks-client.mjs';
 import { MARK_HEX } from './marks';
 
 /** 受け手の <script>（HTML の CSP は script-src 'unsafe-inline' なので、中に書いたものは動く） */
 export function htmlMarksScript(appOrigin: string): string {
-  const src = `(${htmlMarksClient.toString()})(${JSON.stringify(appOrigin)}, ${markGeometry.toString()}, ${findAnchor.toString()}, ${JSON.stringify(MARK_HEX)});`;
+  const src = `(${htmlMarksClient.toString()})(${JSON.stringify(appOrigin)}, ${markGeometry.toString()}, ${findAnchor.toString()}, ${positionTags.toString()}, ${JSON.stringify(MARK_HEX)});`;
   // 文字の中の </script> で <script> が途中で閉じないように
   return `<script data-albireo-ai>${src.replace(/<\/(script)/gi, '<\\/$1')}</script>`;
 }

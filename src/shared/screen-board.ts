@@ -295,7 +295,7 @@ const overlaps = (a: Box, b: Box) =>
 type Placement = Pill & { leader?: [Point, Point] };
 
 /** まず各辺の中央と両端。入らない場合は、辺の中央からまっすぐ引き出せる余白を探す。 */
-function placeLabel(box: Box, p: Omit<Pill, 'x' | 'y'>, st: BoardStyle, space: LabelSpace, comment = false): Placement | undefined {
+export function placeLabel(box: Box, p: Omit<Pill, 'x' | 'y'>, st: Pick<BoardStyle, 'gap' | 'ring' | 'rim' | 'pillMax'>, space: LabelSpace, comment = false): Placement | undefined {
   const { size, blocks, detail } = space;
   const gap = st.gap, edge = st.ring;
   const { x, y, w, h } = box;

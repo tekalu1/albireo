@@ -1,6 +1,7 @@
 // content_open・content_draw・content_list の入口の試験（8 色・全種類の窓・ステップ解説と戻る所）。
 // 窓（Pleiad の preview-windows.cjs）は pleiad-host.ts の中なので、ここでは pleiad-host を手元の表に差し替える。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { registerTool } from '../../../src/main/tools/registry';
 import type { Shown } from '../../../src/main/content/pleiad-host';
 import { loadSettings } from '../../../src/main/store/settings';
 
@@ -27,7 +28,7 @@ vi.mock('../../../src/main/content/pleiad-host', () => ({
   closeTab: (id: string) => hoisted.open.delete(id),
   pushMarks: (s: Shown) => { hoisted.pushed.push(s.id); return 1; },
   onReread: vi.fn(), onTabsChange: vi.fn(), registerPleiadHost: vi.fn(), peekSend: vi.fn(), sentDir: () => '/tmp',
-  windowsSummary: () => [],
+  windowsSummary: () => [], pointContent: vi.fn(),
 }));
 
 const content = await import('../../../src/main/content/index');
@@ -42,6 +43,21 @@ const idOf = (msg: string) => /id: (c\d+)/.exec(msg)![1]!;
 
 beforeEach(() => {
   hoisted.shown.clear(); hoisted.open.clear(); hoisted.pushed.length = 0; hoisted.changed.length = 0;
+});
+
+it('最初の印にも描き足しにも、画面の言語と表の位置の決め方を伝える', () => {
+  content.registerContent();
+  for (const name of ['content_open', 'content_draw']) {
+    const tool = vi.mocked(registerTool).mock.calls.find(([t]) => t.name === name)![0];
+    expect(tool.inputSchema).toMatchObject({ properties: {
+      step: { description: expect.stringContaining('interface language') },
+      marks: { items: { properties: {
+        label: { description: expect.stringContaining('interface language') },
+        targetText: { description: expect.stringContaining('without line or selector') },
+        selector: { description: expect.stringMatching(/prefer targetText.*header excluded/) },
+      } } },
+    } });
+  }
 });
 
 describe('content_open（全種類の窓に印とステップ）', () => {

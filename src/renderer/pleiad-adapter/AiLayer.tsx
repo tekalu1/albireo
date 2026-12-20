@@ -7,14 +7,14 @@
 // - 送る（スクロール）は Preview の回すの操作（wheel）を同じ量だけ起こす。Pleiad の写しに手を入れずに、Preview の移動の決まり（端で止まる）に乗る。
 // - 話している箇所（ai.activeIndex。[[point:N]] の N＝印に出ている番号）は、ほかの印を薄くし（.ai-dim）、矢印の指し手（.ai-ptr）と
 //   光の面（.ai-spot）をその印へ滑らせる。新しく指した印が見えない所にあれば、面の上から 3 割の高さへ送る。画像（印は絵に描き込み済み）も指し手と面は出す。
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { ContentAiState, MarkColor } from '@shared/content';
-import { findAnchor } from '@shared/content-anchor.mjs';
-import { markGeometry, type MarkBox, type MarkUnit } from '@shared/content-marks';
+import { findAnchor, positionTags } from '@shared/content-anchor.mjs';
+import { markGeometry, type MarkAnchor, type MarkBox, type MarkUnit } from '@shared/content-marks';
 import './ai-layer.css';
 
-type Drawn = { key: number; color: MarkColor; paths: string[]; tag: [number, number] | null; right: boolean; text: string; note: boolean; n: number | null };
+type Drawn = { key: number; color: MarkColor; shape: string; paths: string[]; tag: [number, number] | null; right: boolean; text: string; note: boolean; n: number | null };
 
 /** 印の大きさ（文書の px）を Pleiad の余白のトークンから読む（pad＝--sp-1・head＝--sp-3・reach＝--sp-6） */
 function unitOf(el: Element): MarkUnit {
@@ -48,7 +48,7 @@ function scrollInto(doc: HTMLElement, box: Box, z: number, reach: number) {
 
 export function AiLayer({ container, ai, image, lines }: { container: HTMLElement; ai: ContentAiState | null; image: boolean; lines: number }) {
   const [doc, setDoc] = useState<HTMLElement | null>(null);
-  const [over, setOver] = useState<HTMLElement | null>(null);
+  const [row, setRow] = useState<HTMLElement | null>(null);
   const [frame, setFrame] = useState<HTMLIFrameElement | null>(null);
   const [drawn, setDrawn] = useState<Drawn[]>([]);
   // 話している印の箱（文書の座標）。無ければ指していない。spotOnly は線の無い印（画像・point）だけ光の枠を出す
@@ -81,10 +81,10 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
     let n = 0;
     state.marks.forEach((m, i) => {
       if (image && (m.shape === 'pencil' ? !m.points?.length : m.x === undefined || m.y === undefined)) return;
-      let anchor: MarkBox | null = null;
+      let anchor: MarkAnchor | null = null;
       if (m.line !== undefined || m.selector || m.targetText) {
         const r = findAnchor(doc, m, layer.current);
-        if (r) anchor = { x: (r.left - dr.left) / z, y: (r.top - dr.top) / z, w: r.width / z, h: r.height / z };
+        if (r) anchor = { x: (r.left - dr.left) / z, y: (r.top - dr.top) / z, w: r.width / z, h: r.height / z, table: r.table };
         else if (m.line !== undefined && lines > 0) {
           // 行の要素の無い表示（Markdown を描いた所など）は、行の数の割合で置く
           const end = m.endLine ?? m.line;
@@ -98,8 +98,8 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
       if (i === state.focusIndex) focus = g.area;
       // point は線も札も描かない（指す先だけ）。画像は描き込み済み
       if (image || m.shape === 'point') return;
-      out.push({ key: i, color: m.color ?? 'red', paths: g.paths, tag: g.tag, right: g.tagAlign === 'right', note, n: num,
-        text: note ? (m.label || '…') : m.label ? `${num} · ${m.label}` : String(num) });
+      out.push({ key: i, color: m.color ?? 'red', shape: m.shape, paths: g.paths, tag: g.tag, right: g.tagAlign === 'right', note, n: num,
+        text: m.label ?? '' });
     });
     setDrawn(out);
     const hit = active as MarkBox | null;
@@ -118,6 +118,35 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
     if (scrollInto(doc, box, z, unit.reach)) scrolled.current = state.seq;
   }, [doc, image, lines]);
 
+  // 札は拡大しても同じ大きさ。倍率を変えたときだけ測り直し、パンでは行と一緒に動かす。
+  useLayoutEffect(() => {
+    const el = layer.current;
+    if (!doc || !el || !drawn.length) return;
+    const world = doc.closest<HTMLElement>('.pv-world');
+    const stage = doc.closest('.pv-stage');
+    const place = () => {
+      const bounds = doc.getBoundingClientRect();
+      if (!doc.offsetWidth) return;
+      const zoom = bounds.width / doc.offsetWidth;
+      // 縮小したときは文書の外の左右の余白にも札を置ける。縦は文書と一緒にスクロールする。
+      const view = stage?.getBoundingClientRect();
+      if (view && view.left <= bounds.left && view.right >= bounds.right) {
+        bounds.x = view.left;
+        bounds.width = view.width;
+      }
+      positionTags(doc, el, bounds, zoom, unitOf(doc).pad);
+    };
+    place();
+    if (!world) return;
+    let zoom = world.style.getPropertyValue('--z');
+    const watch = new MutationObserver(() => {
+      const next = world.style.getPropertyValue('--z');
+      if (next !== zoom) { zoom = next; place(); }
+    });
+    watch.observe(world, { attributes: true, attributeFilter: ['style'] });
+    return () => watch.disconnect();
+  }, [doc, drawn]);
+
   // 指し手と光の面を、話している印へ滑らせる（数の位置を毎こま書き換える。動きを減らす設定ではすぐ移す）
   useEffect(() => {
     if (!target) { at.current = null; return; }
@@ -127,7 +156,8 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
       const p = ptr.current, s = spot.current;
       if (p) {
         const u = unitOf(p);
-        p.style.left = `${Math.max(u.pad, b.x - u.pad * 2)}px`;
+        // 右端を基準にして、左端の列でも指し手を表の外の余白に出す。
+        p.style.left = `${b.x}px`;
         p.style.top = `${b.y + Math.min(b.h, u.reach) / 2}px`;
       }
       if (s) { s.style.left = `${b.x}px`; s.style.top = `${b.y}px`; s.style.width = `${b.w}px`; s.style.height = `${b.h}px`; }
@@ -151,7 +181,7 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
   useEffect(() => {
     const look = () => {
       setDoc(container.querySelector<HTMLElement>('.pv-doc'));
-      setOver(container.querySelector<HTMLElement>('.pv-over'));
+      setRow(container.querySelector<HTMLElement>('.pv-row'));
       setFrame(container.querySelector<HTMLIFrameElement>('iframe.html-preview'));
     };
     look();
@@ -205,13 +235,15 @@ export function AiLayer({ container, ai, image, lines }: { container: HTMLElemen
         </g>)}
       </svg>
       {drawn.map((d) => d.tag && <div key={d.key} className={`ai-tag ai-c-${d.color}${d.note ? ' note' : ''}${d.right ? ' right' : ''}${fade(d)}`}
-        style={{ left: d.tag[0], top: d.tag[1] }}><span>{d.text}</span></div>)}
+        data-ai-tag={d.shape} style={{ left: d.tag[0], top: d.tag[1] }}>
+        <span>{d.note ? (d.text || '…') : d.n}</span>{!d.note && d.text && <span data-caption> · {d.text}</span>}
+      </div>)}
       {pointing && <div ref={ptr} className="ai-ptr">
         <svg viewBox="0 0 24 24"><path d="M5 3L19 11.5L12.2 13.4L9.2 20L5 3Z" /></svg>
       </div>}
     </div>, doc)}
-    {step && over && createPortal(<div className="ai-step" data-ai-layer role="status" aria-live="polite">
+    {step && row && createPortal(<div className="ai-step" data-ai-layer role="status" aria-live="polite">
       <b>{step.current} / {step.total}</b>{step.title && <span>{step.title}</span>}
-    </div>, over)}
+    </div>, row)}
   </>;
 }

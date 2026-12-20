@@ -3,7 +3,8 @@
 // 「戻る所の要約（focus）」「画像に描き込む SVG」を受け持つ。
 import { MARK_COLORS, MARK_SHAPES, type ContentDrawMode, type ContentMark, type ContentStep, type MarkColor } from '@shared/content';
 import { markGeometry } from '@shared/content-marks';
-import { ROLE_LABEL_MAX, clampLabel } from '@shared/screen-board';
+import { ROLE_LABEL_MAX, clampLabel, placeLabel, textWidth } from '@shared/screen-board';
+import type { ScreenDetail } from '@shared/screen-detail';
 
 /** 1 回に受ける印の数・えんぴつの点の数・文字の長さの上限（多すぎる指定で窓が重くならないように） */
 export const MARKS_LIMIT = 64;
@@ -120,11 +121,9 @@ export function focusOf(marks: ContentMark[]): string | undefined {
 
 // ---------- 画像に描き込む SVG ----------
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-/** 札の文字の幅の見積もり（全角は 1 字、半角は 0.6 字） */
-const textWidth = (s: string, font: number) => [...s].reduce((a, ch) => a + ((ch.codePointAt(0) ?? 0) > 0x2e80 ? font : font * 0.6), 0);
 
 /** 画像（px が分かるもの）に AI の印を描き込んだ SVG。線は白い縁取りの上に色で描き、番号の札と説明を添える */
-export function markedSvg(image: { w: number; h: number; mime?: string; bytes: Buffer }, marks: ContentMark[]): string {
+export function markedSvg(image: { w: number; h: number; mime?: string; bytes: Buffer }, marks: ContentMark[], detail?: ScreenDetail): string {
   const W = image.w, H = image.h;
   const sw = Math.max(3, Math.round(Math.max(W, H) / 300));
   const r = Math.max(11, Math.round(Math.max(W, H) / 70));
@@ -134,12 +133,16 @@ export function markedSvg(image: { w: number; h: number; mime?: string; bytes: B
   const line = (d: string, color: string) =>
     `<path d="${d}" fill="none" stroke="${HALO}" stroke-width="${sw + Math.max(2, sw)}" stroke-linecap="round" stroke-linejoin="round" opacity="0.9"/>`
     + `<path d="${d}" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  // 行・要素だけの指定は画像には描けない。先に全ての線の範囲を取り、後から描く印にも札を重ねない。
+  const size = { w: W, h: H };
+  const drawn = marks.filter((m) => m.shape === 'pencil' ? m.points?.length : m.x !== undefined && m.y !== undefined)
+    .map((m) => ({ m, g: markGeometry(m, null, size, unit) }));
+  const space = { size, blocks: drawn.map(({ g }) => g.area), detail };
+  const gap = sw * 2;
+  const style = { gap, ring: sw, rim: sw / 2, pillMax: gap };
   let n = 0;
-  for (const m of marks) {
-    // 画像には行・要素が無い。座標の無い印（line・selector・targetText だけ）は描かない
-    if (m.shape === 'pencil' ? !m.points?.length : m.x === undefined || m.y === undefined) continue;
+  for (const { m, g } of drawn) {
     const color = MARK_HEX[m.color ?? 'red'];
-    const g = markGeometry(m, null, { w: W, h: H }, unit);
     for (const d of g.paths) parts.push(line(d, color));
     if (m.shape === 'comment') {
       // 札そのもの（色の地に白い字。角を丸めた箱と、指す所の小さな三角）
@@ -155,10 +158,17 @@ export function markedSvg(image: { w: number; h: number; mime?: string; bytes: B
     n++;
     // point は線も札も描かない（番号だけ数える。指すのはページの層）
     if (m.shape === 'point') continue;
-    const [x, y] = g.start;
+    // 矢印の根元・枠の外で、番号と見出しをまとめて置ける余白を探す。狭ければ番号を優先する。
+    const at = m.shape === 'arrow' ? { x: g.start[0], y: g.start[1], w: 0, h: 0 } : g.area;
+    const tag = (w: number) => placeLabel(at, { w, h: r * 2, lines: [] }, style, space);
+    const label = m.label?.slice(0, LABEL_CHARS);
+    const full = label && tag(r * 2.4 + textWidth(label, font));
+    const pill = full || tag(r * 2);
+    if (!pill) continue;
+    const x = pill.x + r, y = pill.y + r;
     parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${color}" stroke="${HALO}" stroke-width="${Math.max(2, sw / 2)}"/>`,
       `<text x="${x}" y="${y}" fill="${HALO}" font-family="sans-serif" font-weight="700" font-size="${font}" text-anchor="middle" dominant-baseline="central">${n}</text>`);
-    if (m.label) parts.push(`<text x="${x + r * 1.4}" y="${y}" fill="${color}" stroke="${HALO}" stroke-width="${Math.max(3, sw)}" paint-order="stroke" font-family="sans-serif" font-weight="700" font-size="${font}" dominant-baseline="central">${esc(m.label.slice(0, LABEL_CHARS))}</text>`);
+    if (full) parts.push(`<text x="${x + r * 1.4}" y="${y}" fill="${color}" stroke="${HALO}" stroke-width="${Math.max(3, sw)}" paint-order="stroke" font-family="sans-serif" font-weight="700" font-size="${font}" dominant-baseline="central">${esc(label)}</text>`);
   }
   const href = `data:${image.mime};base64,${image.bytes.toString('base64')}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><image href="${href}" width="${W}" height="${H}"/>${parts.join('')}</svg>`;

@@ -13,6 +13,7 @@ test('道具の引数は title が必須で、MCP の客（zod）が読める', 
   }
   const schema = tools[0]!.inputSchema as any;
   expect(schema.properties.marks.items.properties.color.enum).toEqual(['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink']);
+  expect(schema.properties.marks.items.properties.label.description).toContain('interface language');
   expect(schema.properties.mode.enum).toEqual(['replace', 'append', 'point']);
   const ac = new AbortController();
   await tools[0]!.run({ title: 't', marks: [] }, ac.signal);
