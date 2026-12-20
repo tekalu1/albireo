@@ -1,0 +1,44 @@
+{
+  "version": "0.1.28-beta.4",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "えんぴつの書き込みを 1 つずつ消せるようにし、文字のコメントを置けるようにしました",
+    "en": "Delete pencil drawings one at a time and place text comments on the screen"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "えんぴつで画面に描いた線や枠にポインターを合わせると、ゴミ箱のボタンで1つずつ消せるようになりました。",
+          "en": "Hover over a line or box you drew on the screen and click the trash button to delete just that one."
+        },
+        {
+          "ja": "パレット右端の✖で、書き込みとAIの印をすべて消してえんぴつを閉じられます。閉じてから6秒間は元に戻せます。",
+          "en": "Click ✖ at the right end of the palette to clear your drawings, comments, and AI marks and close the palette. You have 6 seconds to undo."
+        },
+        {
+          "ja": "画面の好きな場所に文字のコメントを置けるようになりました。AIに送る画面メモにもコメントが残ります。",
+          "en": "You can now place text comments anywhere on the screen. They also appear in the screen memo you send to the AI."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "星・設定・ノートの窓の読み込みが一時的に失敗したとき、窓が表示されないままになる問題を直しました。",
+          "en": "Fixed an issue where the star, settings, or notes window could stay hidden if loading its page failed temporarily."
+        },
+        {
+          "ja": "画面を読み込めなかった設定・ノートの窓は閉じて、次に開いたときに作り直すようにしました。",
+          "en": "If a settings or notes window cannot load its page, it now closes so that opening it again starts fresh."
+        },
+        {
+          "ja": "挨拶や独り言に対して、画面の説明を返してしまうことがある問題を直しました。画面について質問したときや、PC の操作を頼んだときだけ、最初に画面を見るようにしました。",
+          "en": "Albireo now checks the screen only for screen questions or PC tasks, so it no longer describes the screen when you say hello or think aloud."
+        }
+      ]
+    }
+  ]
+}
