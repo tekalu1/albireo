@@ -132,15 +132,24 @@ function tagsOf(list) {
 }
 
 // ---------- 保存（節ごとに重ねる。画面写しでは書かない） ----------
-let saveT = 0, pending = {};
+let saveT = 0, pending = {}, saving = null;
+async function writePending() {
+  const p = pending; pending = {};
+  try { base = await api.invoke("settings:set", p); }
+  catch { pending = { ...p, ...pending }; }   // 待っている間の新しい変更を優先して残す
+}
+/** 溜めた変更を書く。失敗したら溜め直し、次の変更か窓を閉じるときにもう一度書く（変更を失わない） */
+async function flushSave() {
+  if (saving) { await saving; return flushSave(); }
+  if (!Object.keys(pending).length) return;
+  saving = writePending();
+  try { await saving; } finally { saving = null; }
+}
 function save(patch) {
   if (SHOT || !base) return;
   Object.assign(base, patch); Object.assign(pending, patch);
   clearTimeout(saveT);
-  saveT = setTimeout(async () => {
-    const p = pending; pending = {};
-    try { base = await api.invoke("settings:set", p); } catch { /* 次に変えたときにまた書く */ }
-  }, ui.sec("--dur-fast") * 1000);
+  saveT = setTimeout(() => { void flushSave(); }, ui.sec("--dur-fast") * 1000);
 }
 const saveCall = (part) => {
   Object.assign(S.call, part);
@@ -1907,7 +1916,7 @@ async function closeWin() {
   closing = true;
   closeMenu(true); stopMeter(); S.speech?.stop(); void enroll.close();
   clearTimeout(saveT);
-  if (Object.keys(pending).length) { const p = pending; pending = {}; await api.invoke("settings:set", p).catch(() => {}); }
+  await flushSave();
   ui.sfx("close");
   if (!ui.reduce) await ui.move(sheet, { opacity: 0, scale: .96 }, "slide", "--dur-fast");
   window.close();

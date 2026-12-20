@@ -136,7 +136,8 @@ export function registerSettings(): void {
   });
   handle('onboarding:finish', () => {
     const again = loadSettings().onboarded;
-    const s = saveSettings({ onboarded: true });
+    // 途中経過は終わったら消す（設定ファイルに残さない）
+    const s = saveSettings({ onboarded: true, onboarding: undefined });
     broadcast('settings:changed', s);
     closePageWindow('onboarding');
     // 本物の星（A）が横の吹き出しで挨拶を引き継ぐ（オンボーディングの最後の一言と同じ）

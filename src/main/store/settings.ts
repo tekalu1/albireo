@@ -26,20 +26,33 @@ let cache: Settings | null = null;
 
 export function loadSettings(path = settingsPath()): Settings {
   if (cache) return cache;
-  try {
-    if (!existsSync(path)) cache = firstSettings();
-    else {
-      const read = mergeSettings(DEFAULT_SETTINGS, JSON.parse(readFileSync(path, 'utf8')));
+  if (!existsSync(path)) cache = firstSettings();
+  else {
+    let raw: unknown;
+    try { raw = JSON.parse(readFileSync(path, 'utf8')); } catch { raw = undefined; }
+    if (!isRecord(raw)) {
+      // 読めないファイルは初期値で上書きせず、壊れたものとして残す（次の保存で消えないように）
+      preserveBrokenSettings(path);
+      cache = firstSettings();
+    } else {
+      const read = sanitizeSettings(mergeSettings(DEFAULT_SETTINGS, raw as Partial<Settings>));
       cache = readOldShape(read);
       // 以前の形を読み替えたら、1 度だけ書き戻す（書けなくても読み替えたものを使う）
       if (cache !== read) try { writeSettings(path, cache); } catch { /* 次の起動でまた読み替える */ }
     }
-  } catch {
-    cache = firstSettings();
   }
-  // fast がまだ保存されていない人だけ、OpenRouter のキーの有無で初めの値を決める（移行専用の処理は置かない）
+  // fast がまだ保存されていない人だけ、初めの値を決める（移行専用の処理は置かない）
   if (!cache!.fast) cache!.fast = initialFastSettings();
   return cache!;
+}
+
+/** 読めない設定ファイルを退避する（元のファイルは上書きしない） */
+function preserveBrokenSettings(path: string): void {
+  try {
+    let backup = `${path}.broken`;
+    for (let i = 2; existsSync(backup); i++) backup = `${path}.broken-${i}`;
+    renameSync(path, backup);
+  } catch { /* 退避できなくても既定の設定で続ける */ }
 }
 
 /** 初めの「レスポンスを速くする」。OpenRouter のキーがあれば ON・OpenRouter、無ければ OFF */
@@ -120,7 +133,9 @@ function firstSettings(): Settings {
 }
 
 export function saveSettings(patch: Partial<Settings>, path = settingsPath()): Settings {
-  const next = mergeSettings(loadSettings(path), patch);
+  const next = sanitizeSettings(mergeSettings(loadSettings(path), patch));
+  // 値が undefined の項目は消す（オンボーディングの途中経過など、任意の節を片付けるため）
+  for (const [k, v] of Object.entries(patch ?? {})) if (v === undefined) delete (next as unknown as Record<string, unknown>)[k];
   writeSettings(path, next);
   cache = next;
   return next;
@@ -141,6 +156,92 @@ export function mergeSettings(base: Settings, patch: Partial<Settings>): Setting
     else if (v !== undefined) out[k] = v;
   }
   return out as Settings;
+}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const oneOf = <T extends string>(v: unknown, allowed: readonly T[], fallback: T): T =>
+  typeof v === 'string' && (allowed as readonly string[]).includes(v) ? v as T : fallback;
+const finite = (v: unknown, fallback: number): number => typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+const bool = (v: unknown, fallback: boolean): boolean => typeof v === 'boolean' ? v : fallback;
+const stringList = (v: unknown): string[] | undefined =>
+  Array.isArray(v) && v.every((x) => typeof x === 'string') ? v as string[] : undefined;
+
+/** 読み込んだ値の形を確かめ、壊れた項目だけ既定に戻す（設定画面が例外で真っ白にならないように） */
+export function sanitizeSettings(s: Settings): Settings {
+  const d = DEFAULT_SETTINGS;
+  const call: Record<string, unknown> = isRecord(s.call) ? s.call : {};
+  const character: Record<string, unknown> = isRecord(s.character) ? s.character : {};
+  const permissions: Record<string, unknown> = isRecord(s.permissions) ? s.permissions : {};
+  const routing: Record<string, unknown> = isRecord(s.routing) ? s.routing : {};
+  const agents = Array.isArray(s.agents) ? s.agents.flatMap((a): AgentProfile[] => {
+    if (!isRecord(a) || typeof a.id !== 'string' || typeof a.kind !== 'string') return [];
+    return [{
+      id: a.id, kind: a.kind as AgentProfile['kind'],
+      label: typeof a.label === 'string' ? a.label : a.kind,
+      model: typeof a.model === 'string' ? a.model : '',
+      ...(typeof a.baseUrl === 'string' ? { baseUrl: a.baseUrl } : {}),
+      ...(typeof a.secretRef === 'string' ? { secretRef: a.secretRef } : {}),
+      ...(typeof a.name === 'string' ? { name: a.name } : {}),
+      level: a.level === 1 || a.level === 2 || a.level === 3 ? a.level : 1,
+      enabled: bool(a.enabled, true),
+    }];
+  }) : null;
+  const next: Settings = {
+    version: 1,
+    lang: oneOf(s.lang, ['ja', 'en'] as const, d.lang),
+    sound: bool(s.sound, d.sound),
+    onboarded: bool(s.onboarded, d.onboarded),
+    ...(isRecord(s.onboarding) ? { onboarding: s.onboarding as unknown as Settings['onboarding'] } : {}),
+    call: {
+      micOnAtStart: bool(call.micOnAtStart, d.call.micOnAtStart),
+      stt: oneOf(call.stt, ['auto', 'cohere-gpu', 'cohere-nano'] as const, d.call.stt),
+      tts: 'supertonic',
+      ...(typeof call.voiceId === 'string' ? { voiceId: call.voiceId } : {}),
+      ...(typeof call.micId === 'string' ? { micId: call.micId } : {}),
+      ...(typeof call.speakerId === 'string' ? { speakerId: call.speakerId } : {}),
+      speed: oneOf(call.speed, ['slow', 'mid', 'fast'] as const, d.call.speed),
+      barge: bool(call.barge, d.call.barge),
+    },
+    agents: agents === null ? d.agents : (agents.length || s.agents.length === 0 ? agents : d.agents),
+    ...(isRecord(s.fast) && typeof s.fast.enabled === 'boolean' ? {
+      fast: {
+        enabled: s.fast.enabled,
+        ...(s.fast.way === 'local' || s.fast.way === 'openrouter' ? { way: s.fast.way } : {}),
+      },
+    } : {}),
+    routing: {
+      skipAt: finite(routing.skipAt, d.routing.skipAt),
+      ...(typeof routing.split === 'boolean' ? { split: routing.split } : {}),
+      ...(stringList(routing.list) ? { list: stringList(routing.list) } : {}),
+      ...(isRecord(routing.tiers) && stringList(routing.tiers.light) && stringList(routing.tiers.normal) && stringList(routing.tiers.heavy) ? {
+        tiers: {
+          light: stringList(routing.tiers.light)!,
+          normal: stringList(routing.tiers.normal)!,
+          heavy: stringList(routing.tiers.heavy)!,
+        },
+      } : {}),
+      ...(stringList(routing.pc) ? { pc: stringList(routing.pc) } : {}),
+    },
+    contextSource: oneOf(s.contextSource, ['claude', 'codex'] as const, d.contextSource),
+    ...(isRecord(s.workspace) && typeof s.workspace.path === 'string' ? { workspace: { path: s.workspace.path } } : {}),
+    permissions: { borrowMouse: bool(permissions.borrowMouse, d.permissions.borrowMouse) },
+    character: {
+      name: typeof character.name === 'string' ? character.name : d.character.name,
+      look: oneOf(character.look, ['gold', 'plat', 'amber'] as const, d.character.look),
+      voice: oneOf(character.voice, ['soft', 'calm', 'crisp'] as const, d.character.voice),
+      persona: oneOf(character.persona, ['polite', 'casual', 'short'] as const, d.character.persona),
+      note: typeof character.note === 'string' ? character.note : d.character.note,
+      size: oneOf(character.size, ['s', 'm', 'l'] as const, d.character.size),
+      reduceMotion: bool(character.reduceMotion, d.character.reduceMotion),
+    },
+    ...(isRecord(s.place) && typeof s.place.display === 'number' && Number.isFinite(s.place.display)
+      && (s.place.corner === 'tl' || s.place.corner === 'tr' || s.place.corner === 'bl' || s.place.corner === 'br')
+      && typeof s.place.dx === 'number' && Number.isFinite(s.place.dx)
+      && typeof s.place.dy === 'number' && Number.isFinite(s.place.dy) ? {
+      place: { display: s.place.display, corner: s.place.corner, dx: s.place.dx, dy: s.place.dy },
+    } : {}),
+  };
+  return next;
 }
 
 /** 試験用 */

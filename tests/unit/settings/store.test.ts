@@ -1,5 +1,5 @@
 // 単位 F：設定の保存・鍵の保存・鍵の確かめの分け方の単体試験。
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -73,6 +73,67 @@ describe('設定の保存', () => {
     resetSettingsCache();
     expect(loadSettings(p).onboarding).toEqual(onboarding);
     expect(loadSettings(p).onboarded).toBe(false);
+  });
+  it('オンボーディングを終えたら途中のページを消す（undefined の項目は保存先から消える）', () => {
+    const p = join(dir, 'settings.json');
+    saveSettings({ onboarding: { step: 'trust' as const, seen: ['agent', 'char', 'trust'], agents: [] } }, p);
+    expect(JSON.parse(readFileSync(p, 'utf8')).onboarding).toBeDefined();
+    saveSettings({ onboarded: true, onboarding: undefined }, p);
+    resetSettingsCache();
+    const s = loadSettings(p);
+    expect(s.onboarded).toBe(true);
+    expect(s.onboarding).toBeUndefined();
+    expect('onboarding' in JSON.parse(readFileSync(p, 'utf8'))).toBe(false);
+  });
+  it('読めない settings.json は初期値へ戻し、元のファイルを .broken に残す（上書きしない）', () => {
+    const p = join(dir, 'settings.json');
+    writeFileSync(p, '{broken');
+    const s = loadSettings(p);
+    expect(s.character.name).toBe('Albireo');
+    expect(existsSync(`${p}.broken`)).toBe(true);
+    expect(readFileSync(`${p}.broken`, 'utf8')).toBe('{broken');
+    saveSettings({ lang: 'en' }, p);
+    expect(existsSync(p)).toBe(true);
+    expect(readFileSync(`${p}.broken`, 'utf8')).toBe('{broken');
+    // もう一度壊れても、前の退避を上書きしない
+    resetSettingsCache();
+    writeFileSync(p, 'not json');
+    loadSettings(p);
+    expect(existsSync(`${p}.broken-2`)).toBe(true);
+    expect(readFileSync(`${p}.broken`, 'utf8')).toBe('{broken');
+  });
+  it('形の崩れた項目は既定に戻し、正しい項目は残す（設定画面が例外で止まらない）', () => {
+    const p = join(dir, 'settings.json');
+    writeFileSync(p, JSON.stringify({
+      lang: 'en', sound: false,
+      call: { speed: 'fast', stt: 'bogus', micOnAtStart: false },
+      character: { name: 'ベガ', look: 'neon', reduceMotion: true, note: 123 },
+      routing: { skipAt: 90, list: 'not-a-list', tiers: { light: 'x' } },
+      agents: [{ ...DEFAULT_SETTINGS.agents[0], id: 'a', level: 9 }, null, 'x'],
+      permissions: { borrowMouse: false },
+      place: { display: 'x', corner: 'br', dx: 1, dy: 2 },
+    }));
+    const s = loadSettings(p);
+    expect(s.lang).toBe('en');
+    expect(s.sound).toBe(false);
+    expect(s.call).toMatchObject({ speed: 'fast', stt: 'auto', micOnAtStart: false });
+    expect(s.character).toMatchObject({ name: 'ベガ', look: 'gold', reduceMotion: true, note: '' });
+    expect(s.routing.skipAt).toBe(90);
+    expect(s.routing.list).toEqual(['a']);
+    expect(s.routing.split).toBe(false);
+    expect(s.routing.tiers).toBeUndefined();
+    expect(s.agents).toHaveLength(1);
+    expect(s.agents[0]).toMatchObject({ id: 'a', level: 1 });
+    expect(s.permissions.borrowMouse).toBe(false);
+    expect(s.place).toBeUndefined();
+    // 節そのものが壊れていても配列・オブジェクトとして読み込める
+    resetSettingsCache();
+    writeFileSync(p, JSON.stringify({ agents: 'oops', routing: null, call: [], character: 'x', permissions: 3 }));
+    const t = loadSettings(p);
+    expect(Array.isArray(t.agents)).toBe(true);
+    expect(t.agents.length).toBeGreaterThan(0);
+    expect(Array.isArray(t.routing.list)).toBe(true);
+    expect(t.character.name).toBe('Albireo');
   });
 });
 
