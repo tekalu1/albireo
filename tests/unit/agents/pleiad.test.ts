@@ -89,15 +89,17 @@ it('既定の Fireworks 以外の接続先には reasoning_effort を送らな�
   expect(body).not.toHaveProperty('reasoning_effort');
 });
 
-it('声の頼みと操作の結果の末尾に変わった画面だけを付ける', async () => {
+it('画面が変わらなくても、run や screenshot の後も最新の画面を 1 枚送る', async () => {
   const shot = vi.fn().mockResolvedValueOnce(png(1)).mockResolvedValue(png(2));
   registerTool({ name: 'screenshot', description: '画面', inputSchema: { type: 'object' },
-    run: async () => 'unexpected manual capture' });
+    run: async () => ({ parts: [{ type: 'image', mime: 'image/png', base64: png(3) }] }) });
   captureScreen.mockImplementation(async () => ({ parts: [{ type: 'image', mime: 'image/png', base64: await shot() }] }));
   const mock = vi.fn();
-  for (const name of ['computer_batch', 'wait']) {
+  for (const name of ['computer_batch', 'wait', 'run']) {
     registerTool({ name, description: name, inputSchema: { type: 'object' }, run: async () => 'ok' });
-    mock.mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: name,
+  }
+  for (const [index, name] of ['computer_batch', 'wait', 'run', 'screenshot', 'run'].entries()) {
+    mock.mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: name + index,
       function: { name: 'mcp__albireo_computer__' + name, arguments: '{}' } }] }));
   }
   mock.mockResolvedValueOnce(stream({ content: '完了' }));
@@ -106,11 +108,12 @@ it('声の頼みと操作の結果の末尾に変わった画面だけを付け�
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '完了' }));
   const requests = mock.mock.calls.map(([, init]) => JSON.parse(init.body).messages);
   expect(shot).toHaveBeenCalledTimes(3);
-  for (const i of [0, 1]) {
-    expect(requests[i].at(-1).content.at(-1).image_url.url).toContain(png(i + 1));
-    expect(JSON.stringify(requests[i]).match(/"type":"image_url"/g)).toHaveLength(1);
+  expect(requests.map(messages => JSON.stringify(messages).match(/"type":"image_url"/g)?.length ?? 0))
+    .toEqual([1, 1, 1, 1, 1, 1]);
+  for (const [i, bytes] of [1, 2, 2, 2, 3, 3].entries()) {
+    expect(JSON.stringify(requests[i])).toContain('data:image/png;base64,' + png(bytes));
   }
-  expect(JSON.stringify(requests[2])).not.toContain('image_url');
+  expect(JSON.stringify(requests[2])).toContain('Screen unchanged');
 });
 
 it('手で添えた画像も本文の後に置く', () => {

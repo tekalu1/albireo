@@ -106,7 +106,12 @@ export const MAX_TRACKED = limit('MAX_TRACKED', 600, {
   protects: '閉じたタブの見張りが残っても、追う対象が増え続けないこと',
   shown: false, lastResort: true,
 });
-// 会話の画像は最新の 1 枚だけを要求に載せる。
+// context-rebuild.mjs の oneLine(JSON.stringify(call.input), 200) に合わせる。
+export const HANDOFF_INPUT_CHARS = limit('HANDOFF_INPUT_CHARS', 200, {
+  protects: '引き継ぎでドラッグの軌跡が座標の途中で切れないこと',
+  shown: false, lastResort: false,
+});
+// 要求に載せる会話の画像は最新の 1 枚だけ。
 export const REQUEST_IMAGES = limit('REQUEST_IMAGES', 1, {
   protects: 'PC 操作の長い回で、前の画面の写しを毎回送り直して要求が接続先の大きさの上限まで膨らまないこと',
   shown: false, lastResort: false,

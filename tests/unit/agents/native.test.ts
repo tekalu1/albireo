@@ -108,8 +108,24 @@ it('前の発言が無ければ頼みだけを送り、あれば記録から組�
   expect(handoff([say('user', '$&')], '$1', 'ja').endsWith('$1')).toBe(true);
 });
 
-it('道具の入力は文字・数・真偽の値だけを短くして残し、結果は引き継ぎに載る長さまでにする', () => {
-  expect(toolInput({ path: 'a', n: 1, ok: true, deep: { x: 1 }, list: [1] })).toEqual({ path: 'a', n: 1, ok: true });
+it('座標と範囲を残し、長い軌跡は点の途中で切らず引き継ぎの 1 行に収める', () => {
+  const coords = { coordinate: [3, 4], start_coordinate: [1, 2], region: [1, 2, 3, 4], path: [[1, 2], [3, 4]] };
+  expect(toolInput(coords)).toEqual(coords);
+  expect(toolInput({ mixed: [[1], 2], deep: [[[1]]], invalid: [NaN] })).toBeUndefined();
+  const path = Array.from({ length: 100 }, (_, i) => [i, i]);
+  const input = toolInput({ path })!;
+  const kept = input.path as number[][];
+  expect(kept.length).toBeGreaterThan(0);
+  expect(kept).toEqual(path.slice(0, kept.length));
+  expect(JSON.stringify(input).length).toBeLessThanOrEqual(200);
+  const context = handoff([say('user', '動かして'), say('assistant', '移動', { toolCalls: [
+    { name: 'left_click_drag', at: 1, input, result: toolResult('ok') },
+  ] })], '続き', 'ja');
+  expect(context).toContain('left_click_drag ' + JSON.stringify(input) + ' → ok');
+});
+
+it('道具の入力と結果を引き継ぎに載る長さまでにする', () => {
+  expect(toolInput({ path: 'a', n: 1, ok: true, deep: { x: 1 }, list: [1, 'x'] })).toEqual({ path: 'a', n: 1, ok: true });
   expect(toolInput({ deep: {} })).toBeUndefined();
   expect(toolInput('text')).toBeUndefined();
   expect((toolInput({ command: 'x'.repeat(1000) })!.command as string).length).toBe(400);

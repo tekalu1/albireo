@@ -16,7 +16,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { app } from 'electron';
 import type { ChatMessage } from '@shared/agent';
-import { BOT_REBUILD_TOKENS } from '@shared/execution-limits';
+import { BOT_REBUILD_TOKENS, HANDOFF_INPUT_CHARS } from '@shared/execution-limits';
 import { buildRebuildPackage, rebuildTrigger, REBUILD_LIMITS } from '../../pleiad/core/context-rebuild.mjs';
 import { agentT } from '../../pleiad/core/i18n.mjs';
 import { historyFile } from './history';
@@ -92,16 +92,30 @@ export function handoff(earlier: ChatMessage[], prompt: string, lang: 'ja' | 'en
 }
 
 /**
- * 道具の入力のうち、引き継ぎ（context-rebuild.mjs）が読む分だけを残す。文字・数・真偽の値だけを、文字はそれぞれ
+ * 道具の入力のうち、引き継ぎ（context-rebuild.mjs）が読む分だけを残す。文字はそれぞれ
  * 索引がコマンドを 1 行にする長さ（context-rebuild.mjs の oneLine(command, 400)）までにする
  */
 const INPUT_CHARS = 400;
 const clip = (text: string, max: number) => text.length <= max ? text : text.slice(0, max - 1) + '…';
 export function toolInput(input: unknown): Record<string, unknown> | undefined {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return undefined;
-  const kept = Object.entries(input).filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v))
-    .map(([k, v]) => [k, typeof v === 'string' ? clip(v, INPUT_CHARS) : v]);
-  return kept.length ? Object.fromEntries(kept) : undefined;
+  const numbers = (v: unknown): v is number[] => Array.isArray(v) && v.every(Number.isFinite);
+  const entries = Object.entries(input);
+  const kept = Object.fromEntries(entries.filter(([, v]) => ['string', 'number', 'boolean'].includes(typeof v) || numbers(v))
+    .map(([k, v]) => [k, typeof v === 'string' ? clip(v, INPUT_CHARS) : v]));
+  // 座標や題を先に確保し、残りに入る点だけを軌跡の先頭から残す。
+  for (const [key, value] of entries) {
+    if (!Array.isArray(value) || !value.length || !value.every(numbers)) continue;
+    const points: number[][] = [];
+    let size = JSON.stringify({ ...kept, [key]: points }).length;
+    for (const point of value) {
+      size += JSON.stringify(point).length + (points.length ? 1 : 0);
+      if (size > HANDOFF_INPUT_CHARS) break;
+      points.push(point);
+    }
+    if (points.length) kept[key] = points;
+  }
+  return Object.keys(kept).length ? kept : undefined;
 }
 /** 道具の結果の文を、引き継ぎの直近のやりとりに載る長さ（REBUILD_LIMITS.toolResultChars）までにする */
 export const toolResult = (text: string): { text: string } => ({ text: clip(text, REBUILD_LIMITS.toolResultChars) });

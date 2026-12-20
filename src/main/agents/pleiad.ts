@@ -70,7 +70,7 @@ export function boundImages(messages: Message[], remaining = REQUEST_IMAGES): Me
 }
 
 /** Albireo の道具を、Pleiad Agent の MCP の道具の口（McpToolRegistry と同じ形）で渡す。プロセスの中で呼ぶ */
-function toolRegistry(turn: Turn, screen: { pending: boolean; hideHistory: boolean }) {
+function toolRegistry(turn: Turn, screen: { pending: boolean; remember(parts: Part[]): boolean }) {
   const content = (parts: Part[]) => parts.map(part => part.type === 'text'
     ? { type: 'text', text: part.text }
     : { type: 'image', mimeType: part.mime, data: part.base64 });
@@ -83,9 +83,7 @@ function toolRegistry(turn: Turn, screen: { pending: boolean; hideHistory: boole
     async callTool(name: string, args: unknown) {
       const tool = name.slice(PREFIX.length);
       const execution = await turn.runTool(tool, args ?? {});
-      if (execution.parts.some(p => p.type === 'image')) {
-        previousScreen = undefined;
-        screen.hideHistory = false;
+      if (screen.remember(execution.parts)) {
         const last = (args as { actions?: { action: string }[] } | null)?.actions;
         screen.pending = tool === 'computer_batch' && Array.isArray(last) && !['screenshot', 'zoom'].includes(last.at(-1)?.action ?? '');
       } else if (LOCKING.has(tool) || tool === 'computer_click' || tool === 'computer_type') screen.pending = true;
@@ -211,34 +209,37 @@ export async function runPleiad(turn: Turn) {
   ];
   turn.onSession?.(sessionId);
 
-  const screen = { pending: !images.length, hideHistory: false };
+  // 自動撮影も道具が返した画像も、この回の間だけ最後の 1 枚を覚える。
+  let latest: Block | undefined;
+  let description = '';
+  const screen = {
+    pending: true,
+    remember(parts: Part[]) {
+      const image = parts.findLast(p => p.type === 'image');
+      if (!image) return false;
+      const label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
+      const digest = createHash('sha256').update(label).update(image.base64).digest('hex');
+      const same = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
+      previousScreen = { sessionId, digest };
+      description = same ? label + '\nScreen unchanged since the last action.' : label;
+      latest = { kind: 'image', mime: image.mime, dataBase64: image.base64 };
+      return true;
+    },
+  };
   // 直前の操作が複数あっても、次の要求を作るときに一度だけ撮る。要約や接続試験では撮らない。
   const withScreen = async (args: ProviderArgs) => {
     if (!screenshot || turn.compact || (!turn.prompt && !resume)) return runProviderImpl(args);
-    if (!screen.pending) {
-      return runProviderImpl(screen.hideHistory ? { ...args, messages: boundImages(args.messages, 0) } : args);
+    if (screen.pending) {
+      signal.throwIfAborted();
+      const result = await captureScreen(signal).catch(() => null);
+      signal.throwIfAborted();
+      screen.pending = !screen.remember(result ? toolParts(result) : []);
     }
-    screen.hideHistory = true;
-    screen.pending = false;
-    signal.throwIfAborted();
-    const result = await captureScreen(signal).catch(() => null);
-    signal.throwIfAborted();
-    const parts = result ? toolParts(result) : [];
-    const image = parts.find(p => p.type === 'image');
-    if (!image) {
-      previousScreen = undefined;
-      return runProviderImpl({ ...args, messages: boundImages(args.messages, 0) });
-    }
-    const label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
-    const digest = createHash('sha256').update(label).update(image.base64).digest('hex');
-    const same = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
-    const latest: Message = { role: 'user', content: same
-      ? [{ kind: 'text', text: 'Screen unchanged.' }]
-      : [{ kind: 'text', text: label }, { kind: 'image', mime: image.mime, dataBase64: image.base64 }] };
-    const history = same ? boundImages(args.messages, 0) : args.messages;
-    const response = await runProviderImpl({ ...args, messages: [...history, latest] });
-    previousScreen = { sessionId, digest };
-    return response;
+    const text = screen.pending ? 'Screen capture failed. Any image shown is from before this action.' : description;
+    const current = { role: 'user', content: [{ kind: 'text', text }, ...(latest ? [latest] : [])] };
+    // runProviderImpl の boundImages が履歴の古い画像を除く。初回の撮影失敗時にも古い画像は送らない。
+    const history = latest ? args.messages : boundImages(args.messages, 0);
+    return runProviderImpl({ ...args, messages: [...history, current] });
   };
   const session = await createAgentSession({
     settings, cwd: workDir(), sessionId, wake: false, messages, mcpRegistry: toolRegistry(turn, screen),
