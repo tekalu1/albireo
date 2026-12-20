@@ -2,11 +2,12 @@ import type { BrowserWindow } from 'electron';
 import { expect, test, vi } from 'vitest';
 import { focusTab, previewWindowClass } from '../../../src/main/content/focus';
 
-function makeWindow(platform: NodeJS.Platform, onTop = false) {
+function makeWindow(platform: NodeJS.Platform, onTop = false, allSpaces = false) {
   class Base {
     showInactive = vi.fn();
     setAlwaysOnTop = vi.fn((value: boolean) => { onTop = value; });
-    setVisibleOnAllWorkspaces = vi.fn();
+    isVisibleOnAllWorkspaces = () => allSpaces;
+    setVisibleOnAllWorkspaces = vi.fn((value: boolean) => { allSpaces = value; });
     isAlwaysOnTop = () => onTop;
     isDestroyed = vi.fn(() => false);
   }
@@ -48,15 +49,40 @@ test('Windows は元から最前面の窓や閉じた窓の指定を外さない
   } finally { vi.useRealTimers(); }
 });
 
-test('Mac は初回・再表示・復帰のどれも入力先を移さない', () => {
-  const win = makeWindow('darwin');
-  win.show();
-  win.focus();
-  win.restore();
-  win.focus();
-  expect(win.showInactive).toHaveBeenCalledTimes(4);
-  expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating');
-  expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+test('Mac は入力先を移さず、最後の表示から 3 秒後に全 Space と最前面の指定を戻す', () => {
+  vi.useFakeTimers();
+  try {
+    const win = makeWindow('darwin');
+    win.show();
+    win.focus();
+    vi.advanceTimersByTime(2000);
+    win.restore();
+    win.focus();
+    expect(win.showInactive).toHaveBeenCalledTimes(4);
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating');
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+    vi.advanceTimersByTime(2999);
+    expect(win.isVisibleOnAllWorkspaces()).toBe(true);
+    vi.advanceTimersByTime(1);
+    expect(win.setVisibleOnAllWorkspaces).toHaveBeenLastCalledWith(false, { skipTransformProcessType: true });
+    expect(win.isAlwaysOnTop()).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+
+test('Mac は元から全 Space または最前面だった窓の指定を保つ', () => {
+  vi.useFakeTimers();
+  try {
+    const allSpaces = makeWindow('darwin', false, true);
+    const pinned = makeWindow('darwin', true);
+    allSpaces.focus();
+    pinned.focus();
+    expect(pinned.isVisibleOnAllWorkspaces()).toBe(true);
+    vi.advanceTimersByTime(3000);
+    expect(allSpaces.setVisibleOnAllWorkspaces).not.toHaveBeenCalled();
+    expect(allSpaces.isAlwaysOnTop()).toBe(false);
+    expect(pinned.setAlwaysOnTop).not.toHaveBeenCalled();
+    expect(pinned.isVisibleOnAllWorkspaces()).toBe(false);
+  } finally { vi.useRealTimers(); }
 });
 
 test('既存のタブを選んで最小化を戻し、タブを増やさず窓を前に出す', () => {
