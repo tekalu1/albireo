@@ -31,7 +31,7 @@ const FAREWELL_WAIT_MS = 8000;
 const ENROLL_SAMPLE_BYTES = 20 * 16000 * 2;
 
 /** マイクの音量・読み上げの音量と語の位置・聞き取りの字幕は本体の画面だけが見る。ほかの窓（隠れた声の窓・設定など）へは流さない */
-type MainEvent = 'voice:level' | 'voice:mic' | 'voice:transcript' | 'voice:speaking';
+type MainEvent = 'voice:level' | 'voice:mic' | 'voice:transcript' | 'voice:speaking' | 'voice:turn';
 function toMain<C extends MainEvent>(channel: C, payload: IpcEventMap[C]): void {
   const w = getMainWindow();
   if (w) sendTo(w, channel, payload);
@@ -87,8 +87,8 @@ export function registerVoice(): void {
       issue('voice.tts.unavailable');
     },
     level: level => toMain('voice:level', { level }),
-    speaking(text, done, wordIndex) {
-      toMain('voice:speaking', { text, done, wordIndex });
+    speaking(text, done, wordIndex, tone) {
+      toMain('voice:speaking', { text, done, wordIndex, tone });
     },
     activity(playing) {
       if (listening || operating) return;
@@ -177,6 +177,8 @@ export function registerVoice(): void {
           },
           discard: dropTurn,
           error: () => issue('voice.stt.unavailable'),
+          // 人が話し終えてから送るまでの区切り待ち（星の外周の弧）
+          countdown: progress => toMain('voice:turn', { progress }),
           transcript(suffix, final, voice) {
             const text = suffix;
             if (!final) { toMain('voice:transcript', { text, final }); return; }

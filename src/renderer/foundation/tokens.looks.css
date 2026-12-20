@@ -6,6 +6,9 @@
 [data-look="gold"] { --art-topaz: 242 180 92; --art-white: 255 246 232; }
 [data-look="plat"] { --art-topaz: 236 228 210; --art-white: 255 252 246; }
 [data-look="amber"] { --art-topaz: 232 128 52; --art-white: 255 236 214; }
+/* 注意の赤（--art-danger）は金・白金ではそのままで見分けられる。琥珀は地の色が橙で赤と近いので、
+   紅（青みの赤）へ寄せて、注意のときの色の替わりが琥珀の中でも分かるようにする */
+[data-look="amber"] { --art-danger: 255 72 120; }
 /* 星のキャラの光（tokens.css の --sh-orb-art と同じ値）。:root で解いた値はテーマの金のままなので、
    data-look の要素で解き直して、見た目の色（上の --art-topaz）で光らせる。値を変えるときは tokens.css と揃える */
 [data-look] { --sh-orb-art: drop-shadow(0 0 2px rgb(var(--art-topaz) / .45)) drop-shadow(0 0 10px rgb(var(--art-topaz) / .25)); }

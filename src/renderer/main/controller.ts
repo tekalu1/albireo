@@ -11,6 +11,7 @@ import type { StopSource } from '@shared/agent';
 import type { ComputerAsk } from '@shared/computer';
 import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
+import type { SpeechTone } from '@shared/speech-tone';
 import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
@@ -213,6 +214,11 @@ export function startMain(root: HTMLElement): () => void {
     hidBub: false, // 止めた後の吹き出しを、字幕が消える時間の後に閉じた
     t0: 0, // 作業を始めた時刻（経過時間の起点。0 は作業していない）
     frozen: 0, // 止めた時の経過時間（秒）。［続ける］・言い直しはここから数える
+    await: false, // 返事が質問・確認で終わり、人の返事を待っている（吹き出しを消さず、青い枠と首かしげで待つ）
+    segTone: 'normal' as SpeechTone, // 読み上げている区切りの調子（重要・注意。話している間のキャラの顔。voice:speaking の tone）
+    replyTone: 'normal' as SpeechTone, // 返事の全体の調子（agent:stream の end の tone。AI が文の頭に付けた印から本体が決める）
+    errCap: false, // いまの字幕はエラーの知らせ（赤い枠で出し、待機に戻ったらキャラだけ落ち着かせる）
+    spoke: false, // この頼みの返事を声で読んだ（読まなかった文字だけの返事は、待機に戻るときに一度だけ弾む・身震いする）
   };
   const capEl = () => $('[data-cap]');
   const whereEl = () => $('[data-where]');
@@ -577,6 +583,8 @@ export function startMain(root: HTMLElement): () => void {
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
   function clearCap() {
     cancelClear(); S.cap = null; voiceNotice = null;
+    endAwait(); resetTone();
+    if (S.view !== 'speaking') chs.forEach((c) => c.setTone('normal'));
     paintBatt();
     setReq('');
     const c = capEl();
@@ -586,6 +594,8 @@ export function startMain(root: HTMLElement): () => void {
   /** 待機に戻ってから字幕を消す。星だけのときの返事は読む時間だけ残す */
   function clearLater() {
     cancelClear();
+    // 人の返事を待つ間は消さない（話し始める・送る・止める・開閉で endAwait した後に、改めて数える）
+    if (S.await) return;
     const reply = S.cap?.who === 'ai';
     // 吹き出しでは、返事と、止めた後の字幕（返事の前に止めたときは頼み）を次の頼みまで残す
     if (S.open && (reply || S.stopped)) return;
@@ -605,6 +615,7 @@ export function startMain(root: HTMLElement): () => void {
     cancelClear(); voiceNotice = null;
     const el = capEl(); el.style.opacity = '';
     S.hidBub = false; el.removeAttribute('data-live');
+    endAwait(); resetTone();
     // 止めた後の字幕は薄く残す（語の明るさの行き先を --c-ink-3 にする。orb.css の [data-dim]）
     el.toggleAttribute('data-dim', S.stopped && who !== 'human');
     let h!: Caption;
@@ -621,7 +632,43 @@ export function startMain(root: HTMLElement): () => void {
   function settle() {
     if (S.stopped) { capEl().toggleAttribute('data-dim', S.cap?.who !== 'human'); clearLater(); return; }
     if (last.reply && (!S.cap || S.cap.who === 'ai') && S.cap?.text !== last.reply) showCap(last.reply, 'ai');
+    applyReplyTone();
     clearLater();
+  }
+
+  // ---------- 返事の調子（重要な結論・注意・返事待ち） ----------
+  // 吹き出しの枠（orb.css の [data-tone]）と、キャラの顔（character.js の setTone）。
+  // 調子は返事を作る AI が文の頭に付けた印で決まる（本体が剥がして voice:speaking・agent:stream の tone で届ける。@shared/speech-tone）
+  function setBubbleTone(tone: SpeechTone) {
+    if (tone === 'normal') delete bubble.dataset.tone; else bubble.dataset.tone = tone;
+  }
+  /** 字幕を替えた・消した：枠とエラーの印を外す（キャラの顔は呼んだ側が決める） */
+  function resetTone() { S.errCap = false; S.segTone = 'normal'; setBubbleTone('normal'); }
+  /** 返事待ちに入る：吹き出しを消さず、青い枠で残し、キャラは首をかしげて正面を見て待つ */
+  function startAwait() {
+    S.await = true;
+    cancelClear();
+    setBubbleTone('ask');
+    chs.forEach((c) => c.setTone('await'));
+  }
+  /** 返事待ちを解く（人が話し始めた・送った・止めた・開閉した・休ませた） */
+  function endAwait() {
+    if (!S.await) return;
+    S.await = false;
+    setBubbleTone('normal');
+    chs.forEach((c) => c.setTone('normal'));
+  }
+  /** 待機に戻った返事の調子を当てる。質問・確認で終われば返事待ち、重要・注意なら枠だけ残し、キャラは落ち着かせる */
+  function applyReplyTone() {
+    // AI の字幕が出ていないとき（止めた・人の字幕のまま）は返事の調子を当てない
+    const tone: SpeechTone = S.errCap ? 'alert' : S.cap?.who === 'ai' && S.cap.text ? S.replyTone : 'normal';
+    if (tone === 'ask' && !S.stopped) { startAwait(); return; }
+    setBubbleTone(tone === 'ask' ? 'normal' : tone);
+    chs.forEach((c) => c.setTone('normal'));
+    // 声で読まなかった返事は、出したときに一度だけ弾む（重要）・身震いする（注意）。エラーは出したときに震えている
+    if (S.spoke || S.errCap) return;
+    if (tone === 'highlight') chs.forEach((c) => c.triggerBurst());
+    else if (tone === 'alert') chs.forEach((c) => c.triggerShiver());
   }
   /** 字幕の入れ物（吹き出しの字幕）のスクロール */
   const scroller = capEl;
@@ -682,6 +729,10 @@ export function startMain(root: HTMLElement): () => void {
   function render() {
     const m = viewOf(), prev = S.view;
     S.view = m;
+    // 返事待ちは待機の間だけ。聞く・考える・操作する・話す・休むに移ったら解く
+    if (m !== 'on' && m !== 'muted') endAwait();
+    // 区切り待ちの弧は聞いている間だけ
+    if (m !== 'listening') chs.forEach((c) => c.setCountdown(null));
     // 経過時間：作業の始めから数える。止めた後に続けた（［続ける］・言い直し）ときは、止まった時間から続ける
     if (BUSY.has(m) && !BUSY.has(prev)) {
       if (S.stopped) { S.t0 = Date.now() - S.frozen * SECOND; leaveStopped(); }
@@ -695,6 +746,9 @@ export function startMain(root: HTMLElement): () => void {
     if (prev === 'listening') scheduleClose();
     if (m !== 'listening') { chs.forEach((c) => c.setMic(0)); mic.style.setProperty('--lv', '0'); }
     if (m !== 'speaking') { chs.forEach((c) => c.setLevel(0)); }
+    // 話す間は、読んでいる区切りの調子の顔（重要・注意）。話し終えたら落ち着かせる（待機なら settle で返事の調子を当てる）
+    if (m === 'speaking') chs.forEach((c) => c.setTone(speakTone(S.segTone)));
+    else if (prev === 'speaking') chs.forEach((c) => c.setTone('normal'));
     if (STATE_SFX[m]) ui.sfx(STATE_SFX[m]);
     else if (m === 'speaking' && prev === 'operating') ui.sfx('done');
     // 作業が終わって待機に戻ったら、返事は全文にして残し、星だけのときは読む時間の後に消す
@@ -712,6 +766,8 @@ export function startMain(root: HTMLElement): () => void {
     if (!S.open) { sh.stop(); return; }
     if (s) sh.speed(s.sp);
   }
+  /** 話している区切りの調子をキャラの顔にする（質問は話し終えてから待つので、話す間はふつう） */
+  function speakTone(tone: SpeechTone) { return tone === 'ask' ? 'normal' : tone; }
   function clearHold() { if (S.holdT) { clearTimeout(S.holdT); S.holdT = 0; } }
 
   // ---------- 止める（吹き出し・入力欄・知らせの ■、キャラ、Esc） ----------
@@ -725,6 +781,7 @@ export function startMain(root: HTMLElement): () => void {
   function stopAll(source: StopSource = 'button') {
     const working = S.running || !!S.borrow;
     clearHold();
+    endAwait();
     // 本体の共通停止で PC 操作、応答、読み上げを順に止める
     call(bridge.invoke('computer:stop', source));
     chs.forEach((c) => { c.setLevel(0); c.setMic(0); }); mic.style.setProperty('--lv', '0');
@@ -757,6 +814,8 @@ export function startMain(root: HTMLElement): () => void {
   const menuState = () => call(bridge.invoke('win:menuState', { muted: S.muted, off: S.off }));
   function setOff(off: boolean, { silent = false } = {}) {
     if (S.off === off) return;
+    endAwait();
+    if (off) chs.forEach((c) => c.setCountdown(null));
     if (off && (busy() || S.running || S.borrow)) stopAll('off');
     S.off = off;
     call(bridge.invoke('app:setOff', { off }));
@@ -785,6 +844,7 @@ export function startMain(root: HTMLElement): () => void {
   function setMuted(m: boolean, { silent = false, send = true } = {}) {
     if (S.muted === m) return;
     S.muted = m;
+    if (m) chs.forEach((c) => c.setCountdown(null));
     mic.setAttribute('aria-pressed', String(m));
     menuState();
     mic.dataset.i18nLabel = m ? 'btn.mic.on' : 'btn.mic';
@@ -957,7 +1017,16 @@ export function startMain(root: HTMLElement): () => void {
     if (part) { clearTimeout(grace); grace = 0; }
     else if (!grace) scheduleClose();
   }
-  orb.addEventListener('focus', () => { if (orb.matches(':focus-visible')) reveal(true, 'tab'); });
+  // 道具のボタンで入力欄を畳んだ直後、本体が窓の焦点を外すと（Mac の win.blur）星に焦点が移ることがある。
+  // その 1 回は Tab で来た焦点ではないので開き直さない（次にキーかポインターを使ったら元に戻す）
+  let quietOrbFocus = false;
+  const loudOrbFocus = () => { quietOrbFocus = false; };
+  addEventListener('keydown', loudOrbFocus, true);
+  addEventListener('pointerdown', loudOrbFocus, true);
+  orb.addEventListener('focus', () => {
+    if (quietOrbFocus) { quietOrbFocus = false; orb.blur(); return; }
+    if (orb.matches(':focus-visible')) reveal(true, 'tab');
+  });
   comp.addEventListener('pointerdown', (e) => {
     if (e.button === 0 && S.open && !S.off) reveal(true, 'composer');
   }, true);
@@ -1032,6 +1101,14 @@ export function startMain(root: HTMLElement): () => void {
   const menu = (e: MouseEvent) => { e.preventDefault(); call(bridge.invoke('win:menu', undefined)); };
   orb.addEventListener('contextmenu', menu);
   charEl.addEventListener('contextmenu', menu);
+  // 画面に描き込む：入力欄を星に畳んでから、デスクトップのパレットを描くモードで開く
+  $('[data-board]').addEventListener('click', () => {
+    ui.sfx('tick');
+    (document.activeElement as HTMLElement | null)?.blur();
+    quietOrbFocus = true;
+    reveal(false);
+    call(bridge.invoke('computer:boardOpen', { mode: 'pencil' }));
+  });
   bubble.addEventListener('mouseenter', cancelClear);
   bubble.addEventListener('mouseleave', () => { if (!busy() && S.view !== 'listening' && (S.cap || S.stopped)) clearLater(); });
   $('[data-settings]').addEventListener('click', () => { ui.sfx('tick'); call(bridge.invoke('win:open', { page: 'settings' })); });
@@ -1115,6 +1192,7 @@ export function startMain(root: HTMLElement): () => void {
     if ((!text && !previewCount()) || S.off) return;
     inp.value = '';
     ui.sfx('send');
+    endAwait();
     // 前の頼みの縮み絵は下げる。この頼みで送った絵は content:sent で届く
     sentPics = [];
     // 作業中なら本体が頼みを足して送り直す。
@@ -1293,22 +1371,36 @@ export function startMain(root: HTMLElement): () => void {
       chs.forEach((c) => c.setMic(level));
       mic.style.setProperty('--lv', String(level));
     }),
+    // 人が話し終えてから送るまでの区切り待ち（星の外周の弧）。休み・マイクを切った間は出さない
+    bridge.on('voice:turn', ({ progress }) => {
+      const v = S.off || S.muted || S.view !== 'listening' ? null : progress;
+      chs.forEach((c) => c.setCountdown(v));
+    }),
     bridge.on('voice:transcript', ({ text }) => { if (!S.off && text.trim()) liveCap(text); }),
-    bridge.on('voice:speaking', ({ text, wordIndex, done }) => {
+    bridge.on('voice:speaking', ({ text, wordIndex, done, tone }) => {
       if (S.off) return;
       // 止めた読み上げの終わり（今の字幕でない区切り）は出さない。新しい頼みを送った直後も同じ
       if (done && (S.sending || S.cap?.text !== text)) return;
       // ログインを頼む文は欄の頭にだけ出す（字幕は足さない。03）
       if (S.askSpeech && text === S.askSpeech) return;
-      if (!S.cap || S.cap.who !== 'ai' || S.cap.text !== text) showCap(text, 'ai', false);
+      S.spoke = true;
+      if (!S.cap || S.cap.who !== 'ai' || S.cap.text !== text) {
+        showCap(text, 'ai', false);
+        // 区切りごとの調子：重要は金、注意は赤の枠。質問の青は話し終えて待つときだけ
+        S.segTone = tone ?? 'normal';
+        setBubbleTone(speakTone(S.segTone));
+        if (S.view === 'speaking') chs.forEach((c) => c.setTone(speakTone(S.segTone)));
+      }
       const h = S.cap!.h;
       if (typeof wordIndex === 'number') { for (let i = 0; i <= wordIndex; i++) h.light(i); follow(h.spans[wordIndex]); }
       if (done) h.all();
     }),
     bridge.on('agent:stream', (ev) => {
       // 新しい頼みの始め：経過時間はここから数える（前の返事を読み上げている間に始まると、作業中の見た目のまま続くため）。止めた後の続きは止まった時間から（render）
-      if (ev.type === 'start') { S.running = true; S.act = null; if (!S.stopped) S.t0 = Date.now(); }
+      if (ev.type === 'start') { S.running = true; S.act = null; S.spoke = false; S.replyTone = 'normal'; if (!S.stopped) S.t0 = Date.now(); }
       if (ev.type === 'end' || ev.type === 'error') S.running = false;
+      // 返事の全体の調子（待機に戻るときの applyReplyTone が使う）。止めた返事は待たない
+      if (ev.type === 'end') S.replyTone = ev.stopped ? 'normal' : ev.tone ?? 'normal';
       if (S.off) return;
       // 新しい頼みの始め：前の返事は、この頼みの作業の間に出さない（字幕を消し、待機に戻ったときにも出し直さない）。
       // 頼みの字幕（声の聞き取り・送った文字）はそのまま残す
@@ -1329,13 +1421,17 @@ export function startMain(root: HTMLElement): () => void {
       if (ev.type === 'end' && ev.text) last.reply = ev.text;
       // 読み上げ（voice:speaking）が字幕を出すときはそちらに任せる。来ないとき（文字だけ）は、終わりに全文を出す
       if (ev.type === 'end' && ev.text && !(S.cap?.who === 'ai' && S.cap.text === ev.text) && S.view !== 'speaking') {
-        showCap(ev.text, 'ai'); if (!busy()) clearLater();
+        showCap(ev.text, 'ai'); if (!busy()) settle();
       }
       if (ev.type === 'error') {
         const msg = t(ev.message);
         const primary = msg && msg !== ev.message ? msg : t('agent.error.net');
         const extra = ev.supplement && t(ev.supplement);
         showCap(extra && extra !== ev.supplement ? primary + ' ' + extra : primary, 'ai');
+        // 赤い枠と困り顔・身震いで知らせる。待機に戻ったら顔は落ち着かせ、枠は字幕が消えるまで残す
+        S.errCap = true;
+        setBubbleTone('alert');
+        chs.forEach((c) => c.setTone('alert'));
         if (!busy()) clearLater();
       }
     }),
@@ -1361,8 +1457,10 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('win:contentFx', ({ kind, left }) => {
       const home = orb;
       if (kind === 'emerge') { ui.bulge(home, 1.08); chs.forEach((c) => c.setLook(-0.2, -0.7)); }
-      else { ui.bulge(home, 1.12); if (left === 0) chs.forEach((c) => c.setLook(0, 0)); }
+      else { ui.bulge(home, 1.12); if (left === 0) chs.forEach((c) => c.clearLook()); }
     }),
+    // AI が画面に書いた印・指した所へ目を向ける（-1〜1。消したら正面）
+    bridge.on('computer:look', (pt) => { chs.forEach((c) => { if (pt) c.setLook(pt.x, pt.y); else c.clearLook(); }); }),
     // オンボーディングの終わり（案 A）：星の横の吹き出しで挨拶を引き継ぐ
     bridge.on('win:greet', ({ again }) => {
       if (S.off) return;
@@ -1549,6 +1647,8 @@ export function startMain(root: HTMLElement): () => void {
     removeEventListener('albireo:lang', onLang);
     removeEventListener('keydown', onKey);
     removeEventListener('pointerdown', onListOut, true);
+    removeEventListener('keydown', loudOrbFocus, true);
+    removeEventListener('pointerdown', loudOrbFocus, true);
     removeEventListener('mousemove', onMove);
     if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; }
     document.documentElement.removeEventListener('mouseleave', onLeave);

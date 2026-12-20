@@ -1,5 +1,6 @@
 import type { AgentStreamEvent } from '@shared/agent';
 import type { Settings } from '@shared/settings';
+import type { SpeechTone } from '@shared/speech-tone';
 import type { Playback } from '@shared/voice';
 import type { Engines } from './engines';
 import { createReplyReader } from './reply-reader.mjs';
@@ -12,7 +13,8 @@ interface Output {
   play(event: Playback): void;
   error(): void;
   activity(playing: boolean): void;
-  speaking(text: string, done: boolean, wordIndex?: number): void;
+  /** tone はその文の調子（返事を作る AI が文の頭に付けた印。無ければ normal） */
+  speaking(text: string, done: boolean, wordIndex?: number, tone?: SpeechTone): void;
   level(value: number): void;
 }
 
@@ -25,6 +27,8 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     const resolve = said.get(id);
     if (resolve) { said.delete(id); resolve(done); }
   }
+  /** 文ごとの調子（読み上げの区切りの id ごと。前の文の調子は引きずらない） */
+  const tones = new Map<number, SpeechTone>();
   let turn: string | undefined;
   let current = 0;
   let received = false;
@@ -51,12 +55,17 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
       },
     },
     send: {
-      seg(id: number, text: string) { texts.set(id, text); output.play({ type: 'seg', id, text, lang: settings().lang }); },
+      seg(id: number, text: string, meta?: { tone?: SpeechTone }) {
+        texts.set(id, text);
+        tones.set(id, meta?.tone ?? 'normal');
+        output.play({ type: 'seg', id, text, lang: settings().lang });
+      },
       chunk(id: number, bytes: Uint8Array) { output.play({ type: 'chunk', id, bytes }); },
       end(id: number) { output.play({ type: 'end', id }); },
       fail(id: number) {
         texts.delete(id);
         resolveSay(id, true);
+        tones.delete(id);
         settle();
         output.play({ type: 'fail', id });
         output.error();
@@ -66,7 +75,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
   let reader: ReturnType<typeof createReplyReader> | undefined;
   // 割り込みで止めた後（Pleiad の halted）。同じ回の続きの文は読まずに捨て、人の発言が足されたら読み直す
   let halted = false;
-  const newReader = () => createReplyReader({ phrases, say: text => { if (!halted) speaker.speak(text); } });
+  const newReader = () => createReplyReader({ phrases, say: (text, info) => { if (!halted) speaker.speak(text, { tone: info.tone ?? 'normal' }); } });
 
   /** 今鳴っている音と合成待ちだけを止める。回と読み取り手は触らない */
   function silence() {
@@ -76,10 +85,11 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     output.play({ type: 'cancel' });
     if (current) {
       output.level(0);
-      output.speaking(texts.get(current)!, true);
+      output.speaking(texts.get(current)!, true, undefined, tones.get(current) ?? 'normal');
     }
     current = 0;
     texts.clear();
+    tones.clear();
     held = false;
     activity(false);
   }
@@ -135,7 +145,7 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
         return;
       }
       if (event.type === 'error') return stop();
-      if (event.type === 'delta' && event.text) { received = true; reader.push(event.text); }
+      if (event.type === 'delta' && event.text) { received = true; reader.push(event.text, event.tone); }
       if (event.type === 'tool' && event.phase === 'start') reader.end();
       if (event.type === 'end') {
         if (!received) reader.push(event.text);
@@ -150,22 +160,24 @@ export function replies(engine: Pick<Engines, 'synthesize'>, settings: () => Set
     meter(id: number, level: number, done = false, wordIndex?: number) {
       const text = texts.get(id);
       if (!text) return;
+      const tone = tones.get(id) ?? 'normal';
       if (done) {
         texts.delete(id);
         resolveSay(id, true);
+        tones.delete(id);
         if (current !== id) return;
         current = 0;
         output.level(0);
-        output.speaking(text, true);
+        output.speaking(text, true, undefined, tone);
         settle();
         return;
       }
       if (current !== id) {
         current = id;
         activity(true);
-        output.speaking(text, false, 0);
+        output.speaking(text, false, 0, tone);
       } else if (wordIndex !== undefined && wordIndex > 0) {
-        output.speaking(text, false, wordIndex);
+        output.speaking(text, false, wordIndex, tone);
       }
       output.level(Math.max(0, Math.min(1, level)));
     },

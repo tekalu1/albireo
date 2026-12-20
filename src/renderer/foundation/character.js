@@ -3,7 +3,9 @@
 // 使い方：
 //   const ch = createCharacter(canvas, { state: "on" });
 //   ch.setState("speaking"); ch.setLevel(0.6) /* 再生中の音量 0〜1 */; ch.setMic(0.3) /* マイクの音量 */;
-//   ch.setLook(x, y) /* -1〜1。操作している場所の向き */; ch.destroy();
+//   ch.setLook(x, y) /* -1〜1。見る向き。clearLook() か setLook(null, null) で既定の向きへ戻す */; ch.destroy();
+//   ch.setTone("highlight") /* 話す調子：normal / highlight（重要な結論）/ alert（注意・警告）/ await（返事待ち） */;
+//   ch.setCountdown(0.4) /* 人が話し終えてからの区切り待ち 0〜1。null か -1 で消す */;
 // 状態：on / off / listening / thinking / speaking / operating / muted
 // 色は tokens.css の --art-* を読む。
 // file:// で開けるよう、モジュールにせず window.Albireo に載せる。先に motion の UMD（window.Motion）を読むこと。
@@ -18,7 +20,21 @@ const BASE = {
   eyeW: .075, eyeH: .12, eyeCurve: 0, eyeVis: 1,
   mouthW: .15, mouthCurve: 1.6, mouthOpen: 0, mouthVis: 1,
   goo: 0, scan: .35, think: 0, listen: 0, speak: 0, op: 0, lookX: 0, lookY: 0,
+  headTilt: 0, eyeSlant: 0, await: 0, alert: 0, highlight: 0,
 };
+// 話す調子（非言語表現。setTone）。状態の見た目（LOOK）の上に重ねる。off の間は重ねない。
+//   highlight：重要な結論。球と輪が白金に光り、外に光輪と 4 光芒のきらめき（入ったときに 1 回だけ弾む：triggerBurst）
+//   alert：注意・警告。--art-danger の赤へ寄せ、困り眉の目（eyeSlant < 0 で内側が上がる「／ ＼」。正だと怒り目になる）。
+//          入ったときに 1 回だけ身震いする（triggerShiver）
+//   await：AI が確認・質問で終えて、人の返事を待つ。首をかしげ、内の輪と伴星がサファイアで呼吸し、正面を見る
+const TONES = {
+  normal:    {},
+  highlight: { highlight: 1, glow: 1.12 },
+  alert:     { alert: 1, eyeSlant: -.36, eyeW: .095, eyeH: .06, eyeCurve: 0, mouthCurve: -.55, mouthW: .12 },
+  await:     { await: 1, headTilt: .17, lookX: 0, lookY: 0, eyeH: .13, mouthCurve: 1.2 },
+};
+// setLook で向きを変えてよい状態（考える・聞くは自分の向きを持つので変えない。off は眠っている）
+const LOOK_FREE = new Set(["operating", "speaking", "on", "muted"]);
 const LOOK = {
   on:        {},
   off:       { scale: .92, collapse: 1, glow: .62, dim: .85, ringTilt: .16, ringLevel: .12, rot: .035, orbit: .06, comp: .08,
@@ -69,8 +85,9 @@ layout(location=2) in float aType;
 uniform float uBreath, uTime, uScale, uCollapse, uRipple, uMic, uLevel, uHue, uGlow, uWire, uBeam, uDim;
 uniform float uRingTilt, uRingLevel, uPx, uPhRot, uPhSwirl, uPhOrbit, uPhComp, uEdgeFade;
 uniform float uMeteorP, uBurstP;
+uniform float uHeadTilt, uAwait, uBurst, uAlert, uHighlight, uShake;
 uniform vec2 uMeteorA, uMeteorB, uBurstDir, uLook;
-uniform vec3 uTopaz, uSapph, uWhite, uOff;
+uniform vec3 uTopaz, uSapph, uWhite, uOff, uDanger;
 out vec4 vCol;
 out float vBlur;
 out float vFade;
@@ -108,32 +125,48 @@ void main(){
       p = mix(p, target, isBeam * s * s);
       alpha *= mix(1., 1. - s, isBeam);
     }
-    col = mix(uTopaz, uWhite, .3 * smoothstep(.2, 1., d.z));
+    col = mix(uTopaz, uWhite, (.3 + uHighlight * .48) * smoothstep(.1, 1., d.z));
     col = mix(col, uSapph, uHue * smoothstep(-.3, .9, d.z));
+    col = mix(col, uDanger, uAlert * .88);
     alpha *= .5 + .5 * smoothstep(-1., .6, d.z);
     baseSize = 1.0 + aSeed.y * .7;
   } else if (aType < 1.5) {
     float which = aPos.y;
     float a0 = aPos.x + (which > .5 ? -uPhOrbit * .6 : uPhOrbit);
     float rad = which > .5 ? 1.5 : 1.25;
+    rad *= 1. + uHighlight * .08;
     rad = mix(rad, .62, uCollapse);
     vec3 q = vec3(cos(a0) * rad, 0., sin(a0) * rad);
-    q = rotZ(which > .5 ? -.38 : .26) * (rotX(uRingTilt + (which > .5 ? .1 : 0.)) * q);
+    q = rotZ((which > .5 ? -.38 : .26) + uHeadTilt * .55) * (rotX(uRingTilt + (which > .5 ? .1 : 0.)) * q);
     p = q;
     float arc = .5 + .5 * sin(aPos.x * 3. + uPhOrbit * 1.7 + which * 2.);
-    alpha *= mix(.2, 1., arc * arc) * (.45 + uRingLevel * .9) * (1. + uLevel * .8);
-    col = mix(uTopaz, uWhite, .4);
-    col = mix(col, uSapph, uHue * .85);
+    float awPulse = (which < .5 ? 1. : .35) * uAwait * (.55 + .45 * sin(t * 2.6));
+    alpha *= mix(.2, 1., arc * arc) * (.45 + uRingLevel * .9 + awPulse * .65 + uHighlight * .5 + uAlert * .35) * (1. + uLevel * .8);
+    col = mix(uTopaz, uWhite, .4 + uHighlight * .45);
+    col = mix(col, uSapph, clamp(uHue * .85 + (which < .5 ? uAwait * .92 : uAwait * .35), 0., 1.));
+    col = mix(col, uDanger, uAlert * .92);
     baseSize = .85 + aSeed.y * .5;
   } else if (aType < 2.5) {
     // 1.6: 左右の端まで窓の余白に収まる軌道半径（1.85 だと聞き取り中や大サイズで窓の端に切れる）
     float rad = mix(1.6, .5, uCollapse);
     vec3 c = vec3(cos(uPhComp) * rad, 0., sin(uPhComp) * rad);
-    c = rotZ(.26) * (rotX(uRingTilt + .05) * c);
-    p = c + aPos * (.11 + .04 * sin(t * 2. + aSeed.x * 6.)) * mix(1., .4, uCollapse);
+    c = rotZ(.26 + uHeadTilt * .5) * (rotX(uRingTilt + .05) * c);
+    float compScale = 1. + uAwait * .42 * (.5 + .5 * sin(t * 2.6));
+    p = c + aPos * (.11 + .04 * sin(t * 2. + aSeed.x * 6.)) * mix(1., .4, uCollapse) * compScale;
     col = mix(uSapph, uWhite, .35 * aSeed.z);
-    baseSize = 1.1 + aSeed.y * .8;
-    alpha *= .95;
+    col = mix(col, uDanger, uAlert * .85);
+    baseSize = (1.1 + aSeed.y * .8) * (1. + uAwait * .28);
+    alpha *= .95 + uAwait * .25;
+  } else if (aType < 3.5 && uBurst > .001 && aSeed.w < .22) {
+    // 重要な結論の弾み：背景の粒の一部が、星の縁から外へ散って消える（1 回きり。uBurst は 0→1 の進み）
+    float angB = aSeed.x * 6.2831853;
+    vec3 dirB = normalize(vec3(cos(angB), sin(angB), (aSeed.y - .5) * .6));
+    float easeB = 1. - pow(1. - clamp(uBurst, 0., 1.), 2.2);
+    p = dirB * (.95 + easeB * (.65 + aSeed.z * .38));
+    p.z = 1.05;
+    col = mix(uWhite, uTopaz, .25);
+    alpha = sin(clamp(uBurst, 0., 1.) * PI) * 1.8;
+    baseSize = 4.8 + aSeed.z * 2.6;
   } else if (aType < 3.5) {
     vec3 q = aPos;
     q.x += sin(t * .07 + aSeed.x * 6.28) * .25;
@@ -182,7 +215,7 @@ void main(){
   }
   float zc = 4.2 - p.z;
   float persp = 1.8 / max(zc, .4);
-  gl_Position = vec4(p.xy * persp, 0., 1.);
+  gl_Position = vec4(p.xy * persp + vec2(uShake, 0.), 0., 1.);
   // 背景の粒だけ、画面の外側でぼかして消す（消す距離はフラグメント側で画面の位置から測る。
   // 粒は大きくぼけるので、点の中心ではなく 1 画素ごとに消さないと縁まで薄く残る）
   vFade = (aType > 2.5 && aType < 3.5) ? uEdgeFade : 0.;
@@ -237,7 +270,8 @@ uniform vec2 uRes, uLook, uPointer;
 uniform float uBreath, uTime, uScale, uCollapse, uLevel, uMic, uHue, uGlow, uWire, uDim, uGoo, uScan;
 uniform float uEyeW, uEyeH, uEyeCurve, uEyeVis, uBlink, uMouthW, uMouthCurve, uMouthOpen, uMouthVis;
 uniform float uThink, uListen, uSpeak, uOp, uPhRot, uLens, uEdgeFade;
-uniform vec3 uTopaz, uSapph, uWhite, uOff;
+uniform float uHeadTilt, uEyeSlant, uAwait, uAlert, uHighlight, uCountdown, uCountVis, uShake;
+uniform vec3 uTopaz, uSapph, uWhite, uOff, uDanger;
 out vec4 o;
 const float PI = 3.14159265;
 float sdRB(vec2 p, vec2 b, float r){ vec2 q = abs(p) - b + r; return length(max(q, 0.)) + min(max(q.x, q.y), 0.) - r; }
@@ -245,6 +279,11 @@ float smin(float a, float b, float k){ if (k < .0001) return min(a, b); float h 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float eyeD(vec2 q, float side){
   vec2 e = q - vec2(.33 * side, .1);
+  // 目の傾き。uEyeSlant < 0 で左の目は「／」・右の目は「＼」（内側が上がる困り眉）。正にすると怒り目になる
+  if (abs(uEyeSlant) > .001) {
+    float sa = sin(uEyeSlant * side), ca = cos(uEyeSlant * side);
+    e = mat2(ca, -sa, sa, ca) * e;
+  }
   e.y -= uEyeCurve * e.x * e.x;
   float h = max(uEyeH * (1. - uBlink), .012);
   float w = uEyeW;
@@ -253,6 +292,11 @@ float eyeD(vec2 q, float side){
 // 顔の明るさ（塗り＋光）。q は顔の座標（球の縁が 1）。
 float faceI(vec2 q, float aa, out float wave){
   vec2 fq = q - uLook * .2;
+  // 首かしげ（返事待ち）：顔ごと少し傾ける
+  if (abs(uHeadTilt) > .001) {
+    float st = sin(uHeadTilt), ct = cos(uHeadTilt);
+    fq = mat2(ct, -st, st, ct) * fq;
+  }
   float el = eyeD(fq, -1.);
   float er = eyeD(fq, 1.);
   float eyes = smin(el, er, uGoo);
@@ -275,6 +319,7 @@ float faceI(vec2 q, float aa, out float wave){
 }
 void main(){
   vec2 p = (gl_FragCoord.xy / uRes) * 2. - 1.;
+  p.x -= uShake;
   // 頂点側と同じカメラから球へ引いた接線を画面に投影する。
   float radius = uScale * mix(uBreath, .38, uCollapse);
   float Rsph = 1.8 * radius / sqrt(4.2 * 4.2 - radius * radius);
@@ -289,15 +334,19 @@ void main(){
   // 芯の光
   float core = exp(-rr * 2.2) * .2 * uGlow * (1. + uLevel * .9 * uSpeak) * (1. - uDim * .5);
   vec3 coreC = mix(uTopaz, uSapph, uHue * .6);
+  coreC = mix(coreC, uWhite, uHighlight * .65);
+  coreC = mix(coreC, uDanger, uAlert * .9);
   coreC = mix(coreC, uOff, uDim);
+  core *= 1. + uHighlight * .95 + uAlert * .45;
   col += coreC * core; A += core;
 
   // 縁（ガラスの輪。色がずれる）
   float rimR = exp(-abs(rr * 1.014 - 1.) * 34.);
   float rimG = exp(-abs(rr - 1.) * 34.);
   float rimB = exp(-abs(rr * .986 - 1.) * 34.);
-  vec3 rim = vec3(rimR, rimG, rimB) * .16 * uGlow * (1. - uCollapse * .5);
-  vec3 rimTint = mix(mix(uTopaz, uWhite, .4), uOff, uDim);
+  vec3 rim = vec3(rimR, rimG, rimB) * (.16 + uHighlight * .22 + uAlert * .18) * uGlow * (1. - uCollapse * .5);
+  vec3 rimTint = mix(mix(uTopaz, uWhite, .4 + uHighlight * .5), uDanger, uAlert * .85);
+  rimTint = mix(rimTint, uOff, uDim);
   col += rim * rimTint; A += rimG * .16 * uGlow;
 
   // 緯線・経線（操作中）
@@ -350,17 +399,64 @@ void main(){
     vec3 tc = mix(mix(uTopaz, uWhite, .45), uSapph, uHue * .7);
     col += mix(tc, uOff, uDim) * g; A += g;
   }
-  // 話す：外へ出る波（トパーズ）／聞く：内へ入る波（サファイア）
+  // 話す：外へ出る波（トパーズ。重要は白金・注意は赤へ寄せる）／聞く：内へ入る波（サファイア）
+  vec3 speakWaveC = mix(mix(uTopaz, uWhite, uHighlight * .55), uDanger, uAlert * .92);
   for (int k = 0; k < 3; k++) {
     float fk = float(k) / 3.;
     float ph = fract(uTime * .55 + fk);
     float ro = 1.05 + ph * 1.05;
-    float wo = exp(-abs(rr - ro) * 70.) * (1. - ph) * uSpeak * (.12 + uLevel * 1.1) * .5;
-    col += uTopaz * wo; A += wo;
+    float wo = exp(-abs(rr - ro) * 70.) * (1. - ph) * uSpeak * (.12 + uLevel * 1.1) * (.5 + uHighlight * .35 + uAlert * .35);
+    col += speakWaveC * wo; A += wo;
     float pi = fract(uTime * .55 + fk);
     float ri = 2.1 - pi * 1.05;
     float wi = exp(-abs(rr - ri) * 70.) * pi * uListen * (.2 + uMic * 1.3) * .45;
     col += uSapph * wi; A += wi;
+  }
+  // 区切り待ち（人が話し終えてから送るまで）：12 時から時計回りに伸びる外周の弧。サファイア → トパーズの金、先端に小さな光
+  if (uCountVis > .01) {
+    float rArc = 1.24;
+    float bandArc = exp(-abs(rr - rArc) * 32.);
+    float cw = fract(atan(qs.x, qs.y) / (2. * PI));
+    float track = bandArc * .16 * uCountVis;
+    col += uSapph * track; A += track;
+    float filled = smoothstep(uCountdown + .018, uCountdown - .018, cw) * step(.005, uCountdown);
+    vec3 arcCol = mix(uSapph, mix(uTopaz, uWhite, .35), clamp(cw * 1.15, 0., 1.));
+    float headDist = length(qs - vec2(sin(uCountdown * 2. * PI), cos(uCountdown * 2. * PI)) * rArc);
+    float headGlow = exp(-headDist * 16.) * step(.01, uCountdown) * .95;
+    float gArc = (bandArc * filled * .95 + headGlow) * uCountVis;
+    col += mix(arcCol, uWhite, headGlow * .5) * gArc; A += gArc;
+  }
+  // 返事待ち：サファイアの呼吸の輪
+  if (uAwait > .01) {
+    float breath = .5 + .5 * sin(uTime * 2.5);
+    float wAw = exp(-abs(rr - (1.14 + breath * .06)) * 50.) * uAwait * (.25 + breath * .38);
+    col += uSapph * wAw; A += wAw;
+  }
+  // 重要な結論：白金の内の光輪とサファイアの外の光輪（コロナ）、3 つの 4 光芒のきらめき
+  if (uHighlight > .01) {
+    float hPulse = .5 + .5 * sin(uTime * 4.5);
+    float ringIn = exp(-abs(rr - 1.15) * 42.) * (.75 + hPulse * .35);
+    float ringOut = exp(-abs(rr - 1.30) * 36.) * (.48 + (1. - hPulse) * .35);
+    col += mix(uWhite, uTopaz, .25) * ringIn * uHighlight;
+    col += mix(uSapph, uWhite, .55) * ringOut * uHighlight;
+    A += (ringIn + ringOut) * uHighlight;
+    vec2 spPos[3] = vec2[3](vec2(.92, .86), vec2(-.98, .62), vec2(.88, -.74));
+    float spSize[3] = float[3](.26, .20, .18);
+    for (int s = 0; s < 3; s++) {
+      float tw = .45 + .55 * abs(sin(uTime * 3.2 + float(s) * 1.15));
+      vec2 dSp = (qs - spPos[s]) / (spSize[s] * (.75 + tw * .45));
+      float starCore = exp(-(pow(abs(dSp.x), .58) + pow(abs(dSp.y), .58)) * 3.1);
+      float starDot = exp(-dot(dSp, dSp) * 8.5);
+      float gSp = (starCore * .95 + starDot * .7) * tw * uHighlight * 1.25;
+      vec3 spCol = s == 1 ? mix(uWhite, uSapph, .35) : mix(uWhite, uTopaz, .2);
+      col += spCol * gSp; A += gSp;
+    }
+  }
+  // 注意：赤のゆっくりした脈の輪（速く点滅させない）
+  if (uAlert > .01) {
+    float pAl = .5 + .5 * sin(uTime * 3.);
+    float wAl = exp(-abs(rr - (1.20 + pAl * .05)) * 36.) * uAlert * (.45 + pAl * .35);
+    col += uDanger * wAl; A += wAl;
   }
 
   // 顔（レンズのにじみ付き）
@@ -379,8 +475,9 @@ void main(){
       fi = mix(fi, acc / 6., min(w * 1.6, 1.));
     }
   }
-  vec3 faceC = mix(uWhite, uTopaz, .28);
+  vec3 faceC = mix(uWhite, uTopaz, .28 * (1. - uHighlight * .7));
   faceC = mix(faceC, uSapph, uHue * .35);
+  faceC = mix(faceC, mix(uWhite, uDanger, .45), uAlert * .75);
   faceC = mix(faceC, uOff, uDim * .8);
   float fI = fi * (1. - uDim * .35);
 
@@ -467,8 +564,13 @@ function buildPoints() {
 function readArt(el) {
   const cs = getComputedStyle(el);
   const v = (n) => cs.getPropertyValue(n).trim().split(/\s+/).map((x) => Number(x) / 255);
+  const topaz = v("--art-topaz"), danger = v("--art-danger");
   return {
-    topaz: v("--art-topaz"), sapph: v("--art-sapphire"), white: v("--art-white"), off: v("--art-off"),
+    topaz, sapph: v("--art-sapphire"), white: v("--art-white"), off: v("--art-off"),
+    // 注意の赤。トークンが無い窓では金のまま（赤へは寄せない）
+    danger: danger.length === 3 && danger.every((x) => Number.isFinite(x)) ? danger : topaz,
+    burst: parseFloat(cs.getPropertyValue("--dur-burst")) / 1000 || 1.1,
+    shiver: parseFloat(cs.getPropertyValue("--dur-shiver")) / 1000 || .52,
     disc: cs.getPropertyValue("--art-disc").trim() ? [...v("--art-disc"), 1] : [0, 0, 0, 0],
     spr: { duration: Number(cs.getPropertyValue("--spr-state")) || .9, bounce: Number(cs.getPropertyValue("--spr-state-b")) || .1 },
     blink: parseFloat(cs.getPropertyValue("--dur-blink")) / 1000 || .14,
@@ -504,6 +606,9 @@ function createCharacter(canvas, opts = {}) {
   const edgeFade = opts.edgeFade ? 1 : 0; // 背景の粒を画面の外側でぼかして消す（メインの星だけ）
   let level = 0, levelT = 0, mic = 0, micT = 0;
   let look = { x: P.lookX, y: P.lookY }, lookOverride = null;
+  let tone = "normal";
+  // 区切り待ちの弧（目標・いまの値・見えている濃さ）と、1 回きりの弾み・身震いの始まりの時刻（-1 は無し）
+  let cdT = -1, cd = 0, cdVis = 0, burstAt = -1, shiverAt = -1;
   let pointer = { x: 0, y: 0, in: false };
   const ph = { rot: 0, swirl: 0, orbit: 0, comp: 1.2 };
   // 待機中の小さな暮らしの上書き（P は setState が動かすので、別に持って足す）
@@ -597,16 +702,39 @@ function createCharacter(canvas, opts = {}) {
   }
   mq.addEventListener("change", onReduceChange);
 
+  /** いまの状態・調子・向きの指定から、動かしていく先の値を作る */
+  function targetOf() {
+    const target = { ...BASE, ...LOOK[state] };
+    if (state !== "off") Object.assign(target, TONES[tone]);
+    // 明示の向き（setLook）は、向きを変えてよい状態の間だけ。返事待ちは正面を見る（人の番であることを顔で示す）
+    if (lookOverride && LOOK_FREE.has(state) && tone !== "await") { target.lookX = lookOverride.x; target.lookY = lookOverride.y; }
+    delete target.blink;
+    return target;
+  }
+  function retarget() {
+    anim?.stop?.();
+    const tr = isReduce() ? { duration: art.spr.duration * .6, ease: "easeOut" } : { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce };
+    anim = animate(P, targetOf(), tr);
+  }
+  function clearLook() {
+    if (!lookOverride) return;
+    lookOverride = null;
+    retarget();
+  }
+  function setTone(next) {
+    const n = TONES[next] ? next : "normal";
+    if (n === tone) return;
+    tone = n;
+    retarget();
+    if (state === "off") return;
+    if (n === "highlight") burstAt = performance.now();
+    else if (n === "alert") shiverAt = performance.now();
+  }
   function setState(s) {
     if (!LOOK[s]) return;
     const prev = state;
     state = s;
-    const target = { ...BASE, ...LOOK[s] };
-    if (s === "operating" && lookOverride) { target.lookX = lookOverride.x; target.lookY = lookOverride.y; }
-    delete target.blink;
-    anim?.stop?.();
-    const tr = isReduce() ? { duration: art.spr.duration * .6, ease: "easeOut" } : { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce };
-    anim = animate(P, target, tr);
+    retarget();
     const wasIdle = IDLE_STATES.has(prev), nowIdle = IDLE_STATES.has(s);
     if (nowIdle && !wasIdle) {
       armIdle(); fx.calmT = 0;
@@ -702,7 +830,23 @@ function createCharacter(canvas, opts = {}) {
     const eyeH = P.eyeH * (1 - .62 * yv.squint) * (1 + .35 * sv.wide);
     const eyeCurve = P.eyeCurve + 2.6 * yv.squint;
     const mouthOpen = Math.max(0, P.mouthOpen + .95 * yv.open + .3 * sv.mouth);
-    const scale = P.scale * (1 + .03 * yv.open + .055 * sv.pop);
+    // 区切り待ちの弧：届く値は間をあけて来るので、間を滑らかにつなぐ。戻ったとき（話し直した）はすぐ合わせる
+    const cdOn = cdT >= 0 && state !== "off";
+    cdVis += ((cdOn ? 1 : 0) - cdVis) * .18;
+    if (cdOn) cd = cdVis < .05 || cdT < cd - .2 ? cdT : cd + (cdT - cd) * .3;
+    // 1 回きりの弾み（重要な結論）と身震い（注意）。動きを減らす設定では、光だけ出して揺らさない
+    let burst = 0, pop = 0, shake = 0;
+    if (burstAt >= 0) {
+      const b = (now - burstAt) / 1000 / art.burst;
+      if (b >= 1) burstAt = -1;
+      else { burst = Math.max(0, b); pop = reduce ? 0 : Math.exp(-burst * 5) * Math.sin(burst * Math.PI * 3) * .05; }
+    }
+    if (shiverAt >= 0) {
+      const b = (now - shiverAt) / 1000 / art.shiver;
+      if (b >= 1) shiverAt = -1;
+      else if (!reduce) { const k = 1 - Math.max(0, b); shake = Math.sin(b * Math.PI * 9) * k * k * .018; }
+    }
+    const scale = P.scale * (1 + .03 * yv.open + .055 * sv.pop) * (1 + pop);
 
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(0, 0, 0, 0);
@@ -714,6 +858,11 @@ function createCharacter(canvas, opts = {}) {
       gl.uniform1f(u.uBreath, breath);
       gl.uniform1f(u.uTime, t);
       gl.uniform1f(u.uScale, scale);
+      gl.uniform1f(u.uShake, shake);
+      gl.uniform1f(u.uHeadTilt, P.headTilt);
+      gl.uniform1f(u.uAwait, P.await);
+      gl.uniform1f(u.uAlert, P.alert);
+      gl.uniform1f(u.uHighlight, P.highlight);
       gl.uniform1f(u.uCollapse, P.collapse);
       gl.uniform1f(u.uLevel, level);
       gl.uniform1f(u.uMic, mic);
@@ -726,7 +875,7 @@ function createCharacter(canvas, opts = {}) {
       gl.uniform1f(u.uEdgeFade, edgeFade);
       gl.uniform2f(u.uLook, look.x, look.y);
       gl.uniform3fv(u.uTopaz, art.topaz); gl.uniform3fv(u.uSapph, art.sapph);
-      gl.uniform3fv(u.uWhite, art.white); gl.uniform3fv(u.uOff, art.off);
+      gl.uniform3fv(u.uWhite, art.white); gl.uniform3fv(u.uOff, art.off); gl.uniform3fv(u.uDanger, art.danger);
     };
     gl.useProgram(pts.p);
     common(pts.u);
@@ -739,6 +888,7 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform2f(u.uMeteorA, fx.meteorAx, fx.meteorAy); gl.uniform2f(u.uMeteorB, fx.meteorBx, fx.meteorBy);
     gl.uniform1f(u.uBurstP, fx.burst >= 0 ? fx.burst / IDLE.burstDur : -1);
     gl.uniform2f(u.uBurstDir, fx.burstDx, fx.burstDy);
+    gl.uniform1f(u.uBurst, burst);
     // 奥から順に：背景の粒と流星 → 星の球 → 顔 → 周回する輪と惑星 → はじける星。
     // 輪と惑星は球の後ろではシェーダーで消えるので、手前にあるときだけ顔の上に出る。
     gl.bindVertexArray(vao);
@@ -757,6 +907,8 @@ function createCharacter(canvas, opts = {}) {
     gl.uniform1f(f.uMouthW, P.mouthW); gl.uniform1f(f.uMouthCurve, P.mouthCurve); gl.uniform1f(f.uMouthOpen, mouthOpen); gl.uniform1f(f.uMouthVis, P.mouthVis);
     gl.uniform1f(f.uThink, P.think); gl.uniform1f(f.uListen, P.listen); gl.uniform1f(f.uSpeak, P.speak); gl.uniform1f(f.uOp, P.op);
     gl.uniform1f(f.uLens, P.lens);
+    gl.uniform1f(f.uEyeSlant, P.eyeSlant);
+    gl.uniform1f(f.uCountdown, cd); gl.uniform1f(f.uCountVis, cdVis);
     gl.bindVertexArray(quadVao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
 
@@ -772,10 +924,22 @@ function createCharacter(canvas, opts = {}) {
     setState,
     setLevel(v) { levelT = Math.max(0, Math.min(1, v)); },
     setMic(v) { micT = Math.max(0, Math.min(1, v)); },
+    /** 見る向き（-1〜1）。操作・話す・待機の間はその向きを向き、clearLook()（setLook(null, null)）まで覚えておく */
     setLook(x, y) {
+      if (x == null || y == null || !Number.isFinite(x) || !Number.isFinite(y)) { clearLook(); return; }
       lookOverride = { x, y };
-      if (state === "operating") { anim?.stop?.(); animate(P, { lookX: x, lookY: y }, { type: "spring", duration: art.spr.duration, bounce: art.spr.bounce }); }
+      if (LOOK_FREE.has(state)) retarget();
     },
+    /** 明示の向きをやめ、状態の既定の向きへ滑らかに戻す */
+    clearLook,
+    get tone() { return tone; },
+    setTone,
+    /** 重要な結論の弾み（光の粒が散る・1 回だけ軽く弾む）。setTone("highlight") に入るときにも出る */
+    triggerBurst() { if (state !== "off") burstAt = performance.now(); },
+    /** 注意の身震い（1 回だけ）。setTone("alert") に入るときにも出る */
+    triggerShiver() { if (state !== "off") shiverAt = performance.now(); },
+    /** 区切り待ちの外周の弧。0〜1 で 12 時から時計回りに伸びる。null・負の値で消す */
+    setCountdown(v) { cdT = v == null || !(v >= 0) ? -1 : Math.min(1, v); },
     setReduce(v) {
       const on = !!v;
       if (appReduce === on) return;

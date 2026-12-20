@@ -6,7 +6,10 @@
 //  - AI が見せたものはパスの無いもの（Pleiad の「回答の中の画像・文書」、ChatRef）として描く（Pleiad の side-tools/ImageLightbox.tsx の形）。
 //    そうすると、画像に書いた線とコメントは Pleiad と同じく印を描き込んだ PNG になって AI に届く（chat-annotations.mjs）。
 //  - コメントの道具は、束（CommentTray）がある所でだけ出す（Pleiad の bridge.mjs の previewComments）。Albireo は主の窓にいつも束があるので出す。
+//  - AI の印とステップ解説の札は、Pleiad の書き込みとは別の読むだけの層（./AiLayer.tsx）に描く。印は api/content の ai と、
+//    main が直に届ける pleiad:page-command の ai-marks で受け、ページを作り直さない（人のスクロールの位置を保つ）。
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { ContentAiState } from '@shared/content';
 import { markdownContent, parseTable } from '../../pleiad/web/file-preview-content.mjs';
 import { t } from '../../pleiad/web/i18n.mjs';
 import { api, date, initializeEnv, previewWindow, query, reportPageState, reportPageView, sendWindowAction, size, text, watchWindow } from '../../pleiad/web/pages/bridge.mjs';
@@ -20,13 +23,18 @@ import { Preview, type PreviewFile, type PreviewHandle, type PreviewHost } from 
 import { HtmlFrame } from '../../pleiad/web/ui/read-only-pages/Media';
 import type { PageFile } from '../../pleiad/web/ui/read-only-pages/model';
 import type { SideToolsTranslation } from '../../pleiad/web/ui/side-tools/translations';
+import { AiLayer } from './AiLayer';
 import { CONTENT_CHANNEL, SCOPE } from './scope';
 
 /** main の api/content の形（src/main/content/pleiad-host.ts） */
 type Content = {
   id: string; name: string; title: string; coarse: string; what: ChatRef['what']; n: number; time: string;
   fetchedAt: number; size: number; text?: string; delimiter?: string; mime?: string; version: number;
+  /** AI の層の中身（印・ステップ） */
+  ai?: ContentAiState;
 };
+/** 新しいほう（seq の大きいほう）の AI の層を残す（main からの直の知らせと、読み直しの両方で届くため） */
+const newer = (prev: ContentAiState | null, next: ContentAiState | undefined) => (!next || (prev && prev.seq > next.seq) ? prev : next);
 
 const translate: SideToolsTranslation = (key, options) => {
   if (key === 'filePreview.source.truncated') return text('sourceLimit', { ...options, from:options?.start, to:options?.end });
@@ -92,6 +100,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   const [languageRevision, setLanguageRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [source, setSource] = useState(query.get('view') === 'source');
+  const [ai, setAi] = useState<ContentAiState | null>(null);
   const touched = useRef(false);
   const changeSource = useCallback((next: boolean) => { setSource(next); reportPageView(next ? 'source' : 'preview'); }, []);
   const finish = useCallback((e?: unknown) => setState(e ? 'failed' : 'ready'), []);
@@ -112,6 +121,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
       const detail = (event as CustomEvent).detail;
       const type = detail?.type;
       if (type === 'view') setSource(detail.view === 'source');
+      if (type === 'ai-marks') { setAi(prev => newer(prev, detail as ContentAiState)); return; }
       if (type === 'reread' || (type === 'changed' && !touched.current)) reread();
       else if (type === 'changed') setPending(true);
     }
@@ -134,7 +144,9 @@ export function ContentPage({ container }: { container: HTMLElement }) {
         ? new Uint8Array(await (await fetch(rawUrl(value), { cache: 'no-store', signal })).arrayBuffer()) : undefined;
       if (signal.aborted) return;
       document.title = `${value.title || value.name} · Albireo`;
-      setContent({ value, bytes });
+      // 版が同じ（AI が印を描いただけ）なら中身はそのまま。Preview を作り直さず、スクロールの位置を保つ
+      setContent(prev => (prev && prev.value.version === value.version && prev.value.id === value.id ? prev : { value, bytes }));
+      setAi(prev => newer(prev, value.ai));
     })().catch(e => { if (!signal.aborted) { setError(e); setState('failed'); } });
     return () => controller.abort();
   }, [ready, revision]);
@@ -146,6 +158,8 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   return <>
     {ready && content && <ContentPreview key={`${languageRevision}:${content.value.version}`} content={content.value} bytes={content.bytes}
       source={source} onSource={changeSource} finish={finish} />}
+    {ready && content && <AiLayer container={container} ai={ai} image={content.value.coarse === 'image'}
+      lines={content.value.text === undefined ? 0 : content.value.text.split('\n').length} />}
     {state === 'loading' && !content && <DelayedWait label={String(t('ui:git.loading'))}><div /></DelayedWait>}
     {pending && <div className="page-changed">
       <span>{text('updated.body')}</span><Button onClick={reread}>{text('updated.show')}</Button>

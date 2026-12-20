@@ -114,6 +114,39 @@ it('差分は読み上げの購読へ流し、画面の窓へはブロードキ�
   expect(vi.mocked(broadcast)).toHaveBeenCalledWith('agent:stream', expect.objectContaining({ type: 'start' }));
 });
 
+it('文の調子の印は、割れて届いても agent:stream・履歴のどこにも残さず剥がし、文ごとと全体の調子として渡す', async () => {
+  const run = vi.fn(async () => 'ok');
+  registerTool({ name: 'test_tone', description: '試し', inputSchema: { type: 'object' }, run });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(stream(
+      { content: '[[tone:alert]] 消えます。見ます [[to' },
+      { tool_calls: [{ index: 0, id: 'one', function: { name: 'mcp__albireo_computer__test_tone', arguments: '{}' } }] },
+    ))
+    .mockResolvedValueOnce(stream(
+      { content: '[[tone:high' }, { content: 'light]]結論は arr[0] です。[リンク](https://e.com)。[[to' },
+      { content: 'ne:ask]] 進めますか？' },
+    ));
+  vi.stubGlobal('fetch', fetchMock);
+  const { turnId } = sendTurn({ text: '調べて', via: 'voice' });
+  const text = '消えます。見ます [[to結論は arr[0] です。[リンク](https://e.com)。進めますか？';
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text, tone: 'ask' }));
+  const deltas = events.filter((e): e is Extract<AgentStreamEvent, { type: 'delta' }> => e.type === 'delta');
+  expect(deltas.map(e => e.text).join('')).toBe(text);
+  expect(deltas.filter(e => e.tone).map(e => [e.tone, e.text])).toEqual([
+    ['alert', '消えます。見ます '], ['highlight', '結論は arr[0] です。[リンク](https://e.com)。'], ['ask', '進めますか？'],
+  ]);
+  // 道具の前で、止めていた断片（印の頭かもしれない [[to）は本文として出し切る
+  expect(events.map(e => e.type).indexOf('tool')).toBeGreaterThan(events.findIndex(e => e.type === 'delta' && e.text === '[[to'));
+  expect(handlers.get('agent:history')!().at(-1).text).toBe(text);
+  expect(readFileSync(file, 'utf8')).not.toMatch(/tone:/i);
+  // 全エージェント共通の指示に、印の使い方が載る（割合・回数の上限は書かない）
+  const system = JSON.parse(fetchMock.mock.calls[0][1].body).messages[0].content;
+  expect(system).toContain('[[tone:alert]]');
+  expect(system).toContain('[[tone:highlight]]');
+  expect(system).toContain('[[tone:ask]]');
+  expect(system).not.toMatch(/at most|only once|\d+ ?%/i);
+});
+
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {
   let resolveLate!: (response: Response) => void;
   const late = new Promise<Response>(resolve => { resolveLate = resolve; });

@@ -35,11 +35,72 @@ export type ComputerAnswer =
   | { kind: 'login'; cancel: true }
   | { kind: 'login'; user: string; password: string };
 
+/**
+ * 画面の書き込みの 8 色。Pleiad のプレビューの書き込み（src/pleiad/web/ui/preview/ink.ts の INK_COLORS）と同じ名前と順。
+ * 色の値はトークン（src/renderer/foundation/tokens.css の --c-mk-*）に置く
+ */
+export const SCREEN_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink'] as const;
+export type ScreenColor = typeof SCREEN_COLORS[number];
+export const SCREEN_SHAPES = ['pencil', 'rect', 'circle', 'arrow', 'underline', 'comment'] as const;
+export type ScreenShape = typeof SCREEN_SHAPES[number];
+
+/** AI が画面に描く印。座標はオーバーレイの窓（そのディスプレイ）の DIP（左上が 0,0） */
+export interface ScreenMark {
+  shape: ScreenShape;
+  color: ScreenColor;
+  x: number;
+  y: number;
+  /** rect・circle・underline の幅と高さ */
+  w?: number;
+  h?: number;
+  /** arrow の終わりの点 */
+  x2?: number;
+  y2?: number;
+  /** pencil の折れ線 */
+  points?: [number, number][];
+  /** 図形に添える短い文（comment は札の本文） */
+  label?: string;
+}
+
+/** 人の描き足し（えんぴつの線・四角）。Pleiad の ink.ts の InkItem と同じ形。座標はオーバーレイの窓の DIP */
+export type ScreenInk =
+  | { t: 'line'; c: ScreenColor; pts: number[][] }
+  | { t: 'rect'; c: ScreenColor; x: number; y: number; w: number; h: number };
+
+/** パレットの道具。pass は下のアプリを操作する（クリックを通す）、pencil・rect は人が描き足す */
+export type BoardMode = 'pass' | 'pencil' | 'rect';
+
+/** 画面の一時ホワイトボードの様子（overlay の窓が描く） */
+export interface ScreenBoard {
+  ai: ScreenMark[];
+  human: ScreenInk[];
+  mode: BoardMode;
+  color: ScreenColor;
+  /** 書き込みを一時的に退けている（👁） */
+  hidden: boolean;
+  /** 上のパレットを出す（AI の書き込みがある・人が描いている） */
+  palette: boolean;
+}
+
 export type ComputerInvoke = {
   /** 人が「止める」を押した（マウスを借りている最中も、すぐ返す） */
   'computer:stop': { req: import('./agent').StopSource | void; res: void };
   /** 頼みに答えた（［終わった］・［保存］・［やめる］）。ok=false は保存できなかった（欄を残す） */
   'computer:answer': { req: ComputerAnswer; res: { ok: boolean } };
+  /** オーバーレイ: ポインターがパレットの上に入った・出た（クリックを通すかを切り替える） */
+  'computer:boardHover': { req: { over: boolean }; res: void };
+  /** オーバーレイ: パレットの道具・色・隠す */
+  'computer:boardSet': { req: { mode?: BoardMode; color?: ScreenColor; hidden?: boolean }; res: void };
+  /** パネルの「画面に描き込む」: 星のいる画面にパレットを開き、人が白紙から描き始める（既定は pencil） */
+  'computer:boardOpen': { req: { mode?: BoardMode } | undefined; res: void };
+  /** オーバーレイ: 🗑（AI の書き込みと人の下書きを全部消してパレットを閉じる） */
+  'computer:boardClear': { req: void; res: void };
+  /** オーバーレイ: 人が線・枠を描き終えた（人の描き足しの全部）。画面の写し（PNG。オーバーレイは写らない）を返す。seq は合成の番号 */
+  'computer:boardInk': { req: { human: ScreenInk[] }; res: { seq: number; shot: Uint8Array | null } };
+  /** オーバーレイ: 写しに線を焼き込んだ PNG と縮み絵。次の発話・送信に添える（古い seq は捨てる） */
+  'computer:boardPicture': { req: { seq: number; png: Uint8Array; thumb?: Uint8Array }; res: void };
+  /** オーバーレイ: 「パネルで送る」。下を操作に戻してパネルを開く */
+  'computer:boardSend': { req: void; res: void };
 };
 
 export type ComputerEvents = {
@@ -52,4 +113,10 @@ export type ComputerEvents = {
   'computer:borrow': { phase: 'borrowing' | 'yielded' | 'returned'; again?: boolean };
   /** 人に頼む欄を出す（null で閉じる） */
   'computer:ask': ComputerAsk | null;
+  /** 画面の書き込みの様子（overlay の窓へ） */
+  'computer:board': ScreenBoard;
+  /** AI の指差し（AI のカーソルと光の枠を滑らせ、しばらくして消える）。null で消す。座標はオーバーレイの窓の DIP */
+  'computer:point': { x: number; y: number; w: number; h: number; label?: string } | null;
+  /** 星の目線（-1〜1。右・下が正）。AI が指した・描いた所の向き。null で正面に戻す（主の窓へ） */
+  'computer:look': { x: number; y: number } | null;
 };

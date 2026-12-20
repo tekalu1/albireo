@@ -5,7 +5,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { ContentKind, ContentMark, ContentTable, ContentWindowState } from '@shared/content';
+import { MARK_COLORS, MARK_SHAPES, type ContentDrawMode, type ContentKind, type ContentMark, type ContentStep, type ContentTable, type ContentWindowState } from '@shared/content';
 import type { ToolResult } from '@shared/tools';
 import { handle, sendTo } from '../ipc/handle';
 import { registerTool } from '../tools/registry';
@@ -13,7 +13,8 @@ import { toolFailure, toolResultText } from '../tools/result';
 import { getMainWindow } from '../windows/main-window';
 import { loadContentImage } from './image';
 import { embedsExternalPage, externalPage } from './external';
-import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
+import { applyDraw, normalizeMarks, normalizeStep } from './marks';
+import { addShown, allShown, closeTab, focusContent, forgetShown, getShown, onReread, onTabsChange, openTabs, peekSend, pushMarks, registerPleiadHost, sentDir, showTab, windowsSummary, type Shown } from './pleiad-host';
 
 let seq = 0;
 const FILE_MAX = 8 * 1024 * 1024;
@@ -21,7 +22,8 @@ const FILE_MAX = 8 * 1024 * 1024;
 const list = (): ContentWindowState[] => {
   const tabs = openTabs();
   return allShown().filter((s) => tabs.has(s.id)).sort((a, b) => a.openedAt - b.openedAt)
-    .map((s) => ({ id: s.id, kind: s.kind, title: s.title || s.name, pinned: tabs.get(s.id)!.pinned, openedAt: s.openedAt }));
+    .map((s) => ({ id: s.id, kind: s.kind, title: s.title || s.name, pinned: tabs.get(s.id)!.pinned, openedAt: s.openedAt,
+      ...(s.step ? { step: s.step } : {}), ...(s.focus ? { focus: s.focus } : {}) }));
 };
 
 /** 星（A のメインの窓）に、窓が出た・戻ったことを知らせる（星がふくらみ、窓のほうを見る） */
@@ -40,7 +42,10 @@ export interface OpenInput {
   kind?: ContentKind;
   title?: string;
   image?: string;
+  /** どの種類の窓にも描ける AI の印（画像は絵に描き込み、ほかはページの AI の層に描く） */
   marks?: ContentMark[];
+  /** ステップ解説の進み具合 */
+  step?: ContentStep | null;
   table?: ContentTable;
   markdown?: string;
   html?: string;
@@ -100,7 +105,7 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
     if (kind === 'explain' || kind === 'annotate') {
       if (!input.image) return toolFailure(`${kind} の窓には image（画像のパス・URL・data: の URL）が要ります。`);
       const img = await loadContentImage(input.image);
-      body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, marks: input.marks?.length ? input.marks : undefined, file: localFile(input.image) };
+      body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, file: localFile(input.image) };
     } else if (kind === 'table') {
       if (!input.table?.columns?.length) return toolFailure('table の窓には table.columns と table.rows が要ります。');
       body = { name: `${title || 'table'}.csv`, coarse: 'table', what: 'doc', text: tableCsv(input.table), delimiter: ',' };
@@ -117,9 +122,15 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
   }
   if (body.coarse === 'html' && body.text && (/^\s*(?:https?:)?\/\/[^\s<>]+\s*$/i.test(body.text) || embedsExternalPage(body.text))) return externalPage;
   const s = addShown({ id, kind, title, openedAt: Date.now(), ...body });
+  // 最初の印とステップ（どの種類の窓でも。ページは api/content で受け、最初の印まで送る）
+  const marks = normalizeMarks(input.marks);
+  const step = normalizeStep(input.step);
+  if (marks.length || step) applyDraw(s, marks, { mode: 'replace', step });
   if (!showTab(s)) { forgetShown(id); return toolFailure('窓を出せませんでした（主の窓がまだありません）。'); }
   starFx();
-  return `窓にタブを出しました（id: ${id}・${kind}）。`;
+  const extra = [marks.length ? `印 ${marks.length} 個` : '', s.step ? `ステップ ${s.step.current} / ${s.step.total}` : ''].filter(Boolean).join('・');
+  const dropped = Array.isArray(input.marks) && input.marks.length > marks.length ? `（置き場所の分からない印 ${input.marks.length - marks.length} 個は描きませんでした）` : '';
+  return `窓にタブを出しました（id: ${id}・${kind}${extra ? `・${extra}` : ''}）。${dropped}`;
 }
 
 export async function closeContent(id?: string): Promise<ToolResult> {
@@ -139,31 +150,57 @@ export async function closeContent(id?: string): Promise<ToolResult> {
   return id && keep.includes(id) ? toolFailure(text) : text;
 }
 
-const isImage = (s: Shown | undefined) => !!s && s.coarse === 'image';
-/** content_draw の id を窓に解く：そのまま → 「window c3」などから c\d+ → 画像の窓が 1 枚だけならそれ */
-export function resolveDrawId(raw: string): string {
+/**
+ * content_draw の id を窓に解く：そのまま → 「window c3」などから c\d+ → 出ているタブが 1 枚だけならそれ
+ * → 出ている窓が 1 枚だけならその前のタブ（人が見ているタブ）
+ */
+export function resolveDrawId(raw: string | undefined): string {
   const id = String(raw ?? '').trim();
   const open = openTabs();
   if (open.has(id)) return id;
   const m = /\bc\d+\b/.exec(id)?.[0];
   if (m && open.has(m)) return m;
-  const imgs = [...open.keys()].filter((k) => isImage(getShown(k)));
-  return imgs.length === 1 ? imgs[0]! : id;
+  const ids = [...open.keys()];
+  if (ids.length === 1) return ids[0]!;
+  const wins = windowsSummary();
+  if (wins.length === 1) {
+    const active = wins[0]!.tabs.find((t) => t.id === wins[0]!.active);
+    const shownId = active && /[?&]path=(c\d+)/.exec(active.url)?.[1];
+    if (shownId && open.has(shownId)) return shownId;
+  }
+  return id;
 }
 
-export function drawContent(rawId: string, marks: ContentMark[]): ToolResult {
+export interface DrawOptions {
+  mode?: ContentDrawMode;
+  scroll?: boolean;
+  step?: ContentStep | null;
+}
+
+export function drawContent(rawId: string | undefined, rawMarks: unknown, opts: DrawOptions = {}): ToolResult {
   const id = resolveDrawId(rawId);
   const s = getShown(id);
   if (!s || !openTabs().has(id)) {
     const open = list().map((x) => `${x.id}（${x.kind}）`).join('・');
-    return toolFailure(open ? `窓 ${rawId} はありません。いま出ている窓: ${open}。` : `窓 ${rawId} はありません。いま出ている窓はありません。`);
+    return toolFailure(open ? `窓 ${rawId ?? ''} はありません。いま出ている窓: ${open}。id を指定してください。` : `窓 ${rawId ?? ''} はありません。いま出ている窓はありません。`);
   }
-  if (!isImage(s)) return toolFailure(`窓 ${id} は画像の窓ではありません（${s.kind}）。`);
-  s.marks = [...(s.marks ?? []), ...marks];
+  const marks = normalizeMarks(rawMarks);
+  const mode = (['replace', 'append', 'clear'] as const).find((v) => v === opts.mode) ?? 'append';
+  const step = normalizeStep(opts.step);
+  const drawn = applyDraw(s, marks, { mode, scroll: opts.scroll, step });
+  // 画像は印を絵に描き込むので読み直させる（主の窓が BroadcastChannel でページへ伝える）。
+  // ほかはページの AI の層へ直に届け、ページを作り直さない（スクロールの位置を保つ）。届かなかったページは読み直したときに受ける
   const m = getMainWindow();
   if (m && !m.isDestroyed()) sendTo(m, 'content:changed', { id });
+  if (s.coarse !== 'image') pushMarks(s);
   showTab(s);
-  return `窓 ${id}（${s.title || s.name}）は開いています。印を ${marks.length} 個描きました。`;
+  const sent = Array.isArray(rawMarks) ? rawMarks.length : 0;
+  const parts = [`窓 ${id}（${s.title || s.name}・${s.kind}）は開いています。`];
+  parts.push(mode === 'clear' ? '印を全部消しました。' : `${mode === 'replace' ? '前の印を消して' : ''}印を ${drawn} 個描きました（いま ${s.marks?.length ?? 0} 個）。`);
+  if (sent > drawn && mode !== 'clear') parts.push(`置き場所の分からない印 ${sent - drawn} 個は描きませんでした（line・selector・targetText か x・y が要ります）。`);
+  if (s.step) parts.push(`ステップ ${s.step.current} / ${s.step.total}${s.step.title ? `「${s.step.title}」` : ''}。`);
+  if (s.focus) parts.push(`いま指している所: ${s.focus}。`);
+  return parts.join('');
 }
 
 export const listContent = (): ContentWindowState[] => list();
@@ -172,22 +209,37 @@ export const listContent = (): ContentWindowState[] => list();
 const MARK_SCHEMA = {
   type: 'object',
   properties: {
-    shape: { type: 'string', enum: ['circle', 'rect', 'arrow', 'line', 'underline'] },
-    x: { type: 'number', description: '左上（arrow・line は始まり）。0〜1 は画像の割合、1 より大きいと画像の px' },
+    shape: { type: 'string', enum: [...MARK_SHAPES], description: 'circle・rect＝囲む / underline＝下線 / arrow・line＝指す / pencil＝えんぴつの線（points） / comment＝説明の札だけ' },
+    color: { type: 'string', enum: [...MARK_COLORS], description: '色（既定 red）。ink は文字の色' },
+    line: { type: 'number', description: 'コード・テキストの行（1 始まり）。表は CSV の行（1 行目が見出し）。コードではいちばんずれない' },
+    endLine: { type: 'number', description: '範囲の終わりの行（省くと line の 1 行）' },
+    selector: { type: 'string', description: 'CSS セレクター（Markdown・表・HTML。例 h2:nth-of-type(2)・table tr:nth-child(3)・#submit）' },
+    targetText: { type: 'string', description: 'この語句を含む最初の所（見出し・本文の語句。1 つの塊の中ならその語句だけを指す）' },
+    x: { type: 'number', description: '左上（arrow・line は始まり）。0〜1 は割合、1 より大きいと px。line・selector・targetText と一緒なら、その行・要素の箱の中の位置。無ければ画像・文書の全体の中' },
     y: { type: 'number' },
     w: { type: 'number' },
     h: { type: 'number' },
-    x2: { type: 'number', description: 'arrow・line の終わり' },
+    x2: { type: 'number', description: 'arrow・line の終わり（省くと行・要素を右から指す）' },
     y2: { type: 'number' },
-    label: { type: 'string', description: '番号の横に並べる説明（短く）' },
+    points: { type: 'array', items: { type: 'array', items: { type: 'number' } }, description: 'pencil の点の列 [[x, y], …]（各点は 2 つの数。座標の決まりは x・y と同じ）' },
+    label: { type: 'string', description: '番号の横に並べる説明（短く）。comment は札の文' },
   },
-  required: ['shape', 'x', 'y'],
+  required: ['shape'],
+};
+const STEP_SCHEMA = {
+  type: ['object', 'null'],
+  properties: { current: { type: 'number' }, total: { type: 'number' }, title: { type: 'string' } },
+  required: ['current', 'total'],
+  description: 'ステップ解説の進み具合（例 { current: 2, total: 4, title: "トークン検証" }）。窓の上に「2 / 4 · 題」と出す。null で消す',
 };
 
 function registerTools(): void {
   registerTool({
     name: 'content_open',
-    description: '既存のプレビューを前に出すには id だけを渡す。新しいタブを出すには kind: explain＝画像に印（丸・矢印・下線）と番号を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝単体の HTML（外部ページはシェルで agent-browser open <URL> を実行し、専用ブラウザーで開く） / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。ピンの無い窓は 1 枚で、タブが足される。人はどのタブにも線とコメントを書け、次の頼みに付いて届く。自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
+    description: '既存のプレビューを前に出すには id だけを渡す。新しいタブを出すには kind: explain＝画像に印を描いて説明 / annotate＝人に画像へ線とコメントを書いてもらう / table＝表 / markdown＝文書 / html＝単体の HTML（外部ページはシェルで agent-browser open <URL> を実行し、専用ブラウザーで開く） / file＝PC のファイル（画像・Markdown・HTML・CSV・PDF・コード）。'
+      + 'どの種類にも marks（8 色の丸・四角・矢印・下線・えんぴつ・コメントの札）と step を一緒に渡せ、最初の印まで自動で送る。'
+      + 'ピンの無い窓は 1 枚で、タブが足される。人はどのタブにも線とコメントを書け、次の頼みに付いて届く（AI の印は人の書き込みとは別の層で、AI には送り返さない）。'
+      + '自分で作った絵や文書は、ファイルに書いて file で出す（後から一部だけ直せる）。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -195,7 +247,8 @@ function registerTools(): void {
         kind: { type: 'string', enum: ['explain', 'annotate', 'table', 'markdown', 'html', 'file'] },
         title: { type: 'string' },
         image: { type: 'string', description: '画像のファイルのパス・http(s) の URL・data: の URL（explain・annotate）' },
-        marks: { type: 'array', items: MARK_SCHEMA, description: 'explain で描く印（順に描く）' },
+        marks: { type: 'array', items: MARK_SCHEMA, description: '最初に描く印（どの種類の窓にも。順に番号が付く）' },
+        step: STEP_SCHEMA,
         table: {
           type: 'object',
           properties: {
@@ -220,15 +273,29 @@ function registerTools(): void {
   });
   registerTool({
     name: 'content_list',
-    description: '出ているタブの一覧（id・種類・題・人がピンを付けた窓か）。',
+    description: '出ているタブの一覧（id・種類・題・人がピンを付けた窓か・step＝ステップ解説の進み具合・focus＝直近に指した所）。割り込みの質問に答えた後は、ここの step と focus を見て元の所へ戻って続ける。',
     inputSchema: { type: 'object', properties: {} },
-    run: async () => JSON.stringify(list().map(({ id, kind, title, pinned }) => ({ id, kind, title, pinned }))),
+    run: async () => JSON.stringify(list().map(({ id, kind, title, pinned, step, focus }) => ({ id, kind, title, pinned, ...(step ? { step } : {}), ...(focus ? { focus } : {}) }))),
   });
   registerTool({
     name: 'content_draw',
-    description: '出ている画像のタブ（explain・annotate）に印を足して描く。座標は 0〜1 なら画像の割合、1 より大きいと画像の px。',
-    inputSchema: { type: 'object', properties: { id: { type: 'string' }, marks: { type: 'array', items: MARK_SCHEMA } }, required: ['id', 'marks'] },
-    run: async (input: { id: string; marks: ContentMark[] }) => drawContent(input.id, input.marks ?? []),
+    description: '出ているタブ（画像・コード・Markdown・表・HTML のどれでも）に AI の印を 8 色で描き、最初の新しい印まで自動で送る（ページは読み直さず、人のスクロールの位置を保つ）。'
+      + '置き場所は、コードは line（と endLine）、Markdown・表・HTML は selector か targetText、画像は x・y（0〜1 は割合、1 より大きいと px）がずれにくい。'
+      + 'mode: append＝足す（既定）/ replace＝前の印を消して描く / clear＝全部消す。'
+      + 'コードや設計書をステップ解説するときは、詳しいことは画面に出したまま、mode: replace と step（{ current, total, title }）を付けて今の所だけを囲み、要点だけを短く話す。'
+      + '途中で人が声で割り込んで質問したら、まず答え、その後 content_list の step と focus を見て元の所へ戻り（同じ印を描き直して）続きを説明する。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'タブの id（c3 など）。出ているタブが 1 枚だけなら省ける' },
+        marks: { type: 'array', items: MARK_SCHEMA },
+        mode: { type: 'string', enum: ['append', 'replace', 'clear'], description: '既定 append' },
+        scroll: { type: 'boolean', description: '新しく描いた最初の印まで送る（既定 true）' },
+        step: STEP_SCHEMA,
+      },
+    },
+    run: async (input: { id?: string; marks?: unknown; mode?: ContentDrawMode; scroll?: boolean; step?: ContentStep | null }) =>
+      drawContent(input?.id, input?.marks ?? [], { mode: input?.mode, scroll: input?.scroll, step: input?.step }),
   });
 }
 

@@ -57,6 +57,8 @@ export function MainApp() {
         </div>
         <div className="co-above">
           <div className="co-tools" hidden>
+            {/* 画面に描き込む（Step 4）。人が白紙から「この画面のここを見て」と描き始める入口。押すとデスクトップにパレットを開く */}
+            <button className="ui-btn co-tool" type="button" data-board data-icon="pencil" data-i18n-label="btn.board" data-tip data-tip-side="left" />
             <button className="ui-btn co-tool" type="button" data-settings data-icon="settings" data-i18n-label="btn.settings" data-tip data-tip-side="left" />
             <button className="ui-btn co-tool" type="button" data-char role="switch" aria-checked="true" data-icon="power" data-i18n-label="char.sleep" data-tip data-tip-side="left" />
           </div>

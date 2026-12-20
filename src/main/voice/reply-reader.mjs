@@ -11,6 +11,13 @@
 // 行頭で種類を決める（行の始まりが分かれば、その行の途中でも文を出せる）: ``` / ~~~ のフェンス（閉じるまで）・先頭の |（表）・4 字以上の字下げ（コード）・
 // 日時・$ ・at ・diff の行頭（ログ）。それ以外は本文。見出しの #・箇条書きの印・引用の > は外す。
 // 本文の中の記法は読む前に外す: **強調**・`コード`（30 字を超えるものは読まない）・[文字](URL)→文字・URL・HTML のタグ・絵文字。
+//
+// 文の調子（@shared/speech-tone）: push(delta, tone) の tone は「delta の頭の直前に印があった」こと（agents/index.ts が印を剥がして渡す）。
+// 生の印 [[tone:X]] が混じった差分を入れても、ここでも剥がして同じに扱う（二重の守り。読む文に印は残らない）。
+// 印はそこから始まる文の調子。読点・長さで割った後ろの区切りも同じ文なので引き継ぎ、文の終わり（。！？・. の後の空白・改行）で normal に戻す。
+// 印の手前に読みかけの文があれば、そこで区切る（印は文の頭に付くもの）。say の info.tone で渡す（無ければ normal）。
+
+import { createToneStreamParser } from '../../shared/speech-tone';
 
 const FENCE = /^(```|~~~)/;
 const LOG_LINE = /^(?:\d{4}-\d{2}-\d{2}[ T]\d|\[\d{1,2}:\d{2}|\$ |at\s+\S+\s*\(|diff --git|@@ |\+\+\+ |--- [ab]\/|index [0-9a-f]{7}|[A-Z]:\\|\/[\w.-]+\/[\w.-]+\/[\w.-]+)/;
@@ -23,6 +30,12 @@ export const FIRST_MAX_CHARS = 40;
 export const SENTENCE_MAX_CHARS = 80;
 export const TURN_MAX_CHARS = 1500;
 
+// 印の位置を文字の流れの中で持つための、表に出ない字（私用領域）。行の種類の判定と読む文からは外す
+const MARKS = { normal: '\uE000', highlight: '\uE001', alert: '\uE002', ask: '\uE003' };
+const MARK_TONE = new Map(Object.entries(MARKS).map(([tone, ch]) => [ch, tone]));
+const MARK_RE = /[\uE000-\uE003]/g;
+const bare = (s) => s.replace(MARK_RE, '');
+
 /** 読み上げる 1 文にする（記法を外す）。読むものが無ければ '' */
 export function cleanSentence(raw) {
   let s = String(raw ?? '');
@@ -32,6 +45,7 @@ export function cleanSentence(raw) {
   s = s.replace(/https?:\/\/\S+/g, '');                         // URL
   s = s.replace(/`([^`]*)`/g, (_, inner) => (inner.length > 30 ? '' : inner));
   s = s.replace(/(\*\*|__)(.+?)\1/g, '$2').replace(/\*([^*\n]+)\*/g, '$1');
+  s = s.replace(MARK_RE, '');
   s = s.replace(/\p{Extended_Pictographic}️?/gu, '');
   s = s.replace(/\s+/g, ' ').trim().replace(CLOSERS, '').trim();
   return /[\p{L}\p{N}]/u.test(s) ? s : '';
@@ -39,7 +53,7 @@ export function cleanSentence(raw) {
 
 /**
  * @param {object} o
- * @param {(sentence: string, info: { first: boolean, skip?: string }) => void} o.say  読む文（skip は「コードは画面に出しました」のような言い添えの種類）
+ * @param {(sentence: string, info: { first: boolean, skip?: string, tone: 'normal' | 'highlight' | 'alert' | 'ask' }) => void} o.say  読む文（skip は「コードは画面に出しました」のような言い添えの種類。tone はその文の調子）
  * @param {{ code: string, table: string, log: string }} o.phrases 言い添えの文（辞書から引いたもの）
  * @param {number} [o.turnMaxChars]
  */
@@ -55,52 +69,78 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
   let skipped = new Set();   // このブロックで読まなかった種類
   let announced = new Set(); // このターンに言い添えた種類
   let spoken = 0;            // このターンに読んだ字数
+  let tone = 'normal';       // いま読んでいる文の調子（印で決まり、文の終わりで normal に戻る）
+  let tags = createToneStreamParser(); // 生の印が混じったときに剥がす
 
-  const closeSentence = () => {
+  /** 読みかけの文を出す。split は読点・長さで割った途中の区切り（同じ文が続くので調子を残す） */
+  const closeSentence = (split = false) => {
     const text = cleanSentence(sent);
     sent = '';
     asciiEnd = false;
     if (!text) return;
+    const toneOf = tone;
+    if (!split) tone = 'normal';
     if (spoken + text.length > turnMaxChars) return;
     spoken += text.length;
     const wasFirst = first;
     first = false;
-    say(text, { first: wasFirst });
+    say(text, { first: wasFirst, tone: toneOf });
   };
 
   const addProse = (ch) => {
+    const marked = MARK_TONE.get(ch);
+    if (marked) {
+      // 印は文の頭。読みかけの文があればそこで区切り、ここからの文の調子にする
+      if (cleanSentence(sent)) closeSentence();
+      else asciiEnd = false;
+      tone = marked;
+      return;
+    }
     if (asciiEnd && /\s/.test(ch)) { closeSentence(); return; }
     asciiEnd = false;
     sent += ch;
     if ('。！？'.includes(ch)) closeSentence();
     else if ('.!?'.includes(ch)) asciiEnd = true;
-    else if (first && '、，,'.includes(ch) && sent.length >= firstMinChars) closeSentence();
+    else if (first && '、，,'.includes(ch) && sent.length >= firstMinChars) closeSentence(true);
     else if (sent.length >= (first ? firstMaxChars : maxChars)) {
       let at = -1;
       for (const mark of ['、', '，', ',', ' ']) at = Math.max(at, sent.lastIndexOf(mark));
-      if (at >= firstMinChars) { const rest = sent.slice(at + 1); sent = sent.slice(0, at + 1); closeSentence(); sent = rest; }
+      if (at >= firstMinChars) { const rest = sent.slice(at + 1); sent = sent.slice(0, at + 1); closeSentence(true); sent = rest; }
       // 1 文目は語の途中で切らない（切れ目が無ければ 80 字まで待つ）
-      else if (!first || sent.length >= maxChars) closeSentence();
+      else if (!first || sent.length >= maxChars) closeSentence(true);
+    }
+  };
+
+  /** 行の本文を読む。行頭の字下げ・箇条書きの印などは外し、文の調子の印はそのまま渡す */
+  const feedLine = () => {
+    const plain = bare(line);
+    const trimmed = plain.trimStart();
+    const prefix = trimmed.match(PROSE_PREFIX)?.[0].length ?? 0;
+    const skip = plain.length - trimmed.length + prefix;
+    let i = 0;
+    for (const ch of line) {
+      if (MARK_TONE.has(ch)) { addProse(ch); continue; }
+      if (i++ >= skip) addProse(ch);
     }
   };
 
   /** 行頭の種類を決める。まだ決められなければ何もしない */
   const decide = (atNewline) => {
     if (kind !== null) return;
-    const s = line.trimStart();
+    const s = bare(line).trimStart();
     if (inFence) { kind = 'skip'; skipKind = 'code'; return; }
     if (s.startsWith('|')) { kind = 'skip'; skipKind = 'table'; return; }
     if (s.length >= 3 && FENCE.test(s)) { kind = 'skip'; skipKind = 'code'; fenceOpening = true; return; }
     if (s.length < 3 && s.startsWith('`') && !atNewline) return;     // ``` の途中かもしれない
-    const indented = /^( {4,}|\t)/.test(line);
+    const indented = /^( {4,}|\t)/.test(bare(line));
     if (indented && s.length >= 3 && !LIST_MARK.test(s)) { kind = 'skip'; skipKind = 'code'; return; }
     // 日本語の字で始まる行は本文（ログ・コードの行頭は英数字・記号）。すぐ読み始められる
-    if (/^[\u3040-\u30ff\u3400-\u9fff]/.test(s.replace(PROSE_PREFIX, ''))) { kind = 'prose'; for (const ch of s.replace(PROSE_PREFIX, '')) addProse(ch); return; }
+    if (/^[\u3040-\u30ff\u3400-\u9fff]/.test(s.replace(PROSE_PREFIX, ''))) { kind = 'prose'; feedLine(); return; }
     if (s.length < 12 && !atNewline) return;                          // ログの行頭を見分けるには少し要る
     if (/^at\s/.test(s) && !s.includes('(') && s.length < 40 && !atNewline) return;   // スタックのフレーム（at 関数名 (場所)）は括弧まで見ないと本文と見分けられない
     if (LOG_LINE.test(s)) { kind = 'skip'; skipKind = 'log'; return; }
     kind = 'prose';
-    for (const ch of s.replace(PROSE_PREFIX, '')) addProse(ch);
+    feedLine();
   };
 
   const endLine = () => {
@@ -109,31 +149,51 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     else if (kind === 'skip') {
       skipped.add(skipKind);
       if (fenceOpening) { inFence = true; fenceOpening = false; }
-      else if (inFence && FENCE.test(line.trimStart())) inFence = false;
+      else if (inFence && FENCE.test(bare(line).trimStart())) inFence = false;
     }
     line = '';
     kind = null;
   };
 
+  const pushChars = (text) => {
+    for (const ch of text) {
+      if (ch === '\r') continue;
+      if (ch === '\n') { endLine(); continue; }
+      line += ch;
+      if (kind === null) decide(false);
+      else if (kind === 'prose') addProse(ch);
+    }
+  };
+  const pushPieces = (pieces) => {
+    for (const piece of pieces) {
+      if (piece.tone) pushChars(MARKS[piece.tone] ?? '');
+      pushChars(bare(piece.text));
+    }
+  };
+
   return {
-    /** text.delta の差分を入れる */
-    push(delta) {
-      for (const ch of String(delta ?? '')) {
-        if (ch === '\r') continue;
-        if (ch === '\n') { endLine(); continue; }
-        line += ch;
-        if (kind === null) decide(false);
-        else if (kind === 'prose') addProse(ch);
+    /**
+     * text.delta の差分を入れる。tone は、この差分の頭の直前に文の調子の印があったこと（agents/index.ts が剥がしたもの）
+     * @param {string} delta
+     * @param {'normal' | 'highlight' | 'alert' | 'ask'} [tone]
+     */
+    push(delta, tone) {
+      if (tone && MARKS[tone]) {
+        pushPieces(tags.flush());
+        pushChars(MARKS[tone]);
       }
+      pushPieces(tags.push(String(delta ?? '')));
     },
     /** text.end: 残りを読み、読まなかったもの（コード・表・ログ）を言い添える。次の本文は新しいブロック */
     end() {
+      pushPieces(tags.flush());
       if (line) endLine();
       closeSentence();
+      tone = 'normal';
       for (const k of ['code', 'table', 'log']) {
         if (skipped.has(k) && !announced.has(k)) {
           announced.add(k);
-          if (phrases[k]) say(phrases[k], { first: false, skip: k });
+          if (phrases[k]) say(phrases[k], { first: false, skip: k, tone: 'normal' });
         }
       }
       skipped = new Set();
@@ -145,6 +205,7 @@ export function createReplyReader({ say, phrases, turnMaxChars = TURN_MAX_CHARS,
     reset() {
       line = ''; kind = null; sent = ''; asciiEnd = false; inFence = false; fenceOpening = false;
       first = true; skipped = new Set(); announced = new Set(); spoken = 0;
+      tone = 'normal'; tags = createToneStreamParser();
     },
   };
 }

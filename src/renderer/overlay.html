@@ -6,8 +6,25 @@
 <title>Albireo</title>
 </head>
 <body>
+<div class="ov-board" id="board"></div>
+<div class="ov-draw" id="draw" hidden></div>
 <div class="b-ophl" id="hl"></div>
 <div class="b-ghost" id="gh"></div>
+<div class="ov-top">
+  <div class="ov-pal" id="pal" role="toolbar" data-i18n-label="board.palette" hidden>
+    <button class="ui-btn" type="button" data-mode="pass" data-icon="cursor" data-i18n-label="board.pass" data-tip data-tip-side="bottom" aria-pressed="true"></button>
+    <button class="ui-btn" type="button" data-mode="pencil" data-icon="pencil" data-i18n-label="board.pencil" data-tip data-tip-side="bottom" aria-pressed="false"></button>
+    <button class="ui-btn" type="button" data-mode="rect" data-icon="rect" data-i18n-label="board.rect" data-tip data-tip-side="bottom" aria-pressed="false"></button>
+    <span class="ov-colors" id="colors" role="group" data-i18n-label="board.color"></span>
+    <button class="ui-btn" type="button" id="eye" data-icon="eye" data-i18n-label="board.hide" data-tip data-tip-side="bottom" aria-pressed="false"></button>
+    <button class="ui-btn" type="button" id="wipe" data-icon="trash" data-i18n-label="board.clear" data-tip data-tip-side="bottom"></button>
+  </div>
+  <div class="ov-memo" id="memo" hidden>
+    <span class="ico-wrap" data-icon="comment" data-icon-size="sm"></span>
+    <span data-i18n="board.memo"></span>
+    <button class="ui-btn" type="button" id="send" data-size="sm" data-icon="send" data-i18n-label="board.send" data-tip data-tip-side="bottom"></button>
+  </div>
+</div>
 <script type="module" src="./overlay/entry.tsx"></script>
 </body>
 </html>

@@ -4,7 +4,7 @@ import { durationMsOfS16, rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
 import { ACCEPT_SIMILARITY, SHORT_UTTERANCE_MS } from './self-voice';
 import { CALL_CUT, createTranscriber, MIN_VOICED_MS, PREROLL_MS, SAMPLE_RATE } from './stt.mjs';
 import type { SpeechDetector } from './vad';
-import { BUSY_MAX_MS, createTurnHold } from './turn-hold.mjs';
+import { BUSY_MAX_MS, createTurnHold, isFillerOnly } from './turn-hold.mjs';
 import { decide } from '../fast/decision';
 import { judgeVoiceEnd } from './end-decision';
 
@@ -15,6 +15,10 @@ const EARLY_CHECK_UNTIL_MS = 4000;
 const TURN_KEEP_MS = 15_000;
 // 声の始まりより前の、VAD の答えを見る幅（音の大きさで声とみなすまでの遅れ＋直前の無音）
 const VAD_LOOKBACK_MS = PREROLL_MS + MIN_VOICED_MS;
+/** 区切り待ちの進み（0〜1）を測る間隔。送る判断の予約とは別に、待っている間だけ回す */
+const COUNTDOWN_TICK_MS = 100;
+/** 区切り待ちの進み（0〜1）の刻み。この刻みで値が変わったときだけ画面へ知らせる */
+const COUNTDOWN_STEPS = 100;
 
 type Recognition =
   | { type: 'speaking'; on: boolean; startedAt?: number }
@@ -43,6 +47,19 @@ interface Callbacks {
   discard(): void;
   error(): void;
   transcript(text: string, final: boolean, voice?: HeardVoice): void;
+  /**
+   * 人が話し終えてから送るまでの区切り待ちの進み（0〜1。待ち時間が過ぎて確定の文字を待つ間は 1）。
+   * 待っていない（話している・言いよどみだけ・送った・捨てた・閉じた）ときは null。値が変わったときだけ呼ぶ
+   */
+  countdown?(progress: number | null): void;
+}
+
+/** turn-hold の view から、区切り待ちの進みを作る（待っていなければ null） */
+export function countdownOf(view: { active: boolean; voicing: boolean; text: string; fraction: number; waiting: boolean }): number | null {
+  const text = view.text.trim();
+  if (!view.active || view.voicing || !text || isFillerOnly(text)) return null;
+  const progress = view.waiting ? 1 : 1 - view.fraction;
+  return Math.round(Math.min(1, Math.max(0, progress)) * COUNTDOWN_STEPS) / COUNTDOWN_STEPS;
 }
 
 /** 覚えた声と比べる口。覚えていなければ registered() が false */
@@ -127,8 +144,31 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
   let lastVoiceAt = -Infinity;
   let decisionAbort: AbortController | undefined;
   let decisionGeneration = 0;
+  let shown: number | null = null;
+  let countdownTimer: NodeJS.Timeout | undefined;
 
   function clear() { if (timer) { clearTimeout(timer); timer = undefined; } }
+
+  /** 区切り待ちの進みを、変わったときだけ知らせる */
+  function report(progress: number | null) {
+    if (progress === shown) return;
+    shown = progress;
+    callbacks.countdown?.(progress);
+  }
+
+  /** 区切り待ちの進みを測り直す。まとめ待ちが続く間だけ、COUNTDOWN_TICK_MS ごとに測る */
+  function measure() {
+    if (closed || !hold.active) {
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = undefined; }
+      if (!closed) report(null);
+      return;
+    }
+    report(turn.accepted ? countdownOf(hold.view(Date.now())) : null);
+    if (!countdownTimer) {
+      countdownTimer = setInterval(measure, COUNTDOWN_TICK_MS);
+      countdownTimer.unref?.();
+    }
+  }
 
   function invalidateDecision() {
     decisionGeneration++;
@@ -156,7 +196,6 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       if (decisionAbort === controller) decisionAbort = undefined;
     });
   }
-
   function tick() {
     clear();
     if (closed) return;
@@ -174,6 +213,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       waitingVoice = false;
       callbacks.discard();
     }
+    measure();
     if (!hold.active) return;
     schedule();
   }
@@ -222,6 +262,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     const view = hold.view(Date.now());
     if (view.text && turn.accepted) callbacks.transcript(view.text, false);
     if (event.type === 'final' && event.reason === 'silence' && !view.voicing) askEnd(view.text);
+    measure();
     schedule();
   }
   const transcriber = createTranscriber({ client, language, cut: CALL_CUT, emit });
@@ -237,6 +278,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
         invalidateDecision();
         lastVoiceAt = Date.now();
         hold.voice(lastVoiceAt);
+        measure();
         schedule();
       }
       transcriber.push(frame);
@@ -248,10 +290,12 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       }
     },
     close() {
+      report(null);
       closed = true;
       detector?.close();
       invalidateDecision();
       clear();
+      if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = undefined; }
       hold.reset();
       transcriber.close();
     },

@@ -1,0 +1,93 @@
+// 画面の一時ホワイトボードの絵（SVG）と幾何（星の目の向き・縮み絵の切り出し）
+import { describe, expect, test } from 'vitest';
+import type { ScreenMark } from '../../../src/shared/computer';
+import { boardSvg, inkBox, lookAt, markBox, thumbCrop, union, wrapLabel, type BoardStyle } from '../../../src/shared/screen-board';
+
+const style: BoardStyle = {
+  colors: { red: 'R', orange: 'O', yellow: 'Y', green: 'G', blue: 'B', purple: 'P', pink: 'K', ink: 'I' },
+  paper: 'W', edge: 'E', text: 'T', stroke: 4, halo: 8, rim: 1, head: 16,
+  font: 14, padX: 8, padY: 4, radius: 10, gap: 8, ring: 2, pillMax: 240, family: 'Inter, "Noto Sans JP"',
+};
+const size = { w: 1000, h: 600 };
+
+describe('lookAt', () => {
+  test('星から見た向きを -1〜1 にする（右・下が正）', () => {
+    expect(lookAt({ x: 200, y: 100 }, { x: 100, y: 100 })).toEqual({ x: 1, y: 0 });
+    const v = lookAt({ x: 0, y: 0 }, { x: 300, y: 400 });
+    expect(v.x).toBeCloseTo(-0.6);
+    expect(v.y).toBeCloseTo(-0.8);
+    expect(lookAt({ x: 100, y: 100 }, { x: 100, y: 100 })).toEqual({ x: 0, y: 0 });
+  });
+});
+
+describe('thumbCrop', () => {
+  test('線の周りを元の縦横比で切り出す。小さな線でも幅は元の 35% は入れる', () => {
+    const c = thumbCrop({ x: 500, y: 300, w: 10, h: 10 }, 1000, 600);
+    expect(c.w).toBeCloseTo(350);
+    expect(c.w / c.h).toBeCloseTo(1000 / 600);
+    expect(c.x + c.w / 2).toBeCloseTo(505);
+  });
+  test('端の線は絵の中に収める。線が無ければ絵全体', () => {
+    const c = thumbCrop({ x: 990, y: 590, w: 10, h: 10 }, 1000, 600);
+    expect(c.x + c.w).toBeCloseTo(1000);
+    expect(c.y + c.h).toBeCloseTo(600);
+    expect(thumbCrop(null, 1000, 600)).toEqual({ x: 0, y: 0, w: 1000, h: 600 });
+  });
+  test('大きな線は線の周り（余白 60%）', () => {
+    const c = thumbCrop({ x: 0, y: 0, w: 500, h: 100 }, 1000, 600);
+    expect(c.w).toBeCloseTo(800);
+  });
+});
+
+describe('boardSvg', () => {
+  test('線は外の縁・白い縁取り・色の線の 3 重で、角は丸い', () => {
+    const svg = boardSvg({ ai: [{ shape: 'rect', color: 'blue', x: 10, y: 20, w: 100, h: 50 }], human: [] }, size, style);
+    expect(svg.match(/<rect /g)).toHaveLength(3);
+    expect(svg).toContain('stroke="E" stroke-width="10"');
+    expect(svg).toContain('stroke="W" stroke-width="8"');
+    expect(svg).toContain('stroke="B" stroke-width="4"');
+    expect(svg).toContain('stroke-linecap="round" stroke-linejoin="round"');
+    expect(svg).toContain('viewBox="0 0 1000 600"');
+  });
+  test('6 つの形と人の線をすべて描く。矢印は頭の線も 3 重', () => {
+    const ai: ScreenMark[] = [
+      { shape: 'pencil', color: 'red', x: 0, y: 0, points: [[0, 0], [10, 10]] },
+      { shape: 'circle', color: 'green', x: 10, y: 10, w: 40, h: 20 },
+      { shape: 'arrow', color: 'orange', x: 0, y: 0, x2: 100, y2: 0 },
+      { shape: 'underline', color: 'purple', x: 10, y: 10, w: 80 },
+      { shape: 'comment', color: 'pink', x: 50, y: 50, label: 'ここを押す' },
+    ];
+    const svg = boardSvg({ ai, human: [{ t: 'line', c: 'ink', pts: [[1, 1], [2, 2]] }, { t: 'rect', c: 'yellow', x: 5, y: 5, w: 5, h: 5 }] }, size, style);
+    for (const cls of ['mk mk-pencil', 'mk mk-circle', 'mk mk-arrow', 'mk mk-underline', 'mk mk-comment', 'ink']) expect(svg).toContain(`class="${cls}"`);
+    expect(svg.match(/<ellipse /g)).toHaveLength(3);
+    const arrow = svg.slice(svg.indexOf('mk-arrow'), svg.indexOf('mk-underline'));
+    expect(arrow.match(/<path /g)).toHaveLength(6);
+    expect(svg).toContain('>ここを押す</text>');
+    // 人の線は AI の印の上（後ろに書く）
+    expect(svg.indexOf('class="ink"')).toBeGreaterThan(svg.indexOf('mk-comment'));
+  });
+  test('札は文字を逃がし、画面の中に置く。焼き込みでは出す大きさだけを替える', () => {
+    const svg = boardSvg({ ai: [{ shape: 'rect', color: 'red', x: 980, y: 0, w: 10, h: 10, label: '<b>"&' }], human: [] }, size, style, { w: 2000, h: 1200 });
+    expect(svg).toContain('&lt;b&gt;&quot;&amp;');
+    expect(svg).toContain('width="2000" height="1200" viewBox="0 0 1000 600"');
+    expect(svg).toContain('font-family="Inter, &quot;Noto Sans JP&quot;"');
+    const x = Number(/<g class="pill"><rect x="([\d.]+)"/.exec(svg)![1]);
+    expect(x).toBeLessThan(1000);
+  });
+  test('長い札は行に分け、4 行を超えたら … で切る', () => {
+    const lines = wrapLabel('あ'.repeat(100), 14, 140);
+    expect(lines).toHaveLength(4);
+    expect(lines[3]!.endsWith('…')).toBe(true);
+    expect(wrapLabel('short', 14, 140)).toEqual(['short']);
+  });
+});
+
+describe('箱', () => {
+  test('印と線の囲み（負の幅も直す）', () => {
+    expect(markBox({ shape: 'rect', color: 'red', x: 100, y: 100, w: -20, h: 10 })).toEqual({ x: 80, y: 100, w: 20, h: 10 });
+    expect(markBox({ shape: 'arrow', color: 'red', x: 10, y: 50, x2: 0, y2: 0 })).toEqual({ x: 0, y: 0, w: 10, h: 50 });
+    expect(inkBox({ t: 'line', c: 'red', pts: [[3, 4], [1, 9]] })).toEqual({ x: 1, y: 4, w: 2, h: 5 });
+    expect(union([{ x: 0, y: 0, w: 1, h: 1 }, { x: 5, y: 5, w: 1, h: 1 }])).toEqual({ x: 0, y: 0, w: 6, h: 6 });
+    expect(union([])).toBeNull();
+  });
+});

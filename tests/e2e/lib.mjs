@@ -74,6 +74,8 @@ export async function launch({ exe, userData, env = {}, args = [] } = {}) {
     ...env,
     NODE_OPTIONS: `--require=${HOOK}${process.env.NODE_OPTIONS ? ` ${process.env.NODE_OPTIONS}` : ''}`,
   };
+  // 親のシェルが ELECTRON_RUN_AS_NODE=1 を持っていると、Electron が Node として動き、窓が出ない
+  delete e.ELECTRON_RUN_AS_NODE;
   const opts = exe
     ? { executablePath: exe, args: [`--user-data-dir=${userData}`, ...args], env: e, timeout: 60_000 }
     : { args: [ROOT, `--user-data-dir=${userData}`, ...args], env: e, timeout: 60_000 };

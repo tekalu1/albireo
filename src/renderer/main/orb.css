@@ -31,6 +31,11 @@ html, body { background: transparent; overflow: hidden; }
 }
 .etab[data-side="left"] { right: auto; left: 0; border-radius: 0 var(--r-etab) var(--r-etab) 0; }
 .etab .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); }
+/* 星の非言語表現（Step 1）：話している文・返事の調子を、吹き出しの全周の発光枠で添える（controller の setBubbleTone）。
+   highlight＝重要な結論（金）、alert＝注意・警告（赤）、ask＝AI の確認・質問への返事待ち（サファイア。人の番） */
+.bubble[data-tone="highlight"] { box-shadow: var(--sh-bub-highlight); }
+.bubble[data-tone="alert"] { box-shadow: var(--sh-bub-alert); }
+.bubble[data-tone="ask"] { box-shadow: var(--sh-bub-ask); }
 
 /* 吹き出し・知らせ・入力欄の列：星の左で、下を星にそろえる */
 .co-col {

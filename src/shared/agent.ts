@@ -1,6 +1,8 @@
 // 単位 B（エージェントの実行と振り分け）の型と IPC。持ち主：単位 B。
 // 裏側は bot（＝キャラの Albireo）1 つ・スレッド（会話）1 本。画面に「bot」と出さない。
 
+import type { SpeechTone } from './speech-tone';
+
 /**
  * openai-compatible は Pleiad Agent（API のキーで使う接続先：Fireworks・OpenRouter・OpenAI・Anthropic・カスタム）。
  * ほかは CLI のエージェントで、その PC のログインをそのまま使う（キーは持たない）。
@@ -179,10 +181,12 @@ export interface AgentSteerEvent { id: string; state: 'delivered' | 'held' }
 /** 返事の流れ（ストリーム）。1 回の頼みごと（turnId）ごとに start → delta… → (tool…) → end */
 export type AgentStreamEvent =
   | { type: 'start'; turnId: string; agentId: string }
-  | { type: 'delta'; turnId: string; text: string }
+  /** text は調子の印（[[tone:…]]）を剥がした本文。tone は、text の頭の直前に印があった（ここからの文の調子。@shared/speech-tone） */
+  | { type: 'delta'; turnId: string; text: string; tone?: SpeechTone }
   | { type: 'tool'; turnId: string; name: string; phase: 'start' | 'end'; summary?: string }
   /** stopped は人が止めた（途中までの返事。画面は「止めました」と［続ける］を出す） */
-  | { type: 'end'; turnId: string; text: string; stopped?: true }
+  // tone は返事の全体の調子（最後の文が ask なら ask、そうでなければ alert ＞ highlight ＞ normal）
+  | { type: 'end'; turnId: string; text: string; stopped?: true; tone?: SpeechTone }
   | { type: 'error'; turnId: string; message: string; supplement?: string }
   /** 人の発言が走っている回に足された（Pleiad の userMessage）。画面には送らず、読み上げだけが受ける */
   | { type: 'user'; turnId: string };

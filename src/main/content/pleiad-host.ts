@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { dirname, extname, join, normalize, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import type { AgentInvoke } from '@shared/agent';
-import type { ContentKind, ContentMark, ContentNotes, SentPicture } from '@shared/content';
+import type { ContentAiState, ContentKind, ContentNotes, SentPicture } from '@shared/content';
 import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
@@ -24,6 +24,9 @@ import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { getMainWindow } from '../windows/main-window';
 import { focusTab } from './focus';
+import { desktopDraftSent, linkDesktopDraft, type DesktopDraftPicture } from '../computer/board-link';
+import { withMarksScript } from './html-marks';
+import { markedSvg, type MarkState } from './marks';
 import { APP_ORIGIN, HTML_ORIGIN } from './origin';
 import { trackPreviewWindowTrust } from './preview-window-registry';
 
@@ -37,7 +40,8 @@ const PAGE_PREFIX = `/_pleiad/s/${SCOPE}/`;
 // ---------- 見せているもの ----------
 /** Pleiad の web/ui/preview/comments.ts の ChatRef の what */
 type What = 'image' | 'doc' | 'html' | 'code';
-export interface Shown {
+/** 見せているもの。AI の印（marks）・ステップ（step）・戻る所（focus）は MarkState（./marks.ts） */
+export interface Shown extends MarkState {
   id: string;
   kind: ContentKind;
   title: string;
@@ -54,7 +58,6 @@ export interface Shown {
   h?: number;
   text?: string;
   delimiter?: string;
-  marks?: ContentMark[];
   /** 中身を読んだ PC のファイル（file の窓と、パスで渡した画像）。変化を見張って読み直す */
   file?: string;
   /** ファイルを読み直した回数と時刻（ページの版と「取得」の時刻に出す） */
@@ -86,41 +89,16 @@ export const forgetShown = (id: string) => {
 export const tabUrl = (id: string) => `${APP_ORIGIN}${PAGE_PREFIX}file?path=${encodeURIComponent(id)}&watchOwner=${encodeURIComponent(id)}`;
 const idOfUrl = (url: string) => { try { const u = new URL(url); return u.origin === APP_ORIGIN && u.pathname === `${PAGE_PREFIX}file` ? u.searchParams.get('path') : null; } catch { return null; } };
 
-// ---------- AI の印を画像に描き込む（SVG で包む） ----------
-const MARK_COLOR = '#e5484d';
+// ---------- AI の印 ----------
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-function markedSvg(s: Shown): string {
-  const W = s.w!, H = s.h!;
-  const px = (v: number | undefined, d: number) => (v === undefined ? 0 : Math.abs(v) <= 1 ? v * d : v);
-  const sw = Math.max(3, Math.round(Math.max(W, H) / 300));
-  const r = Math.max(11, Math.round(Math.max(W, H) / 70));
-  const stroke = `stroke="${MARK_COLOR}" stroke-width="${sw}" fill="none" stroke-linecap="round" stroke-linejoin="round"`;
-  const parts: string[] = [];
-  (s.marks ?? []).forEach((m, i) => {
-    const x = px(m.x, W), y = px(m.y, H), w = px(m.w, W), h = px(m.h, H), x2 = px(m.x2, W), y2 = px(m.y2, H);
-    if (m.shape === 'rect') parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${sw}" ${stroke}/>`);
-    else if (m.shape === 'circle') parts.push(`<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${Math.max(w / 2, sw)}" ry="${Math.max(h / 2, sw)}" ${stroke}/>`);
-    else if (m.shape === 'underline') parts.push(`<line x1="${x}" y1="${y + h}" x2="${x + w}" y2="${y + h}" ${stroke}/>`);
-    else {
-      parts.push(`<line x1="${x}" y1="${y}" x2="${x2}" y2="${y2}" ${stroke}/>`);
-      if (m.shape === 'arrow') {
-        const a = Math.atan2(y2 - y, x2 - x), k = sw * 5;
-        const p = (d: number) => `${x2 - k * Math.cos(a + d)},${y2 - k * Math.sin(a + d)}`;
-        parts.push(`<polyline points="${p(0.5)} ${x2},${y2} ${p(-0.5)}" ${stroke}/>`);
-      }
-    }
-    const font = Math.round(r * 1.1);
-    parts.push(`<circle cx="${x}" cy="${y}" r="${r}" fill="${MARK_COLOR}" stroke="#fff" stroke-width="${Math.max(2, sw / 2)}"/>`,
-      `<text x="${x}" y="${y}" fill="#fff" font-family="sans-serif" font-weight="700" font-size="${font}" text-anchor="middle" dominant-baseline="central">${i + 1}</text>`);
-    if (m.label) parts.push(`<text x="${x + r * 1.4}" y="${y}" fill="${MARK_COLOR}" stroke="#fff" stroke-width="${Math.max(3, sw)}" paint-order="stroke" font-family="sans-serif" font-weight="700" font-size="${font}" dominant-baseline="central">${esc(m.label.slice(0, 80))}</text>`);
-  });
-  const href = `data:${s.mime};base64,${s.bytes!.toString('base64')}`;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><image href="${href}" width="${W}" height="${H}"/>${parts.join('')}</svg>`;
+/** ページへ渡す AI の層の中身（api/content と pleiad:page-command の ai-marks） */
+export function aiState(s: Shown): ContentAiState {
+  return { marks: s.marks ?? [], step: s.step ?? null, seq: s.drawSeq ?? 0, scroll: !!s.scroll, focusIndex: s.focusIndex ?? 0 };
 }
 /** 画像のバイト列（AI の印があれば描き込んだ SVG。px の分からない画像には描けない） */
 function rawOf(s: Shown): { body: Buffer; type: string } | null {
   if (s.bytes) {
-    if (s.coarse === 'image' && s.marks?.length && s.w && s.h) return { body: Buffer.from(markedSvg(s)), type: 'image/svg+xml' };
+    if (s.coarse === 'image' && s.marks?.length && s.w && s.h) return { body: Buffer.from(markedSvg({ w: s.w, h: s.h, mime: s.mime, bytes: s.bytes }, s.marks)), type: 'image/svg+xml' };
     return { body: s.bytes, type: s.mime ?? 'application/octet-stream' };
   }
   if (s.text !== undefined) return { body: Buffer.from(s.text, 'utf8'), type: 'text/plain; charset=utf-8' };
@@ -152,12 +130,23 @@ async function pageChanged(filePath: string): Promise<void> {
     // Pleiad のページはファイルを直に読み直す（api/preview）。Albireo の API は読んだ控えから返すので、知らせる前に控えを読み直す。
     // 読めない（消えた・書きかけ）ときは前の中身のまま知らせない（書き終われば次の変化がまた届く）
     try { Object.assign(s, await reread(s), { rev: (s.rev ?? 0) + 1, readAt: Date.now() }); } catch { continue; }
-    for (const frame of tabFrames(s.id)) {
-      frame.executeJavaScript(`window.dispatchEvent(new CustomEvent('pleiad:page-command',{detail:${JSON.stringify({ type: 'changed' })}}))`)
-        .catch(() => { /* タブは既に無い・まだページを読んでいない */ });
-    }
+    pageCommand(s.id, { type: 'changed' });
   }
 }
+/** タブの中のページへ知らせる（Pleiad の pleiad:page-command。ページの ContentPage.tsx が受ける） */
+function pageCommand(id: string, detail: Record<string, unknown>): number {
+  const frames = tabFrames(id);
+  for (const frame of frames) {
+    frame.executeJavaScript(`window.dispatchEvent(new CustomEvent('pleiad:page-command',{detail:${JSON.stringify(detail)}}))`)
+      .catch(() => { /* タブは既に無い・まだページを読んでいない */ });
+  }
+  return frames.length;
+}
+/**
+ * AI の印を、ページを読み直さずに今のタブへ届ける（スクロールの位置はそのまま）。届けた枠の数を返す。
+ * まだページが無い・読み込み中のときは、ページが api/content を読んだときに同じ中身を受ける（seq で 2 度は動かさない）
+ */
+export const pushMarks = (s: Shown) => pageCommand(s.id, { type: 'ai-marks', ...aiState(s) });
 
 // ---------- ページの API（Pleiad のサーバーの /_pleiad/s/<会話>/api/* の代わり） ----------
 const htmlKeys = new Map<string, string>();
@@ -171,10 +160,11 @@ function api(name: string, q: URLSearchParams): Response {
     if (!s) return missing();
     // 開いたファイルを見張る（Pleiad の core/pages-routes.mjs の api/preview と同じ。持ち主はページの URL の watchOwner）
     if (s.file) pageWatch.add(SCOPE, s.file, 'file', q.get('watchOwner') || undefined);
-    // 版は AI の印の数とファイルを読み直した回数の和（どちらも増えるだけなので、どちらが変わっても版が変わる。画像の URL の ?v= に使う）
+    // 版は、画像なら AI が描いた回数とファイルを読み直した回数の和（どちらも増えるだけ。画像の URL の ?v= に使う）。
+    // 画像のほかは印を絵に焼き込まず、ページの AI の層に描くので、版はファイルを読み直した回数だけ（描いてもページを作り直さず、スクロールを保つ）
     return json({ id: s.id, name: s.name, title: s.title, coarse: s.coarse, what: s.what, n: s.n, time: hhmm(s.openedAt),
       fetchedAt: s.readAt ?? s.openedAt, size: s.bytes?.length ?? Buffer.byteLength(s.text ?? ''), text: s.text, delimiter: s.delimiter,
-      mime: s.mime, version: (s.marks?.length ?? 0) + (s.rev ?? 0) });
+      mime: s.mime, version: (s.coarse === 'image' ? s.drawSeq ?? 0 : 0) + (s.rev ?? 0), ai: aiState(s) });
   }
   if (name === 'raw') {
     const raw = s && rawOf(s);
@@ -196,7 +186,8 @@ function htmlDoc(url: URL): Response {
   const id = [...htmlKeys].find(([, k]) => k === key)?.[0];
   const s = id ? shown.get(id) : undefined;
   if (!s || s.text === undefined) return new Response('', { status: 404 });
-  return new Response(s.text, { headers: {
+  // AI の印の受け手を入れる（印は iframe の中の文書に描くので、HTML の中のスクロールに付いて動く）
+  return new Response(withMarksScript(s.text, APP_ORIGIN), { headers: {
     'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
     'content-security-policy': "default-src 'none'; style-src 'unsafe-inline' data:; img-src data: blob:; font-src data:; media-src data: blob:; script-src 'unsafe-inline'",
   } });
@@ -332,9 +323,33 @@ function sentNotice(pictures: SentPicture[]) {
   const m = getMainWindow();
   if (m && !m.isDestroyed()) sendTo(m, 'content:sent', { pictures });
 }
+/** 人が外のアプリの上に描いた絵（画面の一時ホワイトボード。src/main/computer/overlay.ts が board-link.ts を通して置く） */
+let desktopDraft: DesktopDraftPicture | null = null;
+/** 絵の鍵（コンテンツの窓の絵の chat:<窓の id>:image:<番号> と分ける） */
+export const DESKTOP_PICTURE_ID = 'screen:desktop';
+/** 人が画面に描いた絵を次の送信に添える（null で取り下げ） */
+export function setDesktopDraftPicture(pic: DesktopDraftPicture | null): void {
+  desktopDraft = pic;
+}
+/** 画面メモを添えたと AI に伝える 1 行 */
+export const desktopNote = (lang: string) => lang === 'en'
+  ? '[Screen memo: the attached picture is the person\'s screen with what they drew on it]'
+  : '［画面メモ：添付の絵は、人が自分の画面に描き込んだもの］';
+/** コンテンツの窓の下書きに、画面の絵を足す（どちらも無ければ null） */
+export function mergeDesktop(n: ContentNotes | null, desk: DesktopDraftPicture | null): ContentNotes | null {
+  const real = n && (n.notes.length > 0 || n.pictures.length > 0) ? n : null;
+  if (!desk) return real;
+  return {
+    notes: real?.notes ?? [],
+    pictures: [...(real?.pictures ?? []), { id: DESKTOP_PICTURE_ID, name: desk.name, png: desk.png, ...(desk.thumb ? { thumb: desk.thumb } : {}), commentIds: [] }],
+    sent: real?.sent ?? { token: 0 },
+  };
+}
 function withNotes(req: SendReq): { req: SendReq; after: () => void } {
-  const n = notes;
-  if (!n || (!n.notes.length && !n.pictures.length)) {
+  const real = notes && (notes.notes.length > 0 || notes.pictures.length > 0);
+  const desk = desktopDraft;
+  const n = mergeDesktop(notes, desk);
+  if (!n) {
     return { req, after: () => sentNotice([]) };
   }
   const dir = sentDir();
@@ -345,7 +360,7 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
   const paths: string[] = [];
   for (const pic of n.pictures) {
     // 名前は <窓の id>-<数>.png（src/main/agents/tool-selection.ts がこの形から、印を返す窓を AI に伝える）
-    const cid = /^chat:(c\d+):/.exec(pic.id)?.[1] ?? 'c0';
+    const cid = pic.id === DESKTOP_PICTURE_ID ? 'screen' : /^chat:(c\d+):/.exec(pic.id)?.[1] ?? 'c0';
     const path = join(dir, `${cid}-${Date.now()}${paths.length}.png`);
     writeFileSync(path, pic.png);
     paths.push(path);
@@ -355,11 +370,19 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
     for (const id of pic.commentIds) attached.set(id, images);
   }
   const lang = loadSettings().lang;
-  const text = (body: string) => commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never) // comment-text.mjs の既定値 null から型が絞られるため;
+  const withComments = (body: string) => commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never) // comment-text.mjs の既定値 null から型が絞られるため;
+  const text = desk ? (body: string) => `${withComments(body)}\n\n${desktopNote(lang)}` : withComments;
   notes = null;
+  desktopDraft = null;
   return {
     req: { ...req, text: text(req.text), attachments: [...(req.attachments ?? []), ...paths] },
-    after: () => { const m = getMainWindow(); if (m && !m.isDestroyed()) sendTo(m, 'content:notesSent', n.sent); sentNotice(sent); },
+    after: () => {
+      const m = getMainWindow();
+      if (real && m && !m.isDestroyed()) sendTo(m, 'content:notesSent', n.sent);
+      // 画面に残した人の線を消す（送った絵は頼みの行の縮み絵から開き直せる）
+      if (desk) desktopDraftSent();
+      sentNotice(sent);
+    },
   };
 }
 /** sendTurn と同じ。コメントと書き込みの下書きがあれば足して送り、送った分を消す（文字・声の両方の頼みがここを通る） */
@@ -371,9 +394,9 @@ export function sendWithNotes(req: SendReq): AgentInvoke['agent:send']['res'] {
 }
 /** 確かめ用（tests/e2e/flow-content.mjs）: 送るときに足すもの（本文と添付）を、送らず消さずに返す */
 export function peekSend(text: string): SendReq {
-  const keep = notes;
+  const keep = notes, desk = desktopDraft;
   const { req } = withNotes({ text, via: 'text' });
-  notes = keep;
+  notes = keep; desktopDraft = desk;
   return req;
 }
 /** 確かめ用: 窓とタブの様子 */
@@ -381,7 +404,7 @@ export function windowsSummary() {
   return [...(windows?.entries.values() ?? [])].filter((e) => !e.win.isDestroyed() && e.shown)
     .map((e) => ({ id: e.id, pinned: e.pinned, active: (e as PreviewEntry & { active?: string }).active, tabs: e.tabs.map((t) => ({ id: t.id, title: t.title, url: t.url })) }));
 }
-export const hasNotes = () => !!notes && (notes.notes.length > 0 || notes.pictures.length > 0);
+export const hasNotes = () => (!!notes && (notes.notes.length > 0 || notes.pictures.length > 0)) || !!desktopDraft;
 
 export function registerPleiadHost(): void {
   protocol.handle('http', serve);
@@ -395,6 +418,7 @@ export function registerPleiadHost(): void {
       if (w === getMainWindow() && !process.env['ALBIREO_SMOKE_DIR']) previewWindows();
     });
   });
+  linkDesktopDraft(setDesktopDraftPicture);
   handle('content:notes', (n) => { notes = n; });
   handle('content:send', (req) => sendWithNotes(req));
   handle('content:reveal', ({ id }) => { const s = shown.get(id); if (s) showTab(s); });

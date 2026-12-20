@@ -1,0 +1,191 @@
+// 画面の一時ホワイトボードの窓（src/main/computer/overlay.ts）: 入力の通し方の切り替え・消す決まり・人の絵を送信に添える流れ
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+
+const h = vi.hoisted(() => {
+  const handlers = new Map<string, (req: any) => any>();
+  const sent: { channel: string; payload: unknown; win: unknown }[] = [];
+  const shortcuts = new Map<string, () => void>();
+  class FakeWindow {
+    static all: FakeWindow[] = [];
+    destroyed = false; visible = false; focusable = false;
+    ignore: { on: boolean; forward?: boolean }[] = [];
+    protectedContent = false;
+    bounds: any;
+    events = new Map<string, () => void>();
+    webContents = { send: () => {} };
+    constructor(o: any) { this.bounds = { x: o.x, y: o.y, width: o.width, height: o.height }; FakeWindow.all.push(this); }
+    setContentProtection(v: boolean) { this.protectedContent = v; }
+    setIgnoreMouseEvents(on: boolean, o?: { forward?: boolean }) { this.ignore.push({ on, ...(o ?? {}) }); }
+    setAlwaysOnTop() {}
+    setFocusable(v: boolean) { this.focusable = v; }
+    focus() {}
+    on(ev: string, fn: () => void) { this.events.set(ev, fn); }
+    isDestroyed() { return this.destroyed; }
+    destroy() { if (this.destroyed) return; this.destroyed = true; this.events.get('closed')?.(); }
+    isVisible() { return this.visible; }
+    showInactive() { this.visible = true; }
+    setBounds(b: any) { this.bounds = b; }
+    getBounds() { return this.bounds; }
+  }
+  const display = { id: 1, bounds: { x: 0, y: 0, width: 1440, height: 900 }, size: { width: 1440, height: 900 }, scaleFactor: 2 };
+  const main = { isDestroyed: () => false };
+  return { handlers, sent, shortcuts, FakeWindow, display, main, setMainMode: vi.fn() };
+});
+
+vi.mock('electron', () => ({
+  BrowserWindow: h.FakeWindow,
+  desktopCapturer: { getSources: vi.fn(async () => []) },
+  globalShortcut: {
+    register: (k: string, fn: () => void) => { h.shortcuts.set(k, fn); return true; },
+    unregister: (k: string) => { h.shortcuts.delete(k); },
+  },
+  screen: {
+    screenToDipPoint: (p: any) => p,
+    getDisplayMatching: () => h.display,
+    getDisplayNearestPoint: () => h.display,
+    getPrimaryDisplay: () => h.display,
+  },
+}));
+vi.mock('../../../src/main/ipc/handle', () => ({
+  handle: (ch: string, fn: (req: any) => any) => { h.handlers.set(ch, fn); },
+  sendTo: (win: unknown, channel: string, payload: unknown) => { h.sent.push({ win, channel, payload: structuredClone(payload) }); },
+}));
+vi.mock('../../../src/main/windows/main-window', () => ({
+  getMainWindow: () => h.main,
+  getOrbBounds: () => ({ x: 1340, y: 800, width: 64, height: 64 }),
+  setMainMode: h.setMainMode,
+}));
+vi.mock('../../../src/main/windows/pages', () => ({
+  loadPage: async () => {},
+  secureWebPreferences: () => ({}),
+}));
+
+import { Overlay } from '../../../src/main/computer/overlay';
+import { desktopDraftSent, linkDesktopDraft, type DesktopDraftPicture } from '../../../src/main/computer/board-link';
+
+const win = () => h.FakeWindow.all.at(-1)!;
+const last = (channel: string) => h.sent.filter((s) => s.channel === channel).at(-1)?.payload as any;
+const invoke = (ch: string, req?: unknown) => h.handlers.get(ch)!(req);
+const RECT = { shape: 'rect', x: 0.1, y: 0.1, w: 0.2, h: 0.2 };
+
+let drafts: (DesktopDraftPicture | null)[];
+let overlay: Overlay;
+const shot = new Uint8Array([1, 2, 3]);
+beforeEach(() => {
+  vi.useFakeTimers();
+  h.FakeWindow.all = [];
+  h.sent.length = 0;
+  h.handlers.clear();
+  h.shortcuts.clear();
+  drafts = [];
+  linkDesktopDraft((p) => drafts.push(p));
+  overlay = new Overlay({ lastShot: () => null, foreground: async () => null, capture: async () => shot });
+  overlay.register();
+});
+afterEach(() => { overlay.dispose(); vi.useRealTimers(); });
+
+describe('AI の書き込み', () => {
+  test('窓は写しから外し、既定は下のアプリへ入力を通す。印は割合から窓の DIP に直して出す', async () => {
+    const text = await overlay.annotate({ title: 't', marks: [RECT] });
+    expect(text).toMatch(/Drew 1 mark/);
+    expect(win().protectedContent).toBe(true);
+    expect(win().ignore.at(-1)).toEqual({ on: true, forward: true });
+    expect(win().visible).toBe(true);
+    const board = last('computer:board');
+    expect(board.ai[0]).toMatchObject({ shape: 'rect', color: 'red', x: 144, y: 90, w: 288, h: 180 });
+    expect(board.palette).toBe(true);
+    // 星の目は印の真ん中（左上）を向く
+    const look = last('computer:look');
+    expect(look.x).toBeLessThan(0);
+    expect(look.y).toBeLessThan(0);
+  });
+  test('append は足し、replace は替える。screen_clear で消して窓を閉じ、目を正面に戻す', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    await overlay.annotate({ title: 't', mode: 'append', marks: [RECT] });
+    expect(overlay.state().board.ai).toHaveLength(2);
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    expect(overlay.state().board.ai).toHaveLength(1);
+    overlay.clearAi();
+    expect(last('computer:look')).toBeNull();
+    expect(win().destroyed).toBe(true);
+  });
+  test('point はゴーストで指して、少し経つと消える（印は残さない）', async () => {
+    await overlay.annotate({ title: 't', mode: 'point', marks: [{ shape: 'comment', x: 0.5, y: 0.5, label: 'ここ' }] });
+    expect(last('computer:point')).toMatchObject({ x: 720, y: 450, label: 'ここ' });
+    expect(overlay.state().board.ai).toHaveLength(0);
+    expect(overlay.state().pointing).toBe(true);
+    vi.advanceTimersByTime(4000);
+    expect(last('computer:point')).toBeNull();
+    expect(overlay.state().pointing).toBe(false);
+  });
+  test('前のアプリが替わったら AI の印を消す（Albireo 自身が前のときは数えない）', async () => {
+    const seq: (string | null)[] = [null, 'app:a', 'app:a', 'app:b'];
+    overlay.dispose();
+    overlay = new Overlay({ lastShot: () => null, foreground: async () => { const v = seq.length ? seq.shift()! : 'app:b'; return v; }, capture: async () => shot });
+    overlay.register();
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    for (let i = 0; i < 2; i++) await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state().board.ai).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state().board.ai).toHaveLength(0);
+  });
+});
+
+describe('パレットと人の描き足し', () => {
+  test('パレットに乗った間だけ入力を受け、描く間は焦点も取って Esc で戻す', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    invoke('computer:boardHover', { over: true });
+    expect(win().ignore.at(-1)).toEqual({ on: false });
+    expect(overlay.state().mouse).toBe('hover');
+    invoke('computer:boardHover', { over: false });
+    expect(win().ignore.at(-1)).toEqual({ on: true, forward: true });
+    invoke('computer:boardSet', { mode: 'pencil', color: 'blue' });
+    expect(overlay.state().mouse).toBe('draw');
+    expect(overlay.state().board.color).toBe('blue');
+    expect(win().focusable).toBe(true);
+    expect(win().ignore.at(-1)).toEqual({ on: false });
+    h.shortcuts.get('Escape')!();
+    expect(overlay.state().mouse).toBe('pass');
+    expect(win().focusable).toBe(false);
+    expect(h.shortcuts.has('Escape')).toBe(false);
+  });
+  test('描いた線ごとに画面を写して返し、焼き込んだ絵を次の送信に添える。古い版の絵は捨てる', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    invoke('computer:boardSet', { mode: 'pencil' });
+    const ink = [{ t: 'line', c: 'red', pts: [[1, 1], [20, 20]] }];
+    const first = await invoke('computer:boardInk', { human: ink });
+    expect(first.shot).toBe(shot);
+    const second = await invoke('computer:boardInk', { human: [...ink, { t: 'rect', c: 'green', x: 1, y: 1, w: 9, h: 9 }] });
+    invoke('computer:boardPicture', { seq: first.seq, png: new Uint8Array([9]) });
+    expect(drafts).toHaveLength(0);
+    invoke('computer:boardPicture', { seq: second.seq, png: new Uint8Array([7]), thumb: new Uint8Array([8]) });
+    expect(drafts.at(-1)).toMatchObject({ name: 'screen-memo.png' });
+    expect([...drafts.at(-1)!.png]).toEqual([7]);
+    // 送ったら人の線を消す（取り下げの null は送らない）
+    desktopDraftSent();
+    expect(overlay.state().board.human).toHaveLength(0);
+    expect(drafts.at(-1)).not.toBeNull();
+  });
+  test('■ 止めるは AI の印と描くのを止め、人の線（送る前の下書き）は残す。🗑 は全部消して絵も取り下げる', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    invoke('computer:boardSet', { mode: 'rect' });
+    await invoke('computer:boardInk', { human: [{ t: 'rect', c: 'red', x: 1, y: 1, w: 9, h: 9 }] });
+    overlay.clear();
+    expect(overlay.state().board).toMatchObject({ ai: [], mode: 'pass' });
+    expect(overlay.state().board.human).toHaveLength(1);
+    expect(win().destroyed).toBe(false);
+    invoke('computer:boardClear');
+    expect(overlay.state().board.human).toHaveLength(0);
+    expect(drafts.at(-1)).toBeNull();
+    expect(win().destroyed).toBe(true);
+  });
+  test('［パネルを開いて送る］は描くのをやめてパネルを開く。隠すは書き込みを薄くする印を渡す', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    invoke('computer:boardSet', { hidden: true });
+    expect(last('computer:board').hidden).toBe(true);
+    invoke('computer:boardSet', { mode: 'pencil' });
+    invoke('computer:boardSend');
+    expect(h.setMainMode).toHaveBeenCalledWith('compose');
+    expect(overlay.state().mouse).toBe('pass');
+  });
+});

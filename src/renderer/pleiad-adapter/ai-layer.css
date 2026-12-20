@@ -1,0 +1,34 @@
+/* AI の説明の層（AiLayer.tsx）。タブの中のページは Pleiad の CSS だけを読むので、色と大きさは Pleiad の web/tokens.css のトークンから作る。
+   8 色は Pleiad の書き込みと同じ（web/ui/preview/ink.ts の inkVar: --tag-<色>、ink は --ink）。縁取りは書き込みと同じ --surface-qr。
+   層は文書の箱（.pv-doc）の中に置き、--z（.pv-world の倍率）で割って、線の太さと札の大きさを倍率によらず同じに見せる。押せない。 */
+.ai-layer{position:absolute;inset:0;z-index:4;pointer-events:none;user-select:none;-webkit-user-select:none}
+.ai-ink{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.ai-ink path{fill:none;stroke-linecap:round;stroke-linejoin:round;vector-effect:non-scaling-stroke}
+.ai-ink .under{stroke:var(--surface-qr);stroke-width:calc(var(--hair) * 7);stroke-opacity:.9}
+.ai-ink .over{stroke:currentColor;stroke-width:calc(var(--hair) * 3)}
+
+.ai-c-red{color:var(--tag-red)}
+.ai-c-orange{color:var(--tag-orange)}
+.ai-c-yellow{color:var(--tag-yellow)}
+.ai-c-green{color:var(--tag-green)}
+.ai-c-blue{color:var(--tag-blue)}
+.ai-c-purple{color:var(--tag-purple)}
+.ai-c-pink{color:var(--tag-pink)}
+.ai-c-ink{color:var(--ink)}
+
+/* 番号と説明の札（comment は note。角を少し丸めた箱）。札の左の端の真ん中が印の点。right は札の右の端 */
+.ai-tag{position:absolute;max-width:calc(var(--sp-6) * 10);padding:var(--hair) var(--sp-2);border-radius:var(--r-pill);
+  background:currentColor;box-shadow:0 0 0 calc(var(--hair) * 2) var(--surface-qr);
+  transform-origin:0 50%;transform:translateY(-50%) scale(calc(1 / var(--z, 1)));
+  font:700 var(--fs-s)/var(--lh) var(--font);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-tag.right{transform-origin:100% 50%;transform:translate(-100%, -50%) scale(calc(1 / var(--z, 1)))}
+.ai-tag.note{padding:var(--sp-1) var(--sp-3);border-radius:var(--r-s);font-weight:600;white-space:normal;width:max-content}
+.ai-tag span{color:var(--surface-qr)}
+
+/* ステップ解説の札（2 / 4 · 題）。プレビューの面の上の真ん中に、押せない札として出す。
+   暗いコードの面（端末面と同じ暗さ）でも札と分かるよう、細い縁と影を付ける */
+.pv-over>.ai-step{position:absolute;top:var(--sp-2);left:50%;z-index:5;display:flex;align-items:baseline;gap:var(--sp-2);
+  max-width:calc(100% - var(--sp-6));padding:var(--sp-1) var(--sp-3);border-radius:var(--r-pill);transform:translateX(-50%);
+  background:var(--surface-console);color:var(--ink-console);box-shadow:0 0 0 var(--hair) var(--line-strong),0 var(--sp-1) var(--sp-3) var(--shadow);font-size:var(--fs-s);line-height:var(--lh);pointer-events:none;white-space:nowrap}
+.ai-step b{font-variant-numeric:tabular-nums}
+.ai-step span{overflow:hidden;text-overflow:ellipsis}

@@ -2,6 +2,7 @@
 // マイク → 文字起こし → agent:send（via: 'voice'）、返事 → 読み上げ → キャラの口（voice:level）。
 
 import type { Settings, VoiceKind } from './settings';
+import type { SpeechTone } from './speech-tone';
 
 /** 声で休ませるときの種類（rest＝休む・寝る、bye＝別れ・切り上げ）。休む前に返すひとことが変わる */
 export type SleepKind = 'rest' | 'bye';
@@ -64,6 +65,11 @@ export type VoiceEvents = {
   'voice:transcript': { text: string; final: boolean };
   /** 覚えた声が変わった */
   'voice:profile': VoiceProfileStatus;
-  /** 読み上げている文と単語の位置（字幕の AI の側） */
-  'voice:speaking': { text: string; wordIndex?: number; done?: boolean };
+  /**
+   * 人が話し終えてから送るまでの区切り待ちの進み（0〜1。12 時から時計回りに伸びる星の外周の弧）。
+   * 待っていない（話している・言いよどみだけ・送った・捨てた）ときは null。値が変わったときだけ流す（多くて TURN_TICK_MS ごと）
+   */
+  'voice:turn': { progress: number | null };
+  /** 読み上げている文と単語の位置（字幕の AI の側）。tone はその文の調子（AI が文の頭に付けた印。無ければ normal。@shared/speech-tone） */
+  'voice:speaking': { text: string; wordIndex?: number; done?: boolean; tone?: SpeechTone };
 };

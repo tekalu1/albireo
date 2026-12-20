@@ -8,6 +8,7 @@ import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
 import { app, BrowserWindow, globalShortcut, nativeImage, screen } from 'electron';
 import { ComputerError, parentPortComputer } from '../../pleiad/core/computer-use/driver.mjs';
+import { SHOT_LIMITS } from '../../pleiad/core/computer-use/coords.mjs';
 import { createComputerLock } from '../../pleiad/core/computer-use/lock.mjs';
 import { createShots } from '../../pleiad/core/computer-use/shots.mjs';
 import { createComputerBridge } from '../../pleiad/core/computer-bridge.mjs';
@@ -56,6 +57,11 @@ const BROWSER = /(?:^|[\\/\s])(?:chrome|msedge|firefox|opera|brave|vivaldi|arc)(
 const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-browser from the shell (e.g. agent-browser open <url>). Do not open the person\'s browser with open_application.';
 /** カーソルの位置を見る間隔。人がマウスを動かしたら、次の入力の前に止められる短さ */
 const HUMAN_WATCH_MS = 50;
+
+/** AI が見た最後の画面の撮影（screenshot の道具の 1 枚。zoom・判定・待ちの撮影は除く）。screen_annotate の画素の座標の元 */
+export interface LastShot { display: number | undefined; scale: number; origin: { x: number; y: number }; width: number; height: number }
+/** screenshot の道具の撮影か（zoom は region、wait_until は gray、判定の撮影は小さい上限で撮る） */
+export const isToolShot = (args: Any) => !args?.region && !args?.gray && !args?.upscale && args?.maxEdge === SHOT_LIMITS.maxEdge;
 
 /** core 側（driver の parentPort の形: { data }）と main 側（worker の形: そのまま）の組 */
 function pair() {
@@ -198,9 +204,21 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     },
   });
   const focus = win32 ? panelFocus(win32, BROWSER) : undefined;
+  let lastShot: LastShot | null = null;
   const guarded: Any = {
     ...driver,
     async call(owner: string, op: string, args: Any) {
+      if (op === 'screenshot') {
+        const r = await call(owner, op, args);
+        if (isToolShot(args) && r && Number.isFinite(r.scale) && r.origin) {
+          lastShot = { display: typeof args?.display === 'number' ? args.display : undefined, scale: r.scale, origin: { x: r.origin.x, y: r.origin.y }, width: r.width, height: r.height };
+        }
+        return r;
+      }
+      return call(owner, op, args);
+    },
+  };
+  async function call(owner: string, op: string, args: Any) {
       // Albireo の方針: 人のブラウザーは前に出さず、マウスでも操作しない。Web は専用の Chrome をシェルの agent-browser で使う
       if (op === 'launch' && BROWSER.test(`${args?.app?.path ?? ''} ${args?.app?.id ?? ''} ${args?.app?.name ?? ''}`)) {
         throw new ComputerError('failed', BROWSER_HINT);
@@ -223,8 +241,32 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
           return result;
         } finally { busy--; settled(); }
       } finally { end(); }
-    },
-  };
+  }
+
+  /**
+   * 前にあるアプリ・窓の見分け（AI の書き込みを、人がほかのアプリへ移ったら消すため）。Albireo 自身の窓や分からないときは null。
+   * Windows は前の窓（HWND）、Mac は前のアプリ（AX で窓までは見ない）
+   */
+  async function foreground(): Promise<string | null> {
+    try {
+      if (process.platform === 'win32' && win32?.foreground) {
+        const hwnd = Number(win32.foreground());
+        if (!hwnd) return null;
+        const own = BrowserWindow.getAllWindows().some((w) => {
+          if (w.isDestroyed()) return false;
+          const h = w.getNativeWindowHandle();
+          return Number(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0)) === hwnd;
+        });
+        return own ? null : `hwnd:${hwnd}`;
+      }
+      if (process.platform === 'darwin' && backend?.apps?.foreground) {
+        const fg = await backend.apps.foreground();
+        if (!fg || fg.self || fg.pid === process.pid) return null;
+        return String(fg.id ?? fg.pid ?? '') || null;
+      }
+    } catch { /* 分からないときは見ない */ }
+    return null;
+  }
 
   const bridge: Any = createComputerBridge({
     driver: guarded, lock,
@@ -243,7 +285,9 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
   });
 
   return {
-    bridge, lock, driver, service, win32, focus,
+    bridge, lock, driver, service, win32, focus, foreground,
+    /** AI が見た最後の画面の撮影（無ければ null） */
+    lastShot: () => lastShot,
     /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の手と見なさない。シェルが送る Esc で Pleiad の Esc が働かないよう、その間は外す */
     async ownWork<T>(work: () => Promise<T>): Promise<T> {
       busy++;

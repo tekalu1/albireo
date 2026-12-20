@@ -1,1 +1,38 @@
+/* 外のアプリの上の透明な窓（画面の一時ホワイトボード）。既定は下のアプリへ入力を通す（窓の setIgnoreMouseEvents と、ここの pointer-events: none） */
 body { overflow: hidden; background: transparent; pointer-events: none; }
+
+/* 書き込み（AI の印と人の線）。線の色・太さは JS がトークン（--c-mk-*・--sz-mk-*）を読んで SVG に書く */
+.ov-board { position: fixed; inset: 0; pointer-events: none; }
+.ov-board svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+/* 人が描く間だけ、ポインターを受ける面 */
+.ov-draw { position: fixed; inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
+
+/* 上の中央のパレットと画面メモの札 */
+.ov-top {
+  position: fixed; left: 0; right: 0; top: var(--sp-3); z-index: 90; pointer-events: none;
+  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+}
+.ov-pal, .ov-memo {
+  pointer-events: auto; display: flex; align-items: center; gap: var(--sp-0);
+  padding: var(--sp-1); border-radius: var(--r-pill);
+  background: var(--c-glass-read); color: var(--c-ink); box-shadow: var(--sh-pop);
+}
+.ov-pal .ui-btn[aria-pressed="true"] { --bg-a: var(--c-btn-hi); --bg-b: var(--c-btn-hi); --ink-a: var(--c-ink); }
+.ov-colors { display: flex; align-items: center; gap: var(--sp-0); padding: 0 var(--sp-1); }
+.ov-memo { gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.ov-memo .ico-wrap { display: grid; place-items: center; color: var(--c-human); }
+
+/* 色を選ぶボタンの中の見本（小さな角丸の四角） */
+.ov-chip {
+  display: block; width: var(--sz-icon-sm); height: var(--sz-icon-sm); border-radius: var(--r-xs);
+  box-shadow: 0 0 0 var(--sz-line) var(--c-app-line);
+}
+.ov-chip[data-c="red"] { background: var(--c-mk-red); }
+.ov-chip[data-c="orange"] { background: var(--c-mk-orange); }
+.ov-chip[data-c="yellow"] { background: var(--c-mk-yellow); }
+.ov-chip[data-c="green"] { background: var(--c-mk-green); }
+.ov-chip[data-c="blue"] { background: var(--c-mk-blue); }
+.ov-chip[data-c="purple"] { background: var(--c-mk-purple); }
+.ov-chip[data-c="pink"] { background: var(--c-mk-pink); }
+.ov-chip[data-c="ink"] { background: var(--c-mk-ink); }

@@ -7,19 +7,64 @@ import type { AgentInvoke } from './agent';
 /** 中身の種類。explain・annotate＝画像（どちらも Pleiad のプレビューで印とコメントを書ける）、table＝表、markdown＝文書、html＝HTML、file＝PC のファイル */
 export type ContentKind = 'explain' | 'annotate' | 'table' | 'markdown' | 'html' | 'file';
 
-/** AI が画像に描く印。座標は画像そのものの px（左上が 0,0）。0〜1 なら画像の割合 */
+/** AI の印の色（Pleiad の web/ui/preview/ink.ts の INK_COLORS と同じ 8 色。ink は文字の色） */
+export const MARK_COLORS = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink', 'ink'] as const;
+export type MarkColor = typeof MARK_COLORS[number];
+export const MARK_SHAPES = ['circle', 'rect', 'arrow', 'line', 'underline', 'pencil', 'comment'] as const;
+export type MarkShape = typeof MARK_SHAPES[number];
+
+/**
+ * AI が窓に描く印（画像・コード・Markdown・表・HTML のどれにも描ける）。人の書き込み（Pleiad の ink.ts・comments.ts）とは別の層で、AI には送り返さない。
+ * 置き場所（アンカー）は、ずれにくいものを 1 つ選ぶ:
+ *  - line（と endLine）: コード・テキストの行（1 始まり）。表は CSV の行（1 行目が見出し）
+ *  - selector: CSS セレクター（Markdown・表・HTML）。targetText: その語句を含む最初の所
+ *  - x・y（w・h・x2・y2・points）: 座標。0〜1 は割合、1 より大きいと px。
+ *    アンカーが行・要素のときは、その行・要素の箱の中の位置（省けば箱そのもの）。アンカーが無いときは画像・文書の全体の中の位置
+ */
 export interface ContentMark {
-  shape: 'circle' | 'rect' | 'arrow' | 'line' | 'underline';
-  x: number;
-  y: number;
+  shape: MarkShape;
+  /** 既定は red */
+  color?: MarkColor;
+  x?: number;
+  y?: number;
   /** circle・rect・underline の幅と高さ */
   w?: number;
   h?: number;
   /** arrow・line の終わりの点 */
   x2?: number;
   y2?: number;
-  /** 番号の札の横に出す説明 */
+  /** pencil の点の列（[x, y]。座標の決まりは x・y と同じ） */
+  points?: [number, number][];
+  /** コード・テキストの行（1 始まり） */
+  line?: number;
+  /** 範囲の終わりの行（省くと line の 1 行） */
+  endLine?: number;
+  selector?: string;
+  targetText?: string;
+  /** 番号の札の横（comment は札そのもの）に出す短い説明 */
   label?: string;
+}
+
+/** ステップ解説の進み具合（例 2 / 4 · トークン検証ロジック） */
+export interface ContentStep {
+  current: number;
+  total: number;
+  title?: string;
+}
+
+/** content_draw の描き方。append＝足す（既定）、replace＝前の印を消して描く、clear＝全部消す */
+export type ContentDrawMode = 'replace' | 'append' | 'clear';
+
+/** ページ（タブの中）へ届ける AI の層の中身（main の api/content と、pleiad:page-command の ai-marks） */
+export interface ContentAiState {
+  marks: ContentMark[];
+  step: ContentStep | null;
+  /** 描くたびに増える番号（同じものを 2 度受けても 1 度だけ動かす） */
+  seq: number;
+  /** 描いた後で、その印まで送るか */
+  scroll: boolean;
+  /** 新しく描いた最初の印の番号（marks の添字。送る先） */
+  focusIndex: number;
 }
 
 export interface ContentTable {
@@ -36,6 +81,10 @@ export interface ContentWindowState {
   /** 人がピンを付けた窓に入っている（AI は閉じない） */
   pinned: boolean;
   openedAt: number;
+  /** ステップ解説の進み具合（content_draw の step） */
+  step?: ContentStep;
+  /** 直近に指した所の要約（例 line 42-50・「トークン検証」）。割り込みの質問の後で戻る所 */
+  focus?: string;
 }
 
 /**

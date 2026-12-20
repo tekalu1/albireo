@@ -52,6 +52,8 @@
   --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
   --dur-tip: 350ms; --dur-shine: 800ms; --dur-orbit: 3000ms; --dur-breathe: 3600ms;
   --dur-stagger: 34ms; --dur-blink: 140ms; --dur-beat: 900ms;
+  /* 星の 1 回きりの動き：重要な結論の弾み（光の粒が散って消えるまで）と、注意の身震い（揺れが収まるまで） */
+  --dur-burst: 1100ms; --dur-shiver: 520ms;
   /* 押せないボタンの濃さ（.ui-btn と、頼む欄の［保存］の .go。承認済み 2026-12-17 の 03-login） */
   --op-off: .38;
   --ease-out: cubic-bezier(.2, .7, .2, 1);
@@ -70,6 +72,17 @@
   --spr-state: .9;   --spr-state-b: .1;
 
   --press-btn: .92; --press-chip: .95; --press-orb: .9; --press-stage: .97;
+
+  /* 画面の一時ホワイトボード（外のアプリの上の印。src/renderer/overlay）。地のアプリの色によらず読めるよう、明暗のテーマで替えない。
+     8 色は Pleiad の書き込みの色（src/pleiad/web/tokens.css の --tag-*。ink は濃い字の色）。線は外の縁・白い縁取り・色の線の 3 重 */
+  --c-mk-red: #cf4d4d; --c-mk-orange: #d9822b; --c-mk-yellow: #c9a227; --c-mk-green: #3f9b6c;
+  --c-mk-blue: #3a77c9; --c-mk-purple: #8a5cc7; --c-mk-pink: #c95b9b; --c-mk-ink: #1f2026;
+  --c-mk-paper: #ffffff; --c-mk-edge: rgb(0 0 0 / .28); --c-mk-text: #1f2026;
+  --sz-mk-stroke: var(--sp-1); --sz-mk-halo: var(--sp-2); --sz-mk-rim: var(--sz-line); --sz-mk-head: var(--sp-4);
+  --sz-mk-pill: var(--sz-tip); --sz-mk-ring: var(--sz-ring);
+  --fs-mk: var(--fs-4);
+  /* 隠したときの書き込みの濃さ */
+  --op-mk-hidden: .18;
 }
 
 :root {
@@ -125,4 +138,11 @@
   --art-white: 255 246 232;
   --art-off: 150 150 158;
   --c-orb-disc: 0 0 0;
+  /* 注意・警告のときに星が寄せる赤（--c-danger より少し明るく、粒の加算で白飛びしない濃さ） */
+  --art-danger: 255 104 96;
+  /* 吹き出しの全周の発光枠（星の非言語表現）。いつもの --sh-pop に、全周 1px の線と外へのかすかな光を足す。
+     highlight＝重要な結論（金・AI の色）、alert＝注意・警告（赤・--c-danger）、ask＝返事待ち（サファイア・人の番） */
+  --sh-bub-highlight: var(--sh-pop), 0 0 0 1px rgb(242 180 92 / .9), 0 0 14px rgb(242 180 92 / .32);
+  --sh-bub-alert: var(--sh-pop), 0 0 0 1px rgb(255 128 115 / .9), 0 0 14px rgb(255 128 115 / .3);
+  --sh-bub-ask: var(--sh-pop), 0 0 0 1px rgb(123 135 255 / .9), 0 0 14px rgb(123 135 255 / .32);
 }

@@ -14,6 +14,7 @@ import { beginComputerTurn, checkStopResumeGuard, computerGuide, computerToolDef
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsageWithin, retry, startRequest, weeklyUsage } from './connections';
 import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
+import { createToneStreamParser, type TonePiece } from '@shared/speech-tone';
 import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
@@ -210,6 +211,18 @@ function identity(profile: AgentProfile): string {
     'If asked which agent or model you are, answer with exactly these facts. Do not guess another vendor, product or model name.';
 }
 
+/**
+ * 文の調子の印（@shared/speech-tone）。返事を作る AI 自身が文の頭に付け、表示・保存・読み上げの前に answer() で剥がす。
+ * 割合や回数の上限は置かない（質問の多い会話では毎回 ask でよく、危険が複数あれば複数 alert でよい。基準どおりに決めさせる）
+ */
+const TONE_EN =
+  'You may put a hidden tag at the very start of a sentence in your reply to set your character\'s expression and the speech bubble color. ' +
+  'Tags are removed automatically before the text is shown or read aloud, so never mention them. ' +
+  'Use [[tone:alert]] for a sentence that warns about a destructive action, data loss or a serious risk, or that reports a failure or an error. ' +
+  'Use [[tone:highlight]] for a sentence that states the key conclusion, the main point you most want to convey, or the decisive answer. ' +
+  'Use [[tone:ask]] for a sentence at the end of your reply that asks the user a question, for confirmation or for a choice, and waits for their answer. ' +
+  'Put no tag on other sentences (they are normal by default). Never write tags inside code blocks (```).';
+
 export function instructions(character: Settings['character'], via: 'voice' | 'text', profile?: AgentProfile, lang: Settings['lang'] = 'en') {
   const style = { polite: 'Be polite.', casual: 'Be friendly.', short: 'Give just the essential point.' };
   return [
@@ -229,6 +242,7 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
     quietFor(lang),
     via === 'voice' && silentFor(lang),
+    TONE_EN,
     character.note,
     'Reply in the language of the latest user message, regardless of the interface, history or tool language. Answer English in English and Japanese in Japanese. Follow explicit translation or language requests.',
     // 声のとき。話すかどうかは上の黙る方針（quietFor）に従い、ここでは話すときの形だけを決める（上書きしない）
@@ -257,6 +271,16 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
   const turnWorkspace = workDir();
   const nativeBefore = readNative()?.id;
   let reply = '';
+  /** 返事の流れから文の調子の印を剥がす（reply・agent:stream・読み上げ・記録のどこにも印を残さない） */
+  const tones = createToneStreamParser();
+  /** 印を剥がした本文を返事に足して流す。tone は、その本文の頭の直前に印があったこと */
+  function sendPieces(pieces: TonePiece[]) {
+    for (const piece of pieces) {
+      if (!piece.text) continue;
+      reply += piece.text;
+      emit({ type: 'delta', turnId, text: piece.text, ...(piece.tone ? { tone: piece.tone } : {}) });
+    }
+  }
   let committed = false;
   let dispatched = false;
   let speaking = false;
@@ -275,8 +299,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     start();
     if (!speaking) setAppState({ state: 'speaking', where: null });
     speaking = true;
-    reply += text;
-    emit({ type: 'delta', turnId, text });
+    sendPieces(tones.push(text));
   });
   /** 結果がまだ返っていない道具（止めたら中断の記録に載せる。Pleiad の turn.openTools） */
   const openTools = new Map<number, { name: string; input: unknown }>();
@@ -334,6 +357,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       finish({ type: 'end', turnId, text: '', stopped: true });
       return;
     }
+    // 止めていた印の頭の断片は本文に戻す（流しはしない。終わりの text に載る）
+    reply += tones.flush().map(piece => piece.text).join('');
     const unmatchedShell = typeof reason === 'string' ? [] : [...reason.jobs];
     const tools = [...openTools.values()].map(x => {
       const stop = toolStop(x.name, x.input);
@@ -379,6 +404,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       const tool = allowed.find(item => item.name === name);
       committed = true;
       start();
+      // 道具の前の本文はここで閉じる（印の頭かもしれない断片を道具の後へ持ち越さない）
+      sendPieces(tones.flush());
       signal.throwIfAborted();
       if (!tool) {
         const names = allowed.map(t => t.name).join('、');
@@ -522,6 +549,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
             onTool(id, name, phase, detail) {
               if (phase === 'start') {
                 silence.reset();
+                if (!current.aborted) sendPieces(tones.flush());
                 const call = { name, at: Date.now(), ...withInput(detail) };
                 nativeCalls.set(id, call);
                 toolCalls.push(call);
@@ -571,10 +599,13 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     working.throwIfAborted();
     // 印の頭と同じまま終わった返事（「[[」だけなど）は印ではないので流す
     silence.flush();
+    sendPieces(tones.flush());
     if (reply.trim()) appendMessage('assistant', reply, undefined, undefined, undefined, toolCalls);
     keepSession();
     if (answered) scheduleCompaction(compactionRevision, answered.agent, answered.system);
-    finish({ type: 'end', turnId, text: reply });
+    // 返事の全体の調子（normal は載せない。受け手は無ければ normal とする）
+    const tone = tones.tone();
+    finish({ type: 'end', turnId, text: reply, ...(tone !== 'normal' ? { tone } : {}) });
   } catch (error) {
     if (signal.aborted) return;
     keepSession();
