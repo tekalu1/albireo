@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "パソコンの操作で画面が変わらなかったときも、AI が画面を見て次の操作を決められるようにしました。", "en": "The AI can now see the latest screen when deciding what to do next, even if the last action left the screen unchanged." }
-] }

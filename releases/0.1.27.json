@@ -1,0 +1,27 @@
+{
+  "version": "0.1.27",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "パソコンの操作で、AI がいつも今の画面を見て次の操作を決めるようにしました",
+    "en": "The AI now always sees the current screen when deciding its next action"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "アプリのアイコンでキャラクターが上に寄っていたのを直しました。",
+          "en": "The character is now centered in the app icon."
+        },
+        {
+          "ja": "Windows でインストールやアンインストールをするときに、キャラクターが横長に見えることがある不具合を直しました。",
+          "en": "Fixed a problem that could stretch the character sideways when installing or uninstalling Albireo on Windows."
+        },
+        {
+          "ja": "パソコンの操作で画面が変わらなかったときも、AI が画面を見て次の操作を決められるようにしました。",
+          "en": "The AI can now see the latest screen when deciding what to do next, even if the last action left the screen unchanged."
+        }
+      ]
+    }
+  ]
+}
