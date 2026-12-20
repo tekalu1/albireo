@@ -2,6 +2,9 @@
 // 窓（Pleiad の preview-windows.cjs）は pleiad-host.ts の中なので、ここでは pleiad-host を手元の表に差し替える。
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Shown } from '../../../src/main/content/pleiad-host';
+import { loadSettings } from '../../../src/main/store/settings';
+
+vi.mock('../../../src/main/store/settings', () => ({ loadSettings: vi.fn(() => ({ lang: 'ja' })) }));
 
 const hoisted = vi.hoisted(() => ({
   shown: new Map<string, unknown>(),
@@ -63,6 +66,17 @@ describe('content_open（全種類の窓に印とステップ）', () => {
 });
 
 describe('content_draw（全種類・replace・append・clear）', () => {
+  it('replace は表の列を変えず、印だけの操作だと日英で知らせる', async () => {
+    const id = idOf(await openContent({ table: { columns: ['Monthly', 'Yearly'], rows: [[10, 120]] } }));
+    const mark = [{ shape: 'rect', targetText: 'Yearly' }];
+    const opts = { mode: 'replace', scroll: false } as const;
+    expect(drawContent(id, mark, opts)).toContain('印（注釈）だけです。表の列など、プレビューの中身は変わっていません');
+    vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
+    const en = drawContent(id, mark, opts);
+    expect(en).toContain('Only annotations');
+    expect(en).toContain('The preview content, including any table columns, is unchanged');
+    expect(get(id).text).toBe('Monthly,Yearly\n10,120');
+  });
   it('コードのタブに行で描け、画像の窓ではないと弾かない。ページへ直に届ける', async () => {
     const id = idOf(await openContent({ kind: 'markdown', title: 'code', markdown: 'a\nb\nc' }));
     const msg = drawContent(id, [{ shape: 'rect', line: 2, endLine: 3, color: 'orange', label: '検証' }]);

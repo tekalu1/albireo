@@ -29,6 +29,8 @@ test('途中の判断で区切ること、ドラッグの方法と操作後の�
 test('作業を失う操作の確認、探索の範囲、完了報告の条件を日英で伝える', () => {
   const ja = computerGuide();
   expect(ja).toContain('まず画面に見えているもの');
+  expect(ja).toContain('未保存の変更は保存済みのファイルを読んでも分からない');
+  expect(ja).toContain('画面かアプリの要素（computer_elements）で確かめ、結果が変わらない確認を繰り返さない');
   expect(ja).toContain('関係のないファイルやフォルダーは探さず、読まない');
   expect(ja).toContain('取り消せない場合だけ、先に返事で [[tone:ask]] を付けて聞き、答えを待つ');
   expect(ja).toContain('未保存の変更があるアプリや窓');
@@ -39,6 +41,9 @@ test('作業を失う操作の確認、探索の範囲、完了報告の条件�
   vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
   const en = computerGuide();
   expect(en).toContain('Start with what is on screen');
+  expect(en).toContain('The saved file cannot show unsaved changes in an open app');
+  expect(en).toContain('check the screen or inspect the app with computer_elements');
+  expect(en).toContain('avoid repeating the same check when the result stays the same');
   expect(en).toContain('Do not search or read unrelated files or folders');
   expect(en).toContain('unrequested action could lose work or cannot be undone');
   expect(en).toContain('[[tone:ask]] and wait for an answer');

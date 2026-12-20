@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "プレビューの印を描き直しても表の中身は変わらないことを AI に明示し、未保存の変更はファイルを読み直さず画面やアプリの要素で確かめるよう案内しました。", "en": "The AI is told that preview marks leave content unchanged and to check the screen or app elements for unsaved edits instead of rereading files." }
+] }

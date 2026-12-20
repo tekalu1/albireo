@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { MARK_COLORS, MARK_SHAPES, type ContentDrawMode, type ContentKind, type ContentMark, type ContentStep, type ContentTable, type ContentWindowState } from '@shared/content';
 import type { ToolResult } from '@shared/tools';
 import { handle, sendTo } from '../ipc/handle';
+import { loadSettings } from '../store/settings';
 import { registerTool } from '../tools/registry';
 import { toolFailure, toolResultText } from '../tools/result';
 import { getMainWindow } from '../windows/main-window';
@@ -179,10 +180,12 @@ export interface DrawOptions {
 }
 
 export function drawContent(rawId: string | undefined, rawMarks: unknown, opts: DrawOptions = {}): ToolResult {
+  const en = loadSettings().lang === 'en';
   const id = resolveDrawId(rawId);
   const s = getShown(id);
   if (!s || !openTabs().has(id)) {
     const open = list().map((x) => `${x.id}（${x.kind}）`).join('・');
+    if (en) return toolFailure(open ? `Tab not found. Choose an open tab by id: ${open}.` : 'No preview tabs are open.');
     return toolFailure(open ? `窓 ${rawId ?? ''} はありません。いま出ている窓: ${open}。id を指定してください。` : `窓 ${rawId ?? ''} はありません。いま出ている窓はありません。`);
   }
   const marks = normalizeMarks(rawMarks);
@@ -198,7 +201,15 @@ export function drawContent(rawId: string | undefined, rawMarks: unknown, opts: 
   if (s.coarse !== 'image') pushMarks(s);
   showTab(s);
   const sent = Array.isArray(rawMarks) ? rawMarks.length : 0;
-  const parts = [`窓 ${id}（${s.title || s.name}・${s.kind}）は開いています。`];
+  if (en) {
+    const parts = [`Only annotations were updated on tab ${id} (${s.title || s.name}, ${s.kind}). The preview content, including any table columns, is unchanged.`];
+    parts.push(mode === 'clear' ? 'Cleared all AI marks.' : `${mode === 'replace' ? 'Removed the previous AI marks. ' : ''}Marks drawn: ${drawn} (total: ${s.marks?.length ?? 0}).`);
+    if (sent > drawn && mode !== 'clear') parts.push(`Skipped ${sent - drawn} marks without a position (line, selector, targetText or x and y).`);
+    if (s.step) parts.push(`Step ${s.step.current} / ${s.step.total}${s.step.title ? ` “${s.step.title}”` : ''}.`);
+    if (s.focus) parts.push(`Current focus: ${s.focus}.`);
+    return parts.join(' ');
+  }
+  const parts = [`窓 ${id}（${s.title || s.name}・${s.kind}）で操作したのは印（注釈）だけです。表の列など、プレビューの中身は変わっていません。`];
   parts.push(mode === 'clear' ? '印を全部消しました。' : `${mode === 'replace' ? '前の印を消して' : ''}印を ${drawn} 個描きました（いま ${s.marks?.length ?? 0} 個）。`);
   if (sent > drawn && mode !== 'clear') parts.push(`置き場所の分からない印 ${sent - drawn} 個は描きませんでした（line・selector・targetText か x・y が要ります）。`);
   if (s.step) parts.push(`ステップ ${s.step.current} / ${s.step.total}${s.step.title ? `「${s.step.title}」` : ''}。`);
@@ -282,9 +293,10 @@ function registerTools(): void {
   });
   registerTool({
     name: 'content_draw',
-    description: '出ているタブ（画像・コード・Markdown・表・HTML のどれでも）に AI の印を 8 色で描き、最初の新しい印まで自動で送る（ページは読み直さず、人のスクロールの位置を保つ）。'
+    description: '印（注釈）を描くための道具。replace でも表の列や文書の中身は変えられない。中身を変えるには content_open に id を付けず、修正後の表（table）や文書の全体を渡して新しいタブに出す。id を渡すと既存のタブを前に出すだけ。'
+      + '出ているタブ（画像・コード・Markdown・表・HTML のどれでも）に AI の印を 8 色で描き、最初の新しい印まで自動で送る（ページは読み直さず、人のスクロールの位置を保つ）。'
       + '置き場所は、コードは line（と endLine）、Markdown・表・HTML は selector か targetText、画像は x・y（0〜1 は割合、1 より大きいと px）がずれにくい。'
-      + 'mode: append＝足す（既定）/ replace＝前の印を消して描く / clear＝全部消す。'
+      + 'mode: append＝印を足す（既定）/ replace＝前の印だけを描き直す / clear＝AI の印だけを全部消す。'
       + 'コードや設計書をステップ解説するときは、詳しいことは画面に出したまま、mode: replace と step（{ current, total, title }）を付けて今の所だけを囲み、要点だけを短く話す。'
       + '途中で人が声で割り込んで質問したら、まず答え、その後 content_list の step と focus を見て元の所へ戻り（同じ印を描き直して）続きを説明する。'
       + '全体を説明するときは、語ごとに囲まず、意味のまとまり 2〜4 個を rect か circle で大きめに囲み（印には順に 1, 2, … の番号が付く）、label は 12 文字までの役割の見出しにする（画面の文を写さない）。'

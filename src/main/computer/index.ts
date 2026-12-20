@@ -138,6 +138,9 @@ export function computerGuide(): string {
       ? 'Start with what is on screen. Do not search or read unrelated files or folders.'
       : 'まず画面に見えているものから始める。頼みと関係のないファイルやフォルダーは探さず、読まない。',
     lc === 'en'
+      ? 'The saved file cannot show unsaved changes in an open app, so check the screen or inspect the app with computer_elements and avoid repeating the same check when the result stays the same.'
+      : '開いているアプリの未保存の変更は保存済みのファイルを読んでも分からないので、画面かアプリの要素（computer_elements）で確かめ、結果が変わらない確認を繰り返さない。',
+    lc === 'en'
       ? 'Only if an unrequested action could lose work or cannot be undone, ask in your reply with [[tone:ask]] and wait for an answer first. Examples include closing an app or window with unsaved changes, forcing a process to quit, choosing “Don’t Save”, saving over an existing file, or deleting or overwriting files. Proceed without asking for the action itself if requested.'
       : '頼まれていない操作で、人の作業が失われるおそれがあるか、取り消せない場合だけ、先に返事で [[tone:ask]] を付けて聞き、答えを待つ。例は未保存の変更があるアプリや窓を閉じる、プロセスを強制終了する、「保存しない」を選ぶ、上書き保存する、ファイルを削除・上書きすること。頼まれた操作そのものは聞かずに進める。',
     lc === 'en'
