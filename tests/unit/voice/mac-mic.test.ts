@@ -40,12 +40,17 @@ vi.mock('../../../src/main/voice/engines', () => ({
   Engines: class { sttReady = true; ttsReady = true; openStt = fake.openStt; openTts = fake.openTts; stopStt = vi.fn(); reset = vi.fn(); close = vi.fn(); },
 }));
 vi.mock('../../../src/main/voice/listening', () => ({ listen: fake.listen }));
+vi.mock('../../../src/main/voice/vad', () => ({ createSpeechDetector: vi.fn(), closeVad: vi.fn() }));
+vi.mock('../../../src/main/voice/voice-profile', () => ({
+  speakerGate: () => ({ registered: () => false, score: async () => null }), profileStatus: () => ({ registered: false }),
+  onProfileChange: () => () => {}, prepareEnroll: vi.fn(), enrollProfile: vi.fn(), forgetProfile: vi.fn(), updateProfile: vi.fn(), closeProfileParts: vi.fn(),
+}));
 vi.mock('../../../src/main/voice/preview', () => ({ registerPreviews: () => () => false }));
 vi.mock('../../../src/main/voice/reply', () => ({
   replies: () => ({ stop: vi.fn(), queued: false, playing: false, pending: false, meter: vi.fn(), playback: vi.fn() }),
 }));
 vi.mock('../../../src/main/voice/requests', () => ({
-  voiceRequests: () => ({ reset: vi.fn(), start: vi.fn(), discard: vi.fn(), caption: () => ({}), submit: vi.fn(), stop: vi.fn(), stream: vi.fn(), playback: vi.fn() }),
+  voiceRequests: () => ({ reset: vi.fn(), hold: vi.fn(), discard: vi.fn(), caption: () => ({}), submit: vi.fn(), stop: vi.fn(), stream: vi.fn(), playback: vi.fn() }),
 }));
 
 const { registerVoice } = await import('../../../src/main/voice/index');

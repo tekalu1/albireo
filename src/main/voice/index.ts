@@ -1,6 +1,6 @@
 // 非表示の通話窓と、エージェントの 1 本の会話をつなぐ。
 import { app, BrowserWindow, systemPreferences } from 'electron';
-import type { SleepKind } from '@shared/voice';
+import type { SleepKind, VoiceEnrollResult } from '@shared/voice';
 import type { IpcEventMap } from '@shared/ipc';
 import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
@@ -19,11 +19,16 @@ import { registerPreviews } from './preview';
 import { createVoiceRecovery, isModelMissing } from './recovery';
 import { replies } from './reply';
 import { voiceRequests } from './requests';
+import { CONTEXT_MS, isStopWord, judgeSpeaker, shouldUpdate } from './self-voice';
+import { closeVad, createSpeechDetector } from './vad';
+import { closeProfileParts, enrollProfile, forgetProfile, onProfileChange, prepareEnroll, profileStatus, speakerGate, updateProfile } from './voice-profile';
 import { sleepFarewell, sleepKind } from './sleep-command.mjs';
 import { STT_IDLE_MS } from './stt-model.mjs';
 
 /** 休む前のひとことを読み上げる待ちの上限（終わりの知らせが来なくても休む） */
 const FAREWELL_WAIT_MS = 8000;
+/** 声を覚えるときに受け取る 1 文の音の大きさの上限（16 kHz・16 bit で約 20 秒） */
+const ENROLL_SAMPLE_BYTES = 20 * 16000 * 2;
 
 /** マイクの音量・読み上げの音量と語の位置・聞き取りの字幕は本体の画面だけが見る。ほかの窓（隠れた声の窓・設定など）へは流さない */
 type MainEvent = 'voice:level' | 'voice:mic' | 'voice:transcript' | 'voice:speaking';
@@ -34,6 +39,8 @@ function toMain<C extends MainEvent>(channel: C, payload: IpcEventMap[C]): void 
 
 /** 議事録の録音中（src/main/notes）。マイクを文字起こしに使うので、声の会話は止める（文字の会話はそのまま） */
 let notesBusy = false;
+/** 設定・初回設定で自分の声を覚えている間。マイクを手本の読み上げに使うので、声の会話は止める */
+let enrolling: Electron.WebContents | undefined;
 let shared: { engine: Engines; win?: BrowserWindow; sync(force?: boolean): void } | undefined;
 /** 議事録が使う、声と同じ文字起こしの部品（モデルを 2 つ読まない） */
 export const voiceEngine = (): Engines | undefined => shared?.engine;
@@ -63,7 +70,12 @@ export function registerVoice(): void {
   let lastConfig = '';
   // 裏で取得したモデルが届いた（Nano で続けていた聞き取りを、次に開くときに選んだモデルへ替える）
   let modelsReady = false;
-  const active = () => connected && !off && !notesBusy && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
+  const active = () => connected && !off && !notesBusy && !enrolling && loadSettings().onboarded && !process.env.ALBIREO_SMOKE_DIR;
+  // 最後に声でやりとりした時刻（短い発話を「会話の続き」として聞くため）
+  let lastTalk = 0;
+  // 覚えた声の合わせ直しの候補。送った頼みが取り消されずに最後まで動いたら使う
+  let learn: { turnId: string; embedding: Float32Array; voicedMs: number; similarity: number | null } | undefined;
+  const speaker = speakerGate();
   const issue = (key: string, percent?: number) => broadcast('voice:issue', { key, ...(percent === undefined ? {} : { percent }) });
   const recovery = createVoiceRecovery(progress => startVoiceDownload('stt', progress), issue);
   const previewing = registerPreviews(engine, issue);
@@ -89,6 +101,7 @@ export function registerVoice(): void {
 
   // 声の頼みにも、プレビューのコメントと書き込みの下書きを足す（content/pleiad-host.ts。Pleiad の送り方と同じ）
   const requests = voiceRequests(sendWithNotes, reply, on => toVoice({ type: 'hold', on }));
+  const stopRequests = () => { learn = undefined; requests.stop(); };
 
   /** ひとこと言ってから休む。言い終われば休み、割り込まれて止められたときは休まない */
   async function sleepAfterFarewell(kind: SleepKind) {
@@ -146,26 +159,40 @@ export function registerVoice(): void {
         if (epoch !== start || !active() || !micOn) return;
         // 選んだモデル（2B）がまだ無く Nano で開いたときは、裏で取得を進める（聞き取りは Nano のまま続ける）
         if (engine.wantsModelDownload) recovery.background();
+        const dropTurn = () => {
+          requests.discard();
+          if (listening) {
+            if (reply.playing) setAppState({ state: 'speaking', where: null });
+            else idleState();
+          }
+          listening = false;
+        };
         input = listen(engine, lang, {
+          // 人の声が入った（咳・物音ではない）。読み上げは一時停止にとどめる
+          hold: () => requests.hold(loadSettings().call.barge !== false),
+          // 本人の声と確かめた（声を覚えていなければ、人の声が入った時点）
           start() {
             listening = true;
-            requests.start(loadSettings().call.barge !== false);
             setAppState({ state: 'listening', where: null });
           },
-          discard() {
-            requests.discard();
-            if (listening) {
-              if (reply.playing) setAppState({ state: 'speaking', where: null });
-              else idleState();
-            }
-            listening = false;
-          },
+          discard: dropTurn,
           error: () => issue('voice.stt.unavailable'),
-          transcript(suffix, final) {
+          transcript(suffix, final, voice) {
             const text = suffix;
+            if (!final) { toMain('voice:transcript', { text, final }); return; }
+            if (!active()) return;
+            // 自分の声を覚えているなら、ほかの人の声（周りの話し声・動画の声）は静かに聞き流す（字幕も星も反応させない）
+            const verdict = judgeSpeaker({
+              registered: speaker.registered(),
+              similarity: voice?.similarity ?? null,
+              voicedMs: voice?.voicedMs ?? 0,
+              context: voice?.early || working || operating || reply.pending || Date.now() - lastTalk < CONTEXT_MS,
+              stopWhileSpeaking: reply.pending && isStopWord(text),
+            });
+            if (verdict === 'reject') { dropTurn(); return; }
             toMain('voice:transcript', { text, final });
-            if (!final || !active()) return;
             listening = false;
+            lastTalk = Date.now();
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
             if (answerHandoffByVoice(text)) return;
             // 待機中の「休んで」などは AI に送らず、ひとこと言ってから休ませる（作業中・読み上げ中はこれまで通り指示として送る）
@@ -174,9 +201,17 @@ export function registerVoice(): void {
               void sleepAfterFarewell(kind);
               return;
             }
-            if (!requests.submit(text) && !reply.playing && !operating) idleState();
+            if (!requests.submit(text)) {
+              if (!reply.playing && !operating) idleState();
+              return;
+            }
+            const turnId = requests.turn;
+            learn = turnId && voice?.embedding ? { turnId, embedding: voice.embedding, voicedMs: voice.voicedMs, similarity: voice.similarity } : undefined;
           },
-        }, { available: decisionAvailable });
+        }, { available: decisionAvailable }, {
+          detector: onDetect => createSpeechDetector(onDetect),
+          speaker,
+        });
         epoch++;
         send();
       }).catch(error => {
@@ -203,8 +238,8 @@ export function registerVoice(): void {
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });
-  registerStopHandler('voice', requests.stop);
-  handle('voice:stopSpeaking', requests.stop);
+  registerStopHandler('voice', stopRequests);
+  handle('voice:stopSpeaking', stopRequests);
   handle('voice:say', ({ text }) => { if (active() && text.trim()) reply.say(text.trim()); });
   handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
   const fromVoice = (event: Electron.IpcMainInvokeEvent) => !!win && !win.isDestroyed() && event.sender === win.webContents;
@@ -232,7 +267,12 @@ export function registerVoice(): void {
   const unsubscribe = subscribeStream(event => {
     if (!active()) return;
     if (event.type === 'start') working = true;
-    if (event.type === 'end' || event.type === 'error') working = false;
+    if (event.type === 'end' || event.type === 'error') { working = false; lastTalk = Date.now(); }
+    // 送った頼みが取り消されずに最後まで動いたら、その声で覚えた声を少しだけ合わせ直す（止めた・失敗した回は使わない）
+    if (learn && event.turnId === learn.turnId && (event.type === 'end' || event.type === 'error')) {
+      if (event.type === 'end' && shouldUpdate(learn.similarity, learn.voicedMs)) updateProfile(learn.embedding);
+      learn = undefined;
+    }
     if (event.type === 'tool') operating = event.phase === 'start';
     else if (event.type !== 'delta' && event.type !== 'user') operating = false;
     requests.stream(event);
@@ -240,6 +280,34 @@ export function registerVoice(): void {
     // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。
     if (event.type === 'end' && reply.pending && !listening) setAppState({ state: 'speaking', where: null });
   });
+  // 自分の声を覚える（設定の「声を覚え直す」・初回設定）。覚えている間は声の会話を止め、終わったら戻す
+  const endEnroll = (sender?: Electron.WebContents) => {
+    if (!enrolling || (sender && enrolling !== sender)) return;
+    enrolling = undefined;
+    sync(true);
+  };
+  handle('voice:profile', () => profileStatus());
+  handle('voice:enrollBegin', async (_req, event) => {
+    if (enrolling && enrolling !== event.sender && !enrolling.isDestroyed()) return { ok: false, reason: 'busy' as const };
+    if (enrolling !== event.sender) {
+      enrolling = event.sender;
+      event.sender.once('destroyed', () => endEnroll(event.sender));
+    }
+    sync(true);
+    const ok = await prepareEnroll();
+    return ok ? { ok } : { ok, reason: 'model' as const };
+  });
+  handle('voice:enrollEnd', async ({ samples }, event): Promise<VoiceEnrollResult> => {
+    if (enrolling !== event.sender) return { ok: false, reason: 'busy' };
+    try {
+      const list = Array.isArray(samples) ? samples.filter(x => x instanceof Uint8Array && x.byteLength <= ENROLL_SAMPLE_BYTES) : [];
+      return await enrollProfile(list);
+    } finally { endEnroll(event.sender); }
+  });
+  handle('voice:enrollCancel', (_req, event) => endEnroll(event.sender));
+  handle('voice:forget', () => forgetProfile());
+  const unprofile = onProfileChange(status => broadcast('voice:profile', status));
+
   const unwatch = onModelsReady(() => {
     modelsReady = true;
     if (notesBusy) return;   // 議事録の録音が終わったときの sync で替える
@@ -294,6 +362,9 @@ export function registerVoice(): void {
   app.once('will-quit', () => {
     unsubscribe();
     unwatch();
+    unprofile();
+    closeProfileParts();
+    closeVad();
     if (win && !win.isDestroyed()) win.destroy();
     engine.close();
     shared = undefined;

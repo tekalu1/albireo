@@ -18,6 +18,7 @@ import {
   verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
 } from "../foundation/setup/parts.js";
 import { progressFromState, sanitizeProgress, nextDisabled } from "./progress.js";
+import { createEnroll } from "../foundation/setup/voice-enroll.js";
 
 const A = window.Albireo, ui = A.ui, P = ui.params;
 const api = window.albireo;
@@ -69,6 +70,7 @@ const S = {
   mac: { acc: "no", scr: "no", mic: "no" },
   os: "win", gpu: "nvidia",
   run: 0, speech: null, woke: false, preview: false,
+  voiceOk: false,   // 自分の声を覚えてある（voice:profile。覚えなくても始められる）
   settings: null,
 };
 
@@ -1024,6 +1026,7 @@ function renderTrust() {
   } else fr?.remove();
   $("p-trust").querySelector(".dl")?.closest(".blk")?.toggleAttribute("hidden", !S.dl.stt.items.length && !S.dl.op.items.length && !fastDlOn());
   renderDl(true);
+  renderVe();
   ["acc", "scr", "mic"].forEach((k) => {
     const row = document.querySelector(`.pm[data-k="${k}"]`), rt = row.querySelector(".rt"), s = S.mac[k];
     if (row.dataset.s === s && rt.childElementCount) return;
@@ -1035,6 +1038,22 @@ function renderTrust() {
     if (s === "wait") spinIn(rt);
     rt.querySelector("button")?.addEventListener("click", () => askMac(k, row));
   });
+}
+// 自分の声を覚える（任意）。行の右に［はじめる］、押すと行の下に読む文の欄が開く。覚えたら「覚えました」
+// 覚えたら欄は閉じ、行の「覚えました」だけを残す（同じことを 2 か所で言わない）
+const enroll = createEnroll({ shot: SHOT, onUpdate: () => renderVe(), onEnd: (ok) => { if (ok) { S.voiceOk = true; void enroll.close(); A.ui.bulge($("ve-rt"), 1.08); } renderVe(); } });
+enroll.mount($("ve"));
+function renderVe() {
+  const row = q(".ve-row"), rt = $("ve-rt"), busy = enroll.active();
+  const s = busy ? "run" : S.voiceOk ? "ok" : "no";
+  const sig = s + A.i18n.lang;
+  if (rt.dataset.sig === sig) return;
+  rt.dataset.sig = sig; row.dataset.s = s;
+  rt.innerHTML = s === "run" ? "" : s === "ok"
+    ? `<span class="ok">${ui.icon("check", "sm")}</span><span>${t("ob.ve.ok")}</span><button class="ui-btn tb" type="button" data-size="sm"><span>${t("pt.ve.again")}</span></button>`
+    : `<button class="ui-btn tb" type="button" data-size="sm"><span>${t("pt.ve.start")}</span></button>`;
+  ui.mount(rt);
+  rt.querySelector("button")?.addEventListener("click", () => { ui.sfx("tick"); stopSpeech(); void enroll.start(); });
 }
 async function askMac(k, row) {
   S.mac[k] = "wait"; renderTrust(); ui.sfx("tick");
@@ -1077,6 +1096,7 @@ async function go(to, { instant = false, speak = true, save = true } = {}) {
   if (to === S.step && !instant) return;
   const dir = ORDER.indexOf(to) >= ORDER.indexOf(S.step) ? 1 : -1;
   const from = panes[S.step];
+  if (S.step === "trust" && to !== "trust") void enroll.close();
   S.step = to; S.seen.add(to);
   if (save) saveProgress();
   stopSpeech(); S.preview = false;
@@ -1149,6 +1169,7 @@ async function finish(instant = false) {
   const id = ++S.run, alive = () => id === S.run;
   stopSpeech(); S.preview = false;
   const line = S.again ? t("ob.say.ready") : t("ob.say.done");
+  void enroll.close();
   S.phase = "done"; ob.dataset.phase = "done";
   if (!S.dlOn) startDl();
   if (!SHOT && !instant) {
@@ -1278,6 +1299,10 @@ function preset(v) {
     if (sub.startsWith("fast")) fastPreset(sub);   // trust-fastdl など：ダウンロードの一覧の 3 行目
     go("trust", { instant: true }); renderChar(); renderAgents(); startDl(); renderTrust();
     sayNow(f("ob.say.trust", { kbd: stopKbd() }));
+    // 声を覚える欄の写し：ve（読んでいる途中）・vedone（覚えた）。欄が見えるように下まで巻く
+    if (sub === "ve") enroll.show("rec", 1);
+    if (sub === "vedone") { S.voiceOk = true; renderVe(); }
+    if (sub === "ve" || sub === "vedone") requestAnimationFrame(() => { body.scrollTop = body.scrollHeight; });
   }
 }
 
@@ -1286,7 +1311,7 @@ function preset(v) {
 addEventListener("keydown", (e) => { if (e.key === "Escape") { stopSpeech(); if (S.preview) { S.preview = false; renderChar(); } } });
 addEventListener("resize", () => { placeSide(true); renderSteps(true); });
 addEventListener("albireo:lang", () => {
-  renderAgents(); renderChar(); renderTrust(); renderSteps(true);
+  renderAgents(); renderChar(); renderTrust(); renderSteps(true); enroll.mount($("ve"));
   if (S.phase === "done") sayNow(S.again ? t("ob.say.ready") : t("ob.say.done"), bcap);
 });
 // 言葉（あいさつの画面の右上。デモを英語で始められるように）。画面写しでは書かない
@@ -1334,6 +1359,7 @@ async function boot() {
     api.invoke("onboarding:state").catch(() => ({ again: false })),
     SHOT ? null : api.invoke("secrets:list").catch(() => []),
     loadDownloads(),
+    SHOT ? null : api.invoke("voice:profile", undefined).then((v) => { S.voiceOk = !!v?.registered; }, () => {}),
   ]);
   S.settings = settings;
   applyLook(settings);
