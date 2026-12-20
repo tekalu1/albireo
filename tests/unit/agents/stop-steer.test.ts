@@ -224,8 +224,7 @@ it('シェル実行中の吹き出し停止は、停止元を記録だけに残�
   registerTool({ name: 'test_read', description: '確認', inputSchema: { type: 'object' }, run: async () => 'ok' });
   const tool = slowTool('run');
   const mock = vi.fn().mockResolvedValueOnce(stream(call('test_read', '{"title":"画面を確認"}')))
-    .mockResolvedValueOnce(stream(call('run'))).mockResolvedValueOnce(stream({ content: '再開します' }))
-    .mockResolvedValueOnce(stream({ content: '結果を確認できませんでした。' }));
+    .mockResolvedValueOnce(stream(call('run'))).mockResolvedValueOnce(stream({ content: '再開します' }));
   vi.stubGlobal('fetch', mock);
   sendTurn({ text: '確認して実行', via: 'text' });
   await tool.started;
@@ -235,9 +234,7 @@ it('シェル実行中の吹き出し停止は、停止元を記録だけに残�
     stopped: { source: 'bubble', shellActive: true },
   });
   handlers.get('agent:resume')!();
-  await vi.waitFor(() => expect(history().at(-1)?.text).toContain('結果を確認できませんでした。'));
-  expect(mock).toHaveBeenCalledTimes(4);
-  expect(body(mock, 3).messages.at(-2).content).toBe('再開します');
+  await vi.waitFor(() => expect(mock).toHaveBeenCalledTimes(3));
   const note = body(mock, 2).messages.at(-2).content;
   expect(note).toContain('利用者が中断した');
   expect(note).not.toContain('吹き出しの停止ボタン');

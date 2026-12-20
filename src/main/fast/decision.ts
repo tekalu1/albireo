@@ -8,6 +8,8 @@ import { loadSettings } from '../store/settings';
 import { getSecret } from '../store/secrets';
 
 export const FAST_CHECK_MODEL = 'perplexity/pplx-decider-v1.2';
+/** 項目の確率がこれ以上なら「はい」 */
+export const YES_AT = 0.5;
 export const OPENROUTER_DECISIONS_URL = 'https://openrouter.ai/api/alpha/decisions';
 
 export interface DecisionPayload {

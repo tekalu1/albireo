@@ -23,6 +23,8 @@ export interface Turn {
    * 続けられない（記録が無い・断られた）ときは、新しく始めて上の prompt と images を送る
    */
   resume?: { id: string; prompt: string; images: string[] };
+  /** 自動続行は元の会話だけで行い、新しい会話には入力を送らない。 */
+  resumeOnly?: boolean;
   /** AI の会話の id が決まった（新しく始めた・続けた）。null はその会話を使えなくなった（次の回は引き継ぐ） */
   onSession?(id: string | null): void;
   /**
@@ -51,8 +53,13 @@ export interface ToolExecution {
   isError?: boolean;
 }
 
+export class ResumeUnavailable extends Error {}
+
 /** 新しく始めるときに送る文 */
-export const promptOf = (turn: Turn): string => turn.prompt ?? turn.history?.at(-1)?.text ?? '';
+export function promptOf(turn: Turn): string {
+  if (turn.resumeOnly) throw new ResumeUnavailable();
+  return turn.prompt ?? turn.history?.at(-1)?.text ?? '';
+}
 /** 会話を残さない回（接続の試験） */
 export const ephemeralOf = (turn: Turn): boolean => turn.prompt === undefined && turn.history !== undefined;
 

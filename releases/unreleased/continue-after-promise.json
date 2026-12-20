@@ -1,3 +1,3 @@
 { "kind": "fix", "items": [
-  { "ja": "AI が「続けます」と言ったまま操作を終えることがある問題を改善しました。", "en": "Improved handling of cases where the AI said it would continue but stopped acting." }
+  { "ja": "決定モデルが使えるとき、AI が操作の途中で次の行動を予告したまま止まると、同じ会話で続きを促すようにしました。", "en": "When the decision model is available, Albireo prompts the AI to continue in the same conversation if it stops after announcing its next action during a task." }
 ] }

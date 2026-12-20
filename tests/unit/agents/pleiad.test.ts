@@ -180,7 +180,11 @@ it('最初は頼みに添えた画像だけを送り、操作の後に初めて�
   vi.stubGlobal('fetch', mock);
   const { turnId } = sendTurn({ text: 'この絵を見て操作して', via: 'text', attachments: [attachment] });
   await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '完了' }));
-  expect(mock.mock.calls.filter(([url]) => isDecision(url))).toHaveLength(1);
+  const decisions = mock.mock.calls.filter(([url]) => isDecision(url)).map(([, init]) => JSON.parse(String(init?.body)));
+  expect(decisions).toHaveLength(2);
+  expect(decisions[0].questions).toHaveProperty('screen');
+  expect(decisions[1].questions).toHaveProperty('proceed');
+  expect(decisions[1].state).toEqual([{ type: 'text', text: '完了' }]);
   expect(captureScreen).toHaveBeenCalledTimes(1);
   const chatCalls = mock.mock.calls.filter(([url]) => isChat(url));
   const firstChat = mock.mock.calls.findIndex(([url]) => isChat(url));

@@ -1,6 +1,6 @@
 import type { AgentProfile } from '@shared/agent';
 import type { Settings, Tier } from '@shared/settings';
-import { decide } from '../fast/decision';
+import { decide, YES_AT } from '../fast/decision';
 
 type Level = AgentProfile['level'];
 const primary = ['diagnose', 'choose', 'long_procedure', 'many_parts'] as const;
@@ -25,8 +25,6 @@ export function difficulty(scores: Scores): Level {
 /** 難しさの 6 項目と同じ 1 回の呼び出しで聞く、PC 操作の項目。答えが無い・壊れていれば PC 操作ではない扱い（段の判定は変えない） */
 const computerQuestion = 'Does the task require operating desktop applications with the mouse, keyboard or screenshots?';
 const screenQuestion = 'Is the latest utterance asking about something visible on the current screen (including an unspecified “this”), or asking for any PC action, including opening an app, saving or changing the display? Count both as yes. Count greetings, overheard speech, general questions and voice-only tasks as no. Use prior dialogue only to resolve references.';
-/** 項目の確率がこれ以上なら「はい」（難しさの判定の境目と同じ） */
-const YES_AT = 0.5;
 const SCREEN_YES_AT = 0.4;
 
 export interface TaskJudgement { level: Level; computer: boolean; screen: boolean }

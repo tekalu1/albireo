@@ -11,6 +11,7 @@ import { noteUsage } from '../../../src/main/agents/connections';
 import { QUIET_EN, QUIET_JA } from '../../../src/main/agents/speech';
 import { SILENT_EN, SILENT_JA } from '../../../src/main/agents/silence';
 import { broadcast } from '../../../src/main/ipc/handle';
+import * as decision from '../../../src/main/fast/decision';
 
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const findClaude = vi.hoisted(() => vi.fn<() => string | undefined>());
@@ -673,6 +674,10 @@ function callTool(name: string, input = {}) {
 }
 
 it('操作後の続行宣言を同じ会話に戻し、実行済みの操作や人の発言を増やさない', async () => {
+  using available = vi.spyOn(decision, 'decisionAvailable').mockReturnValue(true);
+  using judge = vi.spyOn(decision, 'decide').mockResolvedValue({
+    ok: true, ms: 0, json: { answers: { proceed: { type: 'noul', noul: 1 } } },
+  });
   const run = vi.fn(async () => 'ok');
   registerTool({ name: 'test_read', description: '読む', inputSchema: { type: 'object' }, run });
   const fetchMock = vi.fn()
