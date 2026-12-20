@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "Claude Code や Codex を互換 API につないだとき、接続先が対応していない Web 検索を要求してエラーになる問題を直しました。",
+      "en": "Fixed errors caused by Claude Code and Codex requesting built-in web search from compatible API endpoints that do not support it."
+    }
+  ]
+}

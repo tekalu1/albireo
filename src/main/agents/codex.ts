@@ -1,7 +1,7 @@
 import type { Rpc } from './cli';
 import { AgentError, cliError, ephemeralOf, promptOf, type Turn } from './turn';
 import { endpointModel } from '@shared/agent';
-import { endpointProfile } from './endpoint';
+import { endpointProfile, supportsServerSearch } from './endpoint';
 
 /** app-server の initialize（Pleiad の core/backends/codex-rpc.mjs と同じ 2 手。initialize の後に initialized を送る） */
 export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true } };
@@ -9,7 +9,7 @@ export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0
 /** Codex の道具の item の種類（item/started・item/completed で時間を数える） */
 const NATIVE_TOOLS = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch', 'imageView']);
 
-// app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具（シェル・ファイル・検索・Web）も全部使う。
+// app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具も使う。
 // ログイン時は PC の Codex の設定を使い、接続先を選んだときは専用のプロバイダーとモデルを指定する。
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   await rpc.request('initialize', CODEX_INITIALIZE);
@@ -21,7 +21,8 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
     ...(model ? { model } : {}), baseInstructions: turn.system,
     ...(endpoint ? { modelProvider: 'albireo' } : {}),
     config: {
-      web_search: 'live',
+      // OpenAI のサーバー側の検索に対応しない接続先では、検索を含むリクエスト自体が拒否される。
+      web_search: supportsServerSearch(turn.profile, 'OPENAI_API_KEY') ? 'live' : 'disabled',
       ...(endpoint ? {
         'model_providers.albireo': {
           name: turn.profile.name || 'Custom', env_key: 'ALBIREO_API_KEY', base_url: turn.profile.baseUrl,

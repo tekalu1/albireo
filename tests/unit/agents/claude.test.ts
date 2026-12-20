@@ -95,6 +95,22 @@ it('503 は SDK が再試行を待つ前に振り分けへ返す', async () => {
   expect(close).toHaveBeenCalledOnce();
 });
 
+it.each([
+  [undefined, undefined],
+  ['https://api.anthropic.com/v1/', undefined],
+  ['https://api.anthropic.com', undefined],
+  [DEFAULT_AGENT.baseUrl, ['WebSearch']],
+  ['https://api.anthropic.com.example.org/v1', ['WebSearch']],
+] as const)('Claude Code の接続先 %s に合わせて WebSearch だけを外す', async (baseUrl, excluded) => {
+  const req = turn();
+  req.profile = { ...req.profile, kind: 'claude-code', baseUrl, secretRef: baseUrl ? 'CUSTOM_API_KEY' : undefined };
+  session([success]);
+  await runClaude(req);
+  const { options } = query.mock.calls[0][0];
+  expect(options.tools).toEqual({ type: 'preset', preset: 'claude_code' });
+  expect(options.disallowedTools).toEqual(excluded);
+});
+
 it('Agent SDK には Claude Code 標準の道具を全部使い、常に全許可で、Albireo の道具も足す。画像と本文を送り、最終文を二重に流さない', async () => {
   const req = turn();
   const close = session([

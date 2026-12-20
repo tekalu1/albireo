@@ -5,10 +5,15 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { app } from 'electron';
-import { endpointModel, shapeOf, type AgentProfile } from '@shared/agent';
+import { API_PROVIDERS, endpointModel, shapeOf, type AgentProfile } from '@shared/agent';
 
 export function endpointProfile(profile: Pick<AgentProfile, 'kind' | 'secretRef' | 'baseUrl'>): boolean {
   return !!(profile.secretRef || profile.baseUrl) && !!shapeOf(profile);
+}
+
+export function supportsServerSearch(profile: AgentProfile, provider: 'ANTHROPIC_API_KEY' | 'OPENAI_API_KEY'): boolean {
+  if (!endpointProfile(profile)) return true;
+  return URL.parse(profile.baseUrl ?? '')?.origin === new URL(API_PROVIDERS[provider].baseUrl).origin;
 }
 
 const cleanBase = (baseUrl: string) => baseUrl.replace(/\/+$/, '');

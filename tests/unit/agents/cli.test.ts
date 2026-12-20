@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { homedir } from 'node:os';
 import { afterEach, expect, it, vi } from 'vitest';
+import { codex } from '../../../src/main/agents/codex';
 import { runCli } from '../../../src/main/agents/cli';
 import { connect, loginKind, profiles } from '../../../src/main/agents/connections';
 import type { Turn } from '../../../src/main/agents/turn';
@@ -37,6 +38,20 @@ function setup(kind: 'codex' | 'opencode') {
   function send(packet: object) { child.stdout.write(JSON.stringify(packet) + '\n'); }
   return { turn, child, send };
 }
+
+it.each([
+  ['https://api.openai.com/v1', 'live'],
+  ['https://api.fireworks.ai/inference/v1', 'disabled'],
+])('Codex は接続先 %s に合わせて Web 検索を設定する', async (baseUrl, search) => {
+  const { turn } = setup('codex');
+  turn.profile = { ...turn.profile, baseUrl };
+  const request = vi.fn().mockResolvedValue({ thread: { id: 'thread' } });
+  const receive = vi.fn().mockResolvedValue({ method: 'turn/completed', params: { turn: { status: 'completed' } } });
+  await codex(turn, { request, receive, send: vi.fn(), onEvent: vi.fn() }, homedir());
+  expect(request).toHaveBeenCalledWith('thread/start', expect.objectContaining({
+    config: expect.objectContaining({ web_search: search }),
+  }));
+});
 
 it('Codex はその PC の設定とログインのまま起動し、Albireo の鍵を渡さず、同じ本文を完了通知で二重に渡さない', async () => {
   const { child, turn, send } = setup('codex');

@@ -11,7 +11,7 @@ import { endpointModel, type AgentProfile } from '@shared/agent';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { cliPath, findClaude } from './claude-path';
-import { endpointEnv, endpointHome, endpointProfile } from './endpoint';
+import { endpointEnv, endpointHome, endpointProfile, supportsServerSearch } from './endpoint';
 import { AgentError, checkProviderError, ephemeralOf, modelId, promptOf, type Turn } from './turn';
 import { workDir } from './native';
 import { computerShellEnv, SERVER_NAME } from '../computer';
@@ -124,9 +124,10 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
     cwd: workDir(), ...(resume ? { resume } : {}), ...(ephemeral ? { persistSession: false } : {}),
     systemPrompt: setup.system, settingSources: [],
     includePartialMessages: true, thinking: { type: 'disabled' },
-    // Claude Code 標準の道具（シェル・ファイル・検索・Web 取得など）を全部使い、承認は常に通す。
+    // WebSearch は Anthropic API 側で実行するため、互換接続では外し、WebFetch とシェルは残す。
     // Albireo の道具は MCP サーバーとして足す。
     tools: { type: 'preset', preset: 'claude_code' }, strictMcpConfig: true,
+    ...(!supportsServerSearch(setup.profile, 'ANTHROPIC_API_KEY') && { disallowedTools: ['WebSearch'] }),
     permissionMode: 'bypassPermissions', allowDangerouslySkipPermissions: true,
     mcpServers: setup.tools.length ? { [SERVER_NAME]: toolServer(setup.tools, runTool) } : {},
     // 途中送信が折り込まれた瞬間を、isReplay の user の echo で知る（Pleiad の claude.mjs と同じ）
