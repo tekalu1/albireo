@@ -1,0 +1,32 @@
+{
+  "version": "0.1.28-beta.5",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "どの AI を選んでも、操作後の画面を見てから次の操作を決めるようにしました",
+    "en": "Every AI now checks the screen after each action before choosing the next step"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "どの AI を選んでも、操作後の画面を見てから次の操作を決めるようになりました。",
+          "en": "Whichever AI you choose, Albireo now checks the screen after an action before deciding what to do next."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "アプリの終了時に裏の処理が終わらないと、終了が進まないままになることがある問題を直しました。",
+          "en": "Fixed an issue where quitting Albireo could hang if background cleanup did not finish."
+        },
+        {
+          "ja": "終了を待っている間にもう一度終了を求められたとき、裏の処理を待たずにアプリが閉じてしまう問題を直しました。",
+          "en": "Fixed an issue where asking Albireo to quit again while it was cleaning up could close the app before the cleanup finished."
+        }
+      ]
+    }
+  ]
+}
