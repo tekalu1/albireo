@@ -7,7 +7,7 @@ import { gpu, modelPath, nano, recognitionModel, speechPath, tts } from './downl
 import { openGpu, openCpu, childOptions } from './stt-speech.mjs';
 import { reading, speechParts } from './reading.mjs';
 import { STT_THREADS } from './stt-model.mjs';
-import { speechOptions } from './preferences';
+import { speechLanguage, speechOptions } from './preferences';
 import workerPath from './sherpa-worker.mjs?modulePath';
 
 type Request =
@@ -193,8 +193,8 @@ export class Engines {
   async synthesize(text: string, settings: Settings, signal: AbortSignal, onChunk: (bytes: Uint8Array) => void) {
     await this.openTts();
     const { character, call } = settings;
-    // 英語で話しかけても、日本語で返事が来る場合がある。
-    const lang = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(text) ? 'ja' : settings.lang;
+    // 英語で話しかけても、日本語で返事が来る場合がある。逆に UI が日本語でも英語の返事は英語で読む。
+    const lang = speechLanguage(text, settings.lang);
     const { sid, speed } = speechOptions(character.voice, call.speed);
     let bytes = 0;
     for (const part of lang === 'ja' ? speechParts(text).map(reading) : [text]) {

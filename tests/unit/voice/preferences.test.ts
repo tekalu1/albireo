@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest';
-import { speechOptions } from '../../../src/main/voice/preferences';
+import { speechLanguage, speechOptions } from '../../../src/main/voice/preferences';
 import { speakerSelector } from '../../../src/renderer/voice/sink';
 import { replies } from '../../../src/main/voice/reply';
 import type { Settings } from '@shared/settings';
@@ -8,6 +8,15 @@ it('やわらかい F1、落ち着いた M2、はきはき F3 を通話と見本
   expect(speechOptions('soft', 'mid')).toEqual({ sid: 0, speed: 1 });
   expect(speechOptions('calm', 'slow')).toEqual({ sid: 6, speed: 0.85 });
   expect(speechOptions('crisp', 'fast')).toEqual({ sid: 2, speed: 1.2 });
+});
+
+it('返事の言語は文に合わせる。UI が日本語でも英語の返事は en、英語の UI でも日本語の返事は ja', () => {
+  expect(speechLanguage('The answer is 42.', 'ja')).toBe('en');
+  expect(speechLanguage('答えは 42 です。', 'en')).toBe('ja');
+  expect(speechLanguage('GitHub を開きました。', 'en')).toBe('ja');
+  expect(speechLanguage('Good morning', 'ja')).toBe('en');
+  expect(speechLanguage('42', 'ja')).toBe('ja');
+  expect(speechLanguage('42', 'en')).toBe('en');
 });
 
 it('同じ返事の合成待ちの文にも変更後の声と速さを反映する', async () => {
