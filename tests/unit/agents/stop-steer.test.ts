@@ -10,6 +10,9 @@ import { registerAgent, sendTurn, subscribeStream } from '../../../src/main/agen
 import { stopAll } from '../../../src/main/stop-all';
 import { broadcast } from '../../../src/main/ipc/handle';
 
+const claude = vi.hoisted(() => vi.fn<(turn: import('../../../src/main/agents/turn').Turn) => Promise<void>>());
+vi.mock('../../../src/main/agents/claude', () => ({ runClaude: claude }));
+
 const handlers = vi.hoisted(() => new Map<string, Function>());
 const shellEnd = vi.hoisted(() => ({ fn: undefined as ((prompt: string) => void) | undefined }));
 vi.mock('../../../src/main/agents/claude-path', async importOriginal => ({
@@ -33,6 +36,7 @@ const events: AgentStreamEvent[] = [];
 const unsubscribe = subscribeStream(event => events.push(event));
 beforeEach(() => {
   events.length = 0;
+  claude.mockReset();
   vi.mocked(broadcast).mockClear();
   handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'openai-compatible' }]);
   vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
@@ -391,4 +395,56 @@ it('初回の準備中に停止したら最初の頼みを保留し、次の送�
   expect(mock).toHaveBeenCalledOnce();
   expect(body(mock, 0).messages.at(-1).content).toContain('表を集計して\n\n列ごとに');
   expect(history().slice(offset).map(m => m.text)).toEqual(['表を集計して', '列ごとに', '集計しました']);
+});
+
+it('Claude Code の応答準備中に声を足したら、未完の会話に戻らず一覧を続けて取得できる', async () => {
+  handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'claude-code' }]);
+  registerTool({ name: 'content_list', description: '一覧', inputSchema: { type: 'object' }, run: async () => '[]' });
+  const results: unknown[] = [];
+  claude.mockImplementationOnce(async turn => {
+    turn.onSession?.('unfinished');
+    await new Promise<void>(resolve => turn.signal.addEventListener('abort', () => resolve()));
+  }).mockImplementationOnce(async turn => {
+    for (let i = 0; i < 2; i++) results.push(await turn.runTool('content_list', {}));
+    turn.delta('Done.');
+  });
+  const { turnId } = sendTurn({ text: 'Draft an email.', via: 'voice' });
+  await vi.waitFor(() => expect(claude).toHaveBeenCalledOnce());
+  sendTurn({ text: 'Leave it as a draft.', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Done.' }));
+  expect(claude.mock.calls[0][0].signal.aborted).toBe(true);
+  expect(results).toEqual(Array(2).fill({ parts: [{ type: 'text', text: '[]' }] }));
+  const trace = readFileSync(join(dir, 'logs', 'main.log'), 'utf8')
+    .split('\n').filter(line => line.includes(turnId) && line.includes('turn.retryTool'));
+  expect(trace).toHaveLength(2);
+  for (const line of trace) {
+    expect(line).toContain('content_list');
+    expect(line).toContain('"aborted":false');
+    expect(line).not.toContain('[]');
+  }
+  const retry = claude.mock.calls[1][0];
+  expect(retry.resume).toBeUndefined();
+  expect(retry.note).toBeUndefined();
+  expect(retry.prompt).toContain('Draft an email.\n\nLeave it as a draft.');
+});
+
+it('Claude Code の道具が動いていれば中断を伝え、次の道具は新しい信号で動かす', async () => {
+  handlers.get('agent:save')!([{ ...DEFAULT_AGENT, kind: 'claude-code' }]);
+  const tool = slowTool();
+  registerTool({ name: 'content_list', description: '一覧', inputSchema: { type: 'object' }, run: async () => '[]' });
+  claude.mockImplementationOnce(async turn => {
+    turn.onSession?.('in-progress');
+    await turn.runTool('test_slow', {});
+  }).mockImplementationOnce(async turn => {
+    await turn.runTool('content_list', {});
+    turn.delta('Done.');
+  });
+  sendTurn({ text: 'Draft an email.', via: 'voice' });
+  await tool.started;
+  sendTurn({ text: 'Leave it as a draft.', via: 'voice' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'Done.' }));
+  expect(claude.mock.calls[0][0].signal.aborted).toBe(true);
+  const retry = claude.mock.calls[1][0];
+  expect(retry.resume?.id).toBe('in-progress');
+  expect(retry.note).toContain('test_slow');
 });

@@ -43,6 +43,7 @@ let current: {
   redirects: SteerItem[];
   redirected?: ChatMessage['stopped'];
   priorCalls?: ChatMessage['toolCalls'];
+  retryInputs?: number;
   interrupt?: (reason: StopReason | Redirect, source?: StopSource) => void;
 } | undefined;
 /**
@@ -321,6 +322,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
   }
   let committed = false;
   let dispatched = false;
+  let freshCount = 0;
   let speaking = false;
   let agentId = '';
   let accountFailure: AgentError | undefined;
@@ -413,6 +415,13 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       // 空の発言を作らず、中断の通知と道具の履歴だけを送り直す回へ渡す。
       active.redirected = stopped;
       active.priorCalls = toolCalls.filter(c => c.endAt !== undefined);
+      // Claude Code の init は元の依頼や道具の結果が会話に保存された保証にはならない。
+      // まだ何も実行していない場合だけ、途中で閉じた会話を使わず元の依頼も本文に含める。
+      if (session?.agent === agentId && !toolCalls.length && !tools.length &&
+          settings.agents.some(a => a.id === agentId && a.kind === 'claude-code')) {
+        session = null;
+        active.retryInputs = freshCount;
+      }
     } else {
       try { appendMessage('assistant', reply, undefined, stopped, undefined, toolCalls); } catch { /* 記録できなくても止める */ }
     }
@@ -480,6 +489,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
         return { parts: toolParts(text), isError: true };
       } finally {
         call.endAt = Date.now();
+        if (continued) logCrash('turn.retryTool', { turnId, name, aborted: signal.aborted, result: !!call.result, failed: !!call.result?.isError });
         openTools.delete(seq);
         if (!signal.aborted) {
           setAppState({ state: 'thinking', where: null });
@@ -498,7 +508,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     const previous = recordBefore.at(-1);
     const priorExchange = previousExchange(recordBefore);
     const interrupted = active.redirected ?? (previous?.role === 'assistant' ? previous.stopped : undefined);
-    const note = interruptionNote(settings.lang, interrupted) ?? undefined;
+    // 実行前の依頼をまとめ直す場合は「明示的に頼まれたときだけ再開」の通知を添えない。
+    const note = active.retryInputs ? undefined : interruptionNote(settings.lang, interrupted) ?? undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
     const pending = held.slice();
     // 同じ作業の続きか（05-3）。続きでなければ、前の作業の絵は渡さない
@@ -549,7 +560,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     active.priorCalls = undefined;
     dispatched = true;
     const record = readHistory().slice();
-    const freshCount = items.length + (continued ? 0 : 1);
+    freshCount = items.length + (continued ? active.retryInputs ?? 0 : 1);
+    active.retryInputs = undefined;
     const plans = new Map(order.map(agent => [agent.id, plan(agent.id, record, freshCount, settings.lang)]));
     const resumeImages = new Map<string, string>();
     for (const path of new Set([...plans.values()].flatMap(p => p.resume?.attachments ?? []))) {

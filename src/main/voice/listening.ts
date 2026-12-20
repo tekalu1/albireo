@@ -96,7 +96,12 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
   let waitingVoice = false, voiceFrom = 0;
   let delivering: Promise<void> = Promise.resolve();
   const detector = filter.detector?.((end, on) => {
-    if (on && waitingVoice && end > voiceFrom) heard();
+    if (closed || !on) return;
+    if (waitingVoice && end > voiceFrom) heard();
+    // 音量の基準に届かない語尾・次の語頭も、声と分かったらまとめ待ちに含める。
+    // 古い判定で確定済みの発話を開き直したり、停止の言葉を遅らせたりしない。
+    if (!hold.active || end <= lastVoiceEnd || canShorten(hold.view(Date.now()).text)) return;
+    markVoice(end);
   });
 
   /** 人の声と分かった。読み上げを止め、覚えた声が無ければそのまま聞く */
@@ -144,7 +149,15 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       callbacks.transcript(text, true, { similarity, voicedMs: t.voicedMs, embedding: result?.embedding ?? null, early: t.early !== null });
     });
   }
-  let lastVoiceAt = -Infinity;
+  let lastVoiceAt = -Infinity, lastVoiceEnd = 0;
+  function markVoice(end: number) {
+    invalidateDecision();
+    lastVoiceEnd = end;
+    lastVoiceAt = Date.now() - (streamMs - end);
+    hold.voice(lastVoiceAt);
+    measure();
+    schedule();
+  }
   let decisionAbort: AbortController | undefined;
   let decisionGeneration = 0;
   let shown: number | null = null;
@@ -282,13 +295,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
       streamMs += ms;
       detector?.push(frame, start, streamMs);
       const voiced = rmsOfS16(frame) >= VAD_THRESHOLD;
-      if (voiced) {
-        invalidateDecision();
-        lastVoiceAt = Date.now();
-        hold.voice(lastVoiceAt);
-        measure();
-        schedule();
-      }
+      if (voiced) markVoice(streamMs);
       transcriber.push(frame);
       // 照合のため、この頼みの声のある音だけを手元に置く（音はどこにも書き出さない）
       if (voiced && (transcriber.speaking || hold.active) && turn.voicedMs < TURN_KEEP_MS) {
