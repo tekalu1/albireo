@@ -1,0 +1,19 @@
+{
+  "version": "0.1.28-beta.7",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "表を、表のまま Google ドキュメントや Word に貼れるようにしました",
+    "en": "Albireo now pastes tables into Google Docs and Word as real tables"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "Google ドキュメントや Word に、表を表のまま貼り付けられるようになりました。",
+          "en": "You can now paste tables into Google Docs and Word as editable tables."
+        }
+      ]
+    }
+  ]
+}
