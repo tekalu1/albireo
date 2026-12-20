@@ -63,13 +63,17 @@ export interface ScreenMark {
   label?: string;
 }
 
-/** 人の描き足し（えんぴつの線・四角）。Pleiad の ink.ts の InkItem と同じ形。座標はオーバーレイの窓の DIP */
+/** 画面と送信する絵に残す人の書き込みの上限 */
+export const INK_LIMIT = 200;
+
+/** 人の描き足し（えんぴつの線・四角・コメントの札）。座標はオーバーレイの窓の DIP。comment の x・y は指す点 */
 export type ScreenInk =
   | { t: 'line'; c: ScreenColor; pts: number[][] }
-  | { t: 'rect'; c: ScreenColor; x: number; y: number; w: number; h: number };
+  | { t: 'rect'; c: ScreenColor; x: number; y: number; w: number; h: number }
+  | { t: 'comment'; c: ScreenColor; x: number; y: number; text: string };
 
-/** パレットの道具。pass は下のアプリを操作する（クリックを通す）、pencil・rect は人が描き足す */
-export type BoardMode = 'pass' | 'pencil' | 'rect';
+/** パレットの道具。pass は下のアプリを操作する（クリックを通す）、pencil・rect・comment は人が描き足す */
+export type BoardMode = 'pass' | 'pencil' | 'rect' | 'comment';
 
 /** 画面の一時ホワイトボードの様子（overlay の窓が描く） */
 export interface ScreenBoard {
@@ -96,9 +100,13 @@ export type ComputerInvoke = {
   'computer:boardSet': { req: { mode?: BoardMode; color?: ScreenColor; hidden?: boolean }; res: void };
   /** パネルの「画面に描き込む」: 星のいる画面にパレットを開き、人が白紙から描き始める（既定は pencil） */
   'computer:boardOpen': { req: { mode?: BoardMode } | undefined; res: void };
-  /** オーバーレイ: 🗑（AI の書き込みと人の下書きを全部消してパレットを閉じる） */
-  'computer:boardClear': { req: void; res: void };
-  /** オーバーレイ: 人が線・枠を描き終えた（人の描き足しの全部）。画面の写し（PNG。オーバーレイは写らない）を返す。seq は合成の番号 */
+  /** オーバーレイ: ✖（AI の書き込みと人の下書きを全部消してパレットを閉じる。直前の全部は boardRestore で戻せる） */
+  'computer:boardClear': { req: void; res: boolean };
+  /** オーバーレイ: 削除・閉じるの元に戻すが開いている間は窓を畳まない（閉じたら直前の全部も捨てる） */
+  'computer:boardUndoState': { req: { open: boolean }; res: void };
+  /** オーバーレイ: ✖で消す直前の AI・人の書き込みと道具を戻し、絵の合成が終わっていなかった場合だけ写しを返す */
+  'computer:boardRestore': { req: void; res: null | { human: ScreenInk[]; seq: number; shot: Uint8Array | null } };
+  /** オーバーレイ: 人が線・枠・コメントを描き終えた（人の描き足しの全部）。画面の写し（PNG。オーバーレイは写らない）を返す。seq は合成の番号 */
   'computer:boardInk': { req: { human: ScreenInk[] }; res: { seq: number; shot: Uint8Array | null } };
   /** オーバーレイ: 写しに線を焼き込んだ PNG と縮み絵。次の発話・送信に添える（古い seq は捨てる） */
   'computer:boardPicture': { req: { seq: number; png: Uint8Array; thumb?: Uint8Array }; res: void };
@@ -118,6 +126,8 @@ export type ComputerEvents = {
   'computer:ask': ComputerAsk | null;
   /** 画面の書き込みの様子（overlay の窓へ） */
   'computer:board': ScreenBoard;
+  /** 描く間の Esc（選んでいる書き込みを外すか、選んでいなければ下を操作へ戻す。overlay の窓へ） */
+  'computer:boardEscape': null;
   /** AI の指差し（AI のカーソルと光の枠を滑らせ、しばらくして消える）。null で消す。座標はオーバーレイの窓の DIP */
   'computer:point': { x: number; y: number; w: number; h: number; label?: string; bare?: boolean; spot?: boolean } | null;
   /** 星の目線（-1〜1。右・下が正）。AI が指した・描いた所の向き。null で正面に戻す（主の窓へ） */

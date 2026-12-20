@@ -1,12 +1,12 @@
 // 外のアプリの上に重ねる透明の窓（画面の一時ホワイトボード）。1 つの窓で次の 3 つを出す。
 // - 要素の操作の光の枠（appMark。Pleiad desktop/computer-overlay.cjs と同じく、最後の操作から MARK_IDLE_MS で消す）
 // - AI の書き込み（screen_annotate。8 色の鉛筆・枠・丸・矢印・下線・コメント）と指差し（mode: point。ゴーストのカーソルが滑って数拍で消える）
-// - 人の描き足し（上の中央のパレットのえんぴつ・枠）。描くたびに画面を写して線を焼き込み、次の送信に添える（board-link.ts）
+// - 人の描き足し（上の中央のパレットのえんぴつ・枠・コメント）。描くたびに画面を写して線を焼き込み、次の送信に添える（board-link.ts）
 // 既定は下のアプリを操作できる（setIgnoreMouseEvents(true, forward)）。パレットに乗った間と描く間だけ入力を受ける。
 // 窓は setContentProtection で写しから外す（AI の screenshot と人の絵の写しに、この窓が重ならない）。
 import { BrowserWindow, desktopCapturer, globalShortcut, screen } from 'electron';
 import type { BoardMode, OperateMark, ScreenBoard, ScreenColor, ScreenInk } from '@shared/computer';
-import { SCREEN_COLORS } from '@shared/computer';
+import { INK_LIMIT, SCREEN_COLORS } from '@shared/computer';
 import { center, lookAt, markBox, union } from '@shared/screen-board';
 import { handle, sendTo } from '../ipc/handle';
 import { getMainWindow, getOrbBounds, setMainMode } from '../windows/main-window';
@@ -14,7 +14,7 @@ import { noteScreenAnnotated } from '../pointer-sync';
 import { setClickThrough } from '../windows/mouse';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import type { Element } from './platform/types';
-import { onDesktopDraftSent, pushDesktopDraft } from './board-link';
+import { onDesktopDraftSent, pushDesktopDraft, type DesktopDraftPicture } from './board-link';
 import { dipConverter, parseAnnotate, toBoardMarks, type Rect, type Shot } from './screen-marks';
 
 /** 光の枠を最後の操作から消すまでの時間。Pleiad の desktop/computer-overlay.cjs の TIMING.idleMs と同じ */
@@ -27,9 +27,8 @@ const FOREGROUND_POLL_MS = 800;
 const SHOT_EDGE = 1920;
 /** 人が描いた絵の名前（送信に添える絵の名前） */
 const PICTURE_NAME = 'screen-memo.png';
-/** 一度に出しておく AI の印・人の線の数の上限（append を重ねても画面を埋めない） */
+/** 一度に出しておく AI の印の数の上限（append を重ねても画面を埋めない） */
 const AI_MARKS_LIMIT = 40;
-const INK_LIMIT = 200;
 
 export interface OverlayDeps {
   /** AI が見た最後の画面の撮影（screenshot の道具の 1 枚） */
@@ -43,6 +42,14 @@ export interface OverlayDeps {
 const emptyBoard = (): ScreenBoard => ({ ai: [], human: [], mode: 'pass', color: 'red', hidden: false, palette: false });
 const toDip = dipConverter(process.platform, (p) => screen.screenToDipPoint(p));
 const rectOf = (d: Electron.Display): Rect => ({ ...d.bounds });
+const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+/** 画面から届いた人の書き込みだけを通す（形と色が壊れた IPC を落とす） */
+function validInk(i: ScreenInk): boolean {
+  if (!i || !SCREEN_COLORS.includes(i.c)) return false;
+  if (i.t === 'line') return Array.isArray(i.pts) && i.pts.length > 0 && i.pts.every((p) => Array.isArray(p) && num(p[0]) && num(p[1]));
+  if (i.t === 'rect') return num(i.x) && num(i.y) && num(i.w) && num(i.h);
+  return i.t === 'comment' && num(i.x) && num(i.y) && typeof i.text === 'string';
+}
 
 /** desktopCapturer で 1 つの画面を写す（長い辺は SHOT_EDGE まで） */
 async function captureDisplay(d: Electron.Display): Promise<Uint8Array | null> {
@@ -74,6 +81,12 @@ export class Overlay {
   private sequence = 0;
   /** 人の線の版（古い絵の焼き込みを捨てる） */
   private inkSeq = 0;
+  /** ✖で消す直前の全部（元に戻すが開いている間だけ保つ。個別の削除のやり直しは画面側が持つ） */
+  private transientPoint?: { x: number; y: number; w: number; h: number; label?: string };
+  private draft?: DesktopDraftPicture;
+  private closedSnapshot?: { board: ScreenBoard; point?: Overlay['transientPoint']; draft?: DesktopDraftPicture };
+  /** 画面の元に戻すが開いている（パレットを閉じても窓を畳まない） */
+  private undoOpen = false;
   private registered = false;
   private stopSent?: () => void;
 
@@ -87,6 +100,10 @@ export class Overlay {
       if (this.display?.id !== display.id) {
         // 画面が替わったら、前の画面の書き込みは捨てる（座標は画面ごと）
         if (this.board.human.length) pushDesktopDraft(null);
+        this.closedSnapshot = undefined;
+        this.undoOpen = false;
+        this.draft = undefined;
+        this.inkSeq++;
         this.board = { ...emptyBoard(), color: this.board.color };
         this.win.setBounds(bounds);
       }
@@ -114,14 +131,14 @@ export class Overlay {
 
   private needed() {
     const b = this.board;
-    return this.marking || this.pointing || b.ai.length > 0 || b.human.length > 0 || b.mode !== 'pass';
+    return this.marking || this.pointing || this.undoOpen || b.ai.length > 0 || b.human.length > 0 || b.mode !== 'pass';
   }
 
   /** 画面へ今の状態を送り、要らなくなったら窓を閉じる */
   private publish() {
     const b = this.board;
     b.palette = b.ai.some((m) => m.shape !== 'point') || b.human.length > 0 || b.mode !== 'pass';
-    if (!b.palette) { this.hover = false; b.hidden = false; }
+    if (!b.palette) { this.hover = false; if (!this.undoOpen) b.hidden = false; }
     const win = this.win;
     if (!win || win.isDestroyed()) return;
     if (!this.needed()) { win.destroy(); return; }
@@ -148,7 +165,13 @@ export class Overlay {
   }
   private holdEsc() {
     if (this.escHeld) return;
-    try { this.escHeld = globalShortcut.register('Escape', () => this.setMode('pass')); } catch { this.escHeld = false; }
+    // 選んでいる書き込みがあるかは画面側だけが知っている。Esc は画面へ渡し、選びが無ければ画面が pass に戻す
+    try {
+      this.escHeld = globalShortcut.register('Escape', () => {
+        const win = this.win;
+        if (win && !win.isDestroyed()) sendTo(win, 'computer:boardEscape', null);
+      });
+    } catch { this.escHeld = false; }
   }
   private releaseEsc() {
     if (!this.escHeld) return;
@@ -258,6 +281,7 @@ export class Overlay {
       const targetMark = ai[index - 1]!;
       const box = markBox(targetMark);
       this.board.activeIndex = index;
+      this.transientPoint = undefined;
       this.speechPointing = true;
       this.pointing = true;
       if (win && !win.isDestroyed()) sendTo(win, 'computer:point', { ...box, bare: true, spot: targetMark.shape === 'point' });
@@ -268,6 +292,7 @@ export class Overlay {
     if (!this.speechPointing && this.board.activeIndex == null) return;
     this.board.activeIndex = null;
     this.speechPointing = false;
+    this.transientPoint = undefined;
     this.pointing = false;
     if (win && !win.isDestroyed()) sendTo(win, 'computer:point', null);
     if (ai.length && ai.every((m) => m.shape === 'point')) this.board.ai = [];
@@ -277,6 +302,7 @@ export class Overlay {
 
   private point(box: { x: number; y: number; w: number; h: number }, label?: string) {
     clearTimeout(this.pointTimer);
+    this.transientPoint = { ...box, label };
     this.pointing = true;
     const win = this.win;
     if (win && !win.isDestroyed()) sendTo(win, 'computer:point', { ...box, ...(label ? { label } : {}) });
@@ -289,6 +315,7 @@ export class Overlay {
     this.board.activeIndex = null;
     this.speechPointing = false;
     if (!this.pointing) return;
+    this.transientPoint = undefined;
     this.pointing = false;
     const win = this.win;
     if (win && !win.isDestroyed()) sendTo(win, 'computer:point', null);
@@ -321,21 +348,50 @@ export class Overlay {
   /** 人の線を消す（送ったあと・消去）。添える絵も取り下げる */
   clearHuman(withdraw = true) {
     if (!this.board.human.length) return;
+    this.draft = undefined;
     this.board.human = [];
     this.inkSeq++;
     if (withdraw) pushDesktopDraft(null);
     this.publish();
   }
-  /** 🗑 消去: AI と人の書き込みを全部消し、パレットを閉じる */
+  /** ✖ 閉じる: AI と人の書き込みを全部消してパレットを閉じる。元に戻すが開いている間だけ、直前の全部を保つ */
   clearAll() {
+    const had = this.board.ai.length > 0 || this.board.human.length > 0 || this.pointing;
+    this.closedSnapshot = had ? { board: structuredClone(this.board), point: this.transientPoint, draft: this.draft } : undefined;
+    this.undoOpen = had;
     this.board.mode = 'pass';
+    this.board.hidden = false;
     this.clearHuman();
     this.clearAi();
+    return had;
+  }
+
+  private async restoreClosed() {
+    const snap = this.closedSnapshot;
+    this.closedSnapshot = undefined;
+    this.undoOpen = false;
+    if (!snap) return null;
+    this.board = snap.board;
+    if (snap.point) this.point(snap.point, snap.point.label);
+    else if (this.board.activeIndex != null) this.focusAi(this.board.activeIndex);
+    else this.look(union(this.board.ai.map(markBox)));
+    // 完成した下書きがあれば、閉じた後の別の画面を写さず同じ絵を添える。
+    if (snap.draft) {
+      this.draft = snap.draft;
+      pushDesktopDraft(snap.draft);
+    } else if (this.board.human.length) {
+      const human = this.board.human;
+      return { ...await this.ink(human), human };
+    }
+    this.publish();
+    return null;
   }
 
   /** 人が線を 1 本描き終えた。画面を写して返す（画面が線を焼き込んで boardPicture で戻す） */
   private async ink(human: ScreenInk[]): Promise<{ seq: number; shot: Uint8Array | null }> {
-    this.board.human = human.filter((i) => SCREEN_COLORS.includes(i.c)).slice(-INK_LIMIT);
+    if (this.draft && human.length) pushDesktopDraft(null);
+    this.draft = undefined;
+    this.board.human = human.filter(validInk).slice(-INK_LIMIT);
     const seq = ++this.inkSeq;
     this.publish();
     if (!this.board.human.length) { pushDesktopDraft(null); return { seq, shot: null }; }
@@ -346,7 +402,9 @@ export class Overlay {
   }
   private picture(req: { seq: number; png: Uint8Array; thumb?: Uint8Array }) {
     if (req.seq !== this.inkSeq || !this.board.human.length) return;
-    pushDesktopDraft({ name: PICTURE_NAME, png: new Uint8Array(req.png), ...(req.thumb ? { thumb: new Uint8Array(req.thumb) } : {}) });
+    const comments = this.board.human.flatMap((i) => i.t === 'comment' && i.text.trim() ? [i.text.trim()] : []);
+    this.draft = { name: PICTURE_NAME, png: new Uint8Array(req.png), ...(req.thumb ? { thumb: new Uint8Array(req.thumb) } : {}), ...(comments.length ? { comments } : {}) };
+    pushDesktopDraft(this.draft);
   }
 
   /** 画面からの口（パレット・描いた線・焼き込んだ絵）。registerComputer で 1 回呼ぶ */
@@ -354,20 +412,28 @@ export class Overlay {
     if (this.registered) return;
     this.registered = true;
     handle('computer:boardHover', ({ over }) => {
-      this.hover = over && this.board.palette;
+      this.hover = over && (this.board.palette || this.undoOpen);
       this.applyMouse();
     });
     handle('computer:boardSet', ({ mode, color, hidden }) => {
       if (color && SCREEN_COLORS.includes(color)) this.board.color = color as ScreenColor;
       if (typeof hidden === 'boolean') this.board.hidden = hidden;
-      if (mode === 'pass' || mode === 'pencil' || mode === 'rect') this.setMode(mode);
+      if (mode === 'pass' || mode === 'pencil' || mode === 'rect' || mode === 'comment') this.setMode(mode);
       else this.publish();
     });
     handle('computer:boardOpen', (req) => {
       const mode = req?.mode;
-      return this.openBoard(mode === 'pass' || mode === 'pencil' || mode === 'rect' ? mode : 'pencil');
+      return this.openBoard(mode === 'pass' || mode === 'pencil' || mode === 'rect' || mode === 'comment' ? mode : 'pencil');
     });
     handle('computer:boardClear', () => this.clearAll());
+    handle('computer:boardUndoState', ({ open }) => {
+      this.undoOpen = open;
+      if (!open) {
+        this.closedSnapshot = undefined;
+        this.publish();
+      }
+    });
+    handle('computer:boardRestore', () => this.restoreClosed());
     handle('computer:boardInk', ({ human }) => this.ink(Array.isArray(human) ? human : []));
     handle('computer:boardPicture', (req) => this.picture(req));
     handle('computer:boardSend', () => {
@@ -375,7 +441,10 @@ export class Overlay {
       this.setMode('pass');
       setMainMode('compose');
     });
-    this.stopSent = onDesktopDraftSent(() => this.clearHuman(false));
+    this.stopSent = onDesktopDraftSent(() => {
+      this.undoOpen = false;
+      this.clearHuman(false);
+    });
   }
 
   /** 試験と E2E 用の今の状態 */

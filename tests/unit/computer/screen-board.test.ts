@@ -1,7 +1,7 @@
 // 画面の一時ホワイトボードの絵（SVG）と幾何（星の目の向き・縮み絵の切り出し）
 import { describe, expect, test } from 'vitest';
 import type { ScreenMark } from '../../../src/shared/computer';
-import { boardSvg, inkBox, lookAt, markBox, thumbCrop, union, wrapLabel, type BoardStyle } from '../../../src/shared/screen-board';
+import { boardSvg, inkBox, inkHit, lookAt, markBox, thumbCrop, topInkHit, union, wrapLabel, type BoardStyle } from '../../../src/shared/screen-board';
 
 const style: BoardStyle = {
   colors: { red: 'R', orange: 'O', yellow: 'Y', green: 'G', blue: 'B', purple: 'P', pink: 'K', ink: 'I' },
@@ -74,11 +74,49 @@ describe('boardSvg', () => {
     const x = Number(/<g class="pill"><rect x="([\d.]+)"/.exec(svg)![1]);
     expect(x).toBeLessThan(1000);
   });
-  test('長い札は行に分け、4 行を超えたら … で切る', () => {
+  test('長い札は行に分け、4 行を超えたら … で切る。改行は残す', () => {
     const lines = wrapLabel('あ'.repeat(100), 14, 140);
     expect(lines).toHaveLength(4);
     expect(lines[3]!.endsWith('…')).toBe(true);
     expect(wrapLabel('short', 14, 140)).toEqual(['short']);
+    expect(wrapLabel('一行目\n二行目', 14, 140)).toEqual(['一行目', '二行目']);
+  });
+  test('人のコメントは AI と同じ白い札で、改行を残す。hotHuman だけ縁取りが太い', () => {
+    const human = [{ t: 'comment' as const, c: 'blue' as const, x: 200, y: 200, text: '一行目\n二行目' }];
+    const svg = boardSvg({ ai: [], human }, size, style);
+    expect(svg).toContain('class="ink ink-comment"');
+    expect(svg).toContain('>一行目</text>');
+    expect(svg).toContain('>二行目</text>');
+    expect(svg).not.toContain('mk-comment');
+    const hot = boardSvg({ ai: [], human, hotHuman: 0 }, size, style);
+    expect(hot).toContain('stroke="E" stroke-width="20"');
+    expect(hot).toContain('stroke="W" stroke-width="17"');
+    // 札の囲みは指す点だけでなく文字の入った札も含める（縮み絵で字が切れない）
+    const box = inkBox(human[0]!, style, size);
+    expect(box.h).toBeGreaterThan(40);
+    expect(box.w).toBeGreaterThan(40);
+  });
+});
+
+describe('人の書き込みの当たり', () => {
+  test('線の両側 8px・枠は縁だけに当たり、内側は下のアプリを押せる', () => {
+    const line = { t: 'line' as const, c: 'red' as const, pts: [[100, 100], [200, 100]] };
+    expect(inkHit(line, { x: 150, y: 108 }, size, style)).toBe(true);
+    expect(inkHit(line, { x: 150, y: 109 }, size, style)).toBe(false);
+    const rect = { t: 'rect' as const, c: 'red' as const, x: 100, y: 100, w: 100, h: 100 };
+    expect(inkHit(rect, { x: 150, y: 150 }, size, style)).toBe(false);
+    expect(inkHit(rect, { x: 100, y: 150 }, size, style)).toBe(true);
+    expect(inkHit(rect, { x: 108, y: 150 }, size, style)).toBe(true);
+  });
+  test('コメントは札と引き出し線に当たり、重なった所は後から描いた物に当たる', () => {
+    const comment = { t: 'comment' as const, c: 'blue' as const, x: 200, y: 200, text: 'ここ' };
+    expect(inkHit(comment, { x: 200, y: 200 }, size, style)).toBe(true);
+    expect(inkHit(comment, { x: 216, y: 170 }, size, style)).toBe(true);
+    expect(inkHit(comment, { x: 500, y: 500 }, size, style)).toBe(false);
+    const old = { t: 'line' as const, c: 'red' as const, pts: [[90, 100], [210, 100]] };
+    const later = { t: 'line' as const, c: 'blue' as const, pts: [[90, 105], [210, 105]] };
+    expect(topInkHit([old, later], { x: 150, y: 104 }, size, style)).toBe(1);
+    expect(topInkHit([old, later], { x: 150, y: 92 }, size, style)).toBe(0);
   });
 });
 

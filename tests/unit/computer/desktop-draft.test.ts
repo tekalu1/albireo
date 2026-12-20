@@ -78,3 +78,10 @@ test('英語の設定では英語の 1 行。取り下げた（null）絵は添�
   expect(host.peekSend('hi').text).toBe(`hi\n\n${host.desktopNote('en')}`);
   expect(host.desktopNote('en')).toMatch(/Screen memo/);
 });
+
+test('画面メモの行には人のコメントを文字でも足す（改行は 1 行にする）', () => {
+  const comments = ['ここを\n直して', '件名も'];
+  expect(host.desktopNote('ja', comments)).toBe('［画面メモ：添付の絵は、人が自分の画面に描き込んだもの。コメント: 「ここを 直して」 / 「件名も」］');
+  expect(host.desktopNote('en', comments)).toContain('Comments: "ここを 直して" / "件名も"');
+  expect(host.desktopNote('ja')).toBe('［画面メモ：添付の絵は、人が自分の画面に描き込んだもの］');
+});

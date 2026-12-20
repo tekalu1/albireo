@@ -1,7 +1,7 @@
 // 画面のホワイトボードに人が描いた絵（画面の写しに線を焼き込んだもの）を、次の送信に添える口。
 // computer（overlay）と content（pleiad-host）は互いを読まない（content は agents を読み、agents は computer を読むので輪になる）。
 // ここは何も読まず、両方がここを通して受け渡す。
-export interface DesktopDraftPicture { name: string; png: Uint8Array; thumb?: Uint8Array }
+export interface DesktopDraftPicture { name: string; png: Uint8Array; thumb?: Uint8Array; comments?: string[] }
 
 let setter: ((pic: DesktopDraftPicture | null) => void) | undefined;
 let pending: DesktopDraftPicture | null = null;

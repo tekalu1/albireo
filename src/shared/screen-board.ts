@@ -14,10 +14,11 @@ export interface BoardStyle {
   edge: string;
   /** 札の字 */
   text: string;
-  /** 色の線の太さ・縁取りを含めた太さ・外の縁の幅（縁取りの両側に足す） */
+  /** 色の線の太さ・縁取りを含めた太さ・外の縁の幅（縁取りの両側に足す）。hit は人の書き込みを選ぶ当たりの幅 */
   stroke: number;
   halo: number;
   rim: number;
+  hit?: number;
   /** 矢印の頭の長さ */
   head: number;
   /** 札の字の大きさ・左右と上下の余白・角・図形との間・札の枠の太さ・札の最大の幅 */
@@ -78,9 +79,16 @@ export function markBox(m: ScreenMark): Box {
   }
   return { x: m.x, y: m.y, w: 0, h: 0 };
 }
-/** 人の描き足しの囲み */
-export function inkBox(item: ScreenInk): Box {
-  return item.t === 'rect' ? { x: item.x, y: item.y, w: item.w, h: item.h } : ptsBox(item.pts);
+/** 人の描き足しの囲み。comment は指す点だけでなく札も入れる（縮み絵で字が切れないように） */
+export function inkBox(item: ScreenInk, st?: BoardStyle, size?: { w: number; h: number }): Box {
+  if (item.t === 'rect') return { x: item.x, y: item.y, w: item.w, h: item.h };
+  if (item.t === 'comment') {
+    const point = { x: item.x, y: item.y, w: 0, h: 0 };
+    if (!st || !size) return point;
+    const p = commentLayout(item.x, item.y, item.text, st, size).pill;
+    return union([point, { x: p.x, y: p.y, w: p.w, h: p.h }]) ?? point;
+  }
+  return ptsBox(item.pts);
 }
 export const center = (b: Box) => ({ x: b.x + b.w / 2, y: b.y + b.h / 2 });
 
@@ -119,25 +127,36 @@ export function textWidth(s: string, font: number): number {
   for (const ch of s) w += (ch.codePointAt(0) ?? 0) >= 0x2e80 ? font : font * 0.6;
   return w;
 }
-/** 札の最大の幅で行に分ける（LABEL_LINES を超えたら … で切る） */
+/** 札の最大の幅で行に分ける（LABEL_LINES を超えたら … で切る）。Shift+Enter の改行は残す */
 export function wrapLabel(label: string, font: number, max: number): string[] {
-  const text = label.replace(/\s+/g, ' ').trim().slice(0, LABEL_MAX);
+  const text = label.slice(0, LABEL_MAX);
   const lines: string[] = [];
-  let cur = '';
-  for (const ch of text) {
-    if (cur && textWidth(cur + ch, font) > max) { lines.push(cur); cur = ''; if (lines.length === LABEL_LINES) break; }
-    cur += ch;
+  let cut = false;
+  const pushLine = (line: string) => { if (lines.length < LABEL_LINES) lines.push(line); else cut = true; };
+  for (const part of text.split('\n')) {
+    if (lines.length >= LABEL_LINES) { cut = true; break; }
+    const src = part.replace(/[^\S\n]+/g, ' ').trim();
+    if (!src) { pushLine(''); continue; }
+    let cur = '';
+    for (const ch of src) {
+      if (cur && textWidth(cur + ch, font) > max) {
+        pushLine(cur); cur = '';
+        if (lines.length === LABEL_LINES) { cut = true; break; }
+      }
+      cur += ch;
+    }
+    if (lines.length === LABEL_LINES) { cut = cut || cur.length > 0; break; }
+    if (cur) pushLine(cur);
   }
-  if (lines.length < LABEL_LINES && cur) lines.push(cur);
-  else if (lines.length === LABEL_LINES && (cur || lines.join('').length < text.length)) {
+  if (cut && lines.length) {
     const last = lines[LABEL_LINES - 1]!;
     lines[LABEL_LINES - 1] = last.slice(0, Math.max(0, last.length - 1)) + '…';
   }
-  return lines;
+  return lines.length ? lines : ['…'];
 }
 
 interface Pill { x: number; y: number; w: number; h: number; lines: string[] }
-function pillSize(label: string, st: BoardStyle): { w: number; h: number; lines: string[] } {
+export function pillSize(label: string, st: BoardStyle): { w: number; h: number; lines: string[] } {
   const lines = wrapLabel(label, st.font, st.pillMax - 2 * st.padX);
   const lh = st.font * 1.3;
   const w = Math.max(...lines.map((l) => textWidth(l, st.font)), st.font) + 2 * st.padX;
@@ -152,13 +171,13 @@ function pillNear(box: Box, label: string, st: BoardStyle, size: { w: number; h:
   const x = Math.min(Math.max(0, box.x), Math.max(0, size.w - p.w));
   return { x, y, ...p };
 }
-function pillSvg(p: Pill, color: string, st: BoardStyle): string {
+function pillSvg(p: Pill, color: string, st: BoardStyle, outlineWidth?: number): string {
   const lh = st.font * 1.3;
   const rx = Math.min(st.radius, p.h / 2);
   const text = p.lines.map((l, i) =>
     `<text x="${r1(p.x + st.padX)}" y="${r1(p.y + st.padY + lh * (i + 0.5))}" fill="${st.text}" font-family="${escapeXml(st.family)}" font-weight="600" font-size="${r1(st.font)}" dominant-baseline="central">${escapeXml(l)}</text>`).join('');
   return `<g class="pill">` +
-    `<rect x="${r1(p.x)}" y="${r1(p.y)}" width="${r1(p.w)}" height="${r1(p.h)}" rx="${r1(rx)}" fill="none" stroke="${st.edge}" stroke-width="${r1(st.ring + 2 * st.rim)}"/>` +
+    `<rect x="${r1(p.x)}" y="${r1(p.y)}" width="${r1(p.w)}" height="${r1(p.h)}" rx="${r1(rx)}" fill="none" stroke="${st.edge}" stroke-width="${r1(outlineWidth ?? st.ring + 2 * st.rim)}"/>` +
     `<rect x="${r1(p.x)}" y="${r1(p.y)}" width="${r1(p.w)}" height="${r1(p.h)}" rx="${r1(rx)}" fill="${st.paper}" stroke="${color}" stroke-width="${r1(st.ring)}"/>` +
     text + `</g>`;
 }
@@ -195,7 +214,7 @@ function markGeo(m: ScreenMark, st: BoardStyle, size?: { w: number; h: number })
   }
   return [];
 }
-function inkGeo(item: ScreenInk, st: BoardStyle): Geo[] {
+function inkGeo(item: Exclude<ScreenInk, { t: 'comment' }>, st: BoardStyle): Geo[] {
   if (item.t === 'rect') return [{ tag: 'rect', x: item.x, y: item.y, w: item.w, h: item.h, rx: Math.min(st.radius, item.w / 2, item.h / 2) }];
   return item.pts.length ? [{ tag: 'path', d: pathOf(item.pts) }] : [];
 }
@@ -206,24 +225,36 @@ function geoSvg(g: Geo, paint: string): string {
 }
 const paintOf = (color: string, width: number) =>
   `fill="none" stroke="${color}" stroke-width="${r1(width)}" stroke-linecap="round" stroke-linejoin="round"`;
-/** 外の縁・白い縁取り・色の線の 3 重 */
-function strokes(geo: Geo[], color: string, st: BoardStyle): string {
-  return [paintOf(st.edge, st.halo + 2 * st.rim), paintOf(st.paper, st.halo), paintOf(color, st.stroke)]
+/** 外の縁・白い縁取り・色の線の 3 重。hot のときは hover の太い縁 */
+function strokes(geo: Geo[], color: string, st: BoardStyle, width?: { edge: number; halo: number }): string {
+  return [paintOf(st.edge, width?.edge ?? st.halo + 2 * st.rim), paintOf(st.paper, width?.halo ?? st.halo), paintOf(color, st.stroke)]
     .map((paint) => geo.map((g) => geoSvg(g, paint)).join('')).join('');
 }
 
-/** comment の札（点から札へ短い引き出しの線を付ける） */
-function commentSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: number }): string {
-  const color = st.colors[m.color] ?? st.colors.red;
-  const p = pillSize(m.label || '…', st);
-  let x = m.x + st.gap, y = m.y - st.gap - p.h;
-  if (y < 0) y = m.y + st.gap;
-  if (x + p.w > size.w) x = m.x - st.gap - p.w;
+/** comment の札の置き場所と、指す点から札へ引く線の終わり（入力欄を同じ所へ置くために画面と絵で同じ計算を使う） */
+export function commentLayout(x0: number, y0: number, label: string, st: BoardStyle, size: { w: number; h: number }, input?: { w: number; h: number }): { pill: Pill; leader: [[number, number], [number, number]] } {
+  const p = input ? { ...input, lines: [] } : pillSize(label || '…', st);
+  let x = x0 + st.gap, y = y0 - st.gap - p.h;
+  if (y < 0) y = y0 + st.gap;
+  if (x + p.w > size.w) x = x0 - st.gap - p.w;
   x = Math.min(Math.max(0, x), Math.max(0, size.w - p.w));
   y = Math.min(Math.max(0, y), Math.max(0, size.h - p.h));
   const pill = { x, y, ...p };
-  const cx = Math.min(Math.max(m.x, x), x + p.w), cy = Math.min(Math.max(m.y, y), y + p.h);
-  return `<g class="mk mk-comment">${strokes([{ tag: 'path', d: pathOf([[m.x, m.y], [cx, cy]]) }], color, st)}${pillSvg(pill, color, st)}</g>`;
+  const cx = Math.min(Math.max(x0, x), x + p.w), cy = Math.min(Math.max(y0, y), y + p.h);
+  return { pill, leader: [[x0, y0], [cx, cy]] };
+}
+
+/** comment の札の形（AI の印・人の書き込みで同じ） */
+function commentShapeSvg(x: number, y: number, label: string, color: string, st: BoardStyle, size: { w: number; h: number }, hot = false): string {
+  const at = commentLayout(x, y, label, st, size);
+  const width = hot ? { edge: 2 * (st.halo + 2 * st.rim), halo: 2 * st.halo + st.rim } : undefined;
+  return strokes([{ tag: 'path', d: pathOf(at.leader) }], color, st, width) + pillSvg(at.pill, color, st, width?.halo);
+}
+
+/** AI の comment の札 */
+function commentSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: number }): string {
+  const color = st.colors[m.color] ?? st.colors.red;
+  return `<g class="mk mk-comment">${commentShapeSvg(m.x, m.y, m.label || '…', color, st, size)}</g>`;
 }
 
 /**
@@ -261,9 +292,46 @@ export function markSvg(m: ScreenMark, st: BoardStyle, size: { w: number; h: num
     ? pillSvg(pillNear(m.shape === 'arrow' ? { x: m.x, y: m.y, w: 0, h: 0 } : drawBox(m, st, size), m.label, st, size), color, st) : '';
   return `<g class="mk mk-${m.shape}">${lines}${label}</g>`;
 }
-/** 人の描き足し 1 つ */
-export function inkSvg(item: ScreenInk, st: BoardStyle): string {
-  return `<g class="ink">${strokes(inkGeo(item, st), st.colors[item.c] ?? st.colors.red, st)}</g>`;
+/** 人の描き足し 1 つ。hot は hover・キーで選んだ太い縁 */
+function inkSvg(item: ScreenInk, st: BoardStyle, size: { w: number; h: number }, hot = false): string {
+  const color = st.colors[item.c] ?? st.colors.red;
+  const width = hot ? { edge: 2 * (st.halo + 2 * st.rim), halo: 2 * st.halo + st.rim } : undefined;
+  if (item.t === 'comment') return `<g class="ink ink-comment">${commentShapeSvg(item.x, item.y, item.text, color, st, size, hot)}</g>`;
+  return `<g class="ink">${strokes(inkGeo(item, st), color, st, width)}</g>`;
+}
+
+// ---------- 人の書き込みの当たり ----------
+const HIT_DEFAULT = 16;
+const segDist = (p: { x: number; y: number }, a: number[], b: number[]) => {
+  const ax = a[0] ?? 0, ay = a[1] ?? 0, bx = b[0] ?? ax, by = b[1] ?? ay;
+  const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+  const t = len ? Math.min(1, Math.max(0, ((p.x - ax) * dx + (p.y - ay) * dy) / len)) : 0;
+  return Math.hypot(p.x - (ax + dx * t), p.y - (ay + dy * t));
+};
+/** 人の書き込み 1 つにポインターが当たるか（線の両側 hit/2。枠の内側は下のアプリを押せるよう当たらない） */
+export function inkHit(item: ScreenInk, p: { x: number; y: number }, size: { w: number; h: number }, st: BoardStyle): boolean {
+  const hit = (st.hit ?? HIT_DEFAULT) / 2;
+  if (item.t === 'line') {
+    const pts = item.pts;
+    if (!pts.length) return false;
+    if (pts.length === 1) return Math.hypot(p.x - (pts[0]![0] ?? 0), p.y - (pts[0]![1] ?? 0)) <= hit;
+    return pts.some((b, i) => i > 0 && segDist(p, pts[i - 1]!, b) <= hit);
+  }
+  if (item.t === 'rect') {
+    const x0 = Math.min(item.x, item.x + item.w), x1 = Math.max(item.x, item.x + item.w);
+    const y0 = Math.min(item.y, item.y + item.h), y1 = Math.max(item.y, item.y + item.h);
+    if (p.x < x0 - hit || p.x > x1 + hit || p.y < y0 - hit || p.y > y1 + hit) return false;
+    return !(p.x > x0 + hit && p.x < x1 - hit && p.y > y0 + hit && p.y < y1 - hit);
+  }
+  const at = commentLayout(item.x, item.y, item.text, st, size);
+  const q = at.pill;
+  if (p.x >= q.x && p.x <= q.x + q.w && p.y >= q.y && p.y <= q.y + q.h) return true;
+  return segDist(p, at.leader[0], at.leader[1]) <= hit;
+}
+/** 重なった所では後から描いた物に当たる。当たった人の書き込みの番号（無ければ null） */
+export function topInkHit(human: ScreenInk[], p: { x: number; y: number }, size: { w: number; h: number }, st: BoardStyle): number | null {
+  for (let i = human.length - 1; i >= 0; i--) if (inkHit(human[i]!, p, size, st)) return i;
+  return null;
 }
 
 /** 書き込みの層。numbered は印に番号の札を付ける（画面の表示）。activeIndex（1 始まり）は声で今指している印 */
@@ -272,6 +340,8 @@ export interface BoardLayers {
   human: ScreenInk[];
   activeIndex?: number | null;
   numbered?: boolean;
+  /** hover・キーで選んだ人の書き込み（0 始まり）。太い縁で示す */
+  hotHuman?: number | null;
 }
 
 /**
@@ -285,6 +355,6 @@ export function boardSvg(layers: BoardLayers, size: { w: number; h: number }, st
     if (active === null || !svg) return svg;
     return i + 1 === active ? `<g class="mk-active" opacity="1">${svg}</g>` : `<g class="mk-dim" opacity="${Math.round((st.dim ?? DIM_OPACITY) * 100) / 100}">${svg}</g>`;
   });
-  const body = ai.join('') + layers.human.map((i) => inkSvg(i, st)).join('');
+  const body = ai.join('') + layers.human.map((item, i) => inkSvg(item, st, size, layers.hotHuman === i)).join('');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${r1(out.w)}" height="${r1(out.h)}" viewBox="0 0 ${r1(size.w)} ${r1(size.h)}">${body}</svg>`;
 }

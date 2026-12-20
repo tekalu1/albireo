@@ -52,6 +52,8 @@
   --dur-fast: 120ms; --dur-fade: 160ms; --dur-base: 240ms; --dur-slow: 560ms;
   --dur-tip: 350ms; --dur-shine: 800ms; --dur-orbit: 3000ms; --dur-breathe: 3600ms;
   --dur-stagger: 34ms; --dur-blink: 140ms; --dur-beat: 900ms;
+  /* 書き込みの削除・✖を元に戻せる時間 */
+  --dur-undo: 6000ms;
   /* 星の 1 回きりの動き：重要な結論の弾み（光の粒が散って消えるまで）と、注意の身震い（揺れが収まるまで） */
   --dur-burst: 1100ms; --dur-shiver: 520ms;
   /* 押せないボタンの濃さ（.ui-btn と、頼む欄の［保存］の .go。承認済み 2026-12-17 の 03-login） */
@@ -78,9 +80,12 @@
   --c-mk-red: #cf4d4d; --c-mk-orange: #d9822b; --c-mk-yellow: #c9a227; --c-mk-green: #3f9b6c;
   --c-mk-blue: #3a77c9; --c-mk-purple: #8a5cc7; --c-mk-pink: #c95b9b; --c-mk-ink: #1f2026;
   --c-mk-paper: #ffffff; --c-mk-edge: rgb(0 0 0 / .28); --c-mk-text: #1f2026;
+  --c-mk-chip-ring: rgb(255 255 255 / .28);
   /* 線は細い枠（文字を潰さない）。AI の枠・丸は外側へ --sz-mk-pad だけ広げて、文字との間にゆとりを作る */
   --sz-mk-stroke: var(--sz-ring); --sz-mk-halo: var(--sp-1); --sz-mk-rim: var(--sz-line); --sz-mk-head: var(--sp-4);
   --sz-mk-pill: var(--sz-tip); --sz-mk-ring: var(--sz-ring); --sz-mk-pad: var(--sp-3);
+  /* 人の書き込みを 1 つ選ぶ当たりの幅（線の両側 8px） */
+  --sz-mk-hit: var(--sp-4);
   --fs-mk: var(--fs-4);
   /* 隠したときの書き込みの濃さ */
   --op-mk-hidden: .18;

@@ -144,7 +144,11 @@ describe('パレットと人の描き足し', () => {
     expect(overlay.state().board.color).toBe('blue');
     expect(win().focusable).toBe(true);
     expect(win().ignore.at(-1)).toEqual({ on: false });
+    // Esc は画面へ渡す（選んだ書き込みがあれば画面が外し、無ければ画面が pass に戻す）
     h.shortcuts.get('Escape')!();
+    expect(h.sent.some((s) => s.channel === 'computer:boardEscape')).toBe(true);
+    expect(overlay.state().mouse).toBe('draw');
+    invoke('computer:boardSet', { mode: 'pass' });
     expect(overlay.state().mouse).toBe('pass');
     expect(win().focusable).toBe(false);
     expect(h.shortcuts.has('Escape')).toBe(false);
@@ -166,7 +170,7 @@ describe('パレットと人の描き足し', () => {
     expect(overlay.state().board.human).toHaveLength(0);
     expect(drafts.at(-1)).not.toBeNull();
   });
-  test('■ 止めるは AI の印と描くのを止め、人の線（送る前の下書き）は残す。🗑 は全部消して絵も取り下げる', async () => {
+  test('■ 止めるは AI の印と描くのを止め、人の線（送る前の下書き）は残す。✖ は全部消して絵も取り下げる', async () => {
     await overlay.annotate({ title: 't', marks: [RECT] });
     invoke('computer:boardSet', { mode: 'rect' });
     await invoke('computer:boardInk', { human: [{ t: 'rect', c: 'red', x: 1, y: 1, w: 9, h: 9 }] });
@@ -177,7 +181,58 @@ describe('パレットと人の描き足し', () => {
     invoke('computer:boardClear');
     expect(overlay.state().board.human).toHaveLength(0);
     expect(drafts.at(-1)).toBeNull();
+    // ✖の直後は元に戻すの間だけ窓を残す。元に戻すが閉じたら畳む
+    expect(win().destroyed).toBe(false);
+    invoke('computer:boardUndoState', { open: false });
     expect(win().destroyed).toBe(true);
+  });
+  test('下を操作で最後の線を消しても、復元の札がある間は窓を残す', async () => {
+    await overlay.openBoard();
+    const human = [{ t: 'line', c: 'red', pts: [[1, 1]] }];
+    await invoke('computer:boardInk', { human });
+    overlay.setMode('pass');
+    invoke('computer:boardUndoState', { open: true });
+    await invoke('computer:boardInk', { human: [] });
+    expect(win().destroyed).toBe(false);
+    invoke('computer:boardHover', { over: true });
+    expect(overlay.state().mouse).toBe('hover');
+    await invoke('computer:boardInk', { human });
+    invoke('computer:boardUndoState', { open: false });
+    expect(overlay.state().board.human).toEqual(human);
+  });
+  test('閉じる前の一時的な指差しも復元する', async () => {
+    await overlay.openBoard();
+    await overlay.annotate({ title: 't', mode: 'point', marks: [RECT] });
+    expect(invoke('computer:boardClear')).toBe(true);
+    expect(overlay.state().pointing).toBe(false);
+    await invoke('computer:boardRestore');
+    expect(overlay.state().pointing).toBe(true);
+  });
+  test('✖で消した AI の印・人の書き込み・道具を元に戻し、人のコメントは絵の情報に文字でも残す', async () => {
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    invoke('computer:boardSet', { mode: 'pencil' });
+    const human = [
+      { t: 'line', c: 'red', pts: [[1, 1], [20, 20]] },
+      { t: 'comment', c: 'blue', x: 30, y: 40, text: 'ここを直して' },
+    ];
+    await invoke('computer:boardInk', { human });
+    invoke('computer:boardClear');
+    expect(overlay.state().board).toMatchObject({ ai: [], human: [], mode: 'pass' });
+    const back = await invoke('computer:boardRestore');
+    expect(back.shot).toBe(shot);
+    expect(overlay.state().board.mode).toBe('pencil');
+    expect(overlay.state().board.ai).toHaveLength(1);
+    expect(overlay.state().board.human).toMatchObject(human);
+    invoke('computer:boardPicture', { seq: back.seq, png: new Uint8Array([7]), thumb: new Uint8Array([8]) });
+    expect(drafts.at(-1)).toMatchObject({ name: 'screen-memo.png', comments: ['ここを直して'] });
+    // 戻し終えたスナップショットは 1 回限り
+    const again = await invoke('computer:boardRestore');
+    expect(again).toBeNull();
+    const ready = drafts.at(-1);
+    invoke('computer:boardClear');
+    expect(drafts.at(-1)).toBeNull();
+    expect(await invoke('computer:boardRestore')).toBeNull();
+    expect(drafts.at(-1)).toBe(ready);
   });
   test('［パネルを開いて送る］は描くのをやめてパネルを開く。隠すは書き込みを薄くする印を渡す', async () => {
     await overlay.annotate({ title: 't', marks: [RECT] });
