@@ -15,14 +15,14 @@
 ![Animated walkthrough built from Albireo's real UI, not a screen recording; the document and browser are made up. The person asks the star to compare Notion, Slack and Zoom. Albireo checks the pricing pages in its own Chrome, pastes a price table into the document, and circles the most and least expensive while it talks. The person boxes the price column on the screen and says "Yearly."; Albireo borrows the mouse and switches the table to yearly prices. It drafts an email to the team while the person keeps writing, then circles "3 months" in the notes and changes it to 12 when asked. Waiting is sped up and marked ×2.](docs/images/demo-en.webp)
 
 Albireo is an AI companion for Windows and macOS that lives in the corner of your desktop.
-With your stargazing notes still open, ask it to add a red flashlight to your packing list. You can follow along and read the reply in the bubble beside the star.
+Ask it to compare tools and it looks up the prices, adds a table to your document and circles the numbers as it talks. Box part of your screen and say a word to change it, or keep writing while it drafts an email; it may also mark a line in your notes and ask before changing it.
 
 ## Features
 
-- **Talk or type.** Hover over the star in the bottom right to reveal Settings and the sleep button above it, plus a microphone and text field to the left. Click the star to type, then press Enter or click ↑ to send.
+- **Talk or type.** Hover over the star in the bottom right to reveal Draw on screen, Settings and the sleep button above it, plus a microphone and text field to the left. Click the star to type, then press Enter or click ↑ to send. You can drag the star anywhere; the controls open toward the middle of the screen.
 - **Follow a task.** The bubble header shows the current task and elapsed time. Hover over a truncated title to read it in full. Click ■ to stop and **Continue** to resume.
 - **Browse and use apps.** Albireo can look things up in its own browser or work in an app you have open. If it borrows your mouse, move it to take back control.
-- **Point out a detail.** Draw on an image or document preview and send your marks and comments with your next request.
+- **Point out a detail.** Draw on your screen or on an image or document preview, and send your marks and comments with your next request.
 - **Take meeting notes.** Record the microphone and computer audio, transcribe the conversation by speaker and get a summary.
 - **Faster responses.** Speed up how Albireo routes tasks, checks the screen and detects when you finish speaking.
 
