@@ -27,6 +27,7 @@ export async function afterAction(name: string, input: unknown, result: ToolExec
   if ((!batch || finalShot) && result.parts.some(p => p.type === 'image')) {
     return { ...result, parts: describeScreen(result.parts, sessionId) };
   }
+  if (!batch && finalShot) return result;
   const text = result.parts.filter(p => p.type === 'text');
   const shot = finalShot ? undefined : await captureScreen(signal).catch(() => undefined);
   signal.throwIfAborted();

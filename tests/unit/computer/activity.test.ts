@@ -10,14 +10,15 @@ vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: vi.fn(), handle: vi.
 
 import { computerGuide, toolActivity } from '../../../src/main/computer';
 
-test('途中の判断で区切り、ドラッグと結果の撮影をまとめる方法を案内する', () => {
+test('途中の判断で区切ること、ドラッグの方法と操作後の画面の添付を案内する', () => {
   const guide = computerGuide();
   expect(guide).toContain('画面が添えられていれば、その最新の画面を見て判断');
   expect(guide).toContain('情報が足りないときだけ screenshot');
   expect(guide).not.toContain('screenshot の後');
   expect(guide).toContain('そこで止めて確認');
   expect(guide).toContain('left_click_drag に start_coordinate と coordinate');
-  expect(guide).toContain('{"action":"screenshot"}');
+  expect(guide).not.toContain('{"action":"screenshot"}');
+  expect(guide).toContain('PC 操作の結果には操作後の画面が添えられる');
   expect(guide).toContain('run に screenshot=true');
   expect(guide.startsWith('Albireo の主な仕事は、人の代わりに画面を操作すること。')).toBe(true);
   expect(guide).toContain('シェルは直さないので押す位置がずれる');

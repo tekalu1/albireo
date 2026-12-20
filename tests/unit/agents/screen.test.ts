@@ -20,6 +20,12 @@ it.each(['computer_batch', 'left_click', 'left_click_drag', 'type', 'key', 'comp
     expect(captureScreen).toHaveBeenCalledOnce();
   });
 
+it('単発の screenshot が文だけを返したら、撮影失敗の文を足さずに返す', async () => {
+  const result = { parts: [text] };
+  expect(await afterAction('screenshot', {}, result, signal, 'single')).toEqual(result);
+  expect(captureScreen).not.toHaveBeenCalled();
+});
+
 it.each(['screenshot', 'zoom'])('最後が %s ならその画像だけを返す', async action => {
   const input = { actions: [{ action: 'left_click' }, { action }] };
   const result = await afterAction('computer_batch', input, { parts: [text, image] }, signal, action);
