@@ -1,6 +1,6 @@
 // bench/results/*.jsonl を、版ごと・AI ごとの表にまとめて docs/bench/releases.md に書く。
 //   node bench/summarize.mjs
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TASKS } from './tasks.mjs';
@@ -83,6 +83,8 @@ for (const f of files) {
   const rows = load(f).concat(readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.skipped));
   const v = f.replace(/\.jsonl$/, '');
   out.push(`## ${v}`, '');
+  // 版の注記（bench/results/<版>.notes.md。測ったときの事情を人が書く。数の行は変えない）
+  if (existsSync(join(RES, `${v}.notes.md`))) out.push(readFileSync(join(RES, `${v}.notes.md`), 'utf8').trim(), '');
   for (const group of [...new Set(rows.map((r) => `${r.model}|${r.mode}`))]) {
     const [model, mode] = group.split('|');
     const same = (r) => r.model === model && r.mode === mode;
