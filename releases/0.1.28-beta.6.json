@@ -1,0 +1,39 @@
+{
+  "version": "0.1.28-beta.6",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "人の作業を失う操作の前に聞き、結果を確かめてから報告するようにしました",
+    "en": "Albireo now asks before actions that could lose your work and checks results before reporting"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "プレビューの印を描き直しても表の中身は変わらないことを AI に明示し、未保存の変更はファイルを読み直さず画面やアプリの要素で確かめるよう案内しました。",
+          "en": "The AI is told that preview marks leave content unchanged and to check the screen or app elements for unsaved edits instead of rereading files."
+        },
+        {
+          "ja": "頼んでいない操作で作業を失うおそれがあるときは先に確認し、完了を伝える前に操作後の画面を確かめるよう、AI への指示を見直しました。",
+          "en": "Updated the AI instructions to ask before unrequested actions that risk losing work and to check the screen before reporting completion."
+        },
+        {
+          "ja": "Claude Code や Codex を互換 API につないだとき、接続先が対応していない Web 検索を要求してエラーになる問題を直しました。",
+          "en": "Fixed errors caused by Claude Code and Codex requesting built-in web search from compatible API endpoints that do not support it."
+        },
+        {
+          "ja": "バックグラウンド処理が終わったとき、頼まれた完了報告など、伝えることがある場合だけ吹き出しと読み上げでお知らせするようにしました。",
+          "en": "When a background task finishes, Albireo now shows and reads aloud a message only when there’s something to report, such as a completion update you requested."
+        },
+        {
+          "ja": "AI が返事の調子などを指定する印を書き損ねたときに、印が吹き出しや読み上げに混ざる問題を直しました。",
+          "en": "Fixed malformed control tags appearing in replies or being read aloud."
+        },
+        {
+          "ja": "Windows で AI が表などのプレビューを開いたり更新したりしたときに、入力先を変えずにほかの窓の前に表示するようにしました。",
+          "en": "On Windows, previews now come to the front when the AI opens or updates them without interrupting typing in another app."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "頼んでいない操作で作業を失うおそれがあるときは先に確認し、完了を伝える前に操作後の画面を確かめるよう、AI への指示を見直しました。", "en": "Updated the AI instructions to ask before unrequested actions that risk losing work and to check the screen before reporting completion." }
-] }
