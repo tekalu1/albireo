@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "AI の返事が長いとき、読み上げ中の行が吹き出しの下端で薄くなる問題を直しました。", "en": "Fixed the line being read aloud fading at the bottom of the speech bubble during long AI replies." }
+] }
