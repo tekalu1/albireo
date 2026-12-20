@@ -78,9 +78,24 @@ try {
           const stage = document.querySelector('.pv-stage');
           const table = document.querySelector('.doc-csv .data-table');
           const last = table?.querySelector('th:last-child');
-          return stage?.clientWidth === w && last && last.getBoundingClientRect().right <= stage.getBoundingClientRect().right
+          if (stage?.clientWidth !== w || !last) return false;
+          // 最小幅では横移動を許し、どの幅でも単語の途中に改行を入れない。
+          if (w === 360) return true;
+          return last.getBoundingClientRect().right <= stage.getBoundingClientRect().right
             && table.getBoundingClientRect().left >= stage.getBoundingClientRect().left && table.scrollWidth <= table.clientWidth + 1;
         }, width, { timeout: 3000 });
+        const split = await fr.evaluate(() => {
+          const range = document.createRange();
+          for (const cell of document.querySelectorAll('.doc-csv th, .doc-csv td')) {
+            const text = cell.firstChild;
+            for (const word of text.textContent.matchAll(/[a-z]+/gi)) {
+              range.setStart(text, word.index);
+              range.setEnd(text, word.index + word[0].length);
+              if (range.getClientRects().length > 1) return word[0];
+            }
+          }
+        });
+        if (split) throw new Error(`${width}px で単語が分割された: ${split}`);
         if (width === 880) await f.shot(pw, '05-wide-table');
       }
       await call(app, 'drawContent', ids.table, [{ shape: 'circle', selector: 'th:last-child' }]);
