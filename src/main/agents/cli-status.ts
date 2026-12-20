@@ -192,18 +192,27 @@ export function noteLoginWorked(kind: AgentKind): void {
 const cache = new Map<AgentKind, { at: number; value: AgentCliInfo }>();
 const TTL = 20_000;
 
-async function inspect(kind: (typeof CLI_KINDS)[number]): Promise<AgentCliInfo> {
-  const file = findCli(kind);
+function baseInfo(kind: (typeof CLI_KINDS)[number], file: string | undefined): AgentCliInfo {
   const install = INSTALL[kind];
-  const base: AgentCliInfo = {
+  return {
     installed: !!file,
     ...(install?.url ? { installUrl: install.url } : {}),
     ...(install?.command ? { installCommand: install.command } : {}),
     loginCommand: LOGIN_COMMAND[kind],
   };
+}
+
+async function inspect(kind: (typeof CLI_KINDS)[number]): Promise<AgentCliInfo> {
+  const file = findCli(kind);
+  const base = baseInfo(kind, file);
   if (!file) return base;
-  const login = await loginStatus(kind, file);
-  return { ...base, login: login.loggedIn && rejected.has(kind) ? { ...login, loggedIn: false, expired: true } : login };
+  try {
+    const login = await loginStatus(kind, file);
+    return { ...base, login: login.loggedIn && rejected.has(kind) ? { ...login, loggedIn: false, expired: true } : login };
+  } catch {
+    // 状態を確かめる途中の例外は「未インストール」にしない（入っているが確かめられなかった）
+    return { ...base, login: { loggedIn: false, unconfirmed: true } };
+  }
 }
 
 /** その PC のログインの状態（ファイルか CLI に聞く） */
@@ -219,14 +228,21 @@ export function loginStatus(kind: (typeof CLI_KINDS)[number], file: string): Pro
   }
 }
 
-export async function cliInfos({ refresh = false }: { refresh?: boolean } = {}): Promise<Partial<Record<AgentKind, AgentCliInfo>>> {
+export async function cliInfos({ refresh = false, kind }: { refresh?: boolean; kind?: AgentKind } = {}): Promise<Partial<Record<AgentKind, AgentCliInfo>>> {
   const now = Date.now();
-  const entries = await Promise.all(CLI_KINDS.map(async kind => {
-    const hit = cache.get(kind);
-    if (!refresh && hit && now - hit.at < TTL) return [kind, hit.value] as const;
-    const value = await inspect(kind).catch((): AgentCliInfo => ({ installed: false }));
-    cache.set(kind, { at: Date.now(), value });
-    return [kind, value] as const;
+  const kinds = kind ? CLI_KINDS.filter(k => k === kind) : CLI_KINDS;
+  const entries = await Promise.all(kinds.map(async k => {
+    const hit = cache.get(k);
+    if (!refresh && hit && now - hit.at < TTL) return [k, hit.value] as const;
+    let value: AgentCliInfo;
+    try { value = await inspect(k); }
+    catch {
+      let file: string | undefined;
+      try { file = findCli(k); } catch { /* 見つけられなくても未インストールとは断定しない */ }
+      value = { ...baseInfo(k, file), login: { loggedIn: false, unconfirmed: true } };
+    }
+    cache.set(k, { at: Date.now(), value });
+    return [k, value] as const;
   }));
   return Object.fromEntries(entries);
 }

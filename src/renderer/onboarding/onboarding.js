@@ -75,7 +75,7 @@ const S = {
 };
 
 // ---------- エージェント・接続先の見え方 ----------
-const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
+const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const connName = (c) => connNameOf(c, S.custom);
 const keyOf = (c) => (S.conns[c] ??= { st: "unset", ms: null });
@@ -691,10 +691,24 @@ async function closeEdit() {
 }
 
 // ---------- ログイン（Pleiad の［ログイン］［ログインし直す］［インストール］［状態を確認］） ----------
-async function refreshCli() {
+const CLI_AGENTS = AGENT_IDS.filter((a) => a !== PA);
+function mergeCli(info) {
+  if (!info) return;
+  S.cli = { ...(S.cli || {}), ...info };
+  afterCli();
+}
+function loadCliStatuses() {
   if (SHOT) return;
-  const info = await api.invoke("agent:cli", { refresh: true }).catch(() => null);
-  if (info) S.cli = info;
+  for (const a of CLI_AGENTS) {
+    const kind = AGENT_KIND[a];
+    api.invoke("agent:cli", { kind }).then(mergeCli).catch(() => mergeCli({ [kind]: null }));
+  }
+}
+async function refreshCli(a) {
+  if (SHOT) return;
+  const kind = a ? AGENT_KIND[a] : undefined;
+  const info = await api.invoke("agent:cli", { refresh: true, ...(kind ? { kind } : {}) }).catch(() => null);
+  if (info) mergeCli(info);
 }
 async function cliAct(act, a, b) {
   if (act === "install") {
@@ -707,7 +721,7 @@ async function cliAct(act, a, b) {
   if (act === "cancel") { if (!SHOT) cancelLogin(a); delete S.pending[a]; afterCli(); ui.sfx("off"); return; }
   if (act === "check") {
     S.pending[a] = "check"; afterCli();
-    await refreshCli();
+    await refreshCli(a);
     delete S.pending[a]; afterCli(cliSt(a) === "on");
     return;
   }
@@ -717,7 +731,7 @@ async function cliAct(act, a, b) {
   const r = await startLogin(a);
   if (S.pending[a] !== "login") return;   // やめた
   delete S.pending[a];
-  await refreshCli();
+  await refreshCli(a);
   const on = cliSt(a) === "on";
   afterCli(on);
   if (!on && r.error !== "cancelled") { ui.sfx("off"); live.textContent = f("ob.err.login", { agent: AGENT_NAME[a] }); }
@@ -1386,7 +1400,7 @@ async function boot() {
   }) || FAST_BYTES;
   // CLI の有無とログインは CLI を起こして確かめるので、最初の表示を待たせない（届いたら描き直す。読めなければ「確かめられませんでした」）
   if (!SHOT && fast.on && fast.way === "or") checkDecisionKey();
-  if (!SHOT) api.invoke("agent:cli").catch(() => null).then((info) => { S.cli = info || {}; afterCli(); });
+  loadCliStatuses();
   const want = P.get("state") || (st.again ? "again" : "hello");
   if (want === "hello") {
     // 前回の途中（あいさつを過ぎたページ）が残っていれば、そこから続ける

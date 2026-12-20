@@ -229,8 +229,11 @@ export type AgentInvoke = {
     req: { id?: string; agent?: AgentProfile; value?: string };
     res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' | 'notInstalled' | 'login' };
   };
-  /** CLI が入っているか・ログインしているか（エージェントの選ぶ欄と状態の行） */
-  'agent:cli': { req: { refresh?: boolean } | void; res: Partial<Record<AgentKind, AgentCliInfo>> };
+  /**
+   * CLI が入っているか・ログインしているか（エージェントの選ぶ欄と状態の行）。
+   * kind を渡すとその CLI だけを調べる（画面は CLI ごとに受け取り、遅い 1 つに全部を待たせない）
+   */
+  'agent:cli': { req: { refresh?: boolean; kind?: AgentKind } | void; res: Partial<Record<AgentKind, AgentCliInfo>> };
 };
 
 export type AgentEvents = {

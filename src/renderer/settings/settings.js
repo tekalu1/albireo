@@ -104,7 +104,7 @@ const nm = () => S.prof.name.trim() || "Albireo";
 
 // ---------- 並びの見え方 ----------
 const connName = (c) => connNameOf(c, S.custom);
-const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
+const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const keyState = (c) => (S.conns[c] ??= blankConn());
 const shown = (k) => k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k;
@@ -1526,7 +1526,7 @@ async function cliAct(act, a, b) {
   if (act === "cancel") { if (!SHOT) cancelLogin(a); delete S.pending[a]; afterCli(a); return; }
   if (act === "check") {
     S.pending[a] = "check"; afterCli(a);
-    await refreshCli();
+    await refreshCli(a);
     delete S.pending[a]; afterCli(a, cliSt(a) === "on");
     return;
   }
@@ -1537,7 +1537,7 @@ async function cliAct(act, a, b) {
   const r = await startLogin(a);
   if (S.pending[a] !== "login") return;   // やめた
   delete S.pending[a];
-  await refreshCli();
+  await refreshCli(a);
   const on = cliSt(a) === "on";
   afterCli(a, on);
   if (!on && r.error !== "cancelled") { ui.sfx("off"); say(f("st.err.login", { agent: AGENT_NAME[a] })); }
@@ -1991,10 +1991,27 @@ async function readUsage() {
   if (S.view === "agents" && !S.edit) rerenderList();
   if (S.view === "root") render("root");
 }
-async function refreshCli() {
+const CLI_AGENTS = AGENT_IDS.filter((a) => a !== PA);
+/** CLI の状態を 1 つ受け取ったら重ね、開いている画面を描き直す */
+function mergeCli(info) {
+  if (!info) return;
+  S.cli = { ...(S.cli || {}), ...info };
+  if (S.view === "root") render("root");
+  else if (S.view === "agents") { if (S.edit) refreshForm(); else rerenderList(); }
+}
+/** CLI ごとに別々に受け取り、1 つの CLI が遅くてもほかの表示を待たせない */
+function loadCliStatuses() {
   if (SHOT) return;
-  const info = await api.invoke("agent:cli", { refresh: true }).catch(() => null);
-  if (info) S.cli = info;
+  for (const a of CLI_AGENTS) {
+    const kind = AGENT_KIND[a];
+    api.invoke("agent:cli", { kind }).then(mergeCli).catch(() => mergeCli({ [kind]: null }));
+  }
+}
+async function refreshCli(a) {
+  if (SHOT) return;
+  const kind = a ? AGENT_KIND[a] : undefined;
+  const info = await api.invoke("agent:cli", { refresh: true, ...(kind ? { kind } : {}) }).catch(() => null);
+  if (info) mergeCli(info);
 }
 async function boot() {
   const [settings, env, perms, secrets, , upState] = await Promise.all([
@@ -2029,11 +2046,7 @@ async function boot() {
   showSheet();
   q("[data-go]", viewEl("root"))?.focus({ preventScroll: true });
   // CLI の有無とログインは CLI を起こして確かめるので、最初の表示を待たせない（届いたら描き直す）
-  api.invoke("agent:cli").catch(() => ({})).then((cli) => {
-    S.cli = cli || {};
-    if (S.view === "root") render("root");
-    else if (S.view === "agents") { if (S.edit) refreshForm(); else rerenderList(); }
-  });
+  loadCliStatuses();
   // 保存してあるキーを裏で確かめ直す（使えなくなったキーを見せる）
   CONNS.filter((c) => keyState(c).st === "ok" && (c !== DK || dkShared()))
     .forEach((c) => testKey(c, true));
