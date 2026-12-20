@@ -229,7 +229,8 @@ export function registerVoice(): void {
             hearing = false;
             lastTalk = Date.now();
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
-            if (answerHandoffByVoice(text)) { restoreState(); applyModels(); return; }
+            // 聞き取りの音で止めていた読み上げは、ここで解く（残すと次の返事が鳴らない）
+            if (answerHandoffByVoice(text)) { requests.discard(); restoreState(); applyModels(); return; }
             // 待機中の「休んで」などは AI に送らず、ひとこと言ってから休ませる（作業中・読み上げ中はこれまで通り指示として送る）
             const kind = sleepKind(suffix);
             if (kind && !working && !operating && !reply.pending) {
@@ -291,7 +292,7 @@ export function registerVoice(): void {
   handle('voice:device', (req, event) => {
     if (!fromVoice(event) || req.epoch !== epoch) return;
     capturing = req.active;
-    if (!capturing) issue('voice.mic.unavailable');
+    if (!capturing) issue(req.reason === 'denied' ? 'voice.mic.denied' : req.reason === 'no-device' ? 'voice.mic.missing' : 'voice.mic.unavailable');
   });
   handle('voice:input', (req, event) => {
     if (!fromVoice(event) || req.epoch !== epoch || !active() || !input) return;

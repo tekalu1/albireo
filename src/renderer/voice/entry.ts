@@ -1,6 +1,6 @@
 // 非表示の通話窓。マイクと再生で同じ時計を使い、実際に鳴っている間だけ音量を測る。
 import { Albireo } from '../foundation';
-import { createCapture } from './capture.mjs';
+import { CaptureError, createCapture } from './capture.mjs';
 import { createRecorder } from './notes-capture.mjs';
 import { createPlayer } from './player.mjs';
 import { speakerSelector } from './sink';
@@ -84,6 +84,54 @@ function stopMic() {
   capture = undefined;
 }
 
+// ---- 会話のマイクの開き直し ----
+/** 切れたマイクを開き直すまでの間（ms） */
+const MIC_RETRY_MS = 400;
+/** 続けて切れたとみなす間（ms）と、その間に開き直す回数。超えたら本体へ失敗を知らせ、設定で選び直してもらう */
+const MIC_RECOVER_WINDOW_MS = 30_000;
+const MIC_RECOVER_LIMIT = 2;
+let micRecoverAt: number[] = [];
+
+function startMic(epoch: number, micId: string | undefined): void {
+  const gate = createSendGate();
+  const mic = createCapture({
+    context, deviceId: micId,
+    onFrame(frame) {
+      if (off || capture !== mic) return;
+      const frames = gate.push(frame).map(data => new Uint8Array(data));
+      void bridge.invoke('voice:input', { epoch, frames, rms: frame.rms });
+    },
+    // マイクを抜いた・OS が止めた・機器が変わった。開き直し、だめなら理由を本体へ返す
+    onEnded() {
+      if (capture !== mic) return;
+      void recoverMic(epoch, micId, mic);
+    },
+  });
+  capture = mic;
+  void mic.start().then(() => {
+    if (capture === mic) void bridge.invoke('voice:device', { epoch, active: true });
+  }).catch((error: unknown) => {
+    if (capture !== mic) return;
+    stopMic();
+    void bridge.invoke('voice:device', { epoch, active: false, reason: error instanceof CaptureError ? error.reason : 'unavailable' });
+  });
+}
+
+async function recoverMic(epoch: number, micId: string | undefined, dead: ReturnType<typeof createCapture>): Promise<void> {
+  if (capture !== dead) return;
+  stopMic();
+  const now = performance.now();
+  micRecoverAt = micRecoverAt.filter((t) => now - t < MIC_RECOVER_WINDOW_MS);
+  if (micRecoverAt.length >= MIC_RECOVER_LIMIT) {
+    void bridge.invoke('voice:device', { epoch, active: false, reason: 'ended' });
+    return;
+  }
+  micRecoverAt.push(now);
+  await new Promise((r) => setTimeout(r, MIC_RETRY_MS));
+  if (epoch !== inputEpoch || off) return;   // その間に止められた・切り替えられた
+  startMic(epoch, micId);
+}
+
 bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   const target = speakerId ?? '';
   if (target !== outputId) {
@@ -103,24 +151,9 @@ bridge.on('voice:capture', ({ epoch, enabled, micId, speakerId }) => {
   if (epoch === inputEpoch) return;
   inputEpoch = epoch;
   stopMic();
+  micRecoverAt = [];
   if (!enabled || off) return;
-  const gate = createSendGate();
-  const mic = createCapture({
-    context, deviceId: micId,
-    onFrame(frame) {
-      if (off || capture !== mic) return;
-      const frames = gate.push(frame).map(data => new Uint8Array(data));
-      void bridge.invoke('voice:input', { epoch, frames, rms: frame.rms });
-    },
-  });
-  capture = mic;
-  void mic.start().then(() => {
-    if (capture === mic) void bridge.invoke('voice:device', { epoch, active: true });
-  }).catch(() => {
-    if (capture !== mic) return;
-    stopMic();
-    void bridge.invoke('voice:device', { epoch, active: false });
-  });
+  startMic(epoch, micId);
 });
 
 // ---- 議事録の録音（Issue #12）。本体が notes:capture で開け閉めする。録音中は会話のマイクを本体が止める ----

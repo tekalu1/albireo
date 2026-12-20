@@ -92,3 +92,30 @@ describe('createCapture の Worklet の読み込み', () => {
     expect(addModule).toHaveBeenCalledWith('blob:test');
   });
 });
+
+describe('createCapture のマイクが途中で切れたとき', () => {
+  it('自分のトラックが終わったら onEnded を呼ぶ。stop の後・stop したトラックの終わりでは呼ばない', async () => {
+    const track = { stop: vi.fn(), onended: null as null | (() => void) };
+    getUserMedia.mockResolvedValueOnce({ getTracks: () => [track], getAudioTracks: () => [track] });
+    const ended = vi.fn();
+    const cap = createCapture({ context: fakeContext() as never, onFrame() {}, onEnded: ended });
+    await cap.start();
+    expect(track.onended).toBeTypeOf('function');
+    track.onended!();
+    expect(ended).toHaveBeenCalledTimes(1);
+    await cap.stop();
+    expect(track.onended).toBeNull();
+    expect(track.stop).toHaveBeenCalled();
+    expect(ended).toHaveBeenCalledTimes(1);
+  });
+
+  it('呼び出し側から渡したトラック（チャンネルの通話）の終わりは見張らない', async () => {
+    const track = { stop: vi.fn(), onended: null as null | (() => void) };
+    const ended = vi.fn();
+    class Stream { getTracks() { return [track]; } getAudioTracks() { return [track]; } }
+    const cap = createCapture({ context: fakeContext() as never, onFrame() {}, track: track as never, onEnded: ended, MediaStreamImpl: Stream as never });
+    await cap.start();
+    expect(track.onended).toBeNull();
+    expect(ended).not.toHaveBeenCalled();
+  });
+});

@@ -100,7 +100,7 @@ it('操作中は認識中だけ読み上げを保留し、雑音なら再開す�
   const { submit, requests, send, hold } = call();
   submit('開いて。');
   requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
-  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_open' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_batch' });
   requests.hold(true);
   expect(hold).toHaveBeenLastCalledWith(true);
   requests.discard();
@@ -115,7 +115,7 @@ it('操作中の相づちと「お願い」だけは送らず、読み上げの�
   const { submit, requests, send, hold } = call();
   submit('検索して。');
   requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
-  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'browser_open' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'hand_to_user' });
   requests.hold(true);
   expect(submit('お願い。')).toBe(false);
   expect(hold).toHaveBeenLastCalledWith(false);
@@ -180,9 +180,11 @@ it.each(['screenshot', 'run', 'left_click'])('鳴らす物が無い間の物音�
   requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
   requests.stream({ type: 'tool', turnId: '1', phase: 'start', name });
   play.mockClear();
+  // 操作中の声は読み上げを一時停止にとどめ、雑音ならすぐ再開する（取り消さない）
   requests.hold(true);
+  expect(hold).toHaveBeenLastCalledWith(true);
   requests.discard();
-  expect(hold).not.toHaveBeenCalledWith(true);
+  expect(hold).toHaveBeenLastCalledWith(false);
   expect(play).not.toHaveBeenCalledWith({ type: 'cancel' });
   requests.stream({ type: 'delta', turnId: '1', text: '描けました。' });
   requests.stream({ type: 'end', turnId: '1', text: '描けました。' });
@@ -195,7 +197,7 @@ it('操作中に言い足した声は、保留で止めていた音を捨てて�
   requests.submit('開いて。');
   requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
   requests.stream({ type: 'delta', turnId: '1', text: '開いています。' });
-  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_windows' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'run' });
   requests.hold(true);
   expect(hold).toHaveBeenLastCalledWith(true);
   steerInto(c, '1');
@@ -211,7 +213,7 @@ it.each(['reset', 'stop'] as const)('マイク切替や手動停止で保留を�
   const { submit, requests, hold } = call();
   submit('開いて。');
   requests.stream({ type: 'start', turnId: '1', agentId: 'agent' });
-  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_open' });
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'computer_batch' });
   requests.hold(true);
   requests[action]();
   expect(hold).toHaveBeenLastCalledWith(false);
@@ -226,4 +228,20 @@ it('声を止めている間に届いた start・end でも working を追う', 
   requests.track({ type: 'start', turnId: '2', agentId: 'test' });
   submit('止めて');
   expect(send).toHaveBeenLastCalledWith({ text: '止めて', via: 'voice' });
+});
+
+it('文字で頼んだ回でも、道具が走っている間は操作中として読み上げを保留する', () => {
+  const { requests, play, hold } = call();
+  // 声で送っていない回（voiceTurn が無い）の道具
+  requests.stream({ type: 'start', turnId: 't', agentId: 'agent' });
+  requests.stream({ type: 'delta', turnId: 't', text: '開いています。' });
+  requests.stream({ type: 'tool', turnId: 't', phase: 'start', name: 'left_click' });
+  play.mockClear();
+  requests.hold(true);
+  expect(hold).toHaveBeenLastCalledWith(true);
+  requests.discard();
+  expect(hold).toHaveBeenLastCalledWith(false);
+  expect(play).not.toHaveBeenCalledWith({ type: 'cancel' });
+  requests.stream({ type: 'delta', turnId: 't', text: '開きました。' });
+  expect(segs(play)).toEqual(['開きました。']);
 });
