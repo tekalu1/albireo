@@ -79,7 +79,6 @@ export function registerVoice(): void {
   let input: ReturnType<typeof listen> | undefined;
   let idle: NodeJS.Timeout | undefined;
   let sttRestart: NodeJS.Timeout | undefined;
-  let sttRestartCount = 0;
   let lastConfig = '';
   // 裏で取得したモデルが届いた（Nano で続けていた聞き取りを、次に開くときに選んだモデルへ替える）
   let modelsReady = false;
@@ -156,31 +155,10 @@ export function registerVoice(): void {
     }
   }
 
-  function clearSttRestart() {
-    clearTimeout(sttRestart);
-    sttRestart = undefined;
-  }
-
-  /** 開始だけが失敗したまま残らないよう、同じ条件のまま少し待って開き直す。設定が変われば resetInput が止める */
-  function scheduleSttRestart(start: number) {
-    const delay = STT_RESTART_DELAYS_MS[sttRestartCount];
-    if (delay === undefined) return;
-    sttRestartCount += 1;
-    clearSttRestart();
-    sttRestart = setTimeout(() => {
-      sttRestart = undefined;
-      if (epoch !== start || input || !active() || !micOn) return;
-      // 失敗した worker の状態を残したまま開き直すと、中身を試さず同じ失敗を返す（特に GPU の 2B）
-      engine.stopStt();
-      sync(true);
-    }, delay);
-    sttRestart.unref();
-  }
-
   function resetInput() {
     requests.reset();
     epoch++;
-    clearSttRestart();
+    clearTimeout(sttRestart);
     input?.close();
     input = undefined;
     capturing = false;
@@ -214,6 +192,7 @@ export function registerVoice(): void {
     if (!micOn) return;
     clearTimeout(idle);
     const start = epoch;
+    let restartCount = 0;
     const begin = () => {
       void engine.openStt(lang).then(() => {
         if (epoch !== start || !active() || !micOn) return;
@@ -283,14 +262,20 @@ export function registerVoice(): void {
           speaker,
         });
         epoch++;
-        sttRestartCount = 0;
-        clearSttRestart();
         send();
       }).catch(error => {
         if (epoch !== start) return;
         if (isModelMissing(error, 'voice.nano.missing') || isModelMissing(error, 'voice.stt.missing')) recovery.missing('voice.stt.unavailable');
         else issue('voice.stt.unavailable');
-        scheduleSttRestart(start);
+        // 同じ入力設定の間だけ、読み上げや進行中の頼みに触れずに聞き取りを開き直す。
+        const delay = STT_RESTART_DELAYS_MS[restartCount++];
+        if (delay === undefined) return;
+        sttRestart = setTimeout(() => {
+          if (epoch !== start || input || !active() || !micOn) return;
+          if (process.platform === 'darwin' && systemPreferences.getMediaAccessStatus('microphone') !== 'granted') return;
+          begin();
+        }, delay);
+        sttRestart.unref();
       });
     };
     // Mac はマイクの許可を先に取る（断られたら案内は設定の macOS の許可に出す。ここでは取り込みを始めない）
@@ -307,7 +292,7 @@ export function registerVoice(): void {
 
   handle('voice:setMic', ({ on }) => {
     const retry = on && !capturing && !!input;
-    if (on) { recovery.retry(); sttRestartCount = 0; }
+    if (on) recovery.retry();
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });
