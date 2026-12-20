@@ -284,6 +284,52 @@ it('AI が操作している間は畳まず、書きかけがあれば畳まず�
   mw.setDraft(false);
 });
 
+it('後ろへ回していても、AI の操作・聞き取りが始まったら最前面を取り戻す（焦点は奪わない）', () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  setMainMode('compose');
+  mw.setDraft(true);
+  blurToOtherApp();
+  expect(mw.isBehind()).toBe(true);
+  expect(last(win.calls.setAlwaysOnTop)).toEqual([false]);
+  // AI の操作が始まったら前へ（焦点は取らない）
+  const focuses = win.calls.focus?.length ?? 0;
+  const end = beginAiAct();
+  expect(mw.isBehind()).toBe(false);
+  expect(last(win.calls.setAlwaysOnTop)).toEqual([true, 'screen-saver']);
+  expect(win.calls.focus?.length ?? 0).toBe(focuses);
+  end();
+  vi.advanceTimersByTime(2000); // 操作の後の少しの間が過ぎた
+  // また後ろへ回された後、聞き取りが始まったら前へ
+  blurToOtherApp();
+  expect(mw.isBehind()).toBe(true);
+  mw.setAgentState('listening');
+  expect(mw.isBehind()).toBe(false);
+  expect(last(win.calls.setAlwaysOnTop)).toEqual([true, 'screen-saver']);
+  // 待機に戻っても前のまま（後ろへは回さない）
+  mw.setAgentState('on');
+  expect(mw.isBehind()).toBe(false);
+  mw.setDraft(false);
+});
+
+it('引いて動かすのを取り消すと、動かす前の場所へ戻り、置き場は覚えない', () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  const o = getOrbBounds(); // 定位置：右下
+  const lay0 = last(win.webContents.send.mock.calls.filter((c) => c[0] === 'win:layout'))[1];
+  mw.dragMain('start', 'orb', o.x + 10, o.y + 10);
+  mw.dragMain('move', 'orb', 700, 300);
+  expect(getOrbBounds()).not.toEqual(o);
+  mw.dragMain('cancel', 'orb', 700, 300);
+  expect(getOrbBounds()).toEqual(o);
+  expect(fake.saved).toHaveLength(0);
+  const lay = last(win.webContents.send.mock.calls.filter((c) => c[0] === 'win:layout'))[1];
+  expect(lay.dragging).toBe(false);
+  expect(lay.orb).toEqual(lay0.orb);
+  // 取り消した後も、次の操作は普通に効く
+  mw.dragMain('start', 'orb', o.x, o.y);
+  mw.dragMain('end', 'orb', 700, 300);
+  expect(getOrbBounds()).toEqual({ x: 700, y: 300, width: 64, height: 64 });
+});
+
 it('星を引いて動かすと窓が付いて行き、端の近くで離すと余白の位置へ吸い付き、置き場を覚える', () => {
   const win = createMainWindow() as unknown as FakeWindow;
   const o = getOrbBounds(); // 定位置：右下の角から横 32・縦 24

@@ -245,6 +245,8 @@ export function startMain(root: HTMLElement): () => void {
   // ---------- 置き場（承認済み 2026-12-18。本体の main-window.ts が win:layout で渡す） ----------
   /** いまの置き場（開く向き・星の位置・隠しているか） */
   let lay: MainLayout | null = null;
+  /** 隠した時点で出ていた吹き出しの印。同じ吹き出しが続く間は、隠したままにする（承認済み 2026-12-18 の「一時的に隠す」） */
+  let hidSig = '';
   /** 星を引いて動かした直後（その後の click で開かない） */
   let dragged = false;
   /** 本体へ知らせた「書きかけがあるか」 */
@@ -273,11 +275,15 @@ export function startMain(root: HTMLElement): () => void {
     }
     if (hid && !was?.hidden) {
       reveal(false);
+      closeList();
+      // 作業中に隠しても、いま出ている吹き出しがそのまま続く間は星を戻さない（新しい知らせが来たら戻す）
+      hidSig = bubbleSig;
       if (!bubble.hidden) { shown.set(bubble, false); bubble.hidden = true; }
       if (!toast.hidden) ui.hide(toast, { y: -ui.num('--sz-rise') });
       etab.hidden = false;
       ui.fade(etab, { opacity: [0, 1] }, '--dur-base');
     } else if (!hid && was?.hidden) {
+      hidSig = '';
       etab.hidden = true;
       void ui.show(orb, { scale: 0.6, y: 0 });
       sync();
@@ -361,10 +367,14 @@ export function startMain(root: HTMLElement): () => void {
   }
   function sync(instant = false) {
     const v = bubbleView();
-    if (!v.on) { bubbleSig = ''; presence(bubble, false, instant); return; }
-    // 隠している間に吹き出しを出すときは、星を戻す（モックの setBubble）
-    if (lay?.hidden) unhide();
+    if (!v.on) { bubbleSig = ''; if (lay?.hidden) hidSig = ''; closeList(); presence(bubble, false, instant); return; }
     const sig = `${v.mode}|${v.header ? 1 : 0}|${v.req ? 1 : 0}|${v.ai ? 1 : 0}|${v.listen ? 1 : 0}|${v.note ? 1 : 0}|${v.row ? 1 : 0}`;
+    // 隠している間に吹き出しを出すときは、星を戻す（モックの setBubble）。
+    // ただし隠した時点で出ていた吹き出し（作業中の見出しなど）が同じまま続く間は、隠したままにする
+    if (lay?.hidden) {
+      if (sig === hidSig) { bubbleSig = sig; presence(bubble, false, instant); return; }
+      unhide();
+    }
     if (sig !== bubbleSig || instant) {
       bubbleSig = sig;
       resizeBubble(() => {
@@ -1187,6 +1197,8 @@ export function startMain(root: HTMLElement): () => void {
   }, true);
   root.addEventListener('focusout', scheduleClose);
   const onBlur = () => {
+    // ほかのアプリを押した＝添付の一覧の外を押した（透明な所のクリックは窓に届かないので、焦点が外れたら閉じる）
+    closeList();
     (document.activeElement as HTMLElement | null)?.blur();
     if (!draftOn && S.view !== 'listening') reveal(false);
   };
@@ -1397,21 +1409,23 @@ export function startMain(root: HTMLElement): () => void {
     }
     call(bridge.invoke('win:drag', { phase: 'move', kind: g.kind, x: e.screenX, y: e.screenY }));
   }
-  function grabEnd(e: PointerEvent) {
+  function grabEnd(e: PointerEvent, cancel = false) {
     const g = grab;
     if (!g || e.pointerId !== g.id) return;
     grab = null;
     try { g.el.releasePointerCapture(e.pointerId); } catch { /* もう離れている */ }
     if (!g.moved) return;
     delete g.el.dataset.drag;
+    // 取り消し（pointercancel）は動かす前の場所へ戻す。この後 click は来ないので、次のクリックを飲まない
+    if (cancel) { call(bridge.invoke('win:drag', { phase: 'cancel', kind: g.kind, x: e.screenX, y: e.screenY })); return; }
     if (g.kind === 'orb') dragged = true;
     call(bridge.invoke('win:drag', { phase: 'end', kind: g.kind, x: e.screenX, y: e.screenY }));
   }
   orb.addEventListener('pointerdown', (e) => grabStart(e, 'orb', orb));
   for (const el of [orb]) {
     el.addEventListener('pointermove', grabMove);
-    el.addEventListener('pointerup', grabEnd);
-    el.addEventListener('pointercancel', grabEnd);
+    el.addEventListener('pointerup', (e) => grabEnd(e));
+    el.addEventListener('pointercancel', (e) => grabEnd(e, true));
   }
   // 焦点のある星を矢印キーで動かす（Shift で大きく）
   orb.addEventListener('keydown', (e) => {

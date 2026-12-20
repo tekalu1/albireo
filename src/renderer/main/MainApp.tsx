@@ -113,8 +113,9 @@ export function MainApp() {
           </form>
         </div>
       </div>
-      {/* 一時的に隠したときに画面の端に残すタブ（承認済み 2026-12-18 の .etab）。押すと星が戻る */}
-      <button className="etab" type="button" data-etab data-i18n-label="orb.show" data-tip data-tip-side="left" hidden><span data-icon="sparkle" /></button>
+      {/* 一時的に隠したときに画面の端に残すタブ（承認済み 2026-12-18 の .etab）。押すと星が戻る。
+          data-press を付けて ui.mount の bind 対象にし、ホバーの拡大（--h）と焦点の輪（--f）を動かす */}
+      <button className="etab" type="button" data-etab data-i18n-label="orb.show" data-press data-press-scale="--press-chip" data-tip data-tip-side="left" hidden><span data-icon="sparkle" /></button>
       <p className="sr" data-live aria-live="polite" />
     </div>
   );

@@ -64,7 +64,7 @@ let behind = false;
 let agentState: CharacterState = 'on';
 let presentOnFull: boolean | null = null;
 /** 引いている途中。向きは掴んだときのまま（途中で反転させない） */
-let drag: null | { kind: 'orb'; sx: number; sy: number; orb0: Rect; dir: OpenDir } = null;
+let drag: null | { kind: 'orb'; sx: number; sy: number; orb0: Rect; dir: OpenDir; disp0: number } = null;
 /** 設定の板の窓（F が渡す。開いていれば畳まずに後ろへ回す） */
 let sheetProbe: () => BrowserWindow | undefined = () => undefined;
 
@@ -179,12 +179,28 @@ function onBlurSettled(): void {
     mode,
     sheetOpen: !!sheet && !sheet.isDestroyed() && sheet.isVisible(),
     draft,
-    aiActive: isAiActing() || agentState === 'operating' || agentState === 'listening',
+    aiActive: aiActive(),
   });
   if (act === 'raise') raise();
   else if (act === 'behind') sendBehind();
   else setMainMode('orb');
 }
+
+/** 聞き取り中か、AI が PC を操作している間（その直後の少しの間を含む） */
+function aiActive(): boolean {
+  return isAiActing() || agentState === 'operating' || agentState === 'listening';
+}
+
+/**
+ * 後ろへ回していても、AI の操作・聞き取りが始まったら最前面を取り戻す（承認済み 2026-12-18。
+ * 「ただし、聞き取り中や AI が PC を操作している間とその直後は最前面を取り直す」）。
+ * 焦点は奪わない（最前面の段を戻すだけ）
+ */
+function bringFrontIfAi(): void {
+  if (behind && aiActive()) bringFront();
+}
+// AI の操作の呼び出しが始まったら、後ろへ回していた窓を前へ戻す（受け手の集まりに足すだけなので、読み込んだときに 1 回だけ付ける）
+onAiCalling(bringFrontIfAi);
 
 /** 画面・アプリの知らせの受け手を付けたか */
 let hooked = false;
@@ -409,13 +425,20 @@ export function setMainHit(on: boolean, stop = false): void {
 export function dragMain(phase: 'start' | 'move' | 'end' | 'cancel', kind: 'orb', x: number, y: number): void {
   if (phase === 'start') {
     const o = ensureOrb(), dir = dirNow();
-    drag = { kind, sx: x, sy: y, orb0: o, dir };
+    drag = { kind, sx: x, sy: y, orb0: o, dir, disp0: displayId };
     applyHit();
     return;
   }
   const d = drag;
   if (!d || d.kind !== kind) return;
-  if (phase === 'cancel') { drag = null; applyHit(); place(); return; }
+  if (phase === 'cancel') {
+    // 取り消し（pointercancel）：動かす前の場所・画面へ戻す（覚えていた置き場は変えない）
+    orb = d.orb0; displayId = d.disp0;
+    drag = null;
+    applyHit();
+    place();
+    return;
+  }
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
   // ポインターのある画面で収める（ほかの画面へも引いて移せる）
   const disp = screen.getDisplayNearestPoint({ x: Math.round(x), y: Math.round(y) });
@@ -492,6 +515,7 @@ export function setSheetProbe(fn: () => BrowserWindow | undefined): void {
 export function setAgentState(s: CharacterState): void {
   agentState = s;
   applyFullScreenPresence();
+  bringFrontIfAi();
 }
 function applyFullScreenPresence(): void {
   if (process.platform !== 'darwin' || !win || win.isDestroyed()) return;
