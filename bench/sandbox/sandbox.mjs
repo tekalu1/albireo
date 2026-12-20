@@ -42,7 +42,10 @@ if (cmd === 'run' && !readdirSync(dl).some((n) => /^Albireo-.*-win-x64\.exe$/.te
 const map = (host, box, ro) => `<MappedFolder><HostFolder>${host}</HostFolder><SandboxFolder>${box}</SandboxFolder><ReadOnly>${ro}</ReadOnly></MappedFolder>`;
 const insideArgs = [cmd, '--version', version || 'none', '--reps', arg('reps', '3'), '--tasks', arg('tasks', 'all')];
 const logon = `cmd /c C:\\bench\\node\\node.exe C:\\bench\\src\\sandbox\\inside.mjs ${insideArgs.join(' ')} &gt; C:\\bench\\out\\inside.log 2&gt;&amp;1`;
+// vGPU は切る：12/20 の夕方から、仮想の GPU を使う起動では画面の接続が切れて（「接続が失われました」）中のログオンまで進まなくなった。
+// 共有フォルダーも始まりのコマンドも無い素の Sandbox でも同じで、vGPU を切ると 1 分ほどでログオンする（頼みは Edge で読むのとファイルの操作だけなので、GPU は要らない）
 const wsb = `<Configuration>
+  <vGPU>Disable</vGPU>
   <Networking>Enable</Networking>
   <ClipboardRedirection>Disable</ClipboardRedirection>
   <PrinterRedirection>Disable</PrinterRedirection>
