@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "設定を開くと星の横の吹き出しの文頭が隠れる問題を直しました。", "en": "Fixed the settings window covering the start of messages beside the star." }
+] }
