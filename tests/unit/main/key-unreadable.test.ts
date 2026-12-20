@@ -7,7 +7,7 @@ const fake = vi.hoisted(() => ({
 }));
 
 vi.mock('electron', () => ({
-  app: { getPath: () => tmpdir(), getAppPath: () => tmpdir(), getGPUInfo: async () => ({}), focus: vi.fn(), once: vi.fn(), getLocale: () => 'ja' },
+  app: { getPath: () => tmpdir(), getAppPath: () => tmpdir(), getGPUInfo: async () => ({}), focus: vi.fn(), once: vi.fn(), on: vi.fn(), getLocale: () => 'ja' },
   shell: { openExternal: vi.fn() },
   systemPreferences: { isTrustedAccessibilityClient: () => true, getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true },
   BrowserWindow: class { static getAllWindows = () => []; static fromWebContents = () => null; isDestroyed = () => true; },
