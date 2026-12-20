@@ -41,22 +41,27 @@ afterEach(() => {
   rmSync(env.path, { recursive: true, force: true });
 });
 
-it('未保存のときだけキーから既定を決め、明示した OFF を再起動後も守る', async () => {
+it('OpenRouter のキーがあっても、保存が無ければ OFF のままにし、明示した ON・OFF を守る', async () => {
   setup();
   expect(loadSettings().fast).toEqual({ enabled: false });
   env.key = true;
   resetSettingsCache();
-  expect(loadSettings().fast).toEqual({ enabled: true, way: 'openrouter' });
-  saveSettings({ fast: { enabled: false } });
-  resetSettingsCache();
+  expect(loadSettings().fast).toEqual({ enabled: false });
   const fetchImpl = vi.fn();
   expect(await decide({ model: '', questions: {}, state: [] }, { fetchImpl })).toMatchObject({ reason: 'off' });
   expect(fetchImpl).not.toHaveBeenCalled();
+  saveSettings({ fast: { enabled: true, way: 'openrouter' } });
+  resetSettingsCache();
+  expect(loadSettings().fast).toEqual({ enabled: true, way: 'openrouter' });
+  saveSettings({ fast: { enabled: false } });
+  resetSettingsCache();
+  expect(loadSettings().fast).toMatchObject({ enabled: false });
 });
 
 it('キー確認は一度だけ。実際の判断で認証・残高不足と復旧を通知する', async () => {
   setup();
   env.key = true;
+  saveSettings({ fast: { enabled: true, way: 'openrouter' } });
   const ok = () => Response.json({ answers: { done: { type: 'noul', noul: 1 } } });
   const request = vi.fn(async () => ok());
   expect(await testFastOpenRouterKey('fixture', request)).toMatchObject({ ok: true });
@@ -135,6 +140,7 @@ it.each(['space', 'checksum', 'network'])('取得開始後の失敗を区別す�
 it('判断専用の週の使用量は取得が終わる前に振り分けへ進む', async () => {
   setup();
   env.key = true;
+  saveSettings({ fast: { enabled: true, way: 'openrouter' } });
   const { refreshRouterUsageWithin } = await import('../../../src/main/agents/connections');
   const { DEFAULT_AGENT } = await import('../../../src/shared/agent');
   const request = vi.fn(() => new Promise<Response>(() => {}));
@@ -152,6 +158,7 @@ it('判断専用の週の使用量は取得が終わる前に振り分けへ進�
 it('画面の判断で時間切れ・通信失敗・長すぎる応答を区別する', async () => {
   setup();
   env.key = true;
+  saveSettings({ fast: { enabled: true, way: 'openrouter' } });
   const { screenDecider } = await import('../../../src/main/computer/screen-decision');
   const { DECISION_RESPONSE_CHARS } = await import('../../../src/shared/execution-limits');
   const request = vi.fn()

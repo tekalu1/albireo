@@ -1,0 +1,6 @@
+{
+  "kind": "fix",
+  "items": [
+    { "ja": "OpenRouter のキーがあっても、「レスポンスを速くする」が勝手に ON にならないようにしました。", "en": "If you have an OpenRouter key, Faster responses no longer turns on by itself." }
+  ]
+}
