@@ -1,0 +1,47 @@
+{
+  "version": "0.1.28-beta.10",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "画面の印が録画に写り、声の頼みが切れずに届くようになりました",
+    "en": "Screen marks now show in recordings, and voice requests arrive in one piece"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "AI の返事が長いとき、読み上げ中の行が吹き出しの下端で薄くなる問題を直しました。",
+          "en": "Fixed the line being read aloud fading at the bottom of the speech bubble during long AI replies."
+        },
+        {
+          "ja": "決定モデルが使えるとき、AI が操作の途中で次の行動を予告したまま止まると、同じ会話で続きを促すようにしました。",
+          "en": "When the decision model is available, Albireo prompts the AI to continue in the same conversation if it stops after announcing its next action during a task."
+        },
+        {
+          "ja": "AI が画面に描く印が OS の録画やブラウザーの画面共有に写らない問題を直しました。",
+          "en": "Fixed AI screen annotations not appearing in OS recordings or browser screen sharing."
+        },
+        {
+          "ja": "プレビューを開いたり印を描いたりしたとき、Windows と Mac で入力先を奪わずにほかの窓の前へ出すようにしました。",
+          "en": "Preview windows now rise above other windows without taking keyboard focus when opened or annotated on Windows and macOS."
+        },
+        {
+          "ja": "広い表はプレビューの幅に収め、右の列が切れないようにしました。",
+          "en": "Wide tables now fit within the preview so right-side columns remain visible."
+        },
+        {
+          "ja": "プレビューの窓の名前を Albireo に直しました。",
+          "en": "Preview window titles now use the Albireo name."
+        },
+        {
+          "ja": "作業中に声や文字で指示を追加したとき、AI が結果を待っていたコマンドが裏で動き続ける問題を直しました。",
+          "en": "Adding a voice or text instruction now stops the foreground command the AI was waiting for instead of leaving it running in the background."
+        },
+        {
+          "ja": "英語の依頼が文の間で分かれたり、短い声の断片や物音で作業が中断されたりする問題を軽減しました。",
+          "en": "Reduced interruptions from short speech fragments and background noise, and kept English requests together across brief pauses."
+        }
+      ]
+    }
+  ]
+}

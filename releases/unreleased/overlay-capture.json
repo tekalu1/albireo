@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "AI が画面に描く印が OS の録画やブラウザーの画面共有に写らない問題を直しました。", "en": "Fixed AI screen annotations not appearing in OS recordings or browser screen sharing." }
-] }

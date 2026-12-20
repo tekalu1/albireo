@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "作業中に声や文字で指示を追加したとき、AI が結果を待っていたコマンドが裏で動き続ける問題を直しました。", "en": "Adding a voice or text instruction now stops the foreground command the AI was waiting for instead of leaving it running in the background." }
-] }

@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "決定モデルが使えるとき、AI が操作の途中で次の行動を予告したまま止まると、同じ会話で続きを促すようにしました。", "en": "When the decision model is available, Albireo prompts the AI to continue in the same conversation if it stops after announcing its next action during a task." }
-] }
