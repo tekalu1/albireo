@@ -171,7 +171,7 @@ export function wireLooks(group, pick) {
 export const spin = (svg) => { const ui = A().ui; return svg && !ui.reduce ? ui.animate(svg, { rotate: [0, 360] }, { duration: ui.sec("--dur-shine"), repeat: Infinity, ease: "linear" }) : null; };
 
 // ---------- キーを確かめる（キー → モデルの応答の 2 段）して保存 ----------
-/** 通れば { ok:true, ms }、だめなら { ok:false, error:'key'|'model'|'net', stage:0|1 }。model は選んだモデル（空なら接続先の確かめ用のモデル） */
+/** 通れば { ok:true, ms }、だめなら { ok:false, error:'key'|'model'|'net'|'save', stage:0|1 }。save は鍵は通ったが保存できなかった。model は選んだモデル（空なら接続先の確かめ用のモデル） */
 export async function verifyKey(c, value, model = "", onStage = () => {}) {
   const api = window.albireo, name = PROV[c].secret, test = model || PROV[c].test;
   onStage(0);
@@ -180,7 +180,7 @@ export async function verifyKey(c, value, model = "", onStage = () => {}) {
   const stopped = async (r, stage) => {
     const issue = r.issue;
     if (!issue || r.error === "key") return { ok: false, error: r.error || "net", stage };
-    try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "net", stage }; }
+    try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "save", stage }; }
     return { ok: false, error: r.error || "net", stage, issue };
   };
   const r1 = await api.invoke("secrets:test", { name, value }).catch(() => ({ ok: false, error: "net" }));
@@ -192,7 +192,7 @@ export async function verifyKey(c, value, model = "", onStage = () => {}) {
     if (!r2.ok) return stopped(r2, r2.error === "key" ? 0 : 1);
     ms = r2.ms;
   }
-  try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "net", stage: 1 }; }
+  try { await api.invoke("secrets:set", { name, value }); } catch { return { ok: false, error: "save", stage: 1 }; }
   return { ok: true, ms };
 }
 

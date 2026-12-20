@@ -90,6 +90,7 @@ window.Albireo.i18n.add({
     "st.err.plan": "プラン対象外のモデル · Billing を確認",
     "st.err.model": "このキーでは {model} を使えません",
     "st.err.net": "{prov} につながりません",
+    "st.err.save": "キーを保存できませんでした",
 
     "st.sec.keys": "キー",
     "st.sec.logins": "ログイン",
@@ -110,6 +111,8 @@ window.Albireo.i18n.add({
     "st.sec.replace": "差し替えるときだけ入力",
     "st.sec.save": "保存",
     "st.sec.saved": "{name} を保存しました",
+    "st.sec.fail": "保存できませんでした。もう一度お試しください。",
+    "st.sec.delFail": "{name} を消せませんでした",
 
     "st.agents": "エージェント",
     "st.fits": "向く仕事",
@@ -295,6 +298,7 @@ window.Albireo.i18n.add({
     "st.err.plan": "Model outside plan · Check Billing",
     "st.err.model": "This key can't use {model}",
     "st.err.net": "Can't reach {prov}",
+    "st.err.save": "Couldn't save the key",
 
     "st.sec.keys": "Keys",
     "st.sec.logins": "Sign-ins",
@@ -315,6 +319,8 @@ window.Albireo.i18n.add({
     "st.sec.replace": "Only when replacing",
     "st.sec.save": "Save",
     "st.sec.saved": "Saved {name}",
+    "st.sec.fail": "Couldn't save. Please try again.",
+    "st.sec.delFail": "Couldn't remove {name}",
 
     "st.agents": "Agents",
     "st.fits": "Good for",

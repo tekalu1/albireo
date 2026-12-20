@@ -501,7 +501,7 @@ function onVoiceProfile(v) {
 }
 
 // ---------- エージェント（並び・仕事ごとに分ける・飛ばす使用率）。モック agent-settings の ToBe ----------
-const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled" };
+const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save" };
 const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: e.a === PA ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a] });
 const issueOf = (r) => r.error === "billing" ? String(r.message || "").split(".").pop() : null;
 /** 行の 3 行目・欄の中の状態の行。btn は要るときだけのボタン（CLI のエージェント） */
@@ -1412,7 +1412,7 @@ async function verifyEntry(st) {
     const info = { name: (d.name || "").trim() || hostOf(d.url) || t("pt.conn.custom"), url: (d.url || "").trim() };
     const r = await testAgent(profileOf({ a: PA, c, m: d.m || "" }, { ...S.custom, [c]: info }), value || undefined);
     const issue = issueOf(r);
-    if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "net" }; } }
+    if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "save" }; } }
     if (r.ok || issue) S.custom[c] = info;
     return { ...r, issue, c };
   }
@@ -1663,6 +1663,22 @@ async function grant(k) {
 }
 
 // ---------- 秘密情報：足す・2 回押して消す ----------
+/** 保存・削除に失敗したときの知らせ。形の中に理由を出して読み上げ、入れた値は残したままやり直せる */
+function secFail(form, focus) {
+  const text = t("st.sec.fail");
+  let err = q(".st-err", form);
+  if (!err) {
+    err = document.createElement("p");
+    err.className = "st-err";
+    err.setAttribute("role", "alert");
+    form.insertBefore(err, q(".acts", form));
+  }
+  err.innerHTML = stat("danger", text);
+  shake(err.querySelector(".st-stat"));
+  ui.sfx("off");
+  say(text);
+  (focus || q("input", form))?.focus({ preventScroll: true });
+}
 function wireSecret(el) {
   qa("[data-act]", el).forEach((b) => b.addEventListener("click", (e) => {
     const a = b.dataset.act, kind = b.dataset.k, i = +b.dataset.i;
@@ -1682,8 +1698,11 @@ function wireSecret(el) {
       e.preventDefault();
       if (!user.value.trim()) return;
       const r = S.logins[i], v = { user: user.value.trim(), pass: pass.value };
-      pass.value = "";   // 値を画面に残さない
-      if (!SHOT) await api.invoke("secrets:set", { name: LOGIN + r.site, value: v.pass, user: v.user }).catch(() => {});
+      if (!SHOT) {
+        try { await api.invoke("secrets:set", { name: LOGIN + r.site, value: v.pass, user: v.user }); }
+        catch { secFail(form, pass); return; }
+      }
+      pass.value = "";   // 値を画面に残さない（保存できたときだけ）
       r.user = v.user;
       back();
       flash(q(`[data-row="login${i}"]`, viewEl("secret"))); say(f("st.sec.saved", { name: r.site })); ui.sfx("done");
@@ -1697,17 +1716,23 @@ function wireSecret(el) {
       e.preventDefault();
       if (!ins.every((x) => x.value.trim())) return;
       const v = Object.fromEntries(ins.map((x) => [x.dataset.f, x.value.trim()]));
-      ins.forEach((x) => { x.value = ""; });   // 値を画面に残さない
       let name;
       if (kind === "key") {
         name = v.n.toUpperCase().replace(/[^A-Z0-9_]/g, "_");
-        if (!SHOT) await api.invoke("secrets:set", { name, value: v.v }).catch(() => {});
+        if (!SHOT) {
+          try { await api.invoke("secrets:set", { name, value: v.v }); }
+          catch { secFail(form); return; }
+        }
         S.secrets = S.secrets.filter((x) => x.n !== name).concat({ n: name });
       } else {
         name = v.site;
-        if (!SHOT) await api.invoke("secrets:set", { name: LOGIN + v.site, value: v.pass, user: v.user }).catch(() => {});
+        if (!SHOT) {
+          try { await api.invoke("secrets:set", { name: LOGIN + v.site, value: v.pass, user: v.user }); }
+          catch { secFail(form); return; }
+        }
         S.logins = S.logins.filter((x) => x.site !== v.site).concat({ site: v.site, user: v.user });
       }
+      ins.forEach((x) => { x.value = ""; });   // 値を画面に残さない（保存できたときだけ）
       S.secForm = null;
       render("secret");
       const rows = qa(`[data-sg="${kind}"] .st-secrow`, viewEl("secret"));
@@ -1746,7 +1771,16 @@ async function doDel(kind, i) {
   S.delArm = null;
   const row = q(`[data-row="${kind}${i}"]`, viewEl("secret"));
   const name = kind === "key" ? S.secrets[i].n : S.logins[i].site;
-  if (!SHOT) await api.invoke("secrets:delete", { name: kind === "key" ? name : LOGIN + name }).catch(() => {});
+  if (!SHOT) {
+    try { await api.invoke("secrets:delete", { name: kind === "key" ? name : LOGIN + name }); }
+    catch {
+      // 消せなかった。行は残し、消すボタンを戻して理由を言う
+      const text = f("st.sec.delFail", { name });
+      shake(row); ui.sfx("off"); say(text);
+      rerender("secret", `[data-row="${kind}${i}"] [data-act="del1"]`);
+      return;
+    }
+  }
   if (row && !ui.reduce) await ui.move(row, { height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }, "morph", "--dur-fast");
   (kind === "key" ? S.secrets : S.logins).splice(i, 1);
   render("secret"); say(f("st.sec.removed", { name })); ui.sfx("close");

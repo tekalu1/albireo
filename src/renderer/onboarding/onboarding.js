@@ -250,6 +250,7 @@ function errText(p) {
   if (p.err === "login") return f("ob.err.login", { agent: AGENT_NAME[p.a] });
   if (p.err === "notInstalled") return f("ob.err.notInstalled", { agent: AGENT_NAME[p.a] });
   if (p.err === "gone") return t("ob.err.gone");
+  if (p.err === "save") return t("ob.err.save");
   return t("ob.err.key");
 }
 function choiceHTML(a) {
@@ -449,7 +450,7 @@ function orRowHTML() {
   if (dk.open) {
     h += `<div class="kf"><div class="kf-top"><label class="kl" for="ob-dk">${esc(t("ob.f.key"))}</label><a class="lnk" href="${esc(PROV[DK].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ui.icon("external", "sm")}</a></div>`
       + `<div class="kf-row"><div class="ui-field keyf"${dk.err ? " data-bad" : ""}><input id="ob-dk" type="password" value="${esc(dk.key)}" placeholder="${esc(t("ob.key.ph"))}" autocomplete="off" spellcheck="false"><button class="ui-btn paste" data-size="sm" data-icon="paste" type="button" data-tip aria-label="${esc(t("ob.key.paste"))}"></button></div></div>`
-      + `<p class="err"${dk.err ? "" : " hidden"}>${ui.icon("alert", "sm")}<span class="et">${esc(dk.err === "net" ? f("ob.err.net", { prov: connName(DK) }) : dk.err ? t("ob.err.key") : "")}</span></p>`
+      + `<p class="err"${dk.err ? "" : " hidden"}>${ui.icon("alert", "sm")}<span class="et">${esc(dk.err === "net" ? f("ob.err.net", { prov: connName(DK) }) : dk.err === "save" ? t("ob.err.save") : dk.err ? t("ob.err.key") : "")}</span></p>`
       + `<div class="kf-row end"><button class="ui-btn tb" type="button" data-act="dkcancel">${esc(t("ob.cancel"))}</button><button class="ui-btn tb go" type="button" data-variant="pri" data-act="dksave"${dk.key.trim() && !dk.busy ? "" : ' aria-disabled="true"'}><span class="gl">${esc(t(dk.busy ? "pt.testing" : "ob.save.verify"))}</span></button></div></div>`;
   }
   return h + `</div>`;
@@ -651,7 +652,7 @@ async function saveDk() {
     renderFast(); ui.sfx("off");
     const box = q(".keyf", fastg), a2 = ui.num("--sz-shake");
     if (box && !ui.reduce) ui.animate(box, { x: [0, -a2, a2, -a2 * .6, a2 * .6, 0] }, { duration: ui.sec("--dur-slow") });
-    live.textContent = t("ob.err.key");
+    live.textContent = r.error === "net" ? f("ob.err.net", { prov: connName(DK) }) : r.error === "save" ? t("ob.err.save") : t("ob.err.key");
     q("#ob-dk", fastg)?.focus({ preventScroll: true });
     return;
   }
@@ -878,7 +879,7 @@ async function verifyPanel(onStage) {
     onStage(0);
     const r = await testAgent(profileOf({ a: PA, c, m: p.m }, { ...S.custom, [c]: info }), value || undefined);
     const issue = issueOf(r);
-    if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "net", stage: 0 }; } }
+    if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "save", stage: 0 }; } }
     if (r.ok || issue) S.custom[c] = info;
     return { ...r, issue, c, stage: 0 };
   }

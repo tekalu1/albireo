@@ -17,11 +17,15 @@ export function saveFast(fast) {
 }
 
 export async function verifyFast(value) {
-  try {
-    const r = await api.invoke("fast:testKey", { value });
-    if (value && (r.ok || r.issue)) await api.invoke("secrets:set", { name: "OPENROUTER_API_KEY", value });
-    return r;
-  } catch { return { ok: false, error: "net" }; }
+  let r;
+  try { r = await api.invoke("fast:testKey", { value }); }
+  catch { return { ok: false, error: "net" }; }
+  if (value && (r.ok || r.issue)) {
+    // 鍵は通ったが保存できなかった。「つながらない」ではなく保存の失敗として返す
+    try { await api.invoke("secrets:set", { name: "OPENROUTER_API_KEY", value }); }
+    catch { return { ok: false, error: "save" }; }
+  }
+  return r;
 }
 
 export async function loadFast(fast, saved, sync, issue) {
