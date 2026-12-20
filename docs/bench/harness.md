@@ -82,6 +82,10 @@ node bench/summarize.mjs                         # docs/bench/releases.md を作
 AI の答えは回ごとに揺れるので、頼みごとに 3 回測る（9 × 3 × 2 = 54 回）。
 回数は 0.1.21 の結果のばらつきと時間・費用を見て決めた（[releases.md](releases.md) の 0.1.21 の節）。
 
+- 時間：1 つの版を画面で直接（9 頼み × 3 回 × 2 つの AI）測ると約 60 分。Sandbox（2 頼み × 3 回）は約 7 分、立ち上げ直しが入ると約 11 分。
+- 費用：Pleiad Agent は Fireworks の Nexus のキー（プランの中）、Claude Code はログインしているプランの中なので、測っても利用料は増えない。Claude Code の入力トークンは 1 つの版で約 550 万〜780 万（ほとんどがキャッシュの読み込み）。
+- 1 回の揺れでは ⚠ を付けない：3 回のうち 2/3 になることは同じ版でも起きる（0.1.21 の Claude Code の drag-line・drag-curve）。
+
 ## Windows Sandbox で回す
 
 使い捨ての Windows の中で回すと、AI が何かを壊しても PC に残らない（`bench/sandbox/`）。
@@ -106,6 +110,7 @@ push と PR は、呼んだ側が remote-write-guard で確かめてから行う
 - 呼ぶのは Pleiad のルーティン。ルーティンは依頼元の PC で動き、MSI に委譲の子を立てて [bench/routine-prompt.md](../../bench/routine-prompt.md) をそのまま渡す。
   子は auto.mjs を走らせ、commit ができていれば remote-write-guard で確かめてから push と PR まで行う。
 - 鍵は MSI の Pleiad の秘密情報から子のシェルに渡る（`bench/op.sh`：`FIREWORKS_API_KEY` があればそれ、無ければ 1Password の参照）。
+- 測り方は 0.1.21・0.1.23 と同じ：全部の頼みを画面で直接（2 つの AI）、`--sandbox` を付けると `file-ops`・`browser-read` を Sandbox でも測る。1 回に約 70 分。
 - 最後のキー・マウスの入力から 30 分たっていないとき、メモ帳・ペイント・電卓が開いているときは見送り、次の回にまた見る。
 - 結果のファイルは、決まった項目と形（数・真偽・短い記号）だけかを確かめてから commit する。
 - 公開リポジトリに MSI のセルフホストのランナーは付けない（外の PR のコードが MSI で走るのを避ける）。GitHub Actions では走らせない。

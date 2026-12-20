@@ -55,11 +55,11 @@ try {
   node(join(B, 'prepare.mjs'), '--version', v);
   node(join(B, 'selftest.mjs'));
   const reps = arg('reps', '3');
+  // 全部の頼みは画面で直接。Sandbox の中にはメモ帳・ペイント・電卓が無いので、--sandbox では
+  // file-ops・browser-read だけを Sandbox でも測る（0.1.21・0.1.23 と同じ測り方）。
+  execFileSync('bash', [join(B, 'op.sh'), process.execPath, join(B, 'run.mjs'), '--version', v, '--reps', reps], { cwd: WT, stdio: 'inherit' });
   if (process.argv.includes('--sandbox')) {
-    execFileSync('bash', [join(B, 'op.sh'), process.execPath, join(B, 'sandbox', 'sandbox.mjs'), 'run', '--version', v, '--reps', reps], { cwd: WT, stdio: 'inherit' });
-    execFileSync('bash', [join(B, 'op.sh'), process.execPath, join(B, 'run.mjs'), '--version', v, '--reps', reps, '--models', 'claude-code'], { cwd: WT, stdio: 'inherit' });
-  } else {
-    execFileSync('bash', [join(B, 'op.sh'), process.execPath, join(B, 'run.mjs'), '--version', v, '--reps', reps], { cwd: WT, stdio: 'inherit' });
+    execFileSync('bash', [join(B, 'op.sh'), process.execPath, join(B, 'sandbox', 'sandbox.mjs'), 'run', '--version', v, '--tasks', 'file-ops,browser-read', '--reps', reps], { cwd: WT, stdio: 'inherit' });
   }
   node(join(B, 'summarize.mjs'));
 } catch (e) {
