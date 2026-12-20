@@ -1,0 +1,39 @@
+{
+  "version": "0.1.24",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "画面への書き込みとステップ説明、自分の声だけを聞き分ける機能を追加しました",
+    "en": "Draw and explain right on the screen, and recognize your voice alone"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "星と吹き出しが話の調子に合わせて変わり、大事な結論は金、注意は赤、質問の返事待ちは青で示すようになりました。",
+          "en": "The star and speech bubble now follow the tone of the conversation: gold for key conclusions, red for warnings, and blue while waiting for your answer."
+        },
+        {
+          "ja": "画面の上に AI が印や説明を描き込み、あなたもペンで書き込んで AI に伝えられるようになりました。",
+          "en": "The AI can now draw marks and notes on your screen, and you can draw on it with a pen to show the AI what you mean."
+        },
+        {
+          "ja": "プレビューの窓に 8 色の印を付けて、ステップごとの説明を見ながら読めるようになりました。",
+          "en": "Preview windows can now show marks in eight colors with step-by-step explanations as you read."
+        },
+        {
+          "ja": "自分の声を覚えさせると、周りの人の声や動画の声には反応しないようになりました。",
+          "en": "After learning your voice, Albireo no longer reacts to people around you or to voices from videos."
+        },
+        {
+          "ja": "咳や物音では返事の読み上げを止めず、話しかけたときは一時停止して聞くようになりました。",
+          "en": "Coughs and noises no longer cut off spoken replies; Albireo pauses and listens when you speak."
+        },
+        {
+          "ja": "初回設定と設定の「通話」で、短い文を読んで自分の声を覚えさせられるようになりました。",
+          "en": "You can teach Albireo your voice by reading short sentences in first-time setup or in Settings > Call."
+        }
+      ]
+    }
+  ]
+}

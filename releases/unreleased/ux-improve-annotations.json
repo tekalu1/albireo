@@ -1,5 +1,0 @@
-{ "kind": "new", "items": [
-  { "ja": "星と吹き出しが話の調子に合わせて変わり、大事な結論は金、注意は赤、質問の返事待ちは青で示すようになりました。", "en": "The star and speech bubble now follow the tone of the conversation: gold for key conclusions, red for warnings, and blue while waiting for your answer." },
-  { "ja": "画面の上に AI が印や説明を描き込み、あなたもペンで書き込んで AI に伝えられるようになりました。", "en": "The AI can now draw marks and notes on your screen, and you can draw on it with a pen to show the AI what you mean." },
-  { "ja": "プレビューの窓に 8 色の印を付けて、ステップごとの説明を見ながら読めるようになりました。", "en": "Preview windows can now show marks in eight colors with step-by-step explanations as you read." }
-] }
