@@ -1,5 +1,6 @@
 import type { AgentProfile } from '@shared/agent';
 import { connect } from './connections';
+import { runWithContinuation } from './continuation';
 import { type Turn } from './turn';
 
 // 1 つの接続先で回を走らせる。Pleiad と同じく、最初の応答を待つ時間や回の全体の期限は置かない
@@ -21,7 +22,7 @@ export async function attempt(agent: AgentProfile, signal: AbortSignal,
       kind === 'codex' || kind === 'copilot' || kind === 'opencode' || kind === 'antigravity' || kind === 'devin' || kind === 'grok'
         ? (await import('./cli')).runCli : (await import('./claude')).runClaude;
     current.throwIfAborted();
-    await run({
+    await runWithContinuation(run, {
       ...connection, ...turn, signal: current,
       delta(text) {
         current.throwIfAborted();

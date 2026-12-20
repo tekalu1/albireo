@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "AI が「続けます」と言ったまま操作を終えることがある問題を改善しました。", "en": "Improved handling of cases where the AI said it would continue but stopped acting." }
+] }

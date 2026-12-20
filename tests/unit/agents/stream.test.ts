@@ -672,6 +672,25 @@ function callTool(name: string, input = {}) {
   return stream({tool_calls:[{index:0,id:'action',function:{name,arguments:JSON.stringify(input)}}]});
 }
 
+it('操作後の続行宣言を同じ会話に戻し、実行済みの操作や人の発言を増やさない', async () => {
+  const run = vi.fn(async () => 'ok');
+  registerTool({ name: 'test_read', description: '読む', inputSchema: { type: 'object' }, run });
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(callTool('mcp__albireo_computer__test_read', { page: 'a' }))
+    .mockResolvedValueOnce(stream({ content: '途中です。続けて' }, { content: '確認してみます。' }))
+    .mockResolvedValueOnce(callTool('mcp__albireo_computer__test_read', { page: 'b' }))
+    .mockResolvedValueOnce(stream({ content: '確認しました。' }));
+  vi.stubGlobal('fetch', fetchMock);
+  const { turnId } = sendTurn({ text: '両方読んで', via: 'text' });
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', turnId }));
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(run).toHaveBeenNthCalledWith(1, { page: 'a' }, expect.objectContaining({ turnId }));
+  expect(run).toHaveBeenNthCalledWith(2, { page: 'b' }, expect.objectContaining({ turnId }));
+  const messages = JSON.parse(fetchMock.mock.calls[2][1].body).messages;
+  expect(messages.at(-2).content).toContain('続けて確認してみます。');
+  expect(handlers.get('agent:history')!().slice(-2).map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
+});
+
 it('指示は成功時に黙り、必要なときだけ一言で話す方針を含む', () => {
   const text = instructions({ name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0], 'text');
   expect(text).toContain('say nothing by default');
