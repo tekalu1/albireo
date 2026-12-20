@@ -114,6 +114,29 @@ it('画面が変わらなくても、run や screenshot の後も最新の画面
     expect(JSON.stringify(requests[i])).toContain('data:image/png;base64,' + png(bytes));
   }
   expect(JSON.stringify(requests[2])).toContain('Screen unchanged');
+  expect(JSON.stringify(requests[3])).not.toContain('Screen unchanged');
+});
+
+it('最初は頼みに添えた画像だけを送り、操作の後に初めて画面を撮って送る', async () => {
+  const attachment = 'data:image/png;base64,' + png(5);
+  captureScreen.mockReset().mockResolvedValue({ parts: [{ type: 'image', mime: 'image/png', base64: png(6) }] });
+  for (const name of ['screenshot', 'left_click']) {
+    registerTool({ name, description: name, inputSchema: { type: 'object' }, run: async () => 'ok' });
+  }
+  const mock = vi.fn()
+    .mockResolvedValueOnce(stream({ tool_calls: [{ index: 0, id: 'click',
+      function: { name: 'mcp__albireo_computer__left_click', arguments: '{}' } }] }))
+    .mockResolvedValueOnce(stream({ content: '完了' }));
+  vi.stubGlobal('fetch', mock);
+  const { turnId } = sendTurn({ text: 'この絵を見て操作して', via: 'text', attachments: [attachment] });
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text: '完了' }));
+  expect(captureScreen).toHaveBeenCalledTimes(1);
+  expect(mock.mock.invocationCallOrder[0]).toBeLessThan(captureScreen.mock.invocationCallOrder[0]);
+  const images = mock.mock.calls.map(([, init]) => JSON.parse(init.body).messages
+    .flatMap((m: { content: unknown }) => m.content)
+    .filter((part: { type: string }) => part?.type === 'image_url')
+    .map((part: { image_url: { url: string } }) => part.image_url.url));
+  expect(images).toEqual([[attachment], ['data:image/png;base64,' + png(6)]]);
 });
 
 it('手で添えた画像も本文の後に置く', () => {

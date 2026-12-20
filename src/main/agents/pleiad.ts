@@ -211,17 +211,17 @@ export async function runPleiad(turn: Turn) {
 
   // 自動撮影も道具が返した画像も、この回の間だけ最後の 1 枚を覚える。
   let latest: Block | undefined;
-  let description = '';
+  let label = '';
+  let unchanged = false;
   const screen = {
-    pending: true,
+    pending: !images.length,
     remember(parts: Part[]) {
       const image = parts.findLast(p => p.type === 'image');
       if (!image) return false;
-      const label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
+      label = parts.find(p => p.type === 'text')?.text.split('\n')[0] ?? 'Screen';
       const digest = createHash('sha256').update(label).update(image.base64).digest('hex');
-      const same = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
+      unchanged = previousScreen?.sessionId === sessionId && previousScreen.digest === digest;
       previousScreen = { sessionId, digest };
-      description = same ? label + '\nScreen unchanged since the last action.' : label;
       latest = { kind: 'image', mime: image.mime, dataBase64: image.base64 };
       return true;
     },
@@ -229,13 +229,17 @@ export async function runPleiad(turn: Turn) {
   // 直前の操作が複数あっても、次の要求を作るときに一度だけ撮る。要約や接続試験では撮らない。
   const withScreen = async (args: ProviderArgs) => {
     if (!screenshot || turn.compact || (!turn.prompt && !resume)) return runProviderImpl(args);
+    if (!latest && !screen.pending) return runProviderImpl(args);
     if (screen.pending) {
       signal.throwIfAborted();
       const result = await captureScreen(signal).catch(() => null);
       signal.throwIfAborted();
       screen.pending = !screen.remember(result ? toolParts(result) : []);
     }
-    const text = screen.pending ? 'Screen capture failed. Any image shown is from before this action.' : description;
+    let text = label;
+    if (screen.pending) text = 'Screen capture failed. Any image shown is from before this action.';
+    else if (unchanged) text += '\nScreen unchanged since the last action.';
+    unchanged = false;
     const current = { role: 'user', content: [{ kind: 'text', text }, ...(latest ? [latest] : [])] };
     // runProviderImpl の boundImages が履歴の古い画像を除く。初回の撮影失敗時にも古い画像は送らない。
     const history = latest ? args.messages : boundImages(args.messages, 0);
