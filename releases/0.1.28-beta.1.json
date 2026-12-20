@@ -1,0 +1,68 @@
+{
+  "version": "0.1.28-beta.1",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "更新がセットアップ画面なしで終わり、不具合をまとめて直しました",
+    "en": "Updates finish without the setup window, plus a batch of fixes"
+  },
+  "sections": [
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "Windows で［再起動して更新］を押すと、セットアップ画面を開かずに更新し、自動で戻るようになりました。",
+          "en": "On Windows, Restart to update now installs the update and reopens Albireo without showing the setup window."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "アプリの画面が任意のローカルファイルへ移れる問題を直し、mailto: などの外部リンクを開けなかったときの失敗を止めました。",
+          "en": "Fixed an issue where app windows could navigate to arbitrary local files and where failing to open external links such as mailto: went unhandled."
+        },
+        {
+          "ja": "アプリの窓が、予期しない操作で閉じたり表示が乱れたりしないようにしました。",
+          "en": "Made app windows more resilient to unexpected actions so they do not close or lose their layout."
+        },
+        {
+          "ja": "決定モデルの設定を続けて操作したときに、前の保存中に押した変更が反映されない問題を直しました。",
+          "en": "Fixed an issue where a change made while a previous setting was still saving could be dropped."
+        },
+        {
+          "ja": "決定モデルの状態を読み込めなかったときに、あとから鍵の停止やダウンロードの進みが画面に届かなくなる問題を直しました。",
+          "en": "Fixed an issue where key problems or download progress stopped reaching the screen if the decision model status failed to load."
+        },
+        {
+          "ja": "議事録の録音中にマイクや音声の取り込みが止まったとき、開き直しが重なって録音が二重に始まることがある問題を直しました。",
+          "en": "Fixed an issue where, if microphone or audio capture failed during meeting notes recording, recovery could run twice and start recording twice."
+        },
+        {
+          "ja": "プレビューで付けたコメントや書き込みを送る準備に失敗したときに、黙って失わずに自動でやり直すようにしました。",
+          "en": "Fixed an issue where comments or drawings made in the preview could be lost silently when saving the draft failed; they are now retried automatically."
+        },
+        {
+          "ja": "プレビューのページを読み込めなかったときに、開き直さずにその場でやり直せるようにしました。",
+          "en": "Fixed an issue where a preview page that failed to load had to be reopened; it can now be retried in place."
+        },
+        {
+          "ja": "画面が日本語のとき、英語の返事が日本語として読み上げられ、数字がカタカナに読まれることがある問題を直しました。",
+          "en": "Fixed an issue where English replies could be read aloud in Japanese when the app was set to Japanese, turning numbers into katakana readings."
+        },
+        {
+          "ja": "割り込みオフのとき、返事が鳴り始める前の声で返事が消えたり、「休んで」の挨拶が 8 秒を超えると休めなかったりする問題を直しました。",
+          "en": "Fixed issues where, with interrupting off, speech before a reply started could discard it, and where a farewell over 8 seconds blocked sleep."
+        },
+        {
+          "ja": "聞き取りの終わりや議事録の録音中に作業中の表示が消えたり「聞いています」のまま残ったり、読み上げ中に音声の窓が落ちると「話しています」のまま残る問題を直しました。",
+          "en": "Fixed the working display disappearing or staying in listening after voice input, and staying in speaking if the voice window closed during playback."
+        },
+        {
+          "ja": "裏で取得したモデルの切り替えで話している途中の音声が消えたり、休止中に声の窓が読み直されるとマイクが起きたり、確定待ちが 20 秒を超えると送られない問題を直しました。",
+          "en": "Fixed the background model switching mid-sentence, the microphone waking when voice reloaded during sleep, and speech not sending after 20 seconds waiting."
+        }
+      ]
+    }
+  ]
+}

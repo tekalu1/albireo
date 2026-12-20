@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "画面が日本語のとき、英語の返事が日本語として読み上げられ、数字がカタカナに読まれることがある問題を直しました。",
-      "en": "Fixed an issue where English replies could be read aloud in Japanese when the app was set to Japanese, turning numbers into katakana readings."
-    }
-  ]
-}
