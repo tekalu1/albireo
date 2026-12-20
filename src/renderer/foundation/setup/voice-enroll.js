@@ -5,7 +5,7 @@
 // - 覚えている間は、本体が通話の聞き取りを止める（voice:enrollBegin）
 // - 画面写し（shot）では、マイクも IPC も使わず、show() で決めた形を描くだけ
 // 秒・px は書かない（トークンだけ。tools/lint-ui.py）。
-import { createCapture } from "../../voice/capture.mjs";
+import { CaptureError, createCapture } from "../../voice/capture.mjs";
 import { createEnrollCut } from "../../voice/enroll-cut.mjs";
 import { esc, fmt, stat, spin } from "./parts.js";
 
@@ -16,7 +16,28 @@ const api = () => window.albireo;
 export const ENROLL_LINES = 3;
 /** マイクの音量の見せ方（音の強さ → 棒の高さ。設定の音量の棒と同じくらいに振れるように） */
 const LEVEL_GAIN = 6;
-const FAIL = { short: "pt.ve.fail.short", model: "pt.ve.fail.model", storage: "pt.ve.fail.storage", busy: "pt.ve.fail.busy", mic: "pt.ve.fail.mic" };
+const FAIL = {
+  short: "pt.ve.fail.short", model: "pt.ve.fail.model", storage: "pt.ve.fail.storage", busy: "pt.ve.fail.busy",
+  denied: "pt.ve.fail.denied", nodevice: "pt.ve.fail.nodevice", micbusy: "pt.ve.fail.micbusy", audio: "pt.ve.fail.audio",
+};
+/** 失敗の理由ごとの言葉の鍵（試験用に出す） */
+export const ENROLL_FAIL_KEYS = FAIL;
+
+/**
+ * マイクを開く・録音の準備で落ちた理由を、欄に出す失敗の種類にする。
+ * capture.mjs の CaptureError の理由（denied・no-device・busy・unavailable）を分ける。
+ * unavailable（Worklet の読み込み・AudioContext の失敗など、マイクの許可と関係ないもの）や分からない例外は audio にして、
+ * 「マイクの許可を確かめて」とは言わない
+ * @param {unknown} error
+ * @returns {"denied" | "nodevice" | "micbusy" | "audio"}
+ */
+export function enrollFailReason(error) {
+  if (!(error instanceof CaptureError)) return "audio";
+  if (error.reason === "denied") return "denied";
+  if (error.reason === "no-device") return "nodevice";
+  if (error.reason === "busy") return "micbusy";
+  return "audio";
+}
 
 const btn = (label, act, variant = "solid") => `<button class="ui-btn st-tbtn" type="button" data-variant="${variant}" data-ve="${act}">${esc(label)}</button>`;
 
@@ -112,13 +133,17 @@ export function createEnroll({ deviceId = () => "", shot = false, onUpdate = () 
     cut = createEnrollCut();
     try {
       ctx = new AudioContext();
-      cap = createCapture({ context: ctx, deviceId: deviceId() || "", onFrame: (fr) => onFrame(fr, id) });
+      // 選んだマイクが外されていたら、既定のマイクで覚える（capture.mjs の fallback）
+      cap = createCapture({ context: ctx, deviceId: deviceId() || "", fallback: true, onFrame: (fr) => onFrame(fr, id) });
       await cap.start();
     } catch (e) {
       if (id !== run) return;
+      const reason = enrollFailReason(e);
+      // 理由を捨てない（マイクと関係のない失敗を、画面だけでなく開発者ツールからも追えるように）
+      console.warn(`[voice-enroll] could not start the mic (${reason})`, e, e?.cause ?? "");
       await stopMic(); drop();
       api().invoke("voice:enrollCancel").catch(() => {});
-      fail("mic");
+      fail(reason);
       return;
     }
     // 本体が別の窓で覚えている途中・部品が用意できないときは、読み終わるのを待たずに知らせる
