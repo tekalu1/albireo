@@ -65,6 +65,8 @@ const STATE_SFX: Partial<Record<CharacterState, string>> = { listening: 'listen'
 // ポインターの下にあればクリックを受ける部品（ほかは下の窓へ通す）
 const PARTS = ['b-orb', 'rec-badge', 'bubble', 'co-tool', 'co-comp', 'up-slot', 'p-comments', 'b-toast', 'att-list', 'etab'];
 const HIT = PARTS.map(name => '.' + name).join(', ');
+/** AI の入力の呼び出しの間も人のクリックを受ける部品（■ で止める・知らせの止める・キャラの電源ボタン） */
+const STOP_HIT = '[data-bstop], [data-toast-stop], [data-char]';
 /** 星を押してから、引いて動かすとみなすまでの距離（CSS px。承認済み 2026-12-18。これより短ければクリック） */
 const DRAG_PX = 6;
 /** 矢印キーで星を動かす幅（CSS px）。Shift を押していれば大きく */
@@ -1442,7 +1444,7 @@ export function startMain(root: HTMLElement): () => void {
       const part = !!el?.closest(HIT);
       hover(!!el?.closest('.b-orb'), part, Math.hypot(moveX - prevX, moveY - prevY) > ui.num('--sz-co-pass'));
       prevX = moveX; prevY = moveY;
-      setHit(part, !!el?.closest('[data-bstop], [data-toast-stop]'));
+      setHit(part, !!el?.closest(STOP_HIT));
     });
   };
   // 部品がポインターの下で消えたら、次のマウス移動を待たずにクリックを下へ通す。
@@ -1450,7 +1452,7 @@ export function startMain(root: HTMLElement): () => void {
     if (!hit) return;
     const el = document.elementFromPoint(moveX, moveY);
     if (!el?.closest(HIT)) { hover(false, false); setHit(false); }
-    else setHit(true, !!el.closest('[data-bstop], [data-toast-stop]'));
+    else setHit(true, !!el.closest(STOP_HIT));
   });
   hitObserver.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-hidden'] });
   const onLeave = () => { if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; } hover(false, false); setHit(false); };

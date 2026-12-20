@@ -252,6 +252,9 @@ export function createMainWindow(): BrowserWindow {
     hasShadow: false,
     show: false,
     title: 'Albireo',
+    // Mac では、ほかのアプリが前面のまま非アクティブな星をクリックしても、最初のクリックを中身へ届ける
+    // （ホバーは焦点を取らずに使う設計なので、これが無いと星・■・タブへの最初のクリックが窓の前面化に消費される）
+    acceptFirstMouse: true,
     backgroundColor: '#00000000',
     webPreferences: secureWebPreferences(),
   });
