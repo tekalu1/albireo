@@ -92,6 +92,7 @@ async function openSystem(arm) {
 export function createRecorder({ onFrame, onSystem, onFailure, arm }) {
   let context = null, mic = null, system = null, node = null, sink = null, moduleUrl = null, sources = [];
   let stopped = false, recoveries = [], options = { micId: '', system: false };
+  let recovering = false;
 
   async function release() {
     if (context) context.onstatechange = null;
@@ -107,18 +108,25 @@ export function createRecorder({ onFrame, onSystem, onFailure, arm }) {
   }
 
   // 同じ障害でマイクと AudioContext の両方から通知が来る。先に監視を外し、取り込みだけを交換する。
+  // 通知が続けて届いても、開き直しを重ねない（1 回の片付けと開き直しにまとめる）。
   async function recover() {
-    const now = performance.now();
-    recoveries = recoveries.filter(time => now - time < RECOVERY_WINDOW_MS);
-    await release();
-    if (stopped) return;
-    if (recoveries.length >= MAX_RECOVERIES) return onFailure?.();
-    recoveries.push(now);
+    if (recovering) return;
+    recovering = true;
     try {
-      const result = await recorder.start(options);
-      if (!stopped) onSystem?.(result.system);
-    } catch {
-      if (!stopped) onFailure?.();
+      const now = performance.now();
+      recoveries = recoveries.filter(time => now - time < RECOVERY_WINDOW_MS);
+      await release();
+      if (stopped) return;
+      if (recoveries.length >= MAX_RECOVERIES) return onFailure?.();
+      recoveries.push(now);
+      try {
+        const result = await recorder.start(options);
+        if (!stopped) onSystem?.(result.system);
+      } catch {
+        if (!stopped) onFailure?.();
+      }
+    } finally {
+      recovering = false;
     }
   }
 
