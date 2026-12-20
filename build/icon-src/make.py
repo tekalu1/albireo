@@ -103,8 +103,11 @@ def icon_large():
         inner = inner[:a] + inner[b:]
     inner = re.sub(r"#[0-9A-Fa-f]{6}\b", lambda m: recolor(m.group(0).upper()), inner)
     # 生成の球: 中心 (256, 241)・半径 140（縁の粒から測った値）
-    f = face(256, 241, 140, WHITE, k=1.05, glow=True)
-    return svg(bg_squircle() + f'<g transform="scale(2)">{inner}{f}</g>')
+    # 512 四方の中央まで、輪・体・顔をまとめて下げる。
+    cy = 241
+    dy = 256 - cy
+    f = face(256, cy, 140, WHITE, k=1.05, glow=True)
+    return svg(bg_squircle() + f'<g transform="scale(2) translate(0 {dy})">{inner}{f}</g>')
 
 
 # ---- 小さい版（48px 以下）の候補。64 の格子で描く ------------------------------------------

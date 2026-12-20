@@ -1,0 +1,4 @@
+{ "kind": "fix", "items": [
+  { "ja": "アプリのアイコンでキャラクターが上に寄っていたのを直しました。", "en": "The character is now centered in the app icon." },
+  { "ja": "Windows でインストールやアンインストールをするときに、キャラクターが横長に見えることがある不具合を直しました。", "en": "Fixed a problem that could stretch the character sideways when installing or uninstalling Albireo on Windows." }
+] }
