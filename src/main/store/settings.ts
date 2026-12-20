@@ -5,7 +5,6 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { API_PROVIDERS, DEFAULT_AGENT, sameEntry, type AgentProfile } from '@shared/agent';
 import type { Settings } from '@shared/settings';
-import { hasSecret } from './secrets';
 
 export const DEFAULT_SETTINGS: Settings = {
   version: 1,
@@ -41,7 +40,7 @@ export function loadSettings(path = settingsPath()): Settings {
       if (cache !== read) try { writeSettings(path, cache); } catch { /* 次の起動でまた読み替える */ }
     }
   }
-  // fast がまだ保存されていない人だけ、初めの値を決める（移行専用の処理は置かない）
+  // fast がまだ保存されていない人だけ、初めの値を決める（任意の機能なので、キーがあっても勝手に ON にしない）
   if (!cache!.fast) cache!.fast = initialFastSettings();
   return cache!;
 }
@@ -55,9 +54,9 @@ function preserveBrokenSettings(path: string): void {
   } catch { /* 退避できなくても既定の設定で続ける */ }
 }
 
-/** 初めの「レスポンスを速くする」。OpenRouter のキーがあれば ON・OpenRouter、無ければ OFF */
+/** 初めの「レスポンスを速くする」。任意の機能なので既定は OFF（人が設定か初回設定で ON にする） */
 export function initialFastSettings() {
-  return hasSecret('OPENROUTER_API_KEY') ? { enabled: true, way: 'openrouter' as const } : { enabled: false };
+  return { enabled: false };
 }
 
 /**

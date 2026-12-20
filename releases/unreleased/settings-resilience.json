@@ -2,7 +2,7 @@
   "kind": "fix",
   "items": [
     { "ja": "設定ファイルが壊れていても設定画面が真っ白にならず、元のファイルを残して起動します。", "en": "If the settings file is damaged, the settings screen no longer goes blank, and the original file is kept when starting with defaults." },
-    { "ja": "設定の変更を保存できなかったとき、変更を失わずに次の保存でもう一度書きます。", "en": "If saving a setting fails, the change is kept and written again on the next save or when closing." },
-    { "ja": "初回設定を終えたあと、設定ファイルに途中の進み具合が残らないようにしました。", "en": "Finishing setup now clears the leftover progress from the settings file." }
+    { "ja": "設定の変更を保存できなかったときは変更を失わずに再保存し、初回設定を終えたあとは途中の進み具合を残さないようにしました。", "en": "If saving a setting fails, the change is kept and saved again; finishing setup now clears the leftover progress." },
+    { "ja": "OpenRouter のキーがあっても、「レスポンスを速くする」が勝手に ON にならないようにしました。", "en": "If you have an OpenRouter key, Faster responses no longer turns on by itself." }
   ]
 }

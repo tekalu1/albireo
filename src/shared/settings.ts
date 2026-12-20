@@ -64,8 +64,8 @@ export interface Settings {
   /** 並び順が優先の順。level が段（1 軽い・2 ふつう・3 重い） */
   agents: AgentProfile[];
   /**
-   * レスポンスを速くする（任意。決定モデル）。保存が無い人だけ、読むときに OpenRouter のキーの有無で初めの値を決める
-   * （キーあり → ON・OpenRouter、無し → OFF）。way が無いのは ON にしてまだ選んでいないとき
+   * レスポンスを速くする（任意。決定モデル）。保存が無い人は OFF で始め、人が設定か初回設定で ON にする
+   * （OpenRouter のキーの有無だけでは ON にしない）。way が無いのは ON にしてまだ選んでいないとき
    */
   fast?: FastSettings;
   /** 振り分け：使った量（%）がこれを超えた候補は飛ばして次へ */
