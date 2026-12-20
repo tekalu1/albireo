@@ -8,7 +8,8 @@ import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, ended, history, makeTemplate, send, sleep, start, stop } from './lib/app.mjs';
-import { claudeTurns, historyTurns, pleiadTurns, READ_ONLY, removeClaudeProject, toolStarts } from './lib/metrics.mjs';
+import { claudeTurns, historyTurns, pleiadTurns, READ_ONLY, toolStarts } from './lib/metrics.mjs';
+import { findLeftovers, removeClaudeLeftovers, removeTargets } from './lib/claude-leftovers.mjs';
 import { backupNotepad, closeWindows, dirDiff, dirState, folders, kill, procs, restoreNotepad, snap, textHash } from './lib/sys.mjs';
 import { TASKS } from './tasks.mjs';
 
@@ -65,7 +66,10 @@ async function main() {
       }
     }
   }
-  for (const m of models) { rmSync(templates[m], { recursive: true, force: true }); removeClaudeProject(templates[m]); }
+  for (const m of models) { rmSync(templates[m], { recursive: true, force: true }); removeClaudeLeftovers(templates[m]); }
+  // 測定の Claude Code の会話を人の ~/.claude に残さない（途中で落ちた回の分も。ベンチマーク用の作業場所の物だけ）
+  const left = removeTargets(findLeftovers({ run: RUN }));
+  if (left) console.error(`cleanup later (claude): ${left}`);
   console.log(`done in ${Math.round((Date.now() - t0) / 1000)}s (${release()})`);
 }
 
@@ -135,7 +139,7 @@ async function runOne(task, model, template, rep) {
   if (!task.stopFlow) r.tools = Math.max(r.tools ?? 0, first?.tools ?? 0);
   if (task.stopFlow && turns.length > 1) r.llmAfter = turns.slice(1).reduce((s, x) => s + x.llm, 0);
   delete r.hist;
-  if (model === 'claude-code') removeClaudeProject(userData);
+  if (model === 'claude-code') removeClaudeLeftovers(userData);
   rmQuiet(userData);
   rmQuiet(BASE);
   return r;
@@ -193,7 +197,7 @@ async function stopFlow(main, task, before) {
 /** 途中で失敗した回の userData・Claude Code の会話・用意したファイルを消す */
 function leftovers() {
   for (const n of readdirSync(RUN).filter((n) => n.startsWith('ud-'))) {
-    try { removeClaudeProject(join(RUN, n)); } catch { /* 次の回に */ }
+    removeClaudeLeftovers(join(RUN, n));
     rmQuiet(join(RUN, n));
   }
   rmQuiet(BASE);

@@ -76,6 +76,8 @@ node bench/summarize.mjs                         # docs/bench/releases.md を作
 - `--tasks open-app,type-text` で頼みを絞れる。`--force` は、人が同じアプリを開いていても走らせる（窓が混ざるので、ふつうは使わない）。
 - 走らせている間は PC の画面を AI が使う。人はその PC を触らない。
 - 片付け：試験の間に増えたメモ帳・ペイント・電卓を終わらせ、増えた窓を閉じ、メモ帳の開いていたタブの保存（LocalState）を元に戻し、用意したファイルと userData を消す。前からあった窓とアプリには触らない。
+- Claude Code の会話の残り：Albireo の中の Claude Code（Claude Agent SDK）は、作業場所（`<work>/run/ud-claude-code-<頼み>-<回>/agent-work`）ごとに人の `~/.claude` へ会話の記録を書く（ベンチマーク自身は claude を呼ばない）。Albireo は Claude Code に決まった環境変数しか渡さないので、置き場を変える・記録を残させないことはベンチマークの側からはできない。そこで `run.mjs` が 1 回ごとと測定の終わりに、作業場所がベンチマーク用（`<work>/run/ud-*`・`template-*`）のものだけを消す（`bench/lib/claude-leftovers.mjs`：`~/.claude/projects/<作業場所>`・その会話の id の `session-env`・`file-history`・`todos`・`%LOCALAPPDATA%/claude-cli-nodejs/Cache/<作業場所>` の MCP のログ）。人のほかの会話には触らない。溜まった分は `node bench/cleanup.mjs --dry-run` で数と作業場所を見てから `node bench/cleanup.mjs` で消す。
+  - Pleiad の会話一覧：Pleiad は Agent SDK の会話（entrypoint が `sdk-ts`）を自分の会話として一覧に出し、Claude Code の会話は一度見たものを記録が消えても Pleiad を起動し直すまで出し続ける。測定の間に Pleiad が見た分は、記録を消した後も次の Pleiad の起動まで一覧に残る（Pleiad の側の動き）。
 
 ## 回数
 

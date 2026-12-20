@@ -1,9 +1,9 @@
 // 1 回の頼みの数：道具の呼び出し・AI との往復・トークン・シェルでのマウスやキーの操作。
 // 出どころ：Albireo の流れ（agent:stream）と記録（agent:history）、Pleiad Agent の会話（<userData>/pleiad-agent/<id>.json）、
 // Claude Code の transcript（~/.claude/projects/<作業場所>/*.jsonl）。中身の文は数えるだけで残さない。
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { claudeProjectDir } from './claude-leftovers.mjs';
 
 /** シェルでマウス・キーを動かした印（PowerShell・.NET・Win32・WScript） */
 export const SHELL_INPUT = /SetCursorPos|mouse_event|SendInput|SendKeys|keybd_event|SendWait|PostMessage|SendMessage|WScript\.Shell|AppActivate|SetForegroundWindow/i;
@@ -81,9 +81,6 @@ export function claudeTurns(userData) {
   return turns;
 }
 
-/** Claude Code の会話の置き場（作業場所の文字を - に替えた名前） */
-export const claudeProjectDir = (userData) => join(homedir(), '.claude', 'projects', join(userData, 'agent-work').replace(/[^a-zA-Z0-9]/g, '-'));
-export const removeClaudeProject = (userData) => rmSync(claudeProjectDir(userData), { recursive: true, force: true });
 
 /** Albireo の記録（agent:history）から、頼みごとの道具の呼び出しとシェルの操作を数える（入力は 400 字で切れている） */
 export function historyTurns(hist) {
