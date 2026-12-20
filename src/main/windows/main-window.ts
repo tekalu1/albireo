@@ -9,7 +9,7 @@ import { app, BrowserWindow, screen } from 'electron';
 import type { CharacterState, MainLayout, MainWindowMode } from '@shared/app';
 import { logCrash } from '../crash-log';
 import { loadSettings, saveSettings } from '../store/settings';
-import { loadPage, secureWebPreferences } from './pages';
+import { loadPageWithRetry, secureWebPreferences } from './pages';
 import {
   clampRect, drift, fromPlace, hiddenLayout, homeOrb, layoutFor, openDir, panelRectFor,
   snapRect, tabRect, toPlace, within, type DisplayLike, type OpenDir, type Rect, type SavedPlace,
@@ -294,7 +294,7 @@ export function createMainWindow(): BrowserWindow {
     // 開き直したときに compose のままなら、入力欄に焦点を移す（作った直後はまだ出ていないのでここで）
     if (mode === 'compose') focusMain();
   });
-  void loadPage(win, 'main').catch((error) => logCrash('loadPage', error));
+  void loadPageWithRetry(win, 'main').catch((error) => logCrash('loadPage', error));
   // 描画のプロセスが落ちたら、死んだ窓を壊して作り直す（透明な死んだ窓がクリックを受け続けないように）
   const self = win;
   win.webContents.on('render-process-gone', (_event, details) => {

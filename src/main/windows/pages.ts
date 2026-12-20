@@ -17,6 +17,30 @@ export function loadPage(win: BrowserWindow, page: PageName, query: Record<strin
   return win.loadFile(join(__dirname, `../renderer/${page}.html`), { search: qs });
 }
 
+/** 読み込みに失敗したら、少し置いてやり直す間隔（ms）と回数。dev のサーバーがまだ立ち上がっていない等の一時的な失敗から戻す */
+const LOAD_RETRY_DELAY_MS = 300; // wait: 読み込みの一時的な失敗をやり直す間隔
+const LOAD_RETRY_LIMIT = 3;
+
+/**
+ * 画面を読み込む。失敗したら少し置いてやり直し、それでも読めなければ最後の理由で失敗する。
+ * 失敗を拾わないと ready-to-show が来ず、窓が隠れたままになる（星も設定の窓も出ない）。
+ */
+export async function loadPageWithRetry(win: BrowserWindow, page: PageName, query: Record<string, string> = {}): Promise<void> {
+  let lastError: unknown;
+  for (let i = 0; i < LOAD_RETRY_LIMIT; i++) {
+    if (win.isDestroyed()) return;
+    try {
+      await loadPage(win, page, query);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (win.isDestroyed()) return;
+      if (i + 1 < LOAD_RETRY_LIMIT) await new Promise<void>((resolve) => { setTimeout(resolve, LOAD_RETRY_DELAY_MS); });
+    }
+  }
+  throw lastError;
+}
+
 /** どの窓でも同じ安全の設定 */
 export const secureWebPreferences = (): Electron.WebPreferences => ({
   preload: preloadPath(),

@@ -16,6 +16,8 @@ const fake = vi.hoisted(() => ({
   appOn: {} as Record<string, (() => void)[]>,
   settings: {} as Record<string, unknown>,
   saved: [] as unknown[],
+  loadPageWithRetry: vi.fn(async (..._args: unknown[]) => {}),
+  logCrash: vi.fn(),
 }));
 
 class FakeWindow {
@@ -74,7 +76,8 @@ vi.mock('../../../src/main/store/settings', () => ({
   loadSettings: () => fake.settings,
   saveSettings: (patch: unknown) => { fake.saved.push(patch); },
 }));
-vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
+vi.mock('../../../src/main/crash-log', () => ({ logCrash: (...args: unknown[]) => fake.logCrash(...args) }));
+vi.mock('../../../src/main/windows/pages', () => ({ loadPageWithRetry: (...args: unknown[]) => fake.loadPageWithRetry(...args), secureWebPreferences: () => ({}) }));
 
 const mw = await import('../../../src/main/windows/main-window');
 const { createMainWindow, setMainMode, setMainHit, getPanelBounds, getOrbBounds } = mw;
@@ -91,6 +94,9 @@ beforeEach(() => {
   fake.focused = null;
   fake.settings = {};
   fake.saved = [];
+  fake.loadPageWithRetry.mockReset();
+  fake.logCrash.mockReset();
+  fake.loadPageWithRetry.mockResolvedValue(undefined);
   mw.resetMainPlace();
   resetAiActing();
 });
@@ -476,4 +482,12 @@ it('星の窓が閉じた・作られたことを、結び付いた窓（声の�
   win.emit('closed');
   expect(closed).toHaveBeenCalledTimes(1);
   offClosed(); offOpened();
+});
+
+it('星の画面を読めなくても例外を外へ漏らさず、理由を控える', async () => {
+  fake.loadPageWithRetry.mockRejectedValueOnce(new Error('load failed'));
+  createMainWindow();
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(fake.logCrash).toHaveBeenCalledWith('loadPage', expect.any(Error));
 });

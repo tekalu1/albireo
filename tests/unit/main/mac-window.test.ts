@@ -43,7 +43,7 @@ vi.mock('electron', () => ({
   BrowserWindow: FakeWindow,
 }));
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({}), saveSettings: vi.fn() }));
-vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
+vi.mock('../../../src/main/windows/pages', () => ({ loadPageWithRetry: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 
 const { createMainWindow, setMainMode, setAgentState, resetMainPlace } = await import('../../../src/main/windows/main-window');
 

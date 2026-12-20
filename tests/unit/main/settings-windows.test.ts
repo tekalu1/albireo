@@ -5,6 +5,7 @@ const fake = vi.hoisted(() => ({
   panel: { x: 1500, y: 500, width: 380, height: 520 },
   wins: [] as FakeWindow[],
   dock: { show: vi.fn(async () => {}), hide: vi.fn() },
+  loadPageWithRetry: vi.fn(async (..._args: unknown[]) => {}),
 }));
 
 class FakeWindow {
@@ -23,6 +24,7 @@ class FakeWindow {
     this.closed = true;
     for (const fn of this.listeners.get('closed') ?? []) fn();
   }
+  destroy() { this.close(); }
 }
 
 vi.mock('electron', () => ({
@@ -30,7 +32,7 @@ vi.mock('electron', () => ({
   BrowserWindow: FakeWindow,
   screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
 }));
-vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
+vi.mock('../../../src/main/windows/pages', () => ({ loadPageWithRetry: (...args: unknown[]) => fake.loadPageWithRetry(...args), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/windows/main-window', () => ({
   getMainWindow: () => null,
   TOP_LEVEL: 'screen-saver',
@@ -47,6 +49,9 @@ const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value, configurable: true });
 afterEach(() => {
   for (const win of fake.wins) win.close();
+  fake.wins.length = 0;
+  fake.loadPageWithRetry.mockReset();
+  fake.loadPageWithRetry.mockResolvedValue(undefined);
   Object.defineProperty(process, 'platform', original);
   vi.clearAllMocks();
 });
@@ -94,4 +99,17 @@ it('設定の板は開いた画面の開く向きの側に並べ、付け根の�
   expect(b.y + b.height).toBeLessThanOrEqual(1080);
   fake.dir = { x: 'left', y: 'up' };
   fake.panel = { x: 1500, y: 500, width: 380, height: 520 };
+});
+
+it('画面を読めなかった窓は閉じて一覧から外し、次に開くときは作り直す', async () => {
+  fake.loadPageWithRetry.mockRejectedValueOnce(new Error('load failed'));
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const first = ensurePageWindow('settings');
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(first.isDestroyed()).toBe(true);
+  const second = ensurePageWindow('settings');
+  expect(second).not.toBe(first);
+  expect(fake.wins).toHaveLength(2);
+  error.mockRestore();
 });

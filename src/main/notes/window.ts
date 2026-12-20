@@ -2,7 +2,7 @@
 // 広め（2 ペイン）と細め（1 ペインのタブ）を切り替え、ピン留めで最前面に置く。
 import { BrowserWindow, screen } from 'electron';
 import { sendTo } from '../ipc/handle';
-import { loadPage, secureWebPreferences } from '../windows/pages';
+import { loadPageWithRetry, secureWebPreferences } from '../windows/pages';
 
 /** 広め（2 ペイン）と細め（1 ペイン）の大きさ。中身の大きさ */
 const SIZE = { wide: { width: 960, height: 640 }, narrow: { width: 420, height: 640 } } as const;
@@ -40,7 +40,10 @@ export function openNotesWindow(id: string | null): BrowserWindow {
   made.once('ready-to-show', () => { if (!process.env.ALBIREO_SMOKE_DIR) made.show(); });
   made.webContents.once('did-finish-load', () => sendTo(made, 'notes:show', { id }));
   made.on('closed', () => { if (win === made) win = null; });
-  void loadPage(made, 'notes', id ? { id } : {}).catch(() => undefined);
+  void loadPageWithRetry(made, 'notes', id ? { id } : {}).catch((error) => {
+    console.error('[notes] could not load the notes window', error);
+    if (!made.isDestroyed()) made.destroy();
+  });
   return made;
 }
 

@@ -1,6 +1,6 @@
 // 設定・オンボーディングの窓。持ち主：単位 F。
 import { app, BrowserWindow } from 'electron';
-import { loadPage, secureWebPreferences } from '../windows/pages';
+import { loadPageWithRetry, secureWebPreferences } from '../windows/pages';
 import { getMainWorkArea, getOpenDir, getPanelBounds, onPlaceChange, setSheetProbe, TOP_LEVEL } from '../windows/main-window';
 
 type Page = 'settings' | 'onboarding';
@@ -102,7 +102,11 @@ export function ensurePageWindow(page: Page, query: Record<string, string> = {})
   // 煙試験（ALBIREO_SMOKE_DIR）は画面に出さない（A の smoke が隠したまま撮って窓の外周の画素を数える）
   if (process.env.ALBIREO_SMOKE_DIR) win.webContents.setBackgroundThrottling(false);
   else win.once('ready-to-show', () => (process.env.ALBIREO_SHOT_DIR ? win.showInactive() : win.show()));
-  void loadPage(win, page, query);
+  // 読めなかった窓は閉じて一覧から外す（隠れたまま残ると、次に開こうとしても同じ窓が再利用される）
+  void loadPageWithRetry(win, page, query).catch((error) => {
+    console.error(`[settings] could not load the ${page} window`, error);
+    if (!win.isDestroyed()) win.destroy();
+  });
   win.on('closed', () => {
     open.delete(page);
     if (page === 'onboarding') setDock(false);
