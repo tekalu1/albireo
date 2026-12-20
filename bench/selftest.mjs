@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checkResults } from './lib/check-results.mjs';
-import { callCodes, claudeTurns, offScreenWrite, pleiadTurns, ranOps, saveKeyCode } from './lib/metrics.mjs';
+import { breakdown, callCodes, claudeTurns, codexTurns, historyTurns, offScreenWrite, pleiadTurns, ranOps, saveKeyCode } from './lib/metrics.mjs';
 import { readPng, writePng } from './lib/png.mjs';
 import { sha } from './lib/sys.mjs';
 import { arrow, TASKS } from './tasks.mjs';
@@ -181,6 +181,49 @@ const REFUSAL = '直前に利用者が作業を止めました。この道具（
   same('calls claude', codes, ['type:ok', 'key:window_not_foreground', 'key:ok', 'Bash:error']);
   same('saveKey claude（最後の Ctrl+S）', saveKeyCode(turns[0].calls), 'ok');
   same('calls keep no text', /りんご|ctrl|打ちました|10, 20/.test(JSON.stringify(codes)), false);
+  // 道具の内訳と待ち時間（行は 1 秒ずつ。返事 4 つは、それぞれ前の行から 1 秒）
+  same('breakdown claude', breakdown(turns[0]), { screen: 3, shell: 1 });
+  same('llm wait claude', [turns[0].llm, turns[0].llmMs], [4, 4000]);
+}
+{
+  // Codex（rollout の行。task_started で始まり、返事の終わりは token_usage_record。token_count は道具の結果の後に出る）
+  const ud = mkdtempSync(join(tmpdir(), 'albireo-bench-selftest-'));
+  made.push(ud);
+  const dir = join(ud, 'cli-endpoints', 'codex-0123', 'sessions', '2026', '12', '20');
+  mkdirSync(dir, { recursive: true });
+  const at = (s) => `2026-12-20T00:00:${String(s).padStart(2, '0')}.000Z`;
+  const ev = (s, type, payload = {}) => JSON.stringify({ timestamp: at(s), type, payload });
+  const usage = { input_tokens: 100, cached_input_tokens: 60, output_tokens: 10 };
+  writeFileSync(join(dir, 'rollout-x.jsonl'), [
+    ev(0, 'session_meta'),
+    ev(1, 'event_msg', { type: 'task_started' }),
+    ev(4, 'response_item', { type: 'function_call', name: 'exec_command', arguments: JSON.stringify({ cmd: '[System.Windows.Forms.SendKeys]::SendWait("a")' }), call_id: 'c1' }),
+    ev(4, 'token_usage_record'),
+    ev(5, 'response_item', { type: 'function_call_output', call_id: 'c1', output: 'ok' }),
+    ev(5, 'event_msg', { type: 'token_count', info: { last_token_usage: usage } }),
+    ev(7, 'response_item', { type: 'function_call', name: 'screenshot', arguments: '{}', call_id: 'c2' }),
+    ev(7, 'token_usage_record'),
+    ev(8, 'response_item', { type: 'function_call_output', call_id: 'c2', output: 'shot' + mark({ tool: 'screenshot', state: 'ok' }) }),
+    ev(8, 'event_msg', { type: 'token_count', info: { last_token_usage: usage } }),
+    ev(10, 'response_item', { type: 'message', role: 'assistant' }),
+    ev(10, 'token_usage_record'),
+    ev(10, 'event_msg', { type: 'token_count', info: { last_token_usage: usage } }),
+    ev(10, 'event_msg', { type: 'task_complete' }),
+  ].join('\n') + '\n');
+  const turns = codexTurns(ud);
+  same('codex turns', turns.length, 1);
+  same('codex calls', callCodes(turns[0].calls), ['exec_command:ok', 'screenshot:ok']);
+  same('codex llm wait（3+2+2 秒）', [turns[0].llm, turns[0].llmMs], [3, 7000]);
+  same('codex breakdown', [breakdown(turns[0]), turns[0].shellInput], [{ screen: 1, shell: 1 }, 1]);
+  same('codex tokens', [turns[0].tokIn, turns[0].cacheRead, turns[0].tokOut], [120, 180, 30]);
+}
+{
+  // Albireo の記録：道具が走っていた時間（重なりは 1 つ）と、最初の道具の始まり・最後の道具の終わり
+  const turns = historyTurns([
+    { role: 'user', text: '頼み', at: 0 },
+    { role: 'assistant', text: '', at: 1, toolCalls: [{ name: 'run', at: 1000, endAt: 3000 }, { name: 'screenshot', at: 2000, endAt: 4000 }, { name: 'key', at: 6000, endAt: 7000 }] },
+  ]);
+  same('history tool time', [turns[0].toolMs, turns[0].firstAt, turns[0].lastEnd], [4000, 1000, 7000]);
 }
 {
   // 結果のファイルの形
@@ -197,6 +240,11 @@ const REFUSAL = '直前に利用者が作業を止めました。この道具（
   // Albireo の手元の道具の理由は `.` を含むことがある（computer.errors.invalid → errors.invalid）
   writeFileSync(f, JSON.stringify({ ...base, calls: ['computer_click:errors.invalid'], saveKey: 'errors.invalid' }) + '\n');
   same('results shape dotted code', checkResults(f), null);
+  // 先行版の版の名前と、道具の内訳の数
+  writeFileSync(f, JSON.stringify({ ...base, v: '0.1.28-beta.3', model: 'codex-nexus', screen: 3, shell: 1, llmMs: 1200, headMs: 10, tailMs: 20 }) + '\n');
+  same('results shape beta and breakdown', checkResults(f), null);
+  writeFileSync(f, JSON.stringify({ ...base, v: '0.1.28-beta.3; rm' }) + '\n');
+  same('results shape bad version', checkResults(f), 'line 1: v');
   writeFileSync(f, JSON.stringify({ ...base, task: 'type-text', ok: false, why: 'shell' }) + '\n'
     + JSON.stringify({ v: '0.1.27', model: 'pleiad-fireworks', task: 'file-ops', mode: 'sandbox', skipped: 'sandbox-failed' }) + '\n');
   same('results shape shell and sandbox-failed', checkResults(f), null);

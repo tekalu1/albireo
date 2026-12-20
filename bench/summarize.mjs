@@ -39,7 +39,8 @@ const out = [
   '- 時間・道具・往復：中央値。往復は AI（LLM）への要求の数',
   '- 画面の道具：Albireo の画面の道具（画面撮り・クリック・キーなど。computer_batch は 1 回）の呼び出しの数の中央値',
   '- シェル：シェルのコマンドの数の合計。シェル入力：そのうちマウスやキーを動かしたコマンド（SetCursorPos・SendKeys など）の数の合計',
-  '- AI の待ち：AI に要求を送ってから返事の終わりが会話の記録に残るまでの時間の合計（1 回の頼みの中の合計の中央値）',
+  '- AI の待ち：AI に要求を送ってから返事の終わりが会話の記録に残るまでの時間の合計（1 回の頼みの中の合計の中央値）。Claude Code・Codex は会話の記録の時刻から、Pleiad Agent は記録に時刻が無いので「時間 − 道具が走っていた時間」',
+  '- 道具の後：最後の道具が終わってから、回が終わる（Albireo が返事の終わりを出す）までの時間の中央値。最後の返事を書く時間と、エージェントの後始末の時間を含む',
   '- 組：pleiad-fireworks は Pleiad Agent · Fireworks（Nexus のプランの鍵）、claude-code は Claude Code（その PC のログイン）、claude-code-nexus・codex-nexus は Claude Code・Codex に接続先 Fireworks（同じ鍵・既定のモデル）を選んだ組',
   '- 画面の道具・シェル・AI の待ちは 0.1.28 の先行版から記録した（それより前の版は -）',
   '- 理由：失敗の理由の記号と回数',
@@ -120,18 +121,18 @@ for (const f of files) {
     const has = (g, k) => g.some((r) => typeof r[k] === 'number');
     const med = (g, k, f = num) => (has(g, k) ? f(median(g.map((r) => r[k]))) : '-');
     const tot = (g, k, f = String) => (has(g, k) ? f(sum(g.map((r) => r[k]))) : '-');
-    out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 画面の道具 | シェル | シェル入力 | 往復 | AI の待ち | 入力トークン | 理由 | 断られた理由 |');
-    out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
+    out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 画面の道具 | シェル | シェル入力 | 往復 | AI の待ち | 道具の後 | 入力トークン | 理由 | 断られた理由 |');
+    out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const t of TASKS) {
       const g = mine.filter((r) => r.task === t.id);
       if (!g.length) continue;
       const why = {};
       for (const r of g) for (const w of [!r.ok && r.why, r.sideWhy, !r.ok && r.error && 'error', !r.ok && r.timeout && 'timeout']) if (w) why[w] = (why[w] ?? 0) + 1;
       const tok = median(g.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0) || null));
-      out.push(`| ${t.id} | ${t.kind} | ${g.filter((r) => r.ok).length}/${g.length} | ${g.filter((r) => r.side !== false).length}/${g.length} | ${sec(median(g.map((r) => r.ms)))} | ${num(median(g.map((r) => r.tools)))} | ${med(g, 'screen')} | ${tot(g, 'shell')} | ${sum(g.map((r) => r.shellInput))} | ${num(median(g.map((r) => r.llm)))} | ${med(g, 'llmMs', sec)} | ${tok == null ? '-' : Math.round(tok / 1000) + 'k'} | ${Object.entries(why).map(([k, n]) => `${k}×${n}`).join(' ') || ''} | ${refusals(g)} |`);
+      out.push(`| ${t.id} | ${t.kind} | ${g.filter((r) => r.ok).length}/${g.length} | ${g.filter((r) => r.side !== false).length}/${g.length} | ${sec(median(g.map((r) => r.ms)))} | ${num(median(g.map((r) => r.tools)))} | ${med(g, 'screen')} | ${tot(g, 'shell')} | ${sum(g.map((r) => r.shellInput))} | ${num(median(g.map((r) => r.llm)))} | ${med(g, 'llmMs', sec)} | ${med(g, 'tailMs', sec)} | ${tok == null ? '-' : Math.round(tok / 1000) + 'k'} | ${Object.entries(why).map(([k, n]) => `${k}×${n}`).join(' ') || ''} | ${refusals(g)} |`);
     }
     const ok = mine.filter((r) => r.ok).length;
-    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${tot(mine, 'screen', (x) => `${x}（合計）`)} | ${tot(mine, 'shell')} | ${sum(mine.map((r) => r.shellInput))} | ${sum(mine.map((r) => r.llm))}（合計） | ${tot(mine, 'llmMs', (x) => `${sec(x)}（合計）`)} | ${mine.some((r) => r.tokIn != null) ? Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000) + 'k（合計）' : '-'} | ${skipped ? `数えなかった回 ${skipped}` : ''} | |`);
+    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${tot(mine, 'screen', (x) => `${x}（合計）`)} | ${tot(mine, 'shell')} | ${sum(mine.map((r) => r.shellInput))} | ${sum(mine.map((r) => r.llm))}（合計） | ${tot(mine, 'llmMs', (x) => `${sec(x)}（合計）`)} | ${tot(mine, 'tailMs', (x) => `${sec(x)}（合計）`)} | ${mine.some((r) => r.tokIn != null) ? Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000) + 'k（合計）' : '-'} | ${skipped ? `数えなかった回 ${skipped}` : ''} | |`);
     out.push('');
   }
 }

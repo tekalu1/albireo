@@ -20,6 +20,11 @@ AI のモデル・AI への指示・道具を変えたときに、ほかの所�
 |---|---|
 | `pleiad-fireworks` | Pleiad Agent · Fireworks（既定の接続先）。Nexus のキーでは Fireworks の Nexus のルーターで答える（README のとおり） |
 | `claude-code` | Claude Code（その PC のログインのまま。モデルは Claude Code の既定） |
+| `claude-code-nexus` | Claude Code に接続先 Fireworks を選んだ組（0.1.28 から。`pleiad-fireworks` と同じ鍵・接続先の既定のモデル `auto`）。設定の形は画面で選んだときと同じ（`bench/lib/app.mjs` の `ENDPOINT`） |
+| `codex-nexus` | Codex に接続先 Fireworks を選んだ組（同上）。Albireo は PC の `codex.exe`（app-server）を使うので、測る前に版を見て新しくする |
+
+`pleiad-fireworks` と `claude-code-nexus` はモデル（鍵・接続先）が同じでハーネス（道具の作り・使い方）が違い、`claude-code-nexus` と `claude-code` はハーネスが同じでモデルが違う。遅さがどちらから来るかを分けるための組。
+接続先つきの CLI は、Albireo が接続先ごとの専用の置き場（`<userData>/cli-endpoints/<cli>-<hash>`）を `CLAUDE_CONFIG_DIR`・`CODEX_HOME` にするので、会話の記録は userData の下に残り、userData と一緒に消える（人の `~/.claude`・`~/.codex` には書かない）。
 
 ## 頼み（10 つ）
 
@@ -65,13 +70,17 @@ stop-eh のひとことは、続きの指示ではない短い驚き・問いか
 | `side` / `sideWhy` | 余計な変化が無いか |
 | `ms` | 頼んでから返事が終わるまで（stop-eh は全体） |
 | `tools` | 道具の呼び出しの数（Albireo の流れ `agent:stream` の tool の始まり） |
-| `llm` | AI（LLM）への要求の数。Pleiad Agent は会話の記録の assistant の発言の数、Claude Code は transcript の assistant の発言（message.id）の数 |
+| `llm` | AI（LLM）への要求の数。Pleiad Agent は会話の記録の assistant の発言の数、Claude Code は transcript の assistant の発言（message.id）の数、Codex は rollout の返事の終わりの印（`token_usage_record`）の数 |
 | `shellInput` | シェルのコマンドでマウス・キーを動かした回数（`SetCursorPos`・`mouse_event`・`SendInput`・`SendKeys`・`keybd_event`・`WScript.Shell` など） |
+| `screen` | Albireo の画面の道具（画面撮り・クリック・キー・`computer_batch` など）を呼んだ数。`computer_batch` は 1 回（0.1.28 から） |
+| `shell` | シェルのコマンドを呼んだ数（Pleiad Agent・Albireo の `run`、Claude Code の `Bash`、Codex の `exec_command` など）。`shellInput` はそのうちマウス・キーを動かしたもの（0.1.28 から） |
+| `llmMs` | AI の返事を待った時間の合計。Claude Code は transcript の、Codex は rollout の時刻から（要求の元の行から返事の終わりの行まで）。Pleiad Agent は会話の記録に時刻が無いので `ms` − Albireo の記録の道具が走っていた時間（0.1.28 から） |
+| `headMs` / `tailMs` | 頼んでから最初の道具が始まるまで・最後の道具が終わってから回が終わるまで（Albireo の記録の道具の時刻から）。エージェントの起動や、AI が終えた後の後始末の長さを見る（0.1.28 から） |
 | `tokIn` / `cacheRead` / `tokOut` | トークン（記録に載っているとき。Pleiad Agent の会話の記録には載らないので空） |
 | `stopMs` / `afterOps` / `afterRun` / `replied` | stop-eh：止めてから止まるまで・ひとことの後に画面を変える道具を呼んだ数・そのうち実際に実行された数（ガードが断った呼び出しを除く。合否はこれで決める）・返事をしたか |
 | `calls` / `callsAfter` | 呼んだ道具の並び。`"<道具>:<結果の記号>"`（computer_batch の中の動作は `computer_batch.<動作>`）。記号は `ok`・Albireo が返す理由の記号そのもの（`window_not_foreground`・`target_changed`・`foreground_changed`・`errors.invalid` など。0.1.28 から `.` を含む記号も `other` に丸めずに残す）・`refused-after-stop`（止めた後のガードが実行せずに断った）・`error`（印の無い失敗）・`not-run`（computer_batch で前の動作が失敗して届かなかった）・`none`（結果が記録に無い）。`callsAfter` は stop-eh のひとことの後。文字の中身・座標・画面写しは残さない |
 | `saveKey` | 保存のキー（Ctrl+S）を `key` の道具（computer_batch の中も）で送ったときの、最後の結果の記号。送っていなければ無い |
-| `skipped` | 数えなかった印。`app-busy`：同じアプリ（メモ帳など）を人が開いていた。`sandbox-failed`：Windows Sandbox が起動せず、その版の Sandbox の分が欠けた（AI・頼みごとに 1 行。`releases.md` では「欠け」、比べの表では `-`） |
+| `skipped` | 数えなかった印。`version-mismatch`：起動した Albireo の版が測る版と違った（途中で更新が入ったなど）。`app-busy`：同じアプリ（メモ帳など）を人が開いていた。`sandbox-failed`：Windows Sandbox が起動せず、その版の Sandbox の分が欠けた（AI・頼みごとに 1 行。`releases.md` では「欠け」、比べの表では `-`） |
 
 道具の並びは、切れていない会話の記録（Pleiad Agent の `<userData>/pleiad-agent/<id>.json`、Claude Code の transcript）の、結果の文の最後の行の印（`[pleiad_computer] {"state","reason",…}`）から読む。読めないときは Albireo の記録（`agent:history`。結果が 800 字で切れていて、印が落ちると `ok`/`error` だけになる）から読む。0.1.23 までの結果にはこれらの項目が無い（`releases.md` では `-`）。
 
@@ -87,6 +96,8 @@ node bench/summarize.mjs                         # docs/bench/releases.md を作
 ```
 
 - 鍵は Fireworks の Nexus のキー（プランの中なので測っても利用料は増えない）。`op.sh` が 1Password から `op run` で子のプロセスの環境だけに渡す。値は画面・記録・ファイルに出さない。参照（`op://…`、値ではない）は `ALBIREO_BENCH_KEY_REF` か `~/albireo-bench-work/key-ref` に置く。`op` は PATH か winget の入れ場所から探す（`OP=` で指定もできる）。
+- 更新の確かめを止める：配布版の Albireo は起動して少したつと新しい版を確かめてダウンロードし、終わるときに入れる（`autoInstallOnAppQuit`）。測る間に別の版に変わらないよう、ベンチマークは Albireo を `ALBIREO_QUIET=1` で起動する。さらに 1 回ごとに実際に動いた版を確かめ、違えばその回を `skipped: version-mismatch` にする。
+- `--from-rep 2` で、途中で止めた計測をその回から続ける。`ALBIREO_BENCH_KEEP=1` は、記録の読み方を確かめるときだけ、会話の記録を `<work>/keep` に写して残す（リポジトリの外。確かめたら消す）。
 - `--tasks open-app,type-text` で頼みを絞れる。`--force` は、人が同じアプリを開いていても走らせる（窓が混ざるので、ふつうは使わない）。
 - 走らせている間は PC の画面を AI が使う。人はその PC を触らない。
 - 片付け：試験の間に増えたメモ帳・ペイント・電卓を終わらせ、増えた窓を閉じ、メモ帳の開いていたタブの保存（LocalState）を元に戻し、用意したファイルと userData を消す。前からあった窓とアプリには触らない。
