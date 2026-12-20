@@ -112,6 +112,7 @@ ALBIREO_BENCH_KEY_REF=… OP=… bash bench/op.sh node bench/sandbox/sandbox.mjs
 
 `bench/auto.mjs` が 1 本で、新しい Release を見つける → 人が使っていないかを見る → 測る → 結果を確かめる → commit まで行う。
 測るコードの元はいつも `origin/main`。push と PR は呼んだ側が行う。
+auto.mjs と、それが使う結果の形の確かめ（`bench/lib/check-results.mjs`）・`bench/lib/win.ps1` は起点の checkout の側のものが動くので、呼ぶ側は毎回、起点の checkout を `git fetch -q origin && git checkout -q --detach origin/main` でそろえてから走らせる（手元に変更があれば消さずに止める）。測る worktree は auto.mjs が origin/main から作り直す。
 
 - 呼ぶのは Pleiad のルーティン。ルーティンは依頼元の PC で動き、測定用の PC に委譲の子を立てて [bench/routine-prompt.md](../../bench/routine-prompt.md) をそのまま渡す。
   子は auto.mjs を走らせ、commit ができていれば、変わったのが結果の 2 つのファイル（`bench/results/<版>.jsonl` と `docs/bench/releases.md`）だけかを確かめてから push と PR まで行う。

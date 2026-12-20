@@ -10,18 +10,35 @@ tekalu1/albireo に新しい Release が出ていたら、その版で「AI が 
 
 ## 作業の場所（測定用の PC）
 
-- 起点の checkout：`%USERPROFILE%\work\albireo-release-bench`（ここの `bench/auto.mjs` を走らせる。中身は変えない）
+- 起点の checkout：`%USERPROFILE%\work\albireo-release-bench`（ここの `bench/auto.mjs` を走らせる。毎回 1-1 で origin/main にそろえる。手でファイルを書き換えたり、枝で作業したりしない）
 - 結果を作る worktree：`%USERPROFILE%\work\albireo-bench-auto`（auto.mjs が毎回作り直す。枝は `bench/results-<版>`）
 - 作業の置き場（リポジトリの外）：`%USERPROFILE%\albireo-bench-work`（ダウンロードした版・走らせた記録）
 - 鍵：シェルの環境変数 `FIREWORKS_API_KEY` があればそれ、無ければ `OP_SERVICE_ACCOUNT_TOKEN` と `albireo-bench-work\key-ref`（1Password の参照）を `bench/op.sh` が使う。値は表示しない・ファイルに書かない。
 
 ## 1. 走らせる
 
-bash で：
+bash で、2 つに分けて流す。
+
+1-1. 起点の checkout を origin/main にそろえる（auto.mjs・`bench/lib/check-results.mjs`・`bench/lib/win.ps1` は checkout の側のものが動く。古いままだと、新しい項目で結果の形の確かめが落ちる）：
 
 ```bash
 cd ~/work/albireo-release-bench
-git fetch -q origin
+git status --porcelain
+```
+
+- 何か出たら（手元の変更・まだ commit していないファイル）、消さずにここで止めて、「失敗（checkout-dirty）」と、出た行を報告して終わり。
+- 何も出なければ、続けて：
+
+```bash
+git fetch -q origin && git checkout -q --detach origin/main && git log --oneline -1
+```
+
+- 失敗したら、ここで止めて「失敗（checkout）」と、出たエラーを報告して終わり。
+
+1-2. 測る：
+
+```bash
+cd ~/work/albireo-release-bench
 node bench/auto.mjs --sandbox > ~/albireo-bench-work/auto.log 2>&1
 tail -n 1 ~/albireo-bench-work/auto.log
 ```
