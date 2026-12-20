@@ -1,0 +1,27 @@
+{
+  "version": "0.1.28-beta.9",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "設定の窓が吹き出しを隠さなくなり、声の聞き取りと最初の設定の画面を直しました",
+    "en": "The settings window no longer hides the speech bubble, plus fixes to voice input and first setup"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "最初の設定の画面を簡潔にし、Mac で Windows 向けのキーや「PC」の表記が出るのを直しました。",
+          "en": "Simplified the first setup screen and fixed Windows-oriented key and PC wording on Mac."
+        },
+        {
+          "ja": "設定を開くと星の横の吹き出しの文頭が隠れる問題を直しました。",
+          "en": "Fixed the settings window covering the start of messages beside the star."
+        },
+        {
+          "ja": "起動直後に声の聞き取りの準備が一度失敗しても、マイクが入っていれば自動で開き直すようにしました。",
+          "en": "Voice input now retries automatically if transcription startup fails while the microphone is on."
+        }
+      ]
+    }
+  ]
+}
