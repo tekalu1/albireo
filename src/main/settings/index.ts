@@ -14,7 +14,7 @@ import { loadSettings, saveSettings } from '../store/settings';
 import { deleteSecret, getSecret, hasSecret, listSecrets, setSecret } from '../store/secrets';
 import { cancelFastDownload, fastDownloadStatus, memoryEnough } from '../fast/downloads';
 import { currentIssue, reportIssue, testFastOpenRouterKey } from '../fast/decision';
-import { localDevice, refreshLocal, registerLocal } from '../fast/local';
+import { localAccelerator, refreshLocal, registerLocal } from '../fast/local';
 import { listDownloads, startDownload } from './downloads';
 import { testKey } from './keytest';
 import { runShots } from './shots';
@@ -69,7 +69,7 @@ export function registerSettings(): void {
   registerLocal();
   handle('fast:state', async () => ({
     memoryEnough: memoryEnough(), hasKey: hasSecret('OPENROUTER_API_KEY'), issue: currentIssue(), download: await fastDownloadStatus(),
-    accelerator: await localDevice() ? (process.platform === 'darwin' ? 'metal' : 'nvidia') : 'cpu',
+    accelerator: await localAccelerator(),
   } as const));
   handle('fast:testKey', async ({ value }) => {
     const key = value ?? getSecret('OPENROUTER_API_KEY');

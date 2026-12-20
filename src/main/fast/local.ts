@@ -2,7 +2,7 @@ import { app } from 'electron';
 import { join } from 'node:path';
 import { loadSettings } from '../store/settings';
 import { devices, pickDevice } from '../voice/stt-speech.mjs';
-import { speechPath } from '../voice/downloads';
+import { hasNvidia, speechPath } from '../voice/downloads';
 import { FAST_MIN_VRAM } from '@shared/execution-limits';
 import { installedModel, memoryEnough } from './downloads';
 import { projector, runtime, runtimeHash, weights } from './model';
@@ -26,6 +26,15 @@ export async function localDevice(): Promise<string | undefined> {
     const device = executable && pickDevice(await devices(executable));
     if (device && (process.platform === 'darwin' || device.memory_total >= FAST_MIN_VRAM)) return device.name;
   } catch { /* 音声の実行系が未準備、または GPU を検出できない */ }
+}
+
+/** 画面に出す手元の動く場所。音声の実行ファイルがまだ無く装置を調べられないだけのときは、対応する GPU を前提にする */
+export async function localAccelerator(): Promise<'nvidia' | 'metal' | 'cpu'> {
+  if (!localSupported()) return 'cpu';
+  if (await localDevice()) return process.platform === 'darwin' ? 'metal' : 'nvidia';
+  const executable = await speechPath().catch(() => undefined);
+  if (executable) return 'cpu';   // 装置を調べられて見つからなかった
+  return process.platform === 'darwin' ? 'metal' : hasNvidia() ? 'nvidia' : 'cpu';
 }
 
 let server: LocalServer | undefined;
