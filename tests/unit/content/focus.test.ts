@@ -2,23 +2,58 @@ import type { BrowserWindow } from 'electron';
 import { expect, test, vi } from 'vitest';
 import { focusTab, previewWindowClass } from '../../../src/main/content/focus';
 
-test('Windows の初回表示・更新・最小化からの復帰で入力先を変えず、最前面の指定を戻す', () => {
+function makeWindow(platform: NodeJS.Platform, onTop = false) {
   class Base {
     showInactive = vi.fn();
-    setAlwaysOnTop = vi.fn();
-    isAlwaysOnTop = () => false;
+    setAlwaysOnTop = vi.fn((value: boolean) => { onTop = value; });
+    moveTop = vi.fn();
+    isAlwaysOnTop = () => onTop;
+    isDestroyed = vi.fn(() => false);
   }
-  const Preview = previewWindowClass(Base as unknown as typeof BrowserWindow);
-  const win = new Preview();
+  const Preview = previewWindowClass(Base as unknown as typeof BrowserWindow, platform);
+  return new Preview();
+}
+
+test('Windows は最後の描画まで最前面の解除を延ばし、入力先を変えない', () => {
+  vi.useFakeTimers();
+  try {
+    const win = makeWindow('win32');
+    win.show();
+    win.focus();
+    vi.advanceTimersByTime(2000);
+    win.restore();
+    win.focus();
+    vi.advanceTimersByTime(2000);
+    expect(win.isAlwaysOnTop()).toBe(true);
+    expect(win.showInactive).toHaveBeenCalledTimes(2);
+    expect(win.moveTop).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(1000);
+    expect(win.isAlwaysOnTop()).toBe(false);
+  } finally { vi.useRealTimers(); }
+});
+
+test('Windows は元から最前面の窓や閉じた窓の指定を外さない', () => {
+  vi.useFakeTimers();
+  try {
+    const pinned = makeWindow('win32', true);
+    pinned.focus();
+    const closed = makeWindow('win32');
+    closed.focus();
+    vi.mocked(closed.isDestroyed).mockReturnValue(true);
+    vi.runAllTimers();
+    expect(pinned.setAlwaysOnTop).not.toHaveBeenCalled();
+    expect(closed.setAlwaysOnTop).toHaveBeenCalledOnce();
+  } finally { vi.useRealTimers(); }
+});
+
+test('Mac は初回・再表示・復帰のどれも入力先を移さない', () => {
+  const win = makeWindow('darwin');
   win.show();
-  win.focus();
   win.focus();
   win.restore();
   win.focus();
-  expect(win.showInactive).toHaveBeenCalledTimes(2);
-  expect(vi.mocked(win.setAlwaysOnTop).mock.calls).toEqual([
-    [true], [false], [true], [false], [true], [false],
-  ]);
+  expect(win.showInactive).toHaveBeenCalledTimes(4);
+  expect(win.setAlwaysOnTop).not.toHaveBeenCalled();
 });
 
 test('既存のタブを選んで最小化を戻し、タブを増やさず窓を前に出す', () => {

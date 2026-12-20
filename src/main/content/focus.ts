@@ -1,16 +1,28 @@
 import type { BrowserWindow } from 'electron';
 
-// Windows ではプレビューの初回表示（show → focus）も再表示（restore → focus）も
-// 入力先を変えず、通常の窓の一番前に移す。
-export function previewWindowClass(Base: typeof BrowserWindow): typeof BrowserWindow {
+// 描画直後に文書が前に戻るのを防ぎ、説明の後は通常の重なり順に戻す。
+const PREVIEW_FRONT_MS = 3000;
+
+// 窓の表示と入力先の変更を切り離す。既存の窓では focus だけが呼ばれる。
+export function previewWindowClass(Base: typeof BrowserWindow, platform: NodeJS.Platform): typeof BrowserWindow {
   return class extends Base {
+    private release?: ReturnType<typeof setTimeout>;
+
     override show() { this.showInactive(); }
     override restore() { this.showInactive(); }
     override focus() {
-      // moveTop だけでは他アプリの後ろに残る。最前面の指定はすぐに戻す。
-      if (this.isAlwaysOnTop()) return this.moveTop();
-      this.setAlwaysOnTop(true);
-      this.setAlwaysOnTop(false);
+      // Mac の showInactive は orderFrontRegardless で前へ出す。
+      if (platform === 'darwin') return this.showInactive();
+      // Windows で即座に解除すると、描画中に別の窓が前に戻れる。
+      // 元から最前面の窓は解除しない。続けて描いたら最後の印から数える。
+      if (!this.release && this.isAlwaysOnTop()) return this.moveTop();
+      clearTimeout(this.release);
+      this.setAlwaysOnTop(true, 'floating');
+      this.moveTop();
+      this.release = setTimeout(() => {
+        this.release = undefined;
+        if (!this.isDestroyed()) this.setAlwaysOnTop(false);
+      }, PREVIEW_FRONT_MS);
     }
   };
 }

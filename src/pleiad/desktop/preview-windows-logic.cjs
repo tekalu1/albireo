@@ -93,7 +93,7 @@ function windowOptions({ platform, dark, bounds, icon, preload, additionalArgume
     ? { titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: STRIP_HEIGHT / 2 - 6 } }
     : { titleBarStyle: 'hidden', titleBarOverlay: { ...colors, height: STRIP_HEIGHT } };
   return {
-    ...bounds, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show, icon, title: 'Pleiad',
+    ...bounds, minWidth: MIN_SIZE.width, minHeight: MIN_SIZE.height, show, icon, title: 'Albireo — Preview',
     backgroundColor: colors.color, autoHideMenuBar: true, ...bar,
     webPreferences: { preload, sandbox: true, contextIsolation: true, nodeIntegration: false, additionalArguments },
   };
