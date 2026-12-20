@@ -153,7 +153,7 @@ export const pushMarks = (s: Shown) => pageCommand(s.id, { type: 'ai-marks', ...
 
 /**
  * 話している箇所の印を指す（[[point:N]]。pointer-sync.ts から）。N は印に出ている番号（comment を除いた順）。null で外す。
- * ページは読み直さない（画像の版も変えない）。タブが裏なら前に出し、星の目をプレビューの窓へ向ける
+ * ページは読み直さない（画像の版も変えない）。別のアプリに隠れた窓も前に出し、星の目をプレビューの窓へ向ける
  */
 export function pointContent(id: string, activeIndex: number | null): void {
   const s = shown.get(id);
@@ -166,20 +166,10 @@ export function pointContent(id: string, activeIndex: number | null): void {
   if (next !== null) {
     const marks = (s.marks ?? []).filter((m) => m.shape !== 'comment');
     s.focus = focusSummary([marks[next - 1]!]) ?? s.focus;
-    if (!tabInFront(id)) focusContent(id);
+    focusContent(id);
   }
   pageCommand(s.id, { type: 'ai-point', activeIndex: next, pointSeq: s.pointSeq });
   lookAtPreview(next === null ? null : id);
-}
-/** タブが窓の前のタブで、窓が見えているか */
-function tabInFront(id: string): boolean {
-  const url = tabUrl(id);
-  for (const e of windows?.entries.values() ?? []) {
-    if (e.win.isDestroyed() || !e.shown) continue;
-    const tab = e.tabs.find((t) => t.url === url);
-    if (tab) return e.active === tab.id && e.win.isVisible() && !e.win.isMinimized();
-  }
-  return false;
 }
 /** 星の目をプレビューの窓（タブの入った窓の真ん中）へ向ける。null で正面 */
 function lookAtPreview(id: string | null): void {
@@ -315,7 +305,7 @@ function previewWindows(): PreviewWindows | null {
     if (tab) setImmediate(() => { windows?.open({ tabs: [{ url: tab.url, title: tab.title }] }); changed(); });
   });
   windows = createPreviewWindows({
-    BrowserWindow: process.platform === 'win32' ? previewWindowClass(BrowserWindow) : BrowserWindow,
+    BrowserWindow: process.platform === 'win32' || process.platform === 'darwin' ? previewWindowClass(BrowserWindow, process.platform) : BrowserWindow,
     WebContentsView, screen, ipcMain, nativeTheme, session, trust: trackPreviewWindowTrust(createWindowTrust()),
     getMain: getMainWindow, origin: () => APP_ORIGIN, external: (url: string) => void shell.openExternal(url),
     log: (m: string) => console.warn('[preview]', m),
@@ -328,6 +318,7 @@ function previewWindows(): PreviewWindows | null {
 
 /** 窓にタブを出す（Pleiad と同じく、ピン無しの窓へ足す。同じものは前に出す） */
 export function showTab(s: Shown): boolean {
+  if (focusContent(s.id) !== 'missing') return true;
   const w = previewWindows();
   const ok = !!w?.open({ tabs: [{ url: tabUrl(s.id), title: s.title || s.name }] });
   changed();

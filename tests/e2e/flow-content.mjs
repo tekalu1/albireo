@@ -59,6 +59,40 @@ try {
     return JSON.stringify(ids);
   });
 
+  await f.step('広い表は右の列まで窓に収まり、窓は入力先を取らずに前へ出る', async () => {
+    ids.table = /id: (c\d+)/.exec(await call(app, 'openContent', { kind: 'table', title: 'wide-price-table', table: {
+      columns: ['Company', 'Monthly price', 'Annual price', 'Contract', 'Support', 'Free plan', 'Notes'],
+      rows: [
+        ['Alpha Industries with a long company name', '1,980 yen / month', '19,800 yen / year', '1 month', 'Email and chat support', 'Yes', 'The rightmost column must stay visible'],
+        ['Beta Services', '2,980 yen / month', '29,800 yen / year', '12 months', 'Priority support', 'No', 'A long note that wraps instead of pushing the table outward'],
+        ['Gamma Cloud', '5,000 yen / month', '50,000 yen / year', '12 months', 'Dedicated manager', 'Trial', 'Right edge'],
+      ],
+    } }))?.[1];
+    await sleep(1800);
+    const fr = frameOf(pw, ids.table);
+    await ready(fr);
+    try {
+      for (const width of [880, 520, 360, 1000]) {
+        await pw.setViewportSize({ width, height: 720 });
+        await fr.waitForFunction(w => {
+          const stage = document.querySelector('.pv-stage');
+          const table = document.querySelector('.doc-csv .data-table');
+          const last = table?.querySelector('th:last-child');
+          return stage?.clientWidth === w && last && last.getBoundingClientRect().right <= stage.getBoundingClientRect().right
+            && table.getBoundingClientRect().left >= stage.getBoundingClientRect().left && table.scrollWidth <= table.clientWidth + 1;
+        }, width, { timeout: 3000 });
+        if (width === 880) await f.shot(pw, '05-wide-table');
+      }
+      await call(app, 'drawContent', ids.table, [{ shape: 'circle', selector: 'th:last-child' }]);
+      const win = await app.browserWindow(pw);
+      if (await win.evaluate(w => w.isFocused())) throw new Error('プレビューが入力先を奪った');
+      if (process.platform === 'win32' && !await win.evaluate(w => w.isAlwaysOnTop())) throw new Error('描画時に最前面にならなかった');
+    } finally {
+      await pw.setViewportSize({ width: 1000, height: 720 });
+      await call(app, 'closeContent', ids.table);
+    }
+  });
+
   for (const [key, label] of [['html', '30-html'], ['md', '20-markdown'], ['img', '10-image']]) {
     await f.step(`${label} のタブを出して撮る`, async () => {
       await pw.locator('.pw-tab').nth(['img', 'md', 'html'].indexOf(key)).click();
@@ -95,6 +129,7 @@ try {
 
   await f.step('主の窓の入力欄の上に、コメントの束（Pleiad の CommentTray）が出る', async () => {
     await main.click('[data-orb]');
+    await main.click('[data-count]', { timeout: 5000 });
     await main.waitForSelector('.pv-c-atoms', { timeout: 10_000 });
     await sleep(800);
     await f.shot(main, '50-main-comment-tray');

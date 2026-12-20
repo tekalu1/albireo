@@ -96,7 +96,7 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
   if (input.id !== undefined) {
     const result = focusContent(input.id);
     if (result === 'missing') return toolFailure('開いているタブが見つかりません。content_list で id を確認してください。');
-    return result === 'focused' ? '指定したタブと窓を前に出しました。' : 'タブを選択し、窓を前に出すよう要求しました。前面になったかは未確認です。';
+    return result === 'focused' ? '指定したタブと窓を前に出しました。' : 'タブを選択し、入力先を変えずに窓を前に出すよう要求しました。Alt+Tab などで入力先を切り替えないでください。';
   }
   const kind: ContentKind = input.kind ?? (input.file ? 'file' : input.table ? 'table' : input.html !== undefined ? 'html' : input.image ? 'explain' : 'markdown');
   if (input.url || (kind === 'file' && /^\s*https?:\/\//i.test(input.file ?? ''))) return externalPage;
