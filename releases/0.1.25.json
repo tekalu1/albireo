@@ -1,0 +1,27 @@
+{
+  "version": "0.1.25",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "自分の声を覚える機能でマイクが始まらない不具合を直しました",
+    "en": "Fixed the mic not starting when learning your voice"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "初回設定と設定で、自分の声を覚えようとすると「マイクが使えません」と出て始められない不具合を直しました。",
+          "en": "Fixed learning your voice in first-time setup and Settings failing with \"Can't use the mic\"."
+        },
+        {
+          "ja": "声を覚えられないときは、許可・マイクのつなぎ方・ほかのアプリでの使用中など、理由に合った案内を出すようにしました。",
+          "en": "When Albireo can't learn your voice, it now tells you why: mic access, no mic connected, or the mic in use by another app."
+        },
+        {
+          "ja": "選んでいたマイクが外されていても、いつものマイクで声を覚えられるようになりました。",
+          "en": "If the mic you picked is unplugged, Albireo now learns your voice with your default mic."
+        }
+      ]
+    }
+  ]
+}
