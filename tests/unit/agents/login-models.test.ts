@@ -94,6 +94,22 @@ it('Claude Code のログインは claude auth login が 0 で終われば済む
   expect(await result).toEqual({ ok: true });
 });
 
+it('CLI のログインが通ったら、その種類のエージェントに付いた失敗の印を消す（次の依頼からまた候補に戻る）', async () => {
+  const { noteFailure, recentFailure } = await import('../../../src/main/agents/connections');
+  const { AgentError } = await import('../../../src/main/agents/turn');
+  const profile: AgentProfile = { ...DEFAULT_AGENT, id: 'cc', kind: 'claude-code', secretRef: undefined, baseUrl: undefined, model: '' };
+  noteFailure(profile, new AgentError('key'));
+  expect(recentFailure(profile)).toBeDefined();
+  findCli.mockReturnValue('claude');
+  const child = Object.assign(new EventEmitter(), { kill: vi.fn() });
+  spawn.mockReturnValueOnce(child);
+  const result = login({ kind: 'claude-code' });
+  await vi.waitFor(() => expect(spawn).toHaveBeenCalled());
+  child.emit('close', 0);
+  expect(await result).toEqual({ ok: true });
+  expect(recentFailure(profile)).toBeUndefined();
+});
+
 it('端末で開くコマンドは、空白のあるパスでも崩れないように囲む', () => {
   expect(terminalCommand('C:\\Program Files\\devin\\devin.exe', ['auth', 'login'], 'win32')!.args.at(-1))
     .toBe('"start "Albireo" cmd.exe /k ""C:\\Program Files\\devin\\devin.exe" auth login""');

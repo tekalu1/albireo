@@ -1,0 +1,13 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "CLI のエージェントでログインし直したのに、別のエージェントに回されたり「キーが通りません」と出ることがある問題を直しました。",
+      "en": "Fixed an issue where signing in again to a CLI agent still kept it out of rotation or showed a key error."
+    },
+    {
+      "ja": "Mac で Claude Code が入っているのに、頼むとつながらないことがある問題を直しました。",
+      "en": "Fixed an issue on macOS where Claude Code could be installed but fail to connect."
+    }
+  ]
+}

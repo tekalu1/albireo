@@ -11,6 +11,7 @@ import { shell } from 'electron';
 import { CLI_KINDS, type AgentInvoke, type AgentKind } from '@shared/agent';
 import { CHECK_TIMEOUT_MS, LOGIN_TIMEOUT_MS } from '@shared/execution-limits';
 import { cliEnv, findCli } from './claude-path';
+import { retryKind } from './connections';
 import { clearCliCache, devinLogin, grokLogin, noteLoginWorked, opencodeProviders, opencodeStamp } from './cli-status';
 import { codexSignIn } from './codex-app';
 import { copilotLogin } from './copilot';
@@ -42,7 +43,7 @@ export function login({ kind, cancel }: AgentInvoke['agent:login']['req']): Prom
   const stop = new AbortController();
   const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(LOGIN_TIMEOUT_MS)]);
   const promise = signIn(kind, signal).then(
-    (): Res => { noteLoginWorked(kind); return { ok: true }; },
+    (): Res => { noteLoginWorked(kind); retryKind(kind); return { ok: true }; },
     (error): Res => ({
       ok: false,
       error: stop.signal.aborted ? 'cancelled' : error instanceof LoginError ? error.reason : 'failed',

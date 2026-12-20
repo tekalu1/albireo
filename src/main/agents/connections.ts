@@ -194,7 +194,7 @@ const MIN_HOLD_MS = 60_000;
 type UsageWindow = { percent: number; until: number; keyId?: string };
 const usage = new Map<string, Map<string, UsageWindow>>();
 // until は上限のときだけ時刻。上限でない失敗（つながらない・鍵・モデル）は、Pleiad の振り分けの rejected と同じく、その依頼の間だけ覚える（startRequest で消す）。
-const failed = new Map<string, { until: number; error: AgentError; keyId?: string }>();
+const failed = new Map<string, { until: number; error: AgentError; keyId?: string; kind: AgentProfile['kind'] }>();
 
 function refForUrl(baseUrl: string): string | undefined {
   const origin = new URL(baseUrl).origin;
@@ -334,7 +334,7 @@ export function noteFailure(profile: AgentProfile, error: AgentError) {
     const until = limited ? Date.now() + MIN_HOLD_MS : Infinity;
     if (limited) noteUsage(profile, 'limit', 100, until, key);
     failed.delete(profile.id);
-    failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined });
+    failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined, kind: profile.kind });
   }
 }
 
@@ -351,6 +351,11 @@ export function startRequest() {
 
 export function retry(profile: AgentProfile) {
   failed.delete(profile.id);
+}
+
+/** ログインが通った（CLI のエージェント）。その種類に付いている失敗の印を消し、次の依頼からまた候補に戻す */
+export function retryKind(kind: AgentProfile['kind']) {
+  for (const [id, entry] of failed) if (entry.kind === kind) failed.delete(id);
 }
 
 export function readUsage(profile: AgentProfile, headers: Headers) {

@@ -13,8 +13,14 @@ const PROVIDER_KEYS = ['FIREWORKS_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API
 export function cliEnv(): NodeJS.ProcessEnv {
   const env = { ...process.env };
   for (const name of PROVIDER_KEYS) delete env[name];
-  if (process.platform === 'darwin') env.PATH = [process.env.PATH, ...searchDirs()].filter(Boolean).join(delimiter);
+  env.PATH = cliPath(env.PATH, env);
   return env;
+}
+
+/** CLI の子に渡す PATH。Mac の GUI 起動でも CLI の中身（/usr/bin/env node など）が見つかるよう、探した場所を足す */
+export function cliPath(path: string | undefined = process.env.PATH, env: NodeJS.ProcessEnv = process.env, platform = process.platform): string | undefined {
+  if (platform !== 'darwin') return path;
+  return [path, ...searchDirs(env, platform)].filter(Boolean).join(delimiter);
 }
 
 /** CLI を使うエージェントの実行ファイル名（Pleiad の core/backends/agents.mjs の cli.exe と同じ） */

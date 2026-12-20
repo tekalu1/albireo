@@ -9,7 +9,7 @@ import type { Turn } from '../../../src/main/agents/turn';
 import { createSteers } from '../../../src/main/agents/steer';
 
 const { query } = vi.hoisted(() => ({ query: vi.fn() }));
-vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe' }));
+vi.mock('../../../src/main/agents/claude-path', () => ({ findClaude: () => 'local/claude.exe', cliPath: (p: string) => p }));
 vi.mock('../../../src/main/agents/claude-spawn.ts?modulePath', () => ({ default: 'test' }));
 vi.mock('@anthropic-ai/claude-agent-sdk', async importOriginal => ({
   ...await importOriginal<typeof import('@anthropic-ai/claude-agent-sdk')>(), query,
@@ -159,6 +159,20 @@ it('Mac の Claude Code がキーチェーンのログインを読めるよう�
     await runClaude(turn());
     const { options } = query.mock.calls.at(-1)![0];
     expect(options.env).toMatchObject({ USER: 'albireo-test', LOGNAME: 'albireo-test' });
+    expect(options.env.ANTHROPIC_API_KEY).toBeUndefined();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it('Claude Code 自身のログインの印（CLAUDE_CODE_OAUTH_TOKEN）は渡し、接続先の鍵（ANTHROPIC_API_KEY）は渡さない', async () => {
+  vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', 'oauth-test');
+  vi.stubEnv('ANTHROPIC_API_KEY', 'not-passed');
+  try {
+    session([success]);
+    await runClaude(turn());
+    const { options } = query.mock.calls.at(-1)![0];
+    expect(options.env.CLAUDE_CODE_OAUTH_TOKEN).toBe('oauth-test');
     expect(options.env.ANTHROPIC_API_KEY).toBeUndefined();
   } finally {
     vi.unstubAllEnvs();

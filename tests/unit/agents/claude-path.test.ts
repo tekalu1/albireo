@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { afterAll, expect, it } from 'vitest';
-import { findClaude, findExecutable, searchDirs } from '../../../src/main/agents/claude-path';
+import { cliPath, findClaude, findExecutable, searchDirs } from '../../../src/main/agents/claude-path';
 
 const root = mkdtempSync(join(tmpdir(), 'albireo-claude-'));
 afterAll(() => rmSync(root, { recursive: true }));
@@ -71,4 +71,14 @@ it('Mac では PATH に加えて /opt/homebrew/bin・/usr/local/bin・個人の�
   // Mac では .exe や .cmd は見ない
   executable('mac-home/.local/bin/claude.exe');
   expect(findExecutable('claude', { PATH: '', HOME: join(root, 'empty-home'), SHELL: join(root, 'shell-f') }, 'darwin')).toBeUndefined();
+});
+
+it('CLI の子に渡す PATH は、Mac では探した場所（ログインシェルの PATH など）を足し、Windows ではそのまま', () => {
+  const home = join(root, 'path-home');
+  const env = { PATH: '/usr/bin', HOME: home, SHELL: join(root, 'shell-path') };
+  const mac = cliPath('/usr/bin', env, 'darwin')!.split(delimiter);
+  expect(mac[0]).toBe('/usr/bin');
+  expect(mac).toContain('/opt/homebrew/bin');
+  expect(mac).toContain(join(home, '.local', 'bin'));
+  expect(cliPath('C:\\Windows;C:\\Tools', env, 'win32')).toBe('C:\\Windows;C:\\Tools');
 });

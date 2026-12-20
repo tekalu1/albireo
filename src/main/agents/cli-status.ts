@@ -68,7 +68,9 @@ function readJson(file: string): unknown {
 // Claude Code のログイン：~/.claude/.credentials.json（OAuth）か ~/.claude.json のアカウント、または環境変数。
 // Mac は鍵束に持つのでファイルでは確かめられない（unconfirmed）。
 function claudeLogin(): AgentLoginStatus {
-  if (process.env.ANTHROPIC_API_KEY || process.env.CLAUDE_CODE_OAUTH_TOKEN) return { loggedIn: true, account: null };
+  // Claude Code の子には Albireo の接続先の鍵（ANTHROPIC_API_KEY）を渡さない（claude.ts の environment）。
+  // ログイン済みと見なすのは、実際に子へ渡す CLAUDE_CODE_OAUTH_TOKEN と、CLI が保存したログインだけ
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) return { loggedIn: true, account: null };
   const h = home();
   const cred = readJson(join(h, '.claude', '.credentials.json')) as { claudeAiOauth?: { accessToken?: string; refreshToken?: string } } | null;
   if (cred?.claudeAiOauth?.accessToken || cred?.claudeAiOauth?.refreshToken) return { loggedIn: true, account: null };

@@ -9,7 +9,7 @@ import {
 import workerPath from './claude-spawn.ts?modulePath';
 import { z } from 'zod';
 import { noteUsage } from './connections';
-import { findClaude } from './claude-path';
+import { cliPath, findClaude } from './claude-path';
 import { AgentError, checkProviderError, ephemeralOf, modelId, promptOf, type Turn } from './turn';
 import { workDir } from './native';
 import { computerShellEnv, SERVER_NAME } from '../computer';
@@ -27,6 +27,10 @@ function environment() {
   }
   // ブラウザー: Claude Code の Bash から agent-browser を呼べるよう、接続先と PATH を渡す（Pleiad と同じ形）
   Object.assign(env, computerShellEnv() ?? {});
+  // Mac の GUI 起動では PATH が狭く、npm 版の claude（/usr/bin/env node）が node を見つけられない。CLI を探した場所を PATH に足す
+  env.PATH = cliPath(env.PATH);
+  // Claude Code 自身のログインの印（claudeLogin がログイン済みとみなす）はそのまま渡す。Albireo の接続先の鍵（ANTHROPIC_API_KEY など）は渡さない
+  if (process.env.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   return env;
 }
 
