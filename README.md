@@ -12,7 +12,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
 </p>
 
-![Screen recording on Windows. The user hovers over the star, types "Add a red flashlight to my packing list" and presses Enter. The bubble shows the task and elapsed time while Albireo adds "Red flashlight" to the packing list open in Notepad, then replies and returns to just the star. Waiting is sped up and marked ×4.](docs/images/demo-en.webp)
+![Animated walkthrough built from Albireo's real UI, not a screen recording; the document and browser are made up. The person asks the star to compare Notion, Slack and Zoom. Albireo checks the pricing pages in its own Chrome, pastes a price table into the document, and circles the most and least expensive while it talks. The person boxes the price column on the screen and says "Yearly."; Albireo borrows the mouse and switches the table to yearly prices. It drafts an email to the team while the person keeps writing, then circles "3 months" in the notes and changes it to 12 when asked. Waiting is sped up and marked ×2.](docs/images/demo-en.webp)
 
 Albireo is an AI companion for Windows and macOS that lives in the corner of your desktop.
 With your stargazing notes still open, ask it to add a red flashlight to your packing list. You can follow along and read the reply in the bubble beside the star.
