@@ -97,7 +97,8 @@ export function historyTurns(hist) {
   return turns;
 }
 
-const blank = () => ({ llm: 0, tools: 0, shellInput: 0, tokIn: 0, tokOut: 0, cacheRead: 0, names: [] });
+// トークンは記録に usage があったときだけ数える（Pleiad Agent の会話の記録には無いので null のまま）
+const blank = () => ({ llm: 0, tools: 0, shellInput: 0, tokIn: null, tokOut: null, cacheRead: null, names: [] });
 function isToolResult(m) {
   const c = m?.content;
   return Array.isArray(c) && c.length > 0 && c.every((b) => b?.type === 'tool_result' || b?.type === 'toolResult');
@@ -105,6 +106,7 @@ function isToolResult(m) {
 function addUsage(cur, u) {
   if (!u || typeof u !== 'object') return;
   const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+  cur.tokIn ??= 0; cur.cacheRead ??= 0; cur.tokOut ??= 0;
   cur.tokIn += n(u.input_tokens ?? u.inputTokens ?? u.prompt_tokens ?? u.promptTokens) + n(u.cache_creation_input_tokens);
   cur.cacheRead += n(u.cache_read_input_tokens ?? u.cacheReadTokens ?? u.cachedInputTokens);
   cur.tokOut += n(u.output_tokens ?? u.outputTokens ?? u.completion_tokens ?? u.completionTokens);

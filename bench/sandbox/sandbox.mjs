@@ -23,6 +23,7 @@ const work = arg('work', join(homedir(), 'albireo-bench-work'));
 const version = arg('version', '');
 const EXE = 'C:\\Windows\\System32\\WindowsSandbox.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let started = false;
 
 if (!['probe', 'run'].includes(cmd)) { console.error('使い方: sandbox.mjs probe | run --version <版>'); process.exit(2); }
 if (!existsSync(EXE)) { console.error('Windows Sandbox が無い（機能の有効化と再起動が要る）'); process.exit(2); }
@@ -59,15 +60,28 @@ const wsb = `<Configuration>
 const wsbFile = join(out, 'bench.wsb');
 writeFileSync(wsbFile, wsb);
 
-console.log(`starting Windows Sandbox (${cmd})`);
-spawn(EXE, [wsbFile], { detached: true, stdio: 'ignore' }).unref();
-
+// Windows Sandbox は同時に 1 つだけ。前のが残っていれば（落ちた後の「接続が失われました」の窓も含む）始めない
+if (sandboxProcs().length) fail('Windows Sandbox がもう動いている（前の回の窓が残っていれば閉じる）');
 const waitFile = async (f, ms) => {
   const t = Date.now();
   while (!existsSync(f)) { if (Date.now() - t > ms) return false; await sleep(2000); }
   await sleep(500);
   return true;
 };
+
+// 起動しても、画面の接続が切れて（「接続が失われました。再接続しますか?」）中のログオンが進まないことがある。
+// 中の inside.log が 4 分で出てこなければ、落として起こし直す（3 回まで）
+for (let attempt = 1; ; attempt++) {
+  console.log(`starting Windows Sandbox (${cmd}, try ${attempt})`);
+  spawn(EXE, [wsbFile], { detached: true, stdio: 'ignore' }).unref();
+  started = true;
+  if (await waitFile(join(out, 'inside.log'), 4 * 60_000)) break;
+  console.log('the sandbox did not log on; restarting it');
+  killSandbox();
+  for (let i = 0; i < 30 && sandboxProcs().length; i++) await sleep(2000);
+  await sleep(10_000);
+  if (attempt >= 3) fail('Windows Sandbox が 3 回とも中のログオンまで進まない');
+}
 
 if (cmd === 'run') {
   // 中の待ち受けの場所が出たら、PC の内側の仮想の網の上にあるかを確かめてから鍵を送る
@@ -94,6 +108,25 @@ if (cmd === 'run') {
   }
 }
 rmSync(wsbFile, { force: true });
+await closeSandbox();
+
+/** 中の Windows が落ちるのを待ち、残った窓（「接続が失われました。再接続しますか?」）を閉じる */
+async function closeSandbox() {
+  for (let i = 0; i < 30 && sandboxProcs().some((p) => /vmmemWindowsSandbox/i.test(p)); i++) await sleep(2000);
+  killSandbox();
+}
+
+/** 自分が起こしたサンドボックスの窓を閉じる（窓が閉じると中の Windows も消える） */
+function killSandbox() {
+  for (const name of ['WindowsSandboxRemoteSession.exe', 'WindowsSandboxClient.exe', 'WindowsSandbox.exe']) {
+    try { execFileSync('taskkill.exe', ['/IM', name, '/F'], { stdio: 'ignore' }); } catch { /* 無い */ }
+  }
+}
+
+function sandboxProcs() {
+  const list = execFileSync('tasklist.exe', ['/FO', 'CSV', '/NH'], { encoding: 'utf8' });
+  return list.split('\n').map((l) => l.split('","')[0].replace(/^"/, '')).filter((n) => /^(WindowsSandbox(RemoteSession|Client)?\.exe|vmmemWindowsSandbox)$/i.test(n));
+}
 
 function onLocalVirtualNet(ip) {
   const [a, b, c] = ip.split('.').map(Number);
@@ -108,4 +141,9 @@ function onLocalVirtualNet(ip) {
   }
   return false;
 }
-function fail(msg) { console.error(msg); process.exit(1); }
+function fail(msg) {
+  console.error(msg);
+  // 自分が起こしたサンドボックスなら落とす（始める前の失敗では何もしない）
+  if (started) killSandbox();
+  process.exit(1);
+}

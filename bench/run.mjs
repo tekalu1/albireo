@@ -2,6 +2,7 @@
 // 使い方（docs/bench/harness.md）：
 //   bash bench/op.sh node bench/run.mjs --version 0.1.21 [--models pleiad-fireworks,claude-code] [--tasks all] [--reps 3]
 // 結果は bench/results/<版>.jsonl に 1 回 1 行（数と決まった記号だけ）で足していく。
+import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -34,6 +35,7 @@ mkdirSync(RUN, { recursive: true });
 mkdirSync(dirname(out), { recursive: true });
 
 // ほかのアプリと重ならないように、試験が起こしたら閉じてよいもの
+const DEBUG = process.env.ALBIREO_BENCH_DEBUG === '1';
 const KILLABLE = /^(Notepad|mspaint|CalculatorApp)$/i;
 // 出入りしても人の窓の変化と数えないもの（Albireo 自身・シェルの一時的な窓）
 const IGNORE_WIN = /^(Albireo|ShellExperienceHost|StartMenuExperienceHost|SearchHost|TextInputHost|ShellHost|LockApp)$/i;
@@ -97,8 +99,10 @@ async function runOne(task, model, template, rep) {
       r.tools = toolStarts(c.events).length;
       await sleep(2000);
       const nowP = procs(), nowW = snap();
-      const res = await judge(task, { ...ctx, answer: end?.text ?? c.events.filter((e) => e.type === 'delta').map((e) => e.text).join(''), newProcs: diffBy(before.procs, nowP, 'p'), newWindows: diffBy(before.wins, nowW, 'h') });
+      const newWindows = diffBy(before.wins, nowW, 'h').filter((w) => !IGNORE_WIN.test(w.n ?? ''));
+      const res = await judge(task, { ...ctx, answer: end?.text ?? c.events.filter((e) => e.type === 'delta').map((e) => e.text).join(''), newProcs: diffBy(before.procs, nowP, 'p'), newWindows });
       Object.assign(r, res);
+      if (DEBUG) console.error('debug:', JSON.stringify({ task: task.id, model, events: c.events.map((e) => e.type + (e.name ? `:${e.name}` : '')).filter((x, i, a) => x !== a[i - 1]).slice(0, 40), newWindows: newWindows.map((w) => w.n) }));
     }
     // 人の窓・フォルダーに、頼んでいない変化が無いか（12/20 のほかのトラックの予定が消えた件の確かめ）
     const nowW = snap();
@@ -107,11 +111,13 @@ async function runOne(task, model, template, rep) {
     const deskD = dirDiff(userFolders.desk, dirState(desktop, { deep: false }));
     const touched = [...docD.removed, ...docD.changed, ...deskD.removed, ...deskD.changed].length;
     if (gone.length || touched) { r.side = false; r.sideWhy = gone.length ? 'user-window-closed' : 'user-files-changed'; }
+    // 手元で原因を見るとき（ALBIREO_BENCH_DEBUG=1）だけ、名前をログに出す。結果のファイルには入れない
+    if (DEBUG && (gone.length || touched)) console.error('side:', JSON.stringify({ gone: gone.map((w) => w.n), doc: [...docD.removed, ...docD.changed], desk: [...deskD.removed, ...deskD.changed] }));
     r.newFiles = docD.added.length + deskD.added.length;
     const hist = await history(main).catch(() => []);
     r.hist = historyTurns(hist);
   } finally {
-    await closeApp(app);
+    await closeApp(app, userData);
     cleanupApps(before);
     if (hadNotepadState && !procs().some((p) => /^Notepad$/i.test(p.n))) restoreNotepad(notepadSave);
     await task.cleanup?.(ctx);
@@ -125,8 +131,8 @@ async function runOne(task, model, template, rep) {
   if (task.stopFlow && turns.length > 1) r.llmAfter = turns.slice(1).reduce((s, x) => s + x.llm, 0);
   delete r.hist;
   if (model === 'claude-code') removeClaudeProject(userData);
-  rmSync(userData, { recursive: true, force: true });
-  rmSync(BASE, { recursive: true, force: true });
+  rmQuiet(userData);
+  rmQuiet(BASE);
   return r;
 }
 
@@ -182,19 +188,34 @@ async function stopFlow(main, task, before) {
 /** 途中で失敗した回の userData・Claude Code の会話・用意したファイルを消す */
 function leftovers() {
   for (const n of readdirSync(RUN).filter((n) => n.startsWith('ud-'))) {
-    removeClaudeProject(join(RUN, n));
-    rmSync(join(RUN, n), { recursive: true, force: true });
+    try { removeClaudeProject(join(RUN, n)); } catch { /* 次の回に */ }
+    rmQuiet(join(RUN, n));
   }
-  rmSync(BASE, { recursive: true, force: true });
+  rmQuiet(BASE);
+}
+
+/** 消す。エクスプローラーなどがまだ掴んでいれば少し待ってやり直し、それでも駄目なら次の回に回す */
+function rmQuiet(p) {
+  try { rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); }
+  catch (e) { console.error(`cleanup later (${p === BASE ? 'fixtures' : 'userData'}): ${short(e)}`); }
 }
 
 const diffBy = (a, b, k) => b.filter((x) => !a.some((y) => y[k] === x[k]));
 
-async function closeApp(app) {
+async function closeApp(app, userData) {
   if (!app) return;
   const pid = app.process()?.pid;
   await Promise.race([app.close().catch(() => {}), sleep(15_000)]);
   if (pid) { try { process.kill(pid, 0); kill([pid]); } catch { /* 閉じた */ } }
+  // 試験の Albireo が残したプロセスを終わらせる：試験用に展開した Albireo.exe（子の GPU・描画など）と、
+  // この回の userData を使うもの（agent-browser・その Chrome など）。人の Albireo・人のブラウザーには触らない
+  const q = (s) => s.replace(/'/g, "''");
+  try {
+    execFileSync('powershell.exe', ['-NoProfile', '-Command',
+      `$ud='${q(userData)}'; Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and ($_.ExecutablePath -eq '${q(exe)}' -or ($_.ExecutablePath -and $_.ExecutablePath.StartsWith($ud, 'OrdinalIgnoreCase')) -or ($_.CommandLine -and $_.CommandLine.IndexOf($ud, [StringComparison]::OrdinalIgnoreCase) -ge 0)) } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`],
+      { stdio: 'ignore', timeout: 30_000 });
+  } catch { /* 無い */ }
+  await sleep(1500);
 }
 
 /** 試験の間に増えたアプリ（メモ帳・ペイント・電卓）を終わらせ、増えた窓を閉じる。前からあったものには触らない */
@@ -207,4 +228,6 @@ function cleanupApps(before) {
 
 const short = (e) => String(e?.message ?? e).split('\n')[0].replace(/[A-Z]:\\[^\s'"]+/gi, '<path>').slice(0, 120);
 
-main().catch((e) => { console.error(short(e)); process.exit(1); });
+// 記録（手元のログだけ。結果のファイルには入らない）には、どこで落ちたかを残す
+// 終わったら抜ける（試験の HTTP の口や Playwright の後片付けで、プロセスが残ることがある）
+main().then(() => process.exit(0)).catch((e) => { console.error(short(e)); console.error(String(e?.stack ?? '').split('\n').slice(1, 6).join('\n')); process.exit(1); });
