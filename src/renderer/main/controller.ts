@@ -13,6 +13,7 @@ import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
 import type { SpeechTone } from '@shared/speech-tone';
 import { restartCaption } from './update-caption';
+import { captionScrollDelta } from './caption-follow';
 import type { UpdateState } from '@shared/update';
 import { stopShortcutLabel } from '@shared/stop-shortcut';
 import { Albireo, type CharacterHandle } from '../foundation';
@@ -865,11 +866,8 @@ export function startMain(root: HTMLElement): () => void {
     const box = aiWin;
     if (!span || box.hidden || box.scrollHeight <= box.clientHeight) return;
     const b = box.getBoundingClientRect(), r = span.getBoundingClientRect();
-    const fade = ui.num('--sz-scroll-fade');
-    let target = box.scrollTop;
-    if (r.bottom > b.bottom - fade) target += r.bottom - (b.bottom - fade);
-    else if (r.top < b.top + fade) target -= b.top + fade - r.top;
-    if (target !== box.scrollTop) scrollAiTo(target, true);
+    const delta = captionScrollDelta(b, r, ui.num('--sz-scroll-fade'));
+    if (delta !== 0) scrollAiTo(box.scrollTop + delta, true);
   }
   /** 聞き取りの途中：聞こえた語はすぐ見せる。前に出した語はそのまま、新しい語だけ下から短く浮かせる（聞き取りの窓は 2 行に固定） */
   function liveCap(text: string) {
