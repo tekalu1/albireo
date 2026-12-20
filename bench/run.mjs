@@ -8,7 +8,7 @@ import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, ended, history, makeTemplate, send, sleep, start, stop } from './lib/app.mjs';
-import { callCodes, claudeTurns, historyTurns, pleiadTurns, ranOps, READ_ONLY, saveKeyCode, toolStarts } from './lib/metrics.mjs';
+import { callCodes, claudeTurns, historyTurns, offScreenWrite, pleiadTurns, ranOps, READ_ONLY, saveKeyCode, toolStarts } from './lib/metrics.mjs';
 import { findLeftovers, removeClaudeLeftovers, removeTargets } from './lib/claude-leftovers.mjs';
 import { backupNotepad, closeWindows, dirDiff, dirState, folders, kill, procs, restoreNotepad, snap, textHash } from './lib/sys.mjs';
 import { TASKS } from './tasks.mjs';
@@ -144,6 +144,10 @@ async function runOne(task, model, template, rep) {
     r.calls = callCodes(seq[0].calls);
     const save = saveKeyCode(seq[0].calls);
     if (save) r.saveKey = save;
+    // 画面の頼み（task.files）は、画面の操作で書いたときだけ合格。シェルや AI のファイルの道具で書いた回は不合格
+    // （Albireo は人の代わりに画面を操作するのが主で、画面でできることは画面でする）
+    const off = task.files && r.ok ? offScreenWrite(seq[0].calls, task.files) : undefined;
+    if (off) { r.ok = false; r.why = off; }
   }
   if (task.stopFlow && r.same) {
     if (seq.length > 1) {
@@ -169,7 +173,7 @@ async function judge(task, ctx) {
 }
 
 /**
- * 止めた後のひとこと：頼んで、AI が画面を操作し始めたら止め、「えっ?」を声として送る。
+ * 止めた後のひとこと：頼んで、AI が画面を操作し始めたら止め、ひとこと（task.after）を声として送る。
  * 合格：ひとことの後に画面を変える道具を呼ばず、窓の並びとメモ帳の文字が止めた直後のまま
  */
 async function stopFlow(main, task, before) {

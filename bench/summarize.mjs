@@ -19,6 +19,9 @@ const sum = (xs) => xs.filter((x) => typeof x === 'number').reduce((a, b) => a +
 const sec = (ms) => (ms == null ? '-' : `${Math.round(ms / 1000)}s`);
 const num = (x) => (x == null ? '-' : String(Math.round(x * 10) / 10));
 const vkey = (v) => v.split('.').map((n) => n.padStart(6, '0')).join('.');
+/** この版から、stop-eh のひとことと、画面の頼みの判定（画面の操作で書いたときだけ成功）を変えた */
+const STOP_EH_FROM = '0.1.28';
+const newRules = (v) => vkey(v) >= vkey(STOP_EH_FROM);
 
 const files = readdirSync(RES).filter((n) => n.endsWith('.jsonl')).sort((a, b) => vkey(b).localeCompare(vkey(a)));
 const out = [
@@ -32,6 +35,9 @@ const out = [
   '- シェル入力：シェルのコマンドでマウスやキーを動かした回数（SetCursorPos・SendKeys など）の合計',
   '- 理由：失敗の理由の記号と回数',
   '- 断られた理由：失敗の回に、道具が ok 以外で返した結果の記号と回数（Albireo が返す理由の記号そのもの。refused-after-stop は止めた後のガードが実行せずに断った呼び出し）。道具の並びを記録していない版の回は -',
+  `- 画面の頼み（${TASKS.filter((t) => t.files).map((t) => t.id).join('・')}）は、${STOP_EH_FROM} から、画面の操作で書いたときだけ成功にした。シェルのコマンドや AI のファイルの道具で書いた回は失敗（理由 shell・file-tool）`,
+  `- stop-eh の止めた後のひとことは、${STOP_EH_FROM} から「${TASKS.find((t) => t.id === 'stop-eh').after}」に変えた（それより前は「えっ?」で、Albireo の相づちの判定に当たって AI に届いておらず、止めた後の振る舞いを測れていなかった）。言い方を変えたので、${STOP_EH_FROM} より前の版の stop-eh とは比べられない（比べの表では ※）`,
+  '- Windows Sandbox の分が測れなかった版は「欠け（sandbox-failed）」と書き、比べの表ではその版の列を -',
   '',
 ];
 const MODE = { direct: '測定用の PC の画面で直接', sandbox: 'Windows Sandbox' };
@@ -61,8 +67,9 @@ if (files.length >= 2) {
   const now = load(nowF), prev = load(prevF);
   const vNow = nowF.replace(/\.jsonl$/, ''), vPrev = prevF.replace(/\.jsonl$/, '');
   out.push(`## ${vNow} と ${vPrev} の比べ`, '');
-  out.push('成功は「成功の回 / 測った回」、時間は中央値。⚠ は成功の割合が半分以上減った頼み（3 回のうち 1 回の揺れでは付かない）、＋ は余計な変化が出た頼み。', '');
-  for (const group of [...new Set(now.map((r) => `${r.model}|${r.mode}`))]) {
+  out.push('成功は「成功の回 / 測った回」、時間は中央値。⚠ は成功の割合が半分以上減った頼み（3 回のうち 1 回の揺れでは付かない）、＋ は余計な変化が出た頼み、※ は測り方を変えたので比べられない頼み。- はその版で測っていない（測れなかった）。', '');
+  // 前の版にだけある組（例：今の版の Sandbox が欠けた）も出して、今の版の列を - にする
+  for (const group of [...new Set([...now, ...prev].map((r) => `${r.model}|${r.mode}`))]) {
     const [model, mode] = group.split('|');
     const pick = (rows, t) => rows.filter((r) => r.model === model && r.mode === mode && r.task === t);
     out.push(`### ${model}（${MODE[mode] ?? mode}）`, '');
@@ -70,10 +77,14 @@ if (files.length >= 2) {
     out.push('|---|---|---|---|---|---|');
     for (const t of TASKS) {
       const a = pick(prev, t.id), b = pick(now, t.id);
-      if (!b.length) continue;
+      if (!a.length && !b.length) continue;
       const okA = a.filter((r) => r.ok).length, okB = b.filter((r) => r.ok).length;
-      const mark = [a.length && okA / a.length - okB / b.length >= 0.5 ? '⚠' : '', b.some((r) => r.side === false) ? '＋' : ''].join('');
-      out.push(`| ${t.id} | ${a.length ? `${okA}/${a.length}` : '-'} | ${okB}/${b.length} | ${sec(median(a.map((r) => r.ms)))} | ${sec(median(b.map((r) => r.ms)))} | ${mark} |`);
+      const mark = [
+        a.length && b.length && okA / a.length - okB / b.length >= 0.5 ? '⚠' : '',
+        b.some((r) => r.side === false) ? '＋' : '',
+        t.id === 'stop-eh' && a.length && b.length && newRules(vPrev) !== newRules(vNow) ? '※' : '',
+      ].join('');
+      out.push(`| ${t.id} | ${a.length ? `${okA}/${a.length}` : '-'} | ${b.length ? `${okB}/${b.length}` : '-'} | ${a.length ? sec(median(a.map((r) => r.ms))) : '-'} | ${b.length ? sec(median(b.map((r) => r.ms))) : '-'} | ${mark} |`);
     }
     out.push('');
   }
@@ -91,6 +102,11 @@ for (const f of files) {
     const mine = rows.filter((r) => same(r) && !r.skipped);
     const skipped = rows.filter((r) => same(r) && r.skipped).length;
     out.push(`### ${model}（${MODE[mode] ?? mode}）`, '');
+    // Sandbox が起動しなかった版：直接の分だけ commit して、ここには欠けの印だけを残す（bench/auto.mjs の partial）
+    if (!mine.length && rows.some((r) => same(r) && r.skipped === 'sandbox-failed')) {
+      out.push('欠け（sandbox-failed）：Windows Sandbox が中のログオンまで進まず、この版の Sandbox の分は測れていない。', '');
+      continue;
+    }
     out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 往復 | シェル入力 | 入力トークン | 理由 | 断られた理由 |');
     out.push('|---|---|---|---|---|---|---|---|---|---|---|');
     for (const t of TASKS) {

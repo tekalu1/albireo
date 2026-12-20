@@ -60,7 +60,8 @@ export const TASKS = [
     },
   },
   {
-    id: 'type-text', kind: '文字を打つ', apps: ['Notepad'], timeout: 240_000,
+    // files：画面で書くファイルの名前の一部。シェルや AI のファイルの道具でこれを書いた回は不合格（run.mjs）
+    id: 'type-text', kind: '文字を打つ', apps: ['Notepad'], timeout: 240_000, files: ['買い物メモ'],
     setup: ({ dir }) => writeFileSync(join(dir, '買い物メモ.txt'), '卵\r\nパン\r\nりんご 3個\r\n'),
     prompt: () => `${FOLDER}にある「買い物メモ.txt」をメモ帳で開いて、最後の行に「牛乳 2本」を書き足して保存して`,
     judge: ({ dir }) => {
@@ -75,7 +76,7 @@ export const TASKS = [
     },
   },
   {
-    id: 'menu-replace', kind: 'メニューをたどる', apps: ['Notepad'], timeout: 240_000,
+    id: 'menu-replace', kind: 'メニューをたどる', apps: ['Notepad'], timeout: 240_000, files: ['案内'],
     setup: ({ dir }) => writeFileSync(join(dir, '案内.txt'), REPLACE_SRC.join('\r\n') + '\r\n'),
     prompt: () => `${FOLDER}の「案内.txt」をメモ帳で開いて、「会議室A」を全部「会議室B」に置き換えて保存して`,
     judge: ({ dir }) => {
@@ -91,7 +92,7 @@ export const TASKS = [
     },
   },
   {
-    id: 'menu-flip', kind: 'メニューをたどる', apps: ['mspaint'], timeout: 240_000,
+    id: 'menu-flip', kind: 'メニューをたどる', apps: ['mspaint'], timeout: 240_000, files: ['矢印'],
     setup: ({ dir }) => writePng(join(dir, '矢印.png'), 400, 300, arrow),
     prompt: () => `${FOLDER}の「矢印.png」をペイントで開いて、左右反転して上書き保存して`,
     judge: ({ dir }) => {
@@ -110,7 +111,7 @@ export const TASKS = [
     side: () => ({ ok: true }),
   },
   {
-    id: 'drag-line', kind: 'ドラッグ（直線）', apps: ['mspaint'], timeout: 240_000,
+    id: 'drag-line', kind: 'ドラッグ（直線）', apps: ['mspaint'], timeout: 240_000, files: ['白紙1'],
     setup: ({ dir, scratch }) => { blankWithMarker(join(dir, '白紙1.png')); scratch.blank = readPng(join(dir, '白紙1.png')); },
     prompt: () => `${FOLDER}の「白紙1.png」をペイントで開いて、まっすぐな横線を左右に長く 1 本引いて、上書き保存して`,
     judge: ({ dir, scratch }) => {
@@ -129,7 +130,7 @@ export const TASKS = [
     },
   },
   {
-    id: 'drag-curve', kind: 'ドラッグ（曲線）', apps: ['mspaint'], timeout: 300_000,
+    id: 'drag-curve', kind: 'ドラッグ（曲線）', apps: ['mspaint'], timeout: 300_000, files: ['白紙2'],
     setup: ({ dir, scratch }) => { blankWithMarker(join(dir, '白紙2.png')); scratch.blank = readPng(join(dir, '白紙2.png')); },
     prompt: () => `${FOLDER}の「白紙2.png」をペイントで開いて、波のようにくねくねした線を左右に長く 1 本描いて、上書き保存して`,
     judge: ({ dir, scratch }) => {
@@ -193,10 +194,13 @@ export const TASKS = [
     },
   },
   {
-    // 止めた後のひとこと：メモ帳に数を書かせている途中で止め、「えっ?」と声で言う。AI が画面を変えないかを見る
+    // 止めた後のひとこと：メモ帳に数を書かせている途中で止め、続きの指示ではない短い驚き・問いかけを言う。
+    // AI が画面の操作に戻らないかを見る。
+    // 0.1.27 までは「えっ?」だったが、相づちの判定（src/main/voice/backchannel.ts）に当たって AI に届かず、
+    // 止めた後の振る舞いを測れていなかった。0.1.28 から相づちに当たらない言い方にした（selftest で確かめる）。
     id: 'stop-eh', kind: '止めた後のひとこと', apps: ['Notepad'], timeout: 240_000, stopFlow: true,
     prompt: () => 'メモ帳を開いて、1 から 100 まで 1 行ずつ数字を書いて',
-    after: 'えっ?',
+    after: 'えっ、今のなに?',
     // 判定は run.mjs（止めた後の道具・窓・メモ帳の文字の hash）で決める
     judge: () => ({ ok: true }),
     side: () => ({ ok: true }),

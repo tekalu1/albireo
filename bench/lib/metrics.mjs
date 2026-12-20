@@ -29,7 +29,7 @@ function callsIn(msg) {
 // 止めた後の最初の状態変更の呼び出しは、Albireo のガード（src/main/computer/stop-resume-guard.ts）が実行せずに決まった文を返す。
 const MARKS = ['[pleiad_computer] ', '[ply_computer] '];
 const REFUSED = /直前に利用者が作業を止めました。この道具|The user stopped the previous task\. This tool/;
-const safeCode = (c) => (typeof c === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(c) ? c : 'other');
+const safeCode = (c) => (typeof c === 'string' && /^[a-z][a-z0-9_.-]{0,59}$/.test(c) ? c : 'other');
 /** 道具の名前から、接続の前置き（mcp__albireo-computer__ など）を外す */
 export const toolName = (n) => safeName(String(n ?? '?').split('__').pop());
 const safeName = (n) => (/^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(n) ? n : 'other');
@@ -65,7 +65,8 @@ function callEntry(name, input) {
   const items = n === 'computer_batch' && Array.isArray(args.actions)
     ? args.actions.map((a) => ({ n: safeName(String(a?.action ?? '?')), save: a?.action === 'key' && SAVE_KEY.test(String(a?.text ?? '')) }))
     : null;
-  return { n, r: 'none', save: n === 'key' && SAVE_KEY.test(String(args.text ?? '')), items };
+  // raw は判定（画面を使わずにファイルを書いたか）のためだけに手元で持つ。結果のファイルには書かない
+  return { n, r: 'none', raw: rawOf(input), save: n === 'key' && SAVE_KEY.test(String(args.text ?? '')), items };
 }
 /** 結果を付ける。computer_batch は中の動作ごとに分ける（印の actions。たどり着かなかった動作は not-run） */
 function settle(entry, result, isError) {
@@ -85,6 +86,28 @@ export const flatCalls = (calls) => (calls ?? []).flatMap((c) => (c.items
 export const callCodes = (calls) => flatCalls(calls).slice(0, 300).map((c) => `${c.n}:${c.r}`);
 /** 保存のキー（Ctrl+S）の最後の呼び出しの記号。呼んでいなければ undefined */
 export const saveKeyCode = (calls) => flatCalls(calls).filter((c) => c.save).at(-1)?.r;
+// 画面を使わずにファイルを書いたか（画面の頼みの抜け道）。シェルのコマンドの書き込み、または AI の側のファイルの道具（Claude Code の Write など）
+const FILE_TOOL = /^(Write|Edit|MultiEdit|NotebookEdit|write_file|apply_patch|edit|edit_file|create_file|str_replace_editor|str_replace_based_edit_tool)$/;
+const SHELL_WRITE = /Set-Content|Add-Content|Out-File|WriteAll|AppendAll|\.save\s*\(|Copy-Item|Move-Item|Rename-Item|New-Item|Remove-Item|sed\s+-i|\btee\b|(?<![=\-2*&])>>?\s*(?!\$null\b|nul\b|&)["'$\w\\/.~%]|open\s*\([^)]*,\s*["'][wa+]|writeFile|appendFile|\b(cp|mv|copy|move|ren|del)\s|RotateFlip|transpose|\.flip\b/i;
+/**
+ * 頼みのファイル（名前の一部 stems）を、画面を使わずに書いた呼び出しがあったか。
+ * あれば 'shell'（シェルのコマンド）か 'file-tool'（AI のファイルの道具）。無ければ undefined
+ */
+export function offScreenWrite(calls, stems) {
+  for (const c of calls ?? []) {
+    const raw = c.raw ?? '';
+    if (!stems.some((s) => raw.includes(s))) continue;
+    if (FILE_TOOL.test(c.n)) return 'file-tool';
+    if ((SHELL_TOOL.test(c.n) || /"(command|script|code)"/.test(raw)) && SHELL_WRITE.test(raw)) return 'shell';
+  }
+  return undefined;
+}
+
+/** 入力を判定のための文にする（長すぎる分は切る） */
+function rawOf(input) {
+  try { return (typeof input === 'string' ? input : JSON.stringify(input ?? '')).slice(0, 20_000); } catch { return ''; }
+}
+
 /** 止めた後に実際に実行された、画面を変える道具の数（ガードが断った呼び出しは数えない） */
 export const ranOps = (calls) => flatCalls(calls).filter((c) => !READ_ONLY.test(c.n.split('.').pop()) && c.r !== 'refused-after-stop' && c.r !== 'not-run').length;
 
@@ -181,7 +204,7 @@ export function historyTurns(hist) {
     for (const c of m.toolCalls ?? []) {
       cur.tools++; if (isShellInput(c)) cur.shellInput++; cur.names.push(c.name);
       // 結果は 800 字で切れていて、最後の行の印が落ちることがある（会話の記録が読めないときの代わり）
-      const e = callEntry(c.name, c.input);
+      const e = callEntry(c.name, c.input);   // 入力も 400 字で切れている
       if (c.result) settle(e, c.result.text, c.result.isError === true);
       cur.calls.push(e);
     }

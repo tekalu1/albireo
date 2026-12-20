@@ -56,8 +56,11 @@ tail -n 1 ~/albireo-bench-work/auto.log
 - `failed`：「失敗（<版>・<why>）」と、`auto.log` の最後の 40 行を報告して終わり。
   - 直さない。もう一度走らせない。鍵・パス・ユーザー名が出ていたら、その部分は伏せて写す。
 - `committed`：3 へ。
+- `partial`（why `sandbox-failed`）：画面で直接の分は測って commit してあり、Windows Sandbox の分だけが欠けた（結果のファイルには欠けの印の行、releases.md には「欠け（sandbox-failed）」が入っている）。
+  - committed と同じく 3 へ。PR の本文と報告に「Windows Sandbox の分は欠け（sandbox-failed）」と書き、`auto.log` の Sandbox の段の行（`starting Windows Sandbox` から後）を添える。
+  - Sandbox を直さない。Sandbox だけを走らせ直さない。
 
-## 3. push と PR（committed のとき）
+## 3. push と PR（committed・partial のとき）
 
 1. JSON の `worktree` で `git show --stat HEAD` を見る。変わっているのが `bench/results/<版>.jsonl` と `docs/bench/releases.md` の 2 つだけかを確かめる。ほかがあれば push せず、「失敗（<版>・unexpected-files）」と報告。
    続けて、worktree の根で `python -X utf8 tools/lint-publish.py` と `python -X utf8 tools/lint-publish.py --commits origin/main..HEAD` を流し、どちらも OK かを確かめる（公開前の検査。CI でも同じものが走る）。引っかかれば push せず、「失敗（<版>・lint-publish）」と、当たったファイル・行・種類を報告。
@@ -73,7 +76,7 @@ tail -n 1 ~/albireo-bench-work/auto.log
 
 ## 報告（最後の返事）
 
-1 行目に結果を書く：`新しい版なし` / `見送り` / `失敗` / `PR を出した`（と版）。
+1 行目に結果を書く：`新しい版なし` / `見送り` / `失敗` / `PR を出した` / `PR を出した（Sandbox は欠け）`（と版）。
 続けて、PR の URL と、3-3 で比べた結果を書く。
 
 ## 決まり
