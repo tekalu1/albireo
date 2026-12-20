@@ -77,20 +77,25 @@ export function pasteContent(source: string, text?: string) {
   return { html: html + source.slice(offset), text: text ?? plain };
 }
 
-async function snapshot() {
-  const saved: ClipboardItem[] = [];
-  for (const item of await clipboard.read()) {
-    // getType は元のクリップボードを参照するので、上書き前に実データを取得する。
-    const data: ConstructorParameters<typeof ClipboardItem>[0] = {};
-    for (const type of item.types) {
-      if (['text/plain', 'text/html', 'text/rtf'].includes(type) || type.startsWith('image/')) {
-        data[type] = await item.getType(type);
+// 戻せない形式（ファイルなど）や読めないときも貼り付けは止めない。止めると AI が文字で打ち込む回り道に戻るため。
+// 読めなかったときは undefined を返し、貼った後に戻さない。
+async function snapshot(): Promise<ClipboardItem[] | undefined> {
+  try {
+    const saved: ClipboardItem[] = [];
+    for (const item of await clipboard.read()) {
+      // getType は元のクリップボードを参照するので、上書き前に実データを取得する。
+      const data: ConstructorParameters<typeof ClipboardItem>[0] = {};
+      for (const type of item.types) {
+        if (['text/plain', 'text/html', 'text/rtf'].includes(type) || type.startsWith('image/')) {
+          data[type] = await item.getType(type);
+        }
       }
+      if (Object.keys(data).length) saved.push(new ClipboardItem(data));
     }
-    if (Object.keys(data).length) saved.push(new ClipboardItem(data));
-    else if (item.types.length) throw new Error('元のクリップボードの形式を復元できないため、貼り付けを中止しました。');
+    return saved;
+  } catch {
+    return undefined;
   }
-  return saved;
 }
 
 async function readHtml() {
@@ -124,7 +129,7 @@ export async function paste(q: Record<string, unknown>, signal: AbortSignal, sen
     } finally {
       await delay(PASTE_READ_MS);
       // 待っている間に人がコピーしたものを上書きしない。
-      if (written === undefined || await readHtml() === written) {
+      if (saved && (written === undefined || await readHtml() === written)) {
         if (saved.length) await clipboard.write(saved);
         else clipboard.clear();
       }

@@ -85,6 +85,21 @@ test('代替の文を優先し、キー送信に失敗しても空の状態に�
   expect(mock.clipboard.clear).toHaveBeenCalledOnce();
 });
 
+test('元のクリップボードを読めないときも貼り、戻さない', async () => {
+  mock.clipboard.read.mockRejectedValueOnce(new Error('unreadable'));
+  await tool.run(input, signal);
+  expect(sendKey).toHaveBeenCalledOnce();
+  expect(mock.clipboard.write).toHaveBeenCalledOnce();
+  expect(mock.clipboard.clear).not.toHaveBeenCalled();
+});
+
+test('戻せない形式だけのときも貼り、空の状態に戻す', async () => {
+  mock.set([new mock.ClipboardItem({ 'text/uri-list': 'file:///a.txt' })]);
+  await tool.run(input, signal);
+  expect(sendKey).toHaveBeenCalledOnce();
+  expect(mock.clipboard.clear).toHaveBeenCalledOnce();
+});
+
 test('貼り付け中にコピーされたものを上書きしない', async () => {
   sendKey.mockImplementationOnce(async () => {
     mock.set([new mock.ClipboardItem({ 'text/plain': 'new' })]);
