@@ -38,6 +38,9 @@ test('作業を失う操作の確認、探索の範囲、完了報告の条件�
   expect(ja).toContain('頼まれた操作そのものは聞かずに進める');
   expect(ja).toContain('操作後の画面で結果を確かめる');
   expect(ja).toContain('まだ確かめていない');
+  expect(ja).toContain('最後の編集後に撮った画面');
+  expect(ja).toContain('保存状態も確認');
+  expect(ja).toMatch(/入力候補.*Esc.*Backspace は使わない/);
 
   vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
   const en = computerGuide();
@@ -52,6 +55,9 @@ test('作業を失う操作の確認、探索の範囲、完了報告の条件�
   expect(en).toContain('Proceed without asking');
   expect(en).toContain('verify the outcome on the post-action screen');
   expect(en).toContain('I haven’t verified it yet');
+  expect(en).toContain('exact text in a screenshot taken after the last edit');
+  expect(en).toContain('Confirm the save status');
+  expect(en).toMatch(/suggestions with Esc.*Never use Backspace/);
 });
 
 test('PC 操作・要素の道具はアプリで、文は AI が付けた title', () => {

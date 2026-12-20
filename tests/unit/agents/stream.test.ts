@@ -696,6 +696,16 @@ it('操作後の続行宣言を同じ会話に戻し、実行済みの操作や�
   expect(handlers.get('agent:history')!().slice(-2).map((m: { role: string }) => m.role)).toEqual(['user', 'assistant']);
 });
 
+it('音声でも文字でも、個人情報・署名には人の指定を求め、印で文字を隠さないよう案内する', () => {
+  const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
+  for (const via of ['voice', 'text'] as const) {
+    const guide = instructions(character, via);
+    expect(guide).toMatch(/personal information.*only when the user explicitly requests it/);
+    expect(guide).toContain('signature only when the user specifies one');
+    expect(guide).toContain('outlines and labels to keep the text readable');
+  }
+});
+
 it('指示は成功時に黙り、必要なときだけ一言で話す方針を含む', () => {
   const text = instructions({ name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0], 'text');
   expect(text).toContain('say nothing by default');

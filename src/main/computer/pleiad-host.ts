@@ -3,6 +3,7 @@
 // 2 つの EventEmitter を組にして同じ形のメッセージを渡す（境目の薄いつなぎはこのファイルの pair だけ）。
 // 組み立ては Pleiad の desktop/main.cjs（attachComputerService・attachComputerOverlay）と core/server.mjs（lock・bridge）に合わせる。
 import { appendFile } from 'node:fs';
+import type { Shot } from './screen-marks';
 import { makeClickThrough } from '../windows/mouse';
 import { EventEmitter } from 'node:events';
 import { join } from 'node:path';
@@ -58,8 +59,6 @@ const BROWSER_HINT = 'Web pages use the dedicated Chrome window: run agent-brows
 /** カーソルの位置を見る間隔。人がマウスを動かしたら、次の入力の前に止められる短さ */
 const HUMAN_WATCH_MS = 50;
 
-/** AI が見た最後の画面の撮影（screenshot の道具の 1 枚。zoom・判定・待ちの撮影は除く）。screen_annotate の画素の座標の元 */
-export interface LastShot { display: number | undefined; scale: number; origin: { x: number; y: number }; width: number; height: number }
 /** screenshot の道具の撮影か（zoom は region、wait_until は gray、判定の撮影は小さい上限で撮る） */
 export const isToolShot = (args: Any) => !args?.region && !args?.gray && !args?.upscale && args?.maxEdge === SHOT_LIMITS.maxEdge;
 
@@ -204,14 +203,17 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     },
   });
   const focus = win32 ? panelFocus(win32, BROWSER) : undefined;
-  let lastShot: LastShot | null = null;
+  let lastShot: Shot | null = null;
   const guarded: Any = {
     ...driver,
     async call(owner: string, op: string, args: Any) {
       if (op === 'screenshot') {
         const r = await call(owner, op, args);
         if (isToolShot(args) && r && Number.isFinite(r.scale) && r.origin) {
-          lastShot = { display: typeof args?.display === 'number' ? args.display : undefined, scale: r.scale, origin: { x: r.origin.x, y: r.origin.y }, width: r.width, height: r.height };
+          lastShot = {
+            display: typeof args?.display === 'number' ? args.display : undefined,
+            scale: r.scale, origin: { x: r.origin.x, y: r.origin.y }, width: r.width, height: r.height, jpeg: r.jpeg,
+          };
         }
         return r;
       }
@@ -302,6 +304,7 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     },
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {
+      if (lastShot) delete lastShot.jpeg;
       // Windows の releaseAll だけでは進行中のドラッグは止まらない。Esc と同じく入力も取り消す。
       if (current()?.signal.aborted) service.escape({ owner: turnId, notify: false });
       if (lock.endTurn(turnId)) driver.turnEnded(turnId);

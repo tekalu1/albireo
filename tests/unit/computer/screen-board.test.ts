@@ -1,6 +1,7 @@
 // 画面の一時ホワイトボードの絵（SVG）と幾何（星の目の向き・縮み絵の切り出し）
 import { describe, expect, test } from 'vitest';
 import type { ScreenMark } from '../../../src/shared/computer';
+import { screenDetail } from '../../../src/shared/screen-detail';
 import { boardSvg, inkBox, inkHit, lookAt, markBox, thumbCrop, topInkHit, union, wrapLabel, type BoardStyle } from '../../../src/shared/screen-board';
 
 const style: BoardStyle = {
@@ -146,7 +147,84 @@ describe('説明の印（番号・余白・話している印）', () => {
     expect(edge).toContain('x="0" y="0" width="62" height="62"');
   });
 
-  test('numbered は枠の右上の外に「番号 見出し」の札を出す（point と comment には番号を付けない）', () => {
+  const tags = (svg: string) => Array.from(svg.matchAll(/class="mk-tag"><rect x="([^"]+)" y="([^"]+)" width="([^"]+)" height="([^"]+)"/g),
+    ([, x, y, w, h]) => ({ x: Number(x), y: Number(y), w: Number(w), h: Number(h) }));
+
+  test('撮影の倍率が違っても隣の列の文字を避け、薄い罫線は余白として使う', () => {
+    const ai: ScreenMark[] = [{ shape: 'rect', color: 'red', x: 400, y: 180, w: 80, h: 30, label: 'Rate off' }];
+    const pixels = new Uint8Array(500 * 300 * 4).fill(255);
+    // 窓の半分の解像度。左に薄い罫線、右に文字の縦線（区画の境目に合わせる）。
+    for (let y = 70; y < 130; y++) {
+      const i = (y * 500 + 180) * 4;
+      pixels.fill(218, i, i + 4);
+      pixels.fill(0, i + 80 * 4, i + 84 * 4);
+    }
+    const detail = screenDetail(pixels, 500, 300);
+    const layers = { ai, human: [], numbered: true };
+    expect(tags(boardSvg(layers, size, padded))[0]!.x).toBeGreaterThan(480);
+    const svg = boardSvg({ ...layers, detail }, size, padded);
+    expect(svg).toContain('>1 · Rate off<');
+    const tag = tags(svg)[0]!;
+    expect(tag.x + tag.w).toBeLessThan(400);
+  });
+
+  test('画面の端・後の印・先に置いた札・パレット・人の線を避け、読み上げても動かさない', () => {
+    const ai: ScreenMark[] = [
+      { shape: 'rect', color: 'red', x: 0, y: 0, w: 120, h: 30, label: 'First' },
+      { shape: 'rect', color: 'green', x: 150, y: 0, w: 120, h: 30, label: 'Next' },
+      { shape: 'rect', color: 'blue', x: 0, y: 122, w: 120, h: 30, label: 'Third' },
+    ];
+    const layers = { ai, numbered: true, reserved: [{ x: 290, y: 0, w: 200, h: 42 }],
+      human: [{ t: 'rect' as const, x: 140, y: 110, w: 200, h: 50, c: 'red' as const }] };
+    const placed = tags(boardSvg(layers, size, padded));
+    expect(placed).toHaveLength(3);
+    expect(placed).toEqual(tags(boardSvg({ ...layers, activeIndex: 3 }, size, padded)));
+    for (const p of placed) {
+      expect(p.x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThan(42);
+      expect(p.x + p.w).toBeLessThan(size.w);
+      expect(p.y + p.h).toBeLessThan(size.h);
+    }
+    expect(placed[0]!.y + placed[0]!.h).toBeLessThan(placed[2]!.y);
+    expect(placed[2]!.y).toBeGreaterThan(164);
+  });
+
+  test('辺のすぐ外に札が入らないときは、印の間の通り道にだけ引き出し線を引く', () => {
+    const ai: ScreenMark[] = [{ shape: 'rect', color: 'red', x: 0, y: 0, w: 80, h: 60, label: 'Cost' }];
+    const reserved = [{ x: 86, y: 0, w: 50, h: 22 }, { x: 86, y: 38, w: 50, h: 22 }];
+    const render = () => boardSvg({ ai, numbered: true, human: [], reserved }, { w: 320, h: 60 }, style);
+    const svg = render();
+    expect(svg).toContain('>1 · Cost<');
+    expect(tags(svg)[0]!.x).toBeGreaterThan(136);
+    expect(svg).toContain('<path d="M80 30L');
+    reserved.push({ x: 86, y: 22, w: 50, h: 16 });
+    expect(render()).not.toContain('mk-tag');
+  });
+
+  test('狭ければ見出しを番号だけにし、それも入らなければ線だけを残す', () => {
+    const ai: ScreenMark[] = [{ shape: 'rect', color: 'red', x: 0, y: 0, w: 70, h: 35, label: 'Long heading' }];
+    const render = (w: number) => boardSvg({ ai, numbered: true, human: [] }, { w, h: 60 }, padded);
+    expect(render(130)).toContain('>1</text>');
+    expect(render(90)).not.toContain('mk-tag');
+    expect(render(90)).toContain('fill="none"');
+  });
+
+  test('横長の丸は文字の四隅を切らず、隣の行の枠まで広がらない', () => {
+    const ai: ScreenMark[] = [
+      { shape: 'circle', color: 'red', x: 100, y: 100, w: 300, h: 30 },
+      { shape: 'rect', color: 'blue', x: 100, y: 150, w: 300, h: 30 },
+    ];
+    const svg = boardSvg({ ai, human: [] }, size, padded);
+    expect(svg).not.toContain('<ellipse');
+    expect(svg.match(/fill="none"/g)).toHaveLength(6);
+    const outlines = Array.from(svg.matchAll(/<rect x="[^"]+" y="([^"]+)" width="[^"]+" height="([^"]+)"/g),
+      ([, y, h]) => ({ y: Number(y), bottom: Number(y) + Number(h) }));
+    expect(outlines[0]!.bottom).toBeGreaterThan(130);
+    expect(outlines[0]!.bottom).toBeLessThan(outlines[3]!.y);
+    expect(outlines[3]!.y).toBeLessThan(150);
+  });
+
+  test('numbered は枠の外に「番号 見出し」の札を出す（point と comment には番号を付けない）', () => {
     const svg = boardSvg({ ai: [...three, { shape: 'point', color: 'red', x: 10, y: 10, w: 10, h: 10 }], human: [], numbered: true }, size, padded);
     expect(svg).toContain('>1 · 患者の照合<');
     expect(svg).toContain('>2 · 1人なら自動実行<');

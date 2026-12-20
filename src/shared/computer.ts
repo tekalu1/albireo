@@ -78,6 +78,8 @@ export type BoardMode = 'pass' | 'pencil' | 'rect' | 'comment';
 /** 画面の一時ホワイトボードの様子（overlay の窓が描く） */
 export interface ScreenBoard {
   ai: ScreenMark[];
+  /** ラベルが避ける文字や線の位置。画像自体は含めない */
+  detail?: import('./screen-detail').ScreenDetail;
   human: ScreenInk[];
   mode: BoardMode;
   color: ScreenColor;

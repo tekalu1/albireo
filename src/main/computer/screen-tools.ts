@@ -34,7 +34,7 @@ export function screenTools(board: ScreenBoardApi): LocalTool[] {
       'arrow（x,y から x2,y2 への矢印）・underline（x,y,w の下線）・comment（x,y を指す札。label 必須）・' +
       'point（x,y,w,h の所を指すだけで線は描かない。話しながら指す先）。' +
       'color は red・orange・yellow・green・blue・purple・pink・ink（既定 red）。印には順に 1, 2, … の番号が付き、label はその横に出る。' +
-      '説明するときは、語ごとに囲まず、意味のまとまり 2〜4 個を rect か circle で大きめに囲み、label には 12 文字までの役割の見出しを付ける（画面の文を写さない）。' +
+      '説明するときは、語ごとに囲まず、意味のまとまり 2〜4 個を rect か circle で大きめに囲み、label には 12 文字までの役割の見出しを付ける（画面の文を写さない）。線や短いラベルが文字に重ならないように余白を残す。' +
       '話すときは結論を 1 文、続けてまとまりごとに 1 文を [[point:1]]・[[point:2]] … で始めて役割と判断だけを言う（読み上げに合わせて指差しが動く）。まず 2〜4 個で止め、詳しくは聞かれてから。' +
       '座標は 0〜1 なら画面の割合、1 を超えれば直前の screenshot の画像の画素（印ごとに、値が全部 0〜1 なら割合）。' +
       'mode: replace（既定。対象画面の AI の印だけを消して書く）・append（足す）・point（カーソルで指して数秒で消える）。' +

@@ -40,6 +40,7 @@ vi.mock('../../../src/pleiad/core/computer-bridge.mjs', () => ({
   createComputerBridge: (o: any) => { h.bridge = o; return {}; }, computerInstructions: () => '',
 }));
 
+import { SHOT_LIMITS } from '../../../src/pleiad/core/computer-use/coords.mjs';
 import { broadcast } from '../../../src/main/ipc/handle';
 import { createComputerHost, HAND_STILL_SECONDS } from '../../../src/main/computer/pleiad-host';
 
@@ -60,6 +61,18 @@ function start() {
     .filter(([c]) => c === 'computer:borrow').map(([, e]: any) => e.phase + (e.again ? '+again' : ''));
   return { host, controller, input, phases };
 }
+
+test('印のための画像は全画面の撮影だけを使い、ターンが終われば座標だけを残す', async () => {
+  const { host } = start();
+  const full = { width: 800, height: 500, scale: 0.5, origin: { x: 0, y: 0 }, jpeg: new Uint8Array([1, 2]) };
+  h.driverCall.mockResolvedValueOnce(full).mockResolvedValueOnce({ ...full, jpeg: new Uint8Array([3]) });
+  await h.bridge.driver.call('t1', 'screenshot', SHOT_LIMITS);
+  await h.bridge.driver.call('t1', 'screenshot', { ...SHOT_LIMITS, region: { x: 20, y: 30, width: 40, height: 50 } });
+  expect(host.lastShot()).toMatchObject(full);
+  host.endTurn('t1');
+  expect(host.lastShot()).not.toHaveProperty('jpeg');
+  expect(host.lastShot()?.scale).toBe(full.scale);
+});
 
 test('送り直しは押したままのキーとボタンを離し、移動中の押下も取り消す', async () => {
   const { controller, host } = start();

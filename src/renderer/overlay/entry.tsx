@@ -100,7 +100,7 @@ async function point(p: { x: number; y: number; w: number; h: number; label?: st
   const showSpot = (!p.bare || !!p.spot) && (p.w > 0 || p.h > 0);
   if (showSpot) ui.spot(light, box); else ui.unspot(light);
   ui.fade(ghost, { opacity: 1 }, '--dur-base');
-  const gx = p.bare && !p.spot && p.w > 0 ? Math.max(ui.num('--sp-1'), p.x - ui.num('--sp-3')) : p.x + p.w / 2;
+  const gx = p.bare && !p.spot && p.w > 0 ? Math.max(ui.num('--sp-1'), p.x - ui.num('--sz-cursor')) : p.x + p.w / 2;
   const gy = p.bare && !p.spot && p.h > 0 ? p.y + Math.min(p.h * .38, ui.num('--sp-7')) : p.y + p.h / 2;
   await ui.move(ghost, { x: gx, y: gy }, 'glide');
   if (seq === generation && !p.bare) await ui.ghostClick(ghost);
@@ -127,15 +127,19 @@ let closing = false;
 let undoShown = false;
 let undoForClose = false;
 
+const measure = document.createElement('canvas').getContext('2d')!;
 function style(): BoardStyle {
   const cs = getComputedStyle(document.documentElement);
   const v = (name: string) => cs.getPropertyValue(name).trim();
+  const font = ui.num('--fs-mk'), family = v('--font');
+  measure.font = `700 ${font}px ${family}`;
   return {
     colors: Object.fromEntries(SCREEN_COLORS.map((c) => [c, v(`--c-mk-${c}`)])) as Record<ScreenColor, string>,
     paper: v('--c-mk-paper'), edge: v('--c-mk-edge'), text: v('--c-mk-text'),
     stroke: ui.num('--sz-mk-stroke'), halo: ui.num('--sz-mk-halo'), rim: ui.num('--sz-mk-rim'), hit: ui.num('--sz-mk-hit'), head: ui.num('--sz-mk-head'),
-    font: ui.num('--fs-mk'), padX: ui.num('--sp-2'), padY: ui.num('--sp-1'), radius: ui.num('--r-md'), gap: ui.num('--sp-2'),
-    ring: ui.num('--sz-mk-ring'), pillMax: ui.num('--sz-mk-pill'), family: v('--font'),
+    font, padX: ui.num('--sp-2'), padY: ui.num('--sp-1'), radius: ui.num('--r-md'), gap: ui.num('--sp-2'),
+    ring: ui.num('--sz-mk-ring'), pillMax: ui.num('--sz-mk-pill'), family,
+    measureTag: (text) => Math.ceil(measure.measureText(text).width),
     aiPad: ui.num('--sz-mk-pad'), dim: ui.num('--op-mk-dim'), calm: ui.num('--op-mk-calm'),
   };
 }
@@ -145,7 +149,11 @@ const visibleHuman = () => board.human.filter((_, i) => i !== editing?.index);
 const humanNow = () => (stroke ? [...visibleHuman(), stroke] : visibleHuman());
 function render() {
   boardEl.innerHTML = boardSvg({
-    ai: board.ai, human: humanNow(), activeIndex: board.activeIndex ?? null,
+    ai: board.ai, human: humanNow(), detail: board.detail,
+    reserved: board.ai.length ? Array.from(positions, ([el, y]) => ({
+      x: (innerWidth - el.offsetWidth) / 2, y: ui.num('--sp-3') + y, w: el.offsetWidth, h: el.offsetHeight,
+    })) : [],
+    activeIndex: board.activeIndex ?? null,
     numbered: board.ai.some((m) => m.shape !== 'point'), hotHuman: hot?.i ?? null,
   }, size(), style());
 }
@@ -195,13 +203,13 @@ function apply(next: ScreenBoard) {
   drawEl.hidden = board.mode === 'pass';
   if (board.mode === 'pass') { stroke = null; start = null; }
   if (hot && hot.i >= board.human.length) clearHot(true);
+  syncPalette();
   render();
   if (restoring && !ui.reduce) ui.fade(boardEl, { opacity: [0, 1] });
   if (board.hidden !== lastHidden) {
     lastHidden = board.hidden;
     ui.fade(boardEl, { opacity: board.hidden ? ui.num('--op-mk-hidden') : 1 }, '--dur-base');
   }
-  syncPalette();
 }
 
 // ---------- 元に戻すの札 ----------
@@ -532,7 +540,7 @@ async function compose(seq: number, shot: Uint8Array | null, human: ScreenInk[] 
   const bmp = shot ? await createImageBitmap(new Blob([shot as BlobPart], { type: 'image/png' })) : null;
   const W = bmp?.width ?? Math.max(1, Math.round(innerWidth * devicePixelRatio));
   const H = bmp?.height ?? Math.max(1, Math.round(innerHeight * devicePixelRatio));
-  const layers = { ai: board.hidden ? [] : board.ai, human, numbered: false, activeIndex: null };
+  const layers = { ai: board.hidden ? [] : board.ai, human, detail: board.detail, numbered: false, activeIndex: null };
   const svg = boardSvg(layers, size(), style(), { w: W, h: H });
   const img = new Image();
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);

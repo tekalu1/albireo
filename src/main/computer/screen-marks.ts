@@ -23,7 +23,15 @@ export interface RawMark {
 
 export interface Rect { x: number; y: number; width: number; height: number }
 /** 直前の screenshot（Pleiad の ctx.binding.shot と同じ形。origin は物理座標） */
-export interface Shot { display?: number; scale: number; origin: { x: number; y: number }; width: number; height: number }
+export interface Shot {
+  display?: number;
+  scale: number;
+  origin: { x: number; y: number };
+  width: number;
+  height: number;
+  /** ラベルを置くときだけ読む。ターンが終わったら座標だけ残す */
+  jpeg?: Uint8Array;
+}
 export interface Frame {
   /** 対象の画面の DIP の範囲（overlay の窓の範囲） */
   bounds: Rect;

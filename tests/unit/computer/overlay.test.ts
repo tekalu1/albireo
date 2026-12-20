@@ -37,6 +37,13 @@ const h = vi.hoisted(() => {
 
 vi.mock('electron', () => ({
   BrowserWindow: h.FakeWindow,
+  nativeImage: {
+    createFromBuffer: () => ({
+      isEmpty: () => false,
+      getSize: () => ({ width: 8, height: 4 }),
+      toBitmap: () => new Uint8Array(8 * 4 * 4).fill(255).fill(0, 0, 4),
+    }),
+  },
   desktopCapturer: { getSources: vi.fn(async () => []) },
   globalShortcut: {
     register: (k: string, fn: () => void) => { h.shortcuts.set(k, fn); return true; },
@@ -106,6 +113,22 @@ describe('AI の書き込み', () => {
     const look = last('computer:look');
     expect(look.x).toBeLessThan(0);
     expect(look.y).toBeLessThan(0);
+  });
+  test('印の窓には撮り直さずに求めた文字や線の位置だけを渡し、印と一緒に消す', async () => {
+    overlay.dispose();
+    const capture = vi.fn(async () => shot);
+    overlay = new Overlay({
+      lastShot: () => ({ origin: { x: 0, y: 0 }, width: 8, height: 4, scale: 1, jpeg: shot }),
+      foreground: async () => null, capture,
+    });
+    overlay.register();
+    await overlay.annotate({ title: 't', marks: [RECT] });
+    const board = last('computer:board');
+    expect(board.detail).toEqual({ cols: 2, rows: 1, cells: new Uint8Array([1, 0]) });
+    expect(board).not.toHaveProperty('jpeg');
+    expect(capture).not.toHaveBeenCalled();
+    overlay.clearAi();
+    expect(overlay.state().board.detail).toBeUndefined();
   });
   test('append は足し、replace は替える。screen_clear で消して窓を閉じ、目を正面に戻す', async () => {
     await overlay.annotate({ title: 't', marks: [RECT] });

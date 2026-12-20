@@ -6,9 +6,10 @@
 // 窓は写しから外さない。OS の録画やブラウザーの画面共有に印を写すため、setContentProtection は付けない。
 // その代わり AI の screenshot や人の絵の写しに印が写ることがあるが、録画でのちらつきを避けて受け入れる
 // （AI は自分の印を知っている。人の線は同じ位置に重ねて焼き込む）。
-import { BrowserWindow, desktopCapturer, globalShortcut, screen } from 'electron';
+import { BrowserWindow, desktopCapturer, globalShortcut, nativeImage, screen } from 'electron';
 import type { BoardMode, OperateMark, ScreenBoard, ScreenColor, ScreenInk } from '@shared/computer';
 import { INK_LIMIT, SCREEN_COLORS } from '@shared/computer';
+import { screenDetail } from '@shared/screen-detail';
 import { center, lookAt, markBox, union } from '@shared/screen-board';
 import { logCrash } from '../crash-log';
 import { handle, sendTo } from '../ipc/handle';
@@ -63,6 +64,18 @@ async function captureDisplay(d: Electron.Display): Promise<Uint8Array | null> {
   const src = sources.find((s) => s.display_id === String(d.id)) ?? (sources.length === 1 ? sources[0] : undefined);
   if (!src || src.thumbnail.isEmpty()) return null;
   return new Uint8Array(src.thumbnail.toPNG());
+}
+
+// 印を置くときだけ、AI が見た画面から余白を調べる。撮り直しはしない。
+function detailOf(shot: Shot | null) {
+  if (!shot?.jpeg?.length) return;
+  try {
+    const image = nativeImage.createFromBuffer(Buffer.from(shot.jpeg));
+    if (!image.isEmpty()) {
+      const { width, height } = image.getSize();
+      return screenDetail(image.toBitmap(), width, height);
+    }
+  } catch { /* 読めなければ印と画面の端だけを避ける */ }
 }
 
 type TransientPoint = { x: number; y: number; w: number; h: number; label?: string };
@@ -200,6 +213,7 @@ export class Overlay {
   /** 画面へ今の状態を送り、要らなくなったらその画面の窓を閉じる */
   private publish(state: DisplayBoardState) {
     const b = state.board;
+    if (!b.ai.length) delete b.detail;
     b.palette = b.ai.some((m) => m.shape !== 'point') || b.human.length > 0 || b.mode !== 'pass';
     if (!b.palette) { state.hover = false; if (!state.undoOpen) b.hidden = false; }
     const win = state.win;
@@ -361,6 +375,8 @@ export class Overlay {
     this.unwatch(state);
     const previous = state.board.ai.length;
     state.board.ai = mode === 'append' ? [...state.board.ai, ...local].slice(-AI_MARKS_LIMIT) : local;
+    // 描き足すときは、直前の印まで写った画像で余白を判定し直さない。
+    if (mode !== 'append' || !state.board.detail) state.board.detail = detailOf(shot);
     this.logRemoval(state, mode === 'append' ? 'append-limit' : 'replace', previous + local.length - state.board.ai.length);
     if (mode !== 'append') state.board.activeIndex = null;
     state.board.hidden = false;

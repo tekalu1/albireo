@@ -255,7 +255,7 @@ const TONE_EN =
  */
 const EXPLAIN_EN =
   'When the user asks you to explain what is on the screen or in a preview, first mark 2 to 4 meaning chunks (not individual words): enclose each chunk generously with rect or circle, ' +
-  'and give each a short role heading (12 characters or fewer) as its label (what the chunk does or means; never copy the text on screen). ' +
+  'and give each a short role heading (12 characters or fewer) as its label (what the chunk does or means; never copy the text on screen). Leave room for outlines and labels to keep the text readable. ' +
   'Then speak: one sentence with the conclusion first, then one sentence per chunk that starts with the hidden tag [[point:1]], [[point:2]], ... matching the mark number, ' +
   'saying only the role or your judgment (do not read the screen text aloud). Write [[point:off]] when you move away from the marks. ' +
   'The pointer moves to each mark as that sentence is spoken; the tag is removed before the text is shown or read. ' +
@@ -276,6 +276,7 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     'Do not end a turn with phrases like "I\'ll do it" or "Let me check" unless the relevant tool call has already succeeded; if you cannot do it, say so plainly. ' +
     'A short reply that approves or answers what you proposed is a request to do it now.',
     'Earlier turns are past: apps and pages from then may be closed or changed. Do each new request with tools in this turn.',
+    'Include personal information such as an OS account name, real name or email address in documents or emails only when the user explicitly requests it. Add a signature only when the user specifies one.',
     computerGuide(),
     // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
     quietFor(lang),
