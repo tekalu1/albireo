@@ -245,9 +245,14 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
 
   /**
    * 前にあるアプリ・窓の見分け（AI の書き込みを、人がほかのアプリへ移ったら消すため）。Albireo 自身の窓や分からないときは null。
-   * Windows は前の窓（HWND）、Mac は前のアプリ（AX で窓までは見ない）
+   * Windows は前の窓（HWND）、Mac は前のアプリ。窓の中心がある画面だけを対象にする。
    */
-  async function foreground(): Promise<string | null> {
+  async function foreground() {
+    const locate = (key: string, center?: Electron.Point) => {
+      const display = center ? screen.getDisplayNearestPoint(center)
+        : screen.getAllDisplays().length === 1 ? screen.getPrimaryDisplay() : null;
+      return key && display ? { key, displayId: display.id } : null;
+    };
     try {
       if (process.platform === 'win32' && win32?.foreground) {
         const hwnd = Number(win32.foreground());
@@ -257,12 +262,16 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
           const h = w.getNativeWindowHandle();
           return Number(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0)) === hwnd;
         });
-        return own ? null : `hwnd:${hwnd}`;
+        if (own) return null;
+        const r = win32.windowInfo(hwnd).rect;
+        return locate(`hwnd:${hwnd}`, r ? screen.screenToDipPoint({
+          x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2),
+        }) : undefined);
       }
       if (process.platform === 'darwin' && backend?.apps?.foreground) {
         const fg = await backend.apps.foreground();
         if (!fg || fg.self || fg.pid === process.pid) return null;
-        return String(fg.id ?? fg.pid ?? '') || null;
+        return locate(String(fg.id ?? fg.pid ?? ''), fg.window?.center);
       }
     } catch { /* 分からないときは見ない */ }
     return null;

@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 const h = vi.hoisted(() => {
-  const handlers = new Map<string, (req: any) => any>();
+  const handlers = new Map<string, (req: any, event?: { sender: unknown }) => any>();
   const sent: { channel: string; payload: unknown; win: unknown }[] = [];
   const shortcuts = new Map<string, () => void>();
   class FakeWindow {
@@ -18,7 +18,9 @@ const h = vi.hoisted(() => {
     setIgnoreMouseEvents(on: boolean, o?: { forward?: boolean }) { this.ignore.push({ on, ...(o ?? {}) }); }
     setAlwaysOnTop() {}
     setFocusable(v: boolean) { this.focusable = v; }
-    focus() {}
+    focus() { FakeWindow.focused = this; }
+    static focused?: FakeWindow;
+    isFocused() { return FakeWindow.focused === this; }
     on(ev: string, fn: () => void) { this.events.set(ev, fn); }
     isDestroyed() { return this.destroyed; }
     destroy() { if (this.destroyed) return; this.destroyed = true; this.events.get('closed')?.(); }
@@ -42,7 +44,8 @@ vi.mock('electron', () => ({
   screen: {
     screenToDipPoint: (p: any) => p,
     getDisplayMatching: () => h.display,
-    getDisplayNearestPoint: () => h.display,
+    getDisplayNearestPoint: ({ x }: { x: number }) => x < 0
+      ? { ...h.display, id: 2, bounds: { ...h.display.bounds, x: -1440 } } : h.display,
     getPrimaryDisplay: () => h.display,
   },
 }));
@@ -121,13 +124,116 @@ describe('AI の書き込み', () => {
   test('前のアプリが替わったら AI の印を消す（Albireo 自身が前のときは数えない）', async () => {
     const seq: (string | null)[] = [null, 'app:a', 'app:a', 'app:b'];
     overlay.dispose();
-    overlay = new Overlay({ lastShot: () => null, foreground: async () => { const v = seq.length ? seq.shift()! : 'app:b'; return v; }, capture: async () => shot });
+    overlay = new Overlay({ lastShot: () => null, foreground: async () => { const v = seq.length ? seq.shift()! : 'app:b'; return v ? { key: v, displayId: 1 } : null; }, capture: async () => shot });
     overlay.register();
     await overlay.annotate({ title: 't', marks: [RECT] });
     for (let i = 0; i < 2; i++) await vi.advanceTimersByTimeAsync(800);
     expect(overlay.state().board.ai).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(800);
     expect(overlay.state().board.ai).toHaveLength(0);
+  });
+});
+
+describe('複数の画面', () => {
+  let x: number;
+  let front: { key: string; displayId: number };
+  beforeEach(() => {
+    overlay.dispose();
+    x = 0;
+    front = { key: 'a', displayId: 1 };
+    overlay = new Overlay({
+      lastShot: () => ({ origin: { x, y: 0 }, width: 1440, height: 900, scale: 1 }),
+      foreground: async () => front,
+      capture: async () => shot,
+    });
+    overlay.register();
+  });
+  const draw = async (id: number, mode = 'replace') => {
+    x = id === 1 ? 0 : -1440;
+    await overlay.annotate({ title: 't', marks: [RECT], mode });
+  };
+  const on = (id: number, channel: string, req?: unknown) =>
+    h.handlers.get('computer:board' + channel)!(req, { sender: h.FakeWindow.all[id - 1]!.webContents });
+
+  test('追記・置き換えは撮影した画面だけ。スクロールもその画面だけで、全消去は両方に効く', async () => {
+    await draw(1);
+    await draw(2, 'append');
+    expect(overlay.state(1).visible).toBe(true);
+    expect(overlay.state(2).bounds?.x).toBe(-1440);
+    await draw(1, 'append');
+    expect(overlay.state(1).board.ai).toHaveLength(2);
+    await draw(2);
+    expect(overlay.state(1).board.ai).toHaveLength(2);
+    expect(overlay.state(2).board.ai).toHaveLength(1);
+    overlay.clearAiTarget();
+    expect(overlay.state(2).visible).toBe(false);
+    expect(overlay.state(1).board.ai).toHaveLength(2);
+    await draw(2);
+    overlay.clearAi();
+    expect(overlay.state(1).visible).toBe(false);
+    expect(overlay.state(2).visible).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('前面の窓は同じ画面の前回値と比較する', async () => {
+    await draw(1);
+    await draw(2);
+    front = { key: 'b', displayId: 2 };
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state(2).board.ai).toHaveLength(1);
+    front = { key: 'c', displayId: 1 };
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state(1).board.ai).toHaveLength(0);
+    expect(overlay.state(2).board.ai).toHaveLength(1);
+  });
+
+  test('読み上げは最後に印を書いた画面を指し、別の画面の閉じる・元に戻すと混ざらない', async () => {
+    await draw(1);
+    overlay.focusAi(1);
+    await draw(2);
+    expect(overlay.state(1).speechPointing).toBe(false);
+    on(1, 'Set', { mode: 'pencil' });
+    overlay.focusAi(1);
+    expect(overlay.state(2).board.activeIndex).toBe(1);
+    const look = last('computer:look');
+    on(1, 'Clear');
+    expect(last('computer:look')).toEqual(look);
+    expect(overlay.state(1).board.ai).toHaveLength(0);
+    expect(overlay.state(2).speechPointing).toBe(true);
+    await on(1, 'Restore');
+    expect(overlay.state(1).mouse).toBe('draw');
+    expect(overlay.state(2).mouse).toBe('pass');
+    overlay.focusAi(null);
+    expect(overlay.state(2).speechPointing).toBe(false);
+  });
+
+  test('両方で描いているときは焦点のある窓だけに Esc を渡す', async () => {
+    await draw(1);
+    await draw(2);
+    on(2, 'Set', { mode: 'rect' });
+    on(1, 'Set', { mode: 'pencil' });
+    h.shortcuts.get('Escape')!();
+    const escapes = h.sent.filter((s) => s.channel === 'computer:boardEscape');
+    expect(escapes).toHaveLength(1);
+    expect(escapes[0]!.win).toBe(h.FakeWindow.all[0]);
+  });
+
+  test('手書きは送信元ごとに保持し、送った画面の線だけ消す', async () => {
+    await draw(1);
+    await draw(2);
+    for (const id of [1, 2]) {
+      const human = [{ t: 'line', c: 'red', pts: [[id, id]] }];
+      const { seq } = await on(id, 'Ink', { human });
+      on(id, 'Picture', { seq, png: new Uint8Array([id]) });
+    }
+    overlay.clearAi();
+    expect(drafts.at(-1)?.png[0]).toBe(2);
+    on(1, 'Send');
+    expect(drafts.at(-1)?.png[0]).toBe(1);
+    desktopDraftSent();
+    expect(overlay.state(1).board.human).toHaveLength(0);
+    expect(overlay.state(2).board.human).toHaveLength(1);
+    expect(drafts.at(-1)?.png[0]).toBe(2);
   });
 });
 

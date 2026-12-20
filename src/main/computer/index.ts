@@ -154,8 +154,8 @@ export function computerGuide(): string {
       : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。経由点があるドラッグは、通る点を順に path に指定する。PC 操作の結果には操作後の画面が添えられる。computer_batch では最後の動作の後の画面が届く。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。',
     // 画面の一時ホワイトボード（screen_annotate・screen_clear）
     lc === 'en'
-      ? 'To show the person where something is on their screen, use screen_annotate (8 colors; pencil, rect, circle, arrow, underline, comment; coordinates are 0-1 fractions of the screen or pixels of the last screenshot). Use mode "point" to briefly point with the cursor. Clear with screen_clear when done. If the person draws on the screen, the picture is attached to their next message.'
-      : '人の画面の場所を示して説明するときは screen_annotate で画面に書く（8 色。pencil・rect・circle・arrow・underline・comment。座標は画面の割合 0〜1 か、直前の screenshot の画像の画素）。一瞬指すだけなら mode: point。済んだら screen_clear で消す。人が画面に描き足したときは、その絵が次の発話・送信に添えられる。',
+      ? 'To show the person where something is on their screen, use screen_annotate (8 colors; pencil, rect, circle, arrow, underline, comment; coordinates are 0-1 fractions of the screen or pixels of the last screenshot). Use mode "point" to briefly point with the cursor. Marks persist separately on each display. Use screen_clear to clear all displays when done. If the person draws on the screen, the picture is attached to their next message.'
+      : '人の画面の場所を示して説明するときは screen_annotate で画面に書く（8 色。pencil・rect・circle・arrow・underline・comment。座標は画面の割合 0〜1 か、直前の screenshot の画像の画素）。一瞬指すだけなら mode: point。印は画面ごとに残る。済んだら screen_clear で全画面の印を消す。人が画面に描き足したときは、その絵が次の発話・送信に添えられる。',
     browser?.instruction(shellEnv ?? {}) ?? null,
     asks?.guide() ?? null,
   ].filter(Boolean).join('\n');
@@ -299,8 +299,8 @@ export function registerComputer(): void {
     },
     before(name, args) {
       if (getAppState().off) return 'Albireo is off. Tools are not available.';
-      // スクロールすると画面の中身が動き、AI の印の場所がずれるので消す（外のスクロールに印を追わせはしない）
-      if (scrolls(name, args)) overlay.clearAi();
+      // スクロールすると画面の中身が動き、AI の印の場所がずれるので、その画面の印を消す（外のスクロールに印を追わせはしない）
+      if (scrolls(name, args)) overlay.clearAiTarget();
       if (!current) return undefined;
       const held = checkStopResumeGuard(name);
       if (held) return held;

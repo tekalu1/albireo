@@ -343,6 +343,9 @@ enum Ax {
         let app = AXUIElementCreateApplication(pid_t(pid))
         guard let focused = element(app, kAXFocusedWindowAttribute as String) else { return [:] }
         var out: [String: Any] = [:]
+        if let rect = frame(focused) {
+            out["center"] = ["x": Int(rect.midX.rounded()), "y": Int(rect.midY.rounded())]
+        }
         if let id = cgWindowId(for: focused, pid: pid_t(pid)) { out["id"] = id }
         if let title = string(focused, kAXTitleAttribute as String), !title.isEmpty { out["title"] = title }
         return ["window": out]

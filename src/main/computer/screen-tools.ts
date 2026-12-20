@@ -37,8 +37,8 @@ export function screenTools(board: ScreenBoardApi): LocalTool[] {
       '説明するときは、語ごとに囲まず、意味のまとまり 2〜4 個を rect か circle で大きめに囲み、label には 12 文字までの役割の見出しを付ける（画面の文を写さない）。' +
       '話すときは結論を 1 文、続けてまとまりごとに 1 文を [[point:1]]・[[point:2]] … で始めて役割と判断だけを言う（読み上げに合わせて指差しが動く）。まず 2〜4 個で止め、詳しくは聞かれてから。' +
       '座標は 0〜1 なら画面の割合、1 を超えれば直前の screenshot の画像の画素（印ごとに、値が全部 0〜1 なら割合）。' +
-      'mode: replace（既定。前の印を消して書く）・append（足す）・point（カーソルで指して数秒で消える）。' +
-      '印は screen_clear・スクロール・人がほかのアプリへ移ったときに消える。',
+      'mode: replace（既定。対象画面の AI の印だけを消して書く）・append（足す）・point（カーソルで指して数秒で消える）。' +
+      '別の画面に書いても印は残る。スクロールやアプリの切り替えでその画面の印が、screen_clear で全画面の印が消える。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -52,13 +52,13 @@ export function screenTools(board: ScreenBoardApi): LocalTool[] {
     run: (input) => board.annotate(input),
   }, {
     name: 'screen_clear',
-    description: 'screen_annotate で人の画面に書いた印と指差しを消す（人が描き足した線は消さない）。',
+    description: '全画面から screen_annotate の印と指差しを消す（人が描き足した線は消さない）。',
     inputSchema: { type: 'object', properties: { title: { type: 'string' } }, required: ['title'], additionalProperties: false },
-    run: async () => { board.clearAi(); return 'Cleared the marks on the screen.'; },
+    run: async () => { board.clearAi(); return 'Cleared the marks on all displays.'; },
   }];
 }
 
-/** 道具の呼び出しがスクロールを含むか（スクロールしたら AI の印は場所がずれるので消す） */
+/** 道具の呼び出しがスクロールを含むか（スクロールしたらその画面の AI の印は場所がずれるので消す） */
 export function scrolls(name: string, args: Record<string, unknown> = {}): boolean {
   if (name === 'scroll') return true;
   if (name !== 'computer_batch' || !Array.isArray(args.actions)) return false;
