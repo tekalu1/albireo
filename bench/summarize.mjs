@@ -33,11 +33,37 @@ const out = [
   '- 理由：失敗の理由の記号と回数',
   '',
 ];
+const MODE = { direct: 'MSI の画面で直接', sandbox: 'Windows Sandbox' };
+const load = (f) => readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => !r.skipped);
+
+// 新しい版と、その前に測った版の比べ（成功の割合が半分以上減った頼みに ⚠）
+if (files.length >= 2) {
+  const [nowF, prevF] = files;
+  const now = load(nowF), prev = load(prevF);
+  const vNow = nowF.replace(/\.jsonl$/, ''), vPrev = prevF.replace(/\.jsonl$/, '');
+  out.push(`## ${vNow} と ${vPrev} の比べ`, '');
+  out.push('成功は「成功の回 / 測った回」、時間は中央値。⚠ は成功の割合が半分以上減った頼み（3 回のうち 1 回の揺れでは付かない）、＋ は余計な変化が出た頼み。', '');
+  for (const group of [...new Set(now.map((r) => `${r.model}|${r.mode}`))]) {
+    const [model, mode] = group.split('|');
+    const pick = (rows, t) => rows.filter((r) => r.model === model && r.mode === mode && r.task === t);
+    out.push(`### ${model}（${MODE[mode] ?? mode}）`, '');
+    out.push(`| 頼み | 成功 ${vPrev} | 成功 ${vNow} | 時間 ${vPrev} | 時間 ${vNow} | |`);
+    out.push('|---|---|---|---|---|---|');
+    for (const t of TASKS) {
+      const a = pick(prev, t.id), b = pick(now, t.id);
+      if (!b.length) continue;
+      const okA = a.filter((r) => r.ok).length, okB = b.filter((r) => r.ok).length;
+      const mark = [a.length && okA / a.length - okB / b.length >= 0.5 ? '⚠' : '', b.some((r) => r.side === false) ? '＋' : ''].join('');
+      out.push(`| ${t.id} | ${a.length ? `${okA}/${a.length}` : '-'} | ${okB}/${b.length} | ${sec(median(a.map((r) => r.ms)))} | ${sec(median(b.map((r) => r.ms)))} | ${mark} |`);
+    }
+    out.push('');
+  }
+}
+
 for (const f of files) {
-  const rows = readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const rows = load(f).concat(readFileSync(join(RES, f), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.skipped));
   const v = f.replace(/\.jsonl$/, '');
   out.push(`## ${v}`, '');
-  const MODE = { direct: 'MSI の画面で直接', sandbox: 'Windows Sandbox' };
   for (const group of [...new Set(rows.map((r) => `${r.model}|${r.mode}`))]) {
     const [model, mode] = group.split('|');
     const same = (r) => r.model === model && r.mode === mode;
@@ -50,12 +76,12 @@ for (const f of files) {
       const g = mine.filter((r) => r.task === t.id);
       if (!g.length) continue;
       const why = {};
-      for (const r of g) for (const w of [r.why, r.sideWhy, r.error && 'error', r.timeout && 'timeout']) if (w) why[w] = (why[w] ?? 0) + 1;
+      for (const r of g) for (const w of [!r.ok && r.why, r.sideWhy, !r.ok && r.error && 'error', !r.ok && r.timeout && 'timeout']) if (w) why[w] = (why[w] ?? 0) + 1;
       const tok = median(g.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0) || null));
       out.push(`| ${t.id} | ${t.kind} | ${g.filter((r) => r.ok).length}/${g.length} | ${g.filter((r) => r.side !== false).length}/${g.length} | ${sec(median(g.map((r) => r.ms)))} | ${num(median(g.map((r) => r.tools)))} | ${num(median(g.map((r) => r.llm)))} | ${sum(g.map((r) => r.shellInput))} | ${tok == null ? '-' : Math.round(tok / 1000) + 'k'} | ${Object.entries(why).map(([k, n]) => `${k}×${n}`).join(' ') || ''} |`);
     }
     const ok = mine.filter((r) => r.ok).length;
-    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${sum(mine.map((r) => r.llm))}（合計） | ${sum(mine.map((r) => r.shellInput))} | ${Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000)}k（合計） | ${skipped ? `数えなかった回 ${skipped}` : ''} |`);
+    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${sum(mine.map((r) => r.llm))}（合計） | ${sum(mine.map((r) => r.shellInput))} | ${mine.some((r) => r.tokIn != null) ? Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000) + 'k（合計）' : '-'} | ${skipped ? `数えなかった回 ${skipped}` : ''} |`);
     out.push('');
   }
 }

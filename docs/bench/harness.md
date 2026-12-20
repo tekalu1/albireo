@@ -57,7 +57,7 @@ AI のモデル・AI への指示・道具を変えたときに、ほかの所�
 | `tools` | 道具の呼び出しの数（Albireo の流れ `agent:stream` の tool の始まり） |
 | `llm` | AI（LLM）への要求の数。Pleiad Agent は会話の記録の assistant の発言の数、Claude Code は transcript の assistant の発言（message.id）の数 |
 | `shellInput` | シェルのコマンドでマウス・キーを動かした回数（`SetCursorPos`・`mouse_event`・`SendInput`・`SendKeys`・`keybd_event`・`WScript.Shell` など） |
-| `tokIn` / `cacheRead` / `tokOut` | トークン（記録に載っているとき） |
+| `tokIn` / `cacheRead` / `tokOut` | トークン（記録に載っているとき。Pleiad Agent の会話の記録には載らないので空） |
 | `stopMs` / `afterOps` / `replied` | stop-eh：止めてから止まるまで・ひとことの後の画面を変える道具の数・返事をしたか |
 | `skipped` | 同じアプリ（メモ帳など）を人が開いていたので数えなかった |
 
@@ -72,6 +72,7 @@ ALBIREO_BENCH_KEY_REF='op://<vault>/<item>/credential' OP=<op.exe> \
 node bench/summarize.mjs                         # docs/bench/releases.md を作り直す
 ```
 
+- 鍵は Fireworks の Nexus のキー（プランの中なので測っても利用料は増えない）。`op.sh` が 1Password から `op run` で子のプロセスの環境だけに渡す。値は画面・記録・ファイルに出さない。参照（`op://…`、値ではない）は `ALBIREO_BENCH_KEY_REF` か `~/albireo-bench-work/key-ref` に置く。`op` は PATH か winget の入れ場所から探す（`OP=` で指定もできる）。
 - `--tasks open-app,type-text` で頼みを絞れる。`--force` は、人が同じアプリを開いていても走らせる（窓が混ざるので、ふつうは使わない）。
 - 走らせている間は PC の画面を AI が使う。人はその PC を触らない。
 - 片付け：試験の間に増えたメモ帳・ペイント・電卓を終わらせ、増えた窓を閉じ、メモ帳の開いていたタブの保存（LocalState）を元に戻し、用意したファイルと userData を消す。前からあった窓とアプリには触らない。
@@ -94,6 +95,8 @@ ALBIREO_BENCH_KEY_REF=… OP=… bash bench/op.sh node bench/sandbox/sandbox.mjs
 - 鍵はファイルに書かない。中の `inside.mjs` が待ち受けの場所を結果のフォルダーに出し、PC の側がそこへつないで 1 回だけ送る（PC の内側の仮想の網だけを通る）。
 - 中で出した版をインストーラーで入れ（`/S /currentuser`）、`run.mjs --mode sandbox` を回す。終わると中の Windows を落とす。
 - Claude Code はサンドボックスにログインが無いので、PC の画面で直接回す。
+- 中の Windows には、メモ帳・ペイント・電卓（ストアのアプリ）が無い（`probe` で確かめた）。中で回せるのは `file-ops` と `browser-read`（Edge）だけなので、`--tasks file-ops,browser-read` で回す。ほかの頼みは PC の画面で直接回す。
+- ときどき、立ち上げの直後に「Windows サンドボックス環境への接続が失われました」と出て、中の始まりのコマンドが走らない。`sandbox.mjs` は 4 分待っても中から知らせが無いと、サンドボックスを終わらせて立ち上げ直す（3 回まで）。前から別のサンドボックスが動いていれば始めない。
 
 ## 自動で走らせる
 
