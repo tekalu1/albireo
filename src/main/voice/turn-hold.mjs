@@ -33,13 +33,13 @@ export function isFillerOnly(text) {
 }
 
 /** 待ち時間の倍率（末尾の規則）。base × 倍率 を MIN〜MAX に収める */
-export function holdFor(text, baseMs) {
+export function holdFor(text, baseMs, shorten = true) {
   const t = String(text ?? '').trim();
   let factor = 1;
   if (!t) factor = 1;
   else if (isFillerOnly(t)) factor = FILLER_FACTOR;
   else if (OPEN_END.test(t)) factor = LONG_FACTOR;
-  else if (CLOSED_END.test(t)) factor = SHORT_FACTOR;
+  else if (shorten && CLOSED_END.test(t)) factor = SHORT_FACTOR;
   return Math.round(Math.min(MAX_HOLD_MS, Math.max(MIN_HOLD_MS, baseMs * factor)));
 }
 
@@ -56,9 +56,10 @@ export function joinText(a, b) {
 /**
  * @param {object} o
  * @param {number} [o.holdMs]  待ち時間の基準（製品で決めた区切り）
+ * @param {(text: string) => boolean} [o.canShorten]
  * @param {(a: string, b: string) => string} [o.join]
  */
-export function createTurnHold({ holdMs = 1200, join = joinText } = {}) {
+export function createTurnHold({ holdMs = 1200, join = joinText, canShorten = () => true } = {}) {
   let base = holdMs;
   const entries = new Map();            // utt -> { text, final }
   let lastVoiceAt = -Infinity;          // クライアントが最後に声を聞いた時刻
@@ -140,7 +141,7 @@ export function createTurnHold({ holdMs = 1200, join = joinText } = {}) {
     view(t) {
       const { final, partial } = parts();
       const text = join(final, partial);
-      const total = holdFor(text, base);
+      const total = holdFor(text, base, canShorten(text));
       const voicing = t - lastVoiceAt < VOICING_GAP_MS;
       const sinceVoice = t - lastVoiceAt;
       const leftMs = voicing ? total : Math.max(0, total - sinceVoice);
@@ -165,7 +166,7 @@ export function createTurnHold({ holdMs = 1200, join = joinText } = {}) {
         return null;
       }
       if (t - lastVoiceAt < VOICING_GAP_MS && !flush) return null;
-      if (!flush && t - lastVoiceAt < holdFor(text, base)) return null;
+      if (!flush && t - lastVoiceAt < holdFor(text, base, canShorten(text))) return null;
       const filler = isFillerOnly(text);
       this.cancel();
       return filler ? { discard: true } : { send: text };

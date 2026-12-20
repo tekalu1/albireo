@@ -268,7 +268,7 @@ export function registerVoice(): void {
             const turnId = requests.turn;
             learn = turnId && voice?.embedding ? { turnId, embedding: voice.embedding, voicedMs: voice.voicedMs, similarity: voice.similarity } : undefined;
           },
-        }, { available: decisionAvailable }, {
+        }, { available: decisionAvailable, working: () => working || operating }, {
           detector: onDetect => createSpeechDetector(onDetect),
           speaker,
         });

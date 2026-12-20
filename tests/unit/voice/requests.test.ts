@@ -3,6 +3,32 @@ import type { Settings } from '@shared/settings';
 import { voiceRequests } from '../../../src/main/voice/requests';
 import { replies } from '../../../src/main/voice/reply';
 
+it('作業中に切れ端が続いても保留を解き、次の依頼を受け取る', () => {
+  const { requests, submit, hold, send, play } = call();
+  requests.stream({ type: 'start', agentId: 'test', turnId: '1' });
+  expect(submit('the team')).toBe(false);
+  requests.stream({ type: 'tool', turnId: '1', phase: 'start', name: 'run' });
+  play.mockClear();
+  for (const text of ['with', 'Draft an', 'an email.', '[click]', '...', 'uh uh', '[keyboard typing]', '(sound of typing)', 'この表を']) {
+    requests.hold(true);
+    expect(submit(text)).toBe(false);
+    expect(hold).toHaveBeenLastCalledWith(false);
+  }
+  expect(send).not.toHaveBeenCalled();
+  expect(play).not.toHaveBeenCalledWith({ type: 'cancel' });
+  expect(submit('Leave it as a draft.')).toBe(true);
+  expect(send).toHaveBeenCalledOnce();
+  requests.stream({ type: 'end', turnId: '1', text: 'Done' });
+  expect(submit('the team')).toBe(true);
+});
+
+it.each(['Stop.', 'Wait', 'Save it', 'Email me', 'Undo', 'Try again', 'Scroll down', 'Why?', '開いて', '止めて'])('作業中でも短い指示を送る (%s)', text => {
+  const { requests, submit, send } = call();
+  requests.stream({ type: 'start', agentId: 'test', turnId: '1' });
+  expect(submit(text)).toBe(true);
+  expect(send).toHaveBeenCalledWith({ text, via: 'voice' });
+});
+
 function call() {
   let n = 0;
   const send = vi.fn(() => ({ turnId: String(++n) }));

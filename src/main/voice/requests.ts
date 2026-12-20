@@ -2,6 +2,7 @@ import type { AgentStreamEvent } from '@shared/agent';
 import type { sendTurn } from '../agents';
 import type { replies } from './reply';
 import { isBackchannelOnly } from './backchannel';
+import { isVoiceFragment } from './interruption';
 import { isStopWord } from './self-voice';
 
 /**
@@ -66,13 +67,15 @@ export function voiceRequests(
     discard: resume,
     submit(text: string) {
       // 読み上げ中の「止めて」「待って」は、その場で読み上げを止める。作業中でなければ AI には送らない（作業中は、これまでどおり指示として送る）
-      if (isStopWord(text) && (heldReply || reply.pending)) {
+      const stopWord = isStopWord(text);
+      if (stopWord && (heldReply || reply.pending)) {
         reply.interrupt();
         resume();
         if (!working) return false;
       }
-      // 相づちや笑い声だけには返事をしない（AI に送らず捨てる）。止めていた読み上げは続きから鳴らす。操作中も実行を止めない。
-      if (isBackchannelOnly(text) || (operating && /^(?:お願い(?:します)?|please)[。.!！\s]*$/i.test(text.trim()))) {
+      // 相づちや笑い声、作業中の切れ端は送らず、保留していた読み上げを再開する。
+      if (isBackchannelOnly(text) || ((working || operating) && !stopWord && isVoiceFragment(text))
+        || (operating && /^(?:お願い(?:します)?|please)[。.!！\s]*$/i.test(text.trim()))) {
         resume();
         return false;
       }

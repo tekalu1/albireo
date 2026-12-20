@@ -1,7 +1,7 @@
 import type { Lang } from '@shared/settings';
 import type { Engines } from './engines';
 import { durationMsOfS16, rmsOfS16, VAD_THRESHOLD } from './pcm.mjs';
-import { ACCEPT_SIMILARITY, SHORT_UTTERANCE_MS } from './self-voice';
+import { ACCEPT_SIMILARITY, isStopWord, SHORT_UTTERANCE_MS } from './self-voice';
 import { CALL_CUT, createTranscriber, MIN_VOICED_MS, PREROLL_MS, SAMPLE_RATE } from './stt.mjs';
 import type { SpeechDetector } from './vad';
 import { BUSY_MAX_MS, createTurnHold, isFillerOnly } from './turn-hold.mjs';
@@ -76,6 +76,7 @@ export interface VoiceFilter {
 }
 
 interface EndDecisionOptions {
+  working?: () => boolean;
   available?: () => boolean;
   key?: string | (() => string | undefined);
   judge?: (text: string, key: string, signal: AbortSignal) => Promise<boolean>;
@@ -83,7 +84,9 @@ interface EndDecisionOptions {
 
 /** 500ms の無音で認識を区切る。言いよどみや短い間を挟んだ続きは一度に送る。 */
 export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, callbacks: Callbacks, decision: EndDecisionOptions = {}, filter: VoiceFilter = {}) {
-  const hold = createTurnHold();
+  // 英語の複文や作業中の言い足しは、句点や言い切り判定だけで先に送ると次の文で作業が止まる。
+  const canShorten = (text: string) => (language !== 'en' && !decision.working?.()) || isStopWord(text);
+  const hold = createTurnHold({ canShorten });
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
   let streamMs = 0;
@@ -178,6 +181,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
 
   function askEnd(text: string) {
     const transcript = text.trim();
+    if (!canShorten(transcript)) return;
     const source = decision.key;
     const key = typeof source === 'function' ? source() : source;
     if (!transcript || (!key && !decision.available?.())) return;
@@ -187,7 +191,7 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     decisionAbort = controller;
     const judge = decision.judge ?? judgeVoiceEnd;
     void (key ? judge(transcript, key, controller.signal) : judgeVoiceEnd(transcript, decide, controller.signal)).then(complete => {
-      if (!complete || generation !== decisionGeneration || controller.signal.aborted) return;
+      if (!complete || !canShorten(transcript) || generation !== decisionGeneration || controller.signal.aborted) return;
       const view = hold.view(Date.now());
       if (!view.active || view.voicing || view.text.trim() !== transcript) return;
       hold.sendNow();
