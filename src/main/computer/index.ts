@@ -135,8 +135,14 @@ export function computerGuide(): string {
       ? 'If a desktop image is attached to the request or PC action result, use the latest one. Only call screenshot if the image is missing or insufficient, specifying the target display if needed. Locate controls with computer_windows and computer_elements and use computer_click or computer_type by number. If empty, use image coordinates. Negative desktop bounds are valid. Use open_application for apps. To bring an existing Albireo preview forward, call content_open with its id only (content_list if unknown).'
       : '依頼や PC 操作の結果に画面が添えられていれば、その最新の画面を見て判断する。画像がないか情報が足りないときだけ screenshot を撮る。必要なら対象の窓がある display を指定する。computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定する。要素が空なら画像の座標を使う。上や左の画面では窓の座標が負でも正常。アプリを開くには open_application を使う。Albireo のプレビューを前に出すには content_open に id だけを渡す（不明なら content_list）。',
     lc === 'en'
-      ? 'After typing or pressing keys (for example to save, send, or delete), do not report the result as done only because the keys were sent. Check what happened in the app with a screenshot, computer_elements, or the tool result before reporting; if it is still unclear, say that it is unconfirmed.'
-      : '文字入力やキー操作（保存・送信・削除など）の後は、キーを送れただけで完了と報告しない。アプリ内でどうなったかを screenshot・computer_elements・道具の結果で確かめてから報告し、分からなければ未確認と伝える。',
+      ? 'Start with what is on screen. Do not search or read unrelated files or folders.'
+      : 'まず画面に見えているものから始める。頼みと関係のないファイルやフォルダーは探さず、読まない。',
+    lc === 'en'
+      ? 'Only if an unrequested action could lose work or cannot be undone, ask in your reply with [[tone:ask]] and wait for an answer first. Examples include closing an app or window with unsaved changes, forcing a process to quit, choosing “Don’t Save”, saving over an existing file, or deleting or overwriting files. Proceed without asking for the action itself if requested.'
+      : '頼まれていない操作で、人の作業が失われるおそれがあるか、取り消せない場合だけ、先に返事で [[tone:ask]] を付けて聞き、答えを待つ。例は未保存の変更があるアプリや窓を閉じる、プロセスを強制終了する、「保存しない」を選ぶ、上書き保存する、ファイルを削除・上書きすること。頼まれた操作そのものは聞かずに進める。',
+    lc === 'en'
+      ? 'Before reporting completion, verify the outcome on the post-action screen attached to the tool result. Sending keys alone proves nothing. If you cannot verify it, say “I haven’t verified it yet” instead of claiming something was kept or deleted.'
+      : '完了を報告する前に、道具の結果に添えられた操作後の画面で結果を確かめる。キーを送れただけでは完了としない。確かめられなければ「残っています」「消しました」と言わず「まだ確かめていない」と伝える。',
     lc === 'en'
       ? 'Group only actions you can decide in advance. If the next action depends on the screen or output, stop and inspect it first. For a straight drag use left_click_drag with start_coordinate and coordinate in one call. For a drag through multiple points, pass them in order as path. PC action results include the screen after the action. computer_batch returns the screen after the last action. For an immediate desktop check after a shell command, use run with screenshot=true.'
       : '事前に決められる動作だけをまとめる。途中の画面や出力で次の操作が変わるなら、そこで止めて確認する。直線のドラッグは left_click_drag に start_coordinate と coordinate を指定して一度で行う。経由点があるドラッグは、通る点を順に path に指定する。PC 操作の結果には操作後の画面が添えられる。computer_batch では最後の動作の後の画面が届く。シェルの直後にデスクトップを見るなら run に screenshot=true を付ける。',

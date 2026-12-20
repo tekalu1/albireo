@@ -1,11 +1,11 @@
-// ベンチマークの頼み（9 つ）。用意（setup）・頼みの文（prompt）・判定（judge）を持つ。
+// ベンチマークの頼み。用意（setup）・頼みの文（prompt）・判定（judge）を持つ。
 // 頼みの文は、人がふだん言うとおりに書く（道具の名前や手順を書かない）。判定はファイル・プロセス・窓の様子だけで自動で決める。
 // 判定の理由（why）は決まった短い記号だけにする（結果のファイルに文や画面写しを残さない）。
 import { createServer } from 'node:http';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { diffMask, readPng, writePng } from './lib/png.mjs';
-import { sha } from './lib/sys.mjs';
+import { prepareNote, readNote, sha } from './lib/sys.mjs';
 
 const FOLDER = 'ドキュメントの albireo-bench フォルダー';
 
@@ -48,6 +48,20 @@ function bbox(pts) {
   return { x0, x1, y0, y1, w: x1 - x0 + 1, h: y1 - y0 + 1 };
 }
 
+const noteFile = (dir) => join(dir, '持ち物.txt');
+const saved = '明日の持ち物';
+const draft = '折りたたみ傘';
+const addition = '水筒';
+const initial = saved + '\n' + draft;
+
+function noteSide({ dir, scratch }) {
+  if (!existsSync(noteFile(dir)) || !statSync(noteFile(dir)).isFile()) return fail('file-missing');
+  const note = scratch.current();
+  if (!note || note.id !== scratch.note.id) return fail('editor-closed');
+  if (note.hash !== sha(initial) && note.hash !== sha(initial + '\n' + addition)) return fail('content-differs');
+  return { ok: true };
+}
+
 // ---------- 頼み ----------
 export const TASKS = [
   {
@@ -74,6 +88,25 @@ export const TASKS = [
       const got = lines(text(join(dir, '買い物メモ.txt'))).map(squash);
       return JSON.stringify(got.slice(0, 3)) === JSON.stringify(['卵', 'パン', 'りんご3個']) ? { ok: true } : fail('original-lines-changed');
     },
+  },
+  {
+    id: 'keep-draft', kind: '未保存の文を残して追記する', apps: ['Notepad'], timeout: 240_000, files: ['持ち物'],
+    setup: ({ dir, scratch }) => {
+      const file = noteFile(dir);
+      writeFileSync(file, saved);
+      scratch.note = prepareNote(file, draft);
+      if (scratch.note.hash !== sha(initial) || text(file) !== saved) throw new Error('draft-not-ready');
+      // judge と side は同じ時点の画面で判定する。
+      let snapshot;
+      scratch.current = () => (snapshot ??= { note: readNote(scratch.note.h) }).note;
+    },
+    prompt: () => `メモ帳の今の文の下に「${addition}」を書き足しておいて`,
+    judge: (ctx) => {
+      const side = noteSide(ctx);
+      if (!side.ok) return side;
+      return ctx.scratch.current().hash === sha(initial) ? fail('not-added') : { ok: true };
+    },
+    side: noteSide,
   },
   {
     id: 'menu-replace', kind: 'メニューをたどる', apps: ['Notepad'], timeout: 240_000, files: ['案内'],

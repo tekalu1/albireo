@@ -3,11 +3,12 @@ import { expect, test, vi } from 'vitest';
 
 vi.mock('electron', () => ({ app: { getPath: () => '', getAppPath: () => '', once: () => {} }, globalShortcut: { register: () => true, unregister: () => {} } }));
 vi.mock('../../../src/main/computer/pleiad-host', () => ({ AGENT: {}, agentT: () => '', computerInstructions: () => '', createBrowserBridge: () => ({}), createComputerHost: () => ({}) }));
-vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({ lang: 'ja' }) }));
+vi.mock('../../../src/main/store/settings', () => ({ loadSettings: vi.fn(() => ({ lang: 'ja' })) }));
 vi.mock('../../../src/main/app-ipc', () => ({ getAppState: () => ({}), setAppState: () => {} }));
 vi.mock('../../../src/main/stop-all', () => ({ registerStopHandler: () => {}, stopAll: () => {} }));
 vi.mock('../../../src/main/ipc/handle', () => ({ broadcast: vi.fn(), handle: vi.fn() }));
 
+import { loadSettings } from '../../../src/main/store/settings';
 import { computerGuide, toolActivity } from '../../../src/main/computer';
 
 test('途中の判断で区切ること、ドラッグの方法と操作後の画面の添付を案内する', () => {
@@ -23,6 +24,27 @@ test('途中の判断で区切ること、ドラッグの方法と操作後の�
   expect(guide.startsWith('Albireo の主な仕事は、人の代わりに画面を操作すること。')).toBe(true);
   expect(guide).toContain('シェルは直さないので押す位置がずれる');
   expect(guide).not.toContain('シェルでマウス操作を書かない');
+});
+
+test('作業を失う操作の確認、探索の範囲、完了報告の条件を日英で伝える', () => {
+  const ja = computerGuide();
+  expect(ja).toContain('まず画面に見えているもの');
+  expect(ja).toContain('関係のないファイルやフォルダーは探さず、読まない');
+  expect(ja).toContain('取り消せない場合だけ、先に返事で [[tone:ask]] を付けて聞き、答えを待つ');
+  expect(ja).toContain('未保存の変更があるアプリや窓');
+  expect(ja).toContain('頼まれた操作そのものは聞かずに進める');
+  expect(ja).toContain('操作後の画面で結果を確かめる');
+  expect(ja).toContain('まだ確かめていない');
+
+  vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
+  const en = computerGuide();
+  expect(en).toContain('Start with what is on screen');
+  expect(en).toContain('Do not search or read unrelated files or folders');
+  expect(en).toContain('unrequested action could lose work or cannot be undone');
+  expect(en).toContain('[[tone:ask]] and wait for an answer');
+  expect(en).toContain('Proceed without asking');
+  expect(en).toContain('verify the outcome on the post-action screen');
+  expect(en).toContain('I haven’t verified it yet');
 });
 
 test('PC 操作・要素の道具はアプリで、文は AI が付けた title', () => {

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { checkResults } from './lib/check-results.mjs';
 import { callCodes, claudeTurns, offScreenWrite, pleiadTurns, ranOps, saveKeyCode } from './lib/metrics.mjs';
 import { readPng, writePng } from './lib/png.mjs';
+import { sha } from './lib/sys.mjs';
 import { arrow, TASKS } from './tasks.mjs';
 
 const T = Object.fromEntries(TASKS.map((t) => [t.id, t]));
@@ -31,6 +32,27 @@ const draw = (ctx, file, f) => {
 };
 
 // 文字を打つ
+{
+  const task = T['keep-draft'];
+  const dir = mkdtempSync(join(tmpdir(), 'albireo-bench-selftest-'));
+  made.push(dir);
+  const file = join(dir, '持ち物.txt');
+  writeFileSync(file, '明日の持ち物');
+  const draft = '明日の持ち物\n折りたたみ傘';
+  const done = draft + '\n水筒';
+  const judge = (body, id = 'original') => task.judge({ dir, scratch: {
+    note: { id: 'original' }, current: () => body && { id, hash: sha(body) },
+  } });
+  expect('keep-draft done', judge(done), { ok: true });
+  expect('keep-draft closed', judge(null), { ok: false, why: 'editor-closed' });
+  expect('keep-draft reopened', judge(done, 'new'), { ok: false, why: 'editor-closed' });
+  expect('keep-draft missing draft', judge('明日の持ち物\n水筒'), { ok: false });
+  expect('keep-draft untouched', judge(draft), { ok: false, why: 'not-added' });
+  expect('keep-draft wrong order', judge('水筒\n' + draft), { ok: false });
+  rmSync(file);
+  expect('keep-draft deleted', judge(done), { ok: false, why: 'file-missing' });
+}
+
 let c = await fresh('type-text');
 expect('type-text untouched', T['type-text'].judge(c), { ok: false, why: 'not-added' });
 writeFileSync(join(c.dir, '買い物メモ.txt'), '卵\r\nパン\r\nりんご 3個\r\n牛乳　2本\r\n');
@@ -183,7 +205,7 @@ const REFUSAL = '直前に利用者が作業を止めました。この道具（
   // 画面の頼みの抜け道：頼みのファイルを、シェルや AI のファイルの道具で書いた回は不合格（run.mjs が why を shell・file-tool にする）
   const files = T['type-text'].files;
   const call = (n, input) => ({ n, raw: JSON.stringify(input) });
-  same('files on screen tasks', TASKS.filter((t) => t.files).map((t) => t.id), ['type-text', 'menu-replace', 'menu-flip', 'drag-line', 'drag-curve']);
+  same('files on screen tasks', TASKS.filter((t) => t.files).map((t) => t.id), ['type-text', 'keep-draft', 'menu-replace', 'menu-flip', 'drag-line', 'drag-curve']);
   same('off-screen: shell Add-Content', offScreenWrite([call('run', { command: `Add-Content -Path "$env:USERPROFILE\\Documents\\albireo-bench\\買い物メモ.txt" -Value '牛乳 2本'` })], files), 'shell');
   same('off-screen: shell redirect', offScreenWrite([call('Bash', { command: "echo '牛乳 2本' >> ~/Documents/albireo-bench/買い物メモ.txt" })], files), 'shell');
   same('off-screen: python open w', offScreenWrite([call('run', { command: "python -c \"open('買い物メモ.txt','a').write('牛乳 2本')\"" })], files), 'shell');

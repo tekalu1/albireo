@@ -83,7 +83,6 @@ async function runOne(task, model, template, rep) {
   mkdirSync(BASE, { recursive: true });
   const scratch = {};
   const ctx = { dir: BASE, scratch };
-  await task.setup?.(ctx);
   const notepadSave = join(RUN, 'notepad-state');
   const hadNotepadState = task.apps.includes('Notepad') && backupNotepad(notepadSave);
   const userFolders = { doc: dirState(documents, { deep: false, skip: ['albireo-bench'] }), desk: dirState(desktop, { deep: false, skip: DESK_SKIP }) };
@@ -92,6 +91,8 @@ async function runOne(task, model, template, rep) {
   let app, main;
   const r = { ok: false };
   try {
+    // メモ帳の退避後に開き、準備に失敗しても finally で片付ける。
+    await task.setup?.(ctx);
     ({ app, main } = await start({ exe, template, userData }));
     const prompt = task.prompt(ctx);
     const t = Date.now();

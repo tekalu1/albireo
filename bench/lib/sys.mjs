@@ -21,6 +21,8 @@ export const closeWindows = (hwnds) => (hwnds.length ? win('-Close', '-Hwnds', h
 export function textHash(hwnd) {
   try { return JSON.parse(win('-TextHash', '-Hwnd', String(hwnd))); } catch { return null; }
 }
+export const prepareNote = (file, draft) => JSON.parse(win('-NoteFile', file, '-Draft', draft));
+export const readNote = (h) => JSON.parse(win('-Note', '-Hwnd', h) || 'null');
 export function kill(pids) {
   for (const p of pids) { try { process.kill(p); } catch { /* もう無い */ } }
 }
