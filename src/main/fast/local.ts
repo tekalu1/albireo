@@ -8,6 +8,7 @@ import { installedModel, memoryEnough } from './downloads';
 import { projector, runtime, runtimeHash, weights } from './model';
 import { LocalServer } from './server';
 import { plugLocalDecisionRuntime } from './decision';
+import { installQuitWait } from '../quit';
 
 // CPU では判定に 0.5〜1.2 秒。無音 0.5 秒と合わせて 1.0〜1.7 秒になり、
 // 従来の 1.2 秒を超え得る。文字起こしとも CPU を取り合うため、今は GPU のみ。
@@ -40,15 +41,14 @@ export async function localAccelerator(): Promise<'nvidia' | 'metal' | 'cpu'> {
 let server: LocalServer | undefined;
 let generation = 0;
 let quitting = false;
+/** 終了で決定モデルの子を止め終えるのを待つ上限。computer の QUIT_STOP_WAIT_MS と同じ 2500ms */
+const LOCAL_QUIT_WAIT_MS = 2500;
 
 export function registerLocal() {
-  app.once('will-quit', event => {
+  installQuitWait(app, 'will-quit', () => {
     quitting = true;
-    const stopped = stopLocal();
-    if (!stopped) return;
-    event.preventDefault();
-    void stopped.then(() => app.quit(), () => app.quit());
-  });
+    return stopLocal();
+  }, LOCAL_QUIT_WAIT_MS);
   refreshLocal();
 }
 

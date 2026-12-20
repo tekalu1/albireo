@@ -14,7 +14,7 @@ import { judgeVoiceEnd } from '../../../src/main/voice/end-decision';
 import { judgeTask } from '../../../src/main/agents/routing';
 import { screenDecider } from '../../../src/main/computer/screen-decision';
 
-const app = vi.hoisted(() => ({ once: vi.fn(), quit: vi.fn() }));
+const app = vi.hoisted(() => ({ on: vi.fn(), once: vi.fn(), quit: vi.fn() }));
 vi.mock('electron', () => ({ app: { ...app, getPath: () => tmpdir(), getAppPath: () => process.cwd() } }));
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => ({ fast: { enabled: true, way: 'local' } }) }));
 
@@ -97,7 +97,7 @@ it.skipIf(!root)('実機で三つの判定が返り、異常終了後に再起�
     expect(server.pid).not.toBe(pid);
     expect(statSync(exe).ino).toBe(stamp);
     const next = server.pid!;
-    const quit = app.once.mock.calls.find(([event]) => event === 'will-quit')![1];
+    const quit = app.on.mock.calls.find(([event]) => event === 'will-quit')![1];
     quit({ preventDefault: vi.fn() });
     await vi.waitFor(() => expect(app.quit).toHaveBeenCalledOnce(), { timeout: FAST_LOAD_MS });
     expect(() => process.kill(next, 0)).toThrow();
