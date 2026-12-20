@@ -6,10 +6,20 @@
 :root[data-size="l"] { --sz-orb: 80px; --sz-orb-hover: 88px; }
 
 /*
-  返事を読み返す（星だけのときの吹き出し）。吹き出しの字幕の高さの上限（あふれた分は中でスクロール）と、
-  話し終えてから消えるまで：--dur-read ＋ 字数 × --dur-read-ch（長い返事ほど長く残す。上限 --dur-read-max）。
+  吹き出しの枠を動かさない（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しの枠を動かさない」）。
+  幅は列いっぱい（既定の窓で 340px）。聞き取りは 2 行、返事は 4 行の窓に固定し、高さが変わるのは
+  送ったとき・返事が始まったとき・作業が終わったときだけ。話し終えてから消えるまでは
+  --dur-read ＋ 字数 × --dur-read-ch（長い返事ほど長く残す。上限 --dur-read-max）。
 */
-:root { --sz-bub-h: 220px; --dur-read: 4000ms; --dur-read-ch: 40ms; --dur-read-max: 15000ms; }
+:root {
+  --sz-bub-line: calc(var(--fs-4) * var(--lh-snug)); /* 字幕の 1 行（18.9） */
+  --sz-bub-listen-h: calc(var(--sz-bub-line) * 2);   /* 聞き取りの窓（2 行） */
+  --sz-bub-listen-fade: calc(var(--sz-bub-line) / 3); /* 聞き取りの窓の上端のフェード。2 行とも読める濃さに留める */
+  --sz-bub-cap-h: calc(var(--sz-bub-line) * 4);      /* 返事の窓（4 行） */
+  --sz-bub-head: var(--sz-btn-sm);                   /* 見出し行の高さ（■ の大きさに合わせる。28） */
+  --dur-bub-scroll: 340ms;                           /* 返事が終わったとき、窓を先頭へ戻すまで */
+  --dur-read: 4000ms; --dur-read-ch: 40ms; --dur-read-max: 15000ms;
+}
 
 /*
   頼みに付けた絵（承認済みモック 05-annotation）。新しい数は作らず、土台の数をこの役目の名前で呼ぶ。
@@ -28,6 +38,7 @@
 :root {
   --co-col-l: var(--sp-4);            /* 吹き出し・入力欄の列の、窓の左の余白（列の幅は 464 − 16 − 星の分 ＝ 340） */
   --co-gap: var(--sp-2);              /* 列の中の部品の間 */
+  --co-slot: calc(var(--sz-field) + var(--co-gap) + (var(--sz-orb) - var(--sz-field)) / 2); /* 入力欄が入る列の下の帯（66）。吹き出しの下端はこの帯の上に固定する */
 
   /* ---- ホバーの道具 ---- */
   --dur-co-intent: var(--dur-base);   /* 星に留まってから道具が出るまで（240。通りすぎでは出さない） */

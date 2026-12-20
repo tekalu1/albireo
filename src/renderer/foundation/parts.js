@@ -328,16 +328,16 @@
 
   // ---------- 字幕（Caption）と話す音量の真似（speak） ----------
   const segmenter = (lang) => new Intl.Segmenter(lang || window.Albireo.i18n?.lang || "ja", { granularity: "word" });
-  // 句読点と空白は前の語にくっつける（行の頭に「、」が来ないように。話す間もそこで取る）
+  // 句読点と空白は前の語にくっつける（行の頭に「、」が来ないように。話す間もそこで取る）。
+  // かなだけの語（助詞・活用の語尾）は前の語につながず、語の箱を細かく保つ。
+  // つなぐと「部屋がいいですよね。」のような長い塊が割れなくなり、行が短く不揃いになる（承認済み 2026-12-20）。
+  // 読み上げの語の境目（voice/entry.ts）もこの words を使うので、字幕の点灯とずれない
   const TAIL = /^[\s。、．，.,!?！？…」』）)]+$/;
-  // かなだけの語（助詞・活用の語尾）も前の語につなぎ、日本語は文節ごとに折り返す
-  const KANA = /^[ぁ-ゖー]+[\s。、．，.,!?！？…」』）)]*$/;
   const words = (text, lang) => {
     const out = [];
     for (const { segment } of segmenter(lang).segment(text)) {
       const prev = out[out.length - 1];
-      const glue = prev !== undefined && (TAIL.test(segment) || (KANA.test(segment) && !/[\s。、．，.,!?！？…]$/.test(prev)));
-      if (glue) out[out.length - 1] += segment; else out.push(segment);
+      if (prev !== undefined && TAIL.test(segment)) out[out.length - 1] += segment; else out.push(segment);
     }
     return out;
   };
