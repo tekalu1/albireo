@@ -10,7 +10,7 @@ import { registerStopHandler } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { decisionAvailable } from '../fast/decision';
 import { loadSettings } from '../store/settings';
-import { getMainWindow } from '../windows/main-window';
+import { getMainWindow, onMainClosed, onMainOpened } from '../windows/main-window';
 import { loadPage, secureWebPreferences } from '../windows/pages';
 import { onModelsReady, startVoiceDownload } from './downloads';
 import { Engines } from './engines';
@@ -394,10 +394,10 @@ export function registerVoice(): void {
   shared = { engine, win, sync };
   openWindow();
   // 終了の知らせ（before-quit）では窓を壊さない。終了が取り消されたときに、声だけが死んだままになるため。
-  // 本体の窓を閉じた後は、見えない声の窓だけで録音を続けないよう一緒に閉じる
-  setImmediate(() => getMainWindow()?.once('closed', () => { if (win && !win.isDestroyed()) win.destroy(); }));
-  // 本体の窓が activate で開き直されたとき、声の窓も無ければ開く（index.ts の activate の後）
-  app.on('activate', () => setImmediate(() => { if (!win && getMainWindow()) openWindow(); }));
+  // 本体の窓を閉じた後は、見えない声の窓だけで録音を続けないよう一緒に閉じる。
+  // 本体の窓は閉じられたり開き直されたりする（activate・トレイ・二重起動）ので、作られるたびに結び直す
+  onMainClosed(() => { if (win && !win.isDestroyed()) win.destroy(); });
+  onMainOpened(() => { if (!win && getMainWindow()) openWindow(); });
   // 終了が本当に進むときだけ、声の窓を閉じる（before-quit は computer が止めることがある）
   app.once('will-quit', () => {
     unsubscribe();

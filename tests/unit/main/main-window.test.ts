@@ -22,7 +22,14 @@ class FakeWindow {
   static getFocusedWindow() { return fake.focused; }
   calls: Record<string, unknown[][]> = {};
   handlers: Record<string, (() => void)[]> = {};
-  webContents = { send: vi.fn() };
+  wcHandlers: Record<string, ((...args: unknown[]) => void)[]> = {};
+  webContents = {
+    send: vi.fn(),
+    isLoading: () => false,
+    once: vi.fn(),
+    on: (ev: string, fn: (...args: unknown[]) => void) => { (this.wcHandlers[ev] ??= []).push(fn); },
+  };
+  destroyed = false;
   bounds: { x: number; y: number; width: number; height: number };
   constructor(opts: { x: number; y: number; width: number; height: number }) {
     this.bounds = { x: opts.x, y: opts.y, width: opts.width + fake.grow, height: opts.height + fake.grow };
@@ -34,8 +41,10 @@ class FakeWindow {
   setIgnoreMouseEvents(...args: unknown[]) { this.call('setIgnoreMouseEvents', ...args); }
   once(ev: string, fn: () => void) { (this.handlers[ev] ??= []).push(fn); }
   on(ev: string, fn: () => void) { (this.handlers[ev] ??= []).push(fn); }
-  emit(ev: string) { for (const fn of this.handlers[ev] ?? []) fn(); }
-  isDestroyed() { return false; }
+  emit(ev: string, ...args: unknown[]) { for (const fn of this.handlers[ev] ?? []) (fn as (...a: unknown[]) => void)(...args); }
+  emitWeb(ev: string, ...args: unknown[]) { for (const fn of this.wcHandlers[ev] ?? []) fn(...args); }
+  destroy() { this.destroyed = true; this.emit('closed'); }
+  isDestroyed() { return this.destroyed; }
   isVisible() { return true; }
   isMinimized() { return false; }
   getOpacity() { return 1; }
@@ -367,4 +376,58 @@ it('ほかの画面へ引いて移すと、その画面と角を覚える', () =
   expect(getOrbBounds()).toEqual({ x: 1920 + 1280 - 32 - 64, y: 800 - 24 - 64, width: 64, height: 64 });
   expect(last(fake.saved)).toEqual({ place: { display: 2, corner: 'br', dx: 32, dy: 24 } });
   expect(mw.getMainWorkArea()).toEqual({ x: 1920, y: 0, width: 1280, height: 800 });
+});
+
+it('星の窓は 1 枚だけ。閉じられていたら作り直し、入力欄を開いて知らせる（トレイ・二重起動）', () => {
+  const first = createMainWindow() as unknown as FakeWindow;
+  expect(createMainWindow()).toBe(first);
+  expect(fake.wins).toHaveLength(1);
+  first.emit('closed');
+  expect(mw.getMainWindow()).toBeNull();
+  mw.openComposer();
+  const second = fake.wins[1];
+  expect(fake.wins).toHaveLength(2);
+  expect(mw.getMainMode()).toBe('compose');
+  expect(second.webContents.send).toHaveBeenCalledWith('win:mainMode', { mode: 'compose' });
+  second.emit('ready-to-show');
+  expect(second.calls.focus?.length).toBeGreaterThan(0);
+});
+
+it('星の画面が落ちたら窓を壊して開き直す。続けて落ちるときは自動で開き直さず、手からは戻せる', () => {
+  const first = createMainWindow() as unknown as FakeWindow;
+  first.emitWeb('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  expect(first.isDestroyed()).toBe(true);
+  expect(mw.getMainWindow()).toBeNull();
+  vi.advanceTimersByTime(600);
+  expect(fake.wins).toHaveLength(2);
+  // 2 回目までは開き直す
+  const second = fake.wins[1];
+  second.emitWeb('render-process-gone', {}, { reason: 'crashed', exitCode: 1 });
+  vi.advanceTimersByTime(600);
+  expect(fake.wins).toHaveLength(3);
+  // 10 秒以内に 3 回目が落ちたら、自動では開き直さない
+  const third = fake.wins[2];
+  third.emitWeb('render-process-gone', {}, { reason: 'oom', exitCode: 1 });
+  vi.advanceTimersByTime(600);
+  expect(fake.wins).toHaveLength(3);
+  // トレイや二重起動から手で戻せる
+  mw.openComposer();
+  expect(fake.wins).toHaveLength(4);
+});
+
+it('画面が普通に閉じた（clean-exit）ときは、落ちた扱いにしない', () => {
+  const win = createMainWindow() as unknown as FakeWindow;
+  win.emitWeb('render-process-gone', {}, { reason: 'clean-exit', exitCode: 0 });
+  expect(win.isDestroyed()).toBe(false);
+  expect(mw.getMainWindow()).toBe(win);
+});
+
+it('星の窓が閉じた・作られたことを、結び付いた窓（声の隠れ窓）へ知らせる', () => {
+  const closed = vi.fn(), opened = vi.fn();
+  const offClosed = mw.onMainClosed(closed), offOpened = mw.onMainOpened(opened);
+  const win = createMainWindow() as unknown as FakeWindow;
+  expect(opened).toHaveBeenCalledTimes(1);
+  win.emit('closed');
+  expect(closed).toHaveBeenCalledTimes(1);
+  offClosed(); offOpened();
 });

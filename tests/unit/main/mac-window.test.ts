@@ -10,15 +10,19 @@ const fake = vi.hoisted(() => ({
 class FakeWindow {
   static getFocusedWindow() { return null; }
   calls: Record<string, unknown[][]> = {};
-  webContents = { send: vi.fn() };
+  handlers: Record<string, (() => void)[]> = {};
+  webContents = { send: vi.fn(), isLoading: () => false, once: vi.fn(), on: vi.fn() };
+  destroyed = false;
   constructor(_opts: unknown) { fake.wins.push(this); }
   private call(name: string, ...args: unknown[]) { (this.calls[name] ??= []).push(args); }
   setAlwaysOnTop(...args: unknown[]) { this.call('setAlwaysOnTop', ...args); }
   setVisibleOnAllWorkspaces(...args: unknown[]) { this.call('setVisibleOnAllWorkspaces', ...args); }
   setIgnoreMouseEvents(...args: unknown[]) { this.call('setIgnoreMouseEvents', ...args); }
-  once(...args: unknown[]) { this.call('once', ...args); }
-  on(...args: unknown[]) { this.call('on', ...args); }
-  isDestroyed() { return false; }
+  once(ev: string, fn: () => void) { (this.handlers[ev] ??= []).push(fn); }
+  on(ev: string, fn: () => void) { (this.handlers[ev] ??= []).push(fn); }
+  emit(ev: string) { for (const fn of this.handlers[ev] ?? []) fn(); }
+  destroy() { this.destroyed = true; this.emit('closed'); }
+  isDestroyed() { return this.destroyed; }
   isVisible() { return true; }
   setBounds(...args: unknown[]) { this.call('setBounds', ...args); }
   getBounds() { return { x: 0, y: 0, width: 464, height: 680 }; }
@@ -45,7 +49,14 @@ const { createMainWindow, setMainMode, setAgentState, resetMainPlace } = await i
 
 const original = Object.getOwnPropertyDescriptor(process, 'platform')!;
 const setPlatform = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value, configurable: true });
-afterEach(() => { Object.defineProperty(process, 'platform', original); vi.clearAllMocks(); setMainMode('orb'); resetMainPlace(); });
+afterEach(() => {
+  for (const w of fake.wins) w.emit('closed');
+  fake.wins.length = 0;
+  Object.defineProperty(process, 'platform', original);
+  vi.clearAllMocks();
+  setMainMode('orb');
+  resetMainPlace();
+});
 
 it('Mac では全画面の Space の上に出せる形で作り（Dock を隠す）、パネルを開くとアプリを前面にする', () => {
   setPlatform('darwin');

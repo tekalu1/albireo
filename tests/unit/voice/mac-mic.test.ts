@@ -33,7 +33,7 @@ vi.mock('../../../src/main/ipc/handle', () => ({
   broadcast: fake.broadcast, sendTo: vi.fn(),
 }));
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => fake.settings }));
-vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => null }));
+vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => null, onMainClosed: () => () => {}, onMainOpened: () => () => {} }));
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: fake.startVoiceDownload }));
 vi.mock('../../../src/main/voice/engines', () => ({

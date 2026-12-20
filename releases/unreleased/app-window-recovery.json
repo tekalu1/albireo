@@ -1,0 +1,13 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "起動に失敗したときに、何も表示されないまま二重起動もできない状態で残ることがある問題を直しました。",
+      "en": "Fixed an issue where, if Albireo failed to start, it could stay running with no window or tray icon and refuse to start again."
+    },
+    {
+      "ja": "Mac で星の窓を閉じた後や、星の画面が落ちたときに、星を開き直せず声も使えなくなる問題を直しました。",
+      "en": "Fixed an issue on macOS where closing the star window or a screen crash could leave the star unable to reopen and voice input unusable."
+    }
+  ]
+}

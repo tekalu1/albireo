@@ -7,6 +7,7 @@
 import { visibleWindow } from './mouse';
 import { app, BrowserWindow, screen } from 'electron';
 import type { CharacterState, MainLayout, MainWindowMode } from '@shared/app';
+import { logCrash } from '../crash-log';
 import { loadSettings, saveSettings } from '../store/settings';
 import { loadPage, secureWebPreferences } from './pages';
 import {
@@ -188,7 +189,54 @@ function onBlurSettled(): void {
 /** 画面・アプリの知らせの受け手を付けたか */
 let hooked = false;
 
+// ---------- 窓の出し直し ----------
+/** 画面が落ちた後、開き直すまでの間（ms） */
+const CRASH_REOPEN_MS = 500;
+/** 続けて落ちたとみなす間（ms）と、その間に自動で開き直す回数。超えたら開き直さず、トレイなどから手で戻してもらう */
+const CRASH_WINDOW_MS = 10_000;
+const CRASH_REOPEN_LIMIT = 2;
+const crashAt: number[] = [];
+let reopenTimer: NodeJS.Timeout | undefined;
+let quitting = false;
+const closedListeners = new Set<() => void>();
+const openedListeners = new Set<() => void>();
+
+/** 星の窓が閉じた（閉じられた・落ちた）ら呼ぶ。声の隠れ窓など、本体の窓に結び付いた窓を片付ける */
+export function onMainClosed(fn: () => void): () => void {
+  closedListeners.add(fn);
+  return () => closedListeners.delete(fn);
+}
+
+/** 星の窓を作った（開き直しを含む）ら呼ぶ。本体の窓が戻ったときに、結び付いた窓を開き直す */
+export function onMainOpened(fn: () => void): () => void {
+  openedListeners.add(fn);
+  return () => openedListeners.delete(fn);
+}
+
+function notifyAll(listeners: Set<() => void>): void {
+  for (const fn of [...listeners]) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
+}
+
+/** 画面に落ちた知らせ（render-process-gone）。落ちた窓は壊して作り直す。続けて落ちるときは開き直さない */
+function reopenAfterCrash(): void {
+  const now = Date.now();
+  while (crashAt.length && now - crashAt[0] > CRASH_WINDOW_MS) crashAt.shift();
+  crashAt.push(now);
+  if (crashAt.length > CRASH_REOPEN_LIMIT) {
+    console.error('[main] the star renderer keeps crashing; not reopening it automatically');
+    return;
+  }
+  if (reopenTimer) return;
+  reopenTimer = setTimeout(() => {
+    reopenTimer = undefined;
+    if (quitting || getMainWindow()) return;
+    createMainWindow();
+  }, CRASH_REOPEN_MS);
+  reopenTimer.unref?.();
+}
+
 export function createMainWindow(): BrowserWindow {
+  if (win && !win.isDestroyed()) return win;
   ensureOrb();
   win = new BrowserWindow({
     ...bounds(),
@@ -222,9 +270,27 @@ export function createMainWindow(): BrowserWindow {
   // 煙試験は画面に出さない：不透明度 0・入力は全部下へ通す・焦点を取らない形で出し、capturePage で撮る。
   // （隠した窓は撮るときにしか描き直さず、動きの途中の古い絵が写るため、F の画面写しと同じ「見えない形で出す」にする）
   if (SMOKE) win.setOpacity(0);
-  win.once('ready-to-show', () => { win?.showInactive(); place(); raise(); });
-  void loadPage(win, 'main');
-  win.on('closed', () => { win = null; if (pollT) clearTimeout(pollT); pollT = null; });
+  win.once('ready-to-show', () => {
+    win?.showInactive(); place(); raise();
+    // 開き直したときに compose のままなら、入力欄に焦点を移す（作った直後はまだ出ていないのでここで）
+    if (mode === 'compose') focusMain();
+  });
+  void loadPage(win, 'main').catch((error) => logCrash('loadPage', error));
+  // 描画のプロセスが落ちたら、死んだ窓を壊して作り直す（透明な死んだ窓がクリックを受け続けないように）
+  const self = win;
+  win.webContents.on('render-process-gone', (_event, details) => {
+    if (details.reason === 'clean-exit') return;
+    logCrash('render-process-gone', new Error(`star renderer ${details.reason} (exit code ${details.exitCode})`));
+    if (!self.isDestroyed()) self.destroy();
+    reopenAfterCrash();
+  });
+  win.on('closed', () => {
+    if (win !== self) return;
+    win = null;
+    if (pollT) clearTimeout(pollT);
+    pollT = null;
+    notifyAll(closedListeners);
+  });
   // 画面の大きさ・タスクバー・拡大率が変わった・画面を抜き差しした：覚えた置き場から置き直す
   if (!hooked) {
     // 窓を作り直しても、知らせの受け手は 1 回だけ付ける
@@ -232,6 +298,8 @@ export function createMainWindow(): BrowserWindow {
     screen.on('display-metrics-changed', onDisplays);
     screen.on('display-added', onDisplays);
     screen.on('display-removed', onDisplays);
+    // 終了が本当に進むとき（will-quit）は、落ちた窓の開き直しをしない
+    app.on('will-quit', () => { quitting = true; });
     // AI の操作の呼び出しの間は、カーソルがどこにあってもクリックを下の窓へ通す（始まりと終わりで切り替え直す）
     onAiCalling(applyHit);
     if (!SMOKE) {
@@ -242,7 +310,27 @@ export function createMainWindow(): BrowserWindow {
     }
   }
   if (!SMOKE) pollPointer();
+  notifyAll(openedListeners);
   return win;
+}
+
+/** 星の窓を用意する（閉じていたら作る） */
+export function ensureMainWindow(): BrowserWindow {
+  return win && !win.isDestroyed() ? win : createMainWindow();
+}
+
+/** 星を出して入力欄に焦点を移す（トレイ・二重起動・activate） */
+export function openComposer(): void {
+  ensureMainWindow();
+  setMainMode('compose');
+}
+
+/** 星の窓へ送る。読み込み中なら読み終わってから送る（開き直した窓にも届くように） */
+export function sendToMain(channel: string, payload: unknown): void {
+  const w = ensureMainWindow();
+  const send = () => { if (!w.isDestroyed()) w.webContents.send(channel, payload); };
+  if (typeof w.webContents.isLoading === 'function' && w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
+  else send();
 }
 
 /**
@@ -276,6 +364,14 @@ function applyHit(): void {
   win.setIgnoreMouseEvents(!on, { forward: true });
 }
 
+/** 入力欄に焦点を移す。Dock を隠している Mac では、隠れているアプリを前面へ戻さないと窓に焦点が入らない */
+function focusMain(): void {
+  if (!win || win.isDestroyed() || SMOKE || !win.isVisible()) return;
+  raise();
+  if (process.platform === 'darwin') app.focus({ steal: true });
+  win.focus();
+}
+
 export function setMainMode(m: MainWindowMode, { notify = true } = {}): void {
   if (m !== mode) reported = null;
   mode = m;
@@ -284,16 +380,17 @@ export function setMainMode(m: MainWindowMode, { notify = true } = {}): void {
   if (m === 'compose' && hidden) { hidden = false; place(); }
   if (m === 'compose') bringFront();
   // 開いたら入力欄にすぐ打てるように窓へ焦点を移す。閉じたら焦点を手放す（人の作業へ戻す）
-  if (m === 'compose' && !SMOKE) {
-    raise();
-    // Dock を隠している Mac では、隠れているアプリを前面へ戻さないと窓に焦点が入らない
-    if (process.platform === 'darwin') app.focus({ steal: true });
-    win.focus();
-  }
+  if (m === 'compose') focusMain();
   else if (win.isFocused()) win.blur();
   if (m === 'orb') { behind = false; raise(); }
   // 画面からの要求を送り返すと、Tab で星に残した焦点が入力欄へ移ってしまう。
-  if (notify) win.webContents.send('win:mainMode', { mode: m });
+  // 開き直した窓はまだ読み込み中かもしれないので、読み終わってから送る
+  if (notify) {
+    const w = win;
+    const send = () => { if (!w.isDestroyed()) w.webContents.send('win:mainMode', { mode: m }); };
+    if (typeof w.webContents.isLoading === 'function' && w.webContents.isLoading()) w.webContents.once('did-finish-load', send);
+    else send();
+  }
   if (pollT && !SMOKE) { clearTimeout(pollT); pollPointer(); } // 開いた・閉じたその場で受ける所を合わせる
 }
 
@@ -509,5 +606,9 @@ export const getMainMode = (): MainWindowMode => mode;
 export function resetMainPlace(): void {
   orb = null; saved = undefined; displayId = 0; hidden = false; draft = false; behind = false; drag = null;
   agentState = 'on'; presentOnFull = null; reported = null; lastOrb = ''; mode = 'orb';
+  crashAt.length = 0;
+  if (reopenTimer) clearTimeout(reopenTimer);
+  reopenTimer = undefined;
+  quitting = false;
   for (const answer of [...partsAsks.values()]) answer(null);
 }
