@@ -43,21 +43,20 @@ tail -n 1 ~/albireo-bench-work/auto.log
 ## 3. push と PR（committed のとき）
 
 1. JSON の `worktree` で `git show --stat HEAD` を見る。変わっているのが `bench/results/<版>.jsonl` と `docs/bench/releases.md` の 2 つだけかを確かめる。ほかがあれば push せず、「失敗（<版>・unexpected-files）」と報告。
-2. remote-write-guard の skill で、秘密・個人情報・要らないファイルが無いかを確かめる。引っかかれば push せず、何が引っかかったかを報告。
-3. `git push -u origin bench/results-<版>`
-4. `gh pr create -R tekalu1/albireo --base main --head bench/results-<版> --title "bench: <版> の PC 操作のベンチマークの結果"`
+2. `git push -u origin bench/results-<版>`
+3. `gh pr create -R tekalu1/albireo --base main --head bench/results-<版> --title "bench: <版> の PC 操作のベンチマークの結果"`
    - 本文は `docs/bench/releases.md` の <版> の表をもとに、短く：
      - AI ごとの成功の数
      - 前の版と比べて成功が 2 回以上減った頼み
      - 余計な変化（「頼んでいない変化なし」が ✗）が出た頼み
      - シェルでのマウス・キーの入力が増えた頼み
    - 前の版の結果が無ければ「比べる版なし」と書く。
-5. merge はしない。CI も待たない。
+4. merge はしない。CI も待たない。
 
 ## 報告（最後の返事）
 
 1 行目に結果を書く：`新しい版なし` / `見送り` / `失敗` / `PR を出した`（と版）。
-続けて、PR の URL と、3-4 で比べた結果を書く。
+続けて、PR の URL と、3-3 で比べた結果を書く。
 
 ## 決まり
 

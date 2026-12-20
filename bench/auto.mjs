@@ -1,7 +1,7 @@
 // 新しい Release があれば、ベンチマークを回して結果の commit を作る（ルーティンが呼ぶ 1 本のコマンド）。
 //   node bench/auto.mjs [--min-idle 30] [--reps 3] [--sandbox]
 // 終わりに 1 行の JSON を出す：{"state":"no-new"|"postponed"|"committed"|"failed", ...}
-// push と PR は、呼んだ側（MSI に立てた委譲の子）が remote-write-guard で確かめてから行う（bench/routine-prompt.md）。
+// push と PR は、呼んだ側（MSI に立てた委譲の子）が、変わったのが結果の 2 つのファイルだけかを確かめてから行う（bench/routine-prompt.md）。
 // 鍵は bench/op.sh を通して渡す（FIREWORKS_API_KEY が環境にあればそれ、無ければ 1Password の参照）。
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
@@ -25,12 +25,9 @@ const v = latest.replace(/^v/, '');
 // 2. もう測った版か（main にあるか、結果の枝がもう出ているか）
 const git = (...a) => sh('git', a, { cwd: HERE });
 git('fetch', '-q', 'origin');
-// 測るコードの元：main に bench/ が入っていれば main、まだなら feat/release-bench
-const hasBench = (ref) => { try { git('cat-file', '-e', `${ref}:bench/auto.mjs`); return true; } catch { return false; } };
-const BASE = arg('base', hasBench('origin/main') ? 'origin/main' : 'origin/feat/release-bench');
-if (!hasBench(BASE)) done({ state: 'failed', why: 'no-bench-on-base', version: v });
-const has =(ref) => { try { git('cat-file', '-e', `${ref}:bench/results/${v}.jsonl`); return true; } catch { return false; } };
-const onMain = has('origin/main') || (BASE !== 'origin/main' && has(BASE));
+// 測るコードの元はいつも origin/main
+const BASE = 'origin/main';
+const onMain = (() => { try { git('cat-file', '-e', `${BASE}:bench/results/${v}.jsonl`); return true; } catch { return false; } })();
 const branch = `bench/results-${v}`;
 const pushed = git('ls-remote', '--heads', 'origin', branch) !== '';
 if (onMain || pushed) done({ state: 'no-new', version: v });
