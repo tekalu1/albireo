@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "挨拶や独り言に対して、画面の説明を返してしまうことがある問題を直しました。画面について質問したときや、PC の操作を頼んだときだけ、最初に画面を見るようにしました。",
+      "en": "Albireo now checks the screen only for screen questions or PC tasks, so it no longer describes the screen when you say hello or think aloud."
+    }
+  ]
+}

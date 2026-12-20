@@ -7,13 +7,13 @@ import type { Settings } from '@shared/settings';
 import { setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { broadcast, handle } from '../ipc/handle';
-import { decide } from '../fast/decision';
+import { decide, decisionAvailable } from '../fast/decision';
 import { loadSettings, saveSettings } from '../store/settings';
 import { listTools } from '../tools/registry';
-import { beginComputerTurn, checkStopResumeGuard, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
+import { beginComputerTurn, captureScreen, checkStopResumeGuard, computerGuide, computerToolDefs, endComputerTurn, setShellEndHandler, toolActivity } from '../computer';
 import { isBackchannelOnly } from '../voice/backchannel';
 import { availability, loginKind, noteFailure, profiles, recentFailures, refreshRouterUsageWithin, retry, startRequest, weeklyUsage } from './connections';
-import { candidates, judgeTask, splitOrder, updateTiers } from './routing';
+import { candidates, judgeTask, splitOrder, updateTiers, type Routing, type TaskPrevious } from './routing';
 import { createToneStreamParser, type TonePiece } from '@shared/speech-tone';
 import { appendMessage, readHistory } from './history';
 import { createSteers, type SteerItem, type Steers } from './steer';
@@ -153,10 +153,25 @@ function shellNotice(prompt: string): void {
   scheduleShellNotices();
 }
 
+function previousExchange(record: ChatMessage[]): TaskPrevious | undefined {
+  for (let ai = record.length - 1; ai >= 0; ai--) {
+    if (record[ai].role === 'user') return record[ai].text.trim() ? { user: record[ai].text, assistant: '' } : undefined;
+    if (record[ai].role !== 'assistant') continue;
+    for (let ui = ai - 1; ui >= 0; ui--) {
+      if (record[ui].role === 'user' && record[ui].text.trim()) return { user: record[ui].text, assistant: record[ai].text };
+    }
+    return undefined;
+  }
+}
+
 // Claude Code などの CLI の候補は、その PC に無ければ実行で notInstalled になり、次の候補へ進む（別のエージェントに差し替えない）。
-async function select({ agents, routing }: Settings, text: string, signal: AbortSignal) {
+async function select({ agents, routing: stored }: Settings, text: string, signal: AbortSignal, previous?: TaskPrevious) {
+  const routing: Routing = stored;
   startRequest();
-  await refreshRouterUsageWithin(agents.filter(a => a.enabled));
+  const [task] = await Promise.all([
+    judgeTask(text, decide, signal, routing.judge, previous),
+    refreshRouterUsageWithin(agents.filter(a => a.enabled)),
+  ]);
   signal.throwIfAborted();
   const status = new Map(agents.map(a => [a.id, availability(a)]));
   const light = candidates(agents, 1, status, routing);
@@ -166,10 +181,10 @@ async function select({ agents, routing }: Settings, text: string, signal: Abort
     if (issue) throw issue;
     throw new AgentError(enabled.some(a => (status.get(a.id)?.usage ?? 0) >= routing.skipAt) ? 'limit' : 'model');
   }
-  // 仕事ごとに分けないときは、どの段も同じ並び。同じ順なら判定のために本文を送る必要はない。
-  if (!routing.split) return light;
+
+  if (!routing.split) return { order: light, task };
   // 分けるときは、PC 操作の依頼なら PC 操作の段（routing.pc）、ほかは難しさの段の並び
-  return splitOrder(agents, status, routing, light, judge => judgeTask(text, decide, signal, judge));
+  return { order: splitOrder(agents, status, routing, light, task), task };
 }
 
 /**
@@ -476,7 +491,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     const compactionRevision = await beforeTurn(signal);
     signal.throwIfAborted();
     // 前の回を人が止めていたら、その記録を AI に伝える（人の発言の前に、別のブロックで置く）
-    const previous = readHistory().at(-1);
+    const recordBefore = readHistory();
+    const previous = recordBefore.at(-1);
+    const priorExchange = previousExchange(recordBefore);
     const interrupted = active.redirected ?? (previous?.role === 'assistant' ? previous.stopped : undefined);
     const note = interruptionNote(settings.lang, interrupted) ?? undefined;
     // 止めたときの保留を先に渡す（保留の後に、この頼みで続く）
@@ -491,6 +508,8 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     const afterStop = !continued && !resumed && interrupted && interrupted.reason !== 'redirect' ? req.text : undefined;
     const computerReady = beginComputerTurn(turnId, signal, afterStop).catch(() => undefined);
     const tools = [...listTools(), ...computerToolDefs()];
+    let initialCapture = decisionAvailable() && !fresh.length && tools.some(t => t.name === 'screenshot')
+      ? Promise.resolve(captureScreen(working)).catch(() => undefined) : undefined;
     const { character, routing } = settings;
     // 今の頼みの絵を先に置く（本文のコメントの「画像 n」は、この頼みの添付の順で数えている）。前の頼みの絵はその後ろに足し、
     // 読めなくなっていたら（人が消したなど）その絵だけ外す
@@ -501,7 +520,9 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     imagesReady.catch(() => undefined); // 振り分けで先に止まったとき、待ち手の無い失敗にしない
     const contextPromptReady = workspacePrompt(settings.lang);
     contextPromptReady.catch(() => undefined);
-    const order = await select(settings, req.text, working);
+    const selection = await select(settings, req.text, working, priorExchange);
+    const order = selection.order;
+    if (!selection.task.screen) initialCapture = undefined;
     signal.throwIfAborted();
     const contextPrompt = await contextPromptReady;
     signal.throwIfAborted();
@@ -547,6 +568,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           return {
             system,
             prompt: planned.prompt, note, steers,
+            initialScreen: { needed: selection.task.screen, capture: initialCapture },
             // 過去の添付を新しい頼みの画像として扱わない。
             images: profile.kind === 'openai-compatible' ? images.slice(0, fresh.length) : images,
             ...(planned.resume ? { resume: {

@@ -12,7 +12,7 @@ import { computerGuide, toolActivity } from '../../../src/main/computer';
 
 test('途中の判断で区切り、ドラッグと結果の撮影をまとめる方法を案内する', () => {
   const guide = computerGuide();
-  expect(guide).toContain('添えられた最新の画面を見て判断');
+  expect(guide).toContain('画面が添えられていれば、その最新の画面を見て判断');
   expect(guide).toContain('情報が足りないときだけ screenshot');
   expect(guide).not.toContain('screenshot の後');
   expect(guide).toContain('そこで止めて確認');

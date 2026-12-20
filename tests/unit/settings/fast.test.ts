@@ -196,7 +196,7 @@ it.each([false, true])('キーがあっても無効時と手元の準備前は�
   vi.stubGlobal('fetch', request);
   const signal = new AbortController().signal;
   expect(await judgeVoiceEnd('完了', decide, signal)).toBe(false);
-  expect(await judgeTask('確認', decide, signal)).toEqual({ level: 1, computer: false });
+  expect(await judgeTask('確認', decide, signal)).toEqual({ level: 1, computer: false, screen: false });
   expect(await screenDecider.route()).toEqual({ via: null });
   expect(await screenDecider.ask({ jpeg: new Uint8Array(), until: 'ready', signal })).toMatchObject({ ok: false });
   expect(request).not.toHaveBeenCalled();
