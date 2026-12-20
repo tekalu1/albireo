@@ -48,6 +48,11 @@ vi.mock('../../../src/main/windows/pages', () => ({ loadPage: (...args: unknown[
 vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: vi.fn(async () => {}) }));
 vi.mock('../../../src/main/voice/engines', () => ({ Engines: class { constructor() { return fake.engine; } } }));
 vi.mock('../../../src/main/voice/listening', () => ({ listen: vi.fn(() => ({ close: vi.fn(), push: vi.fn() })) }));
+vi.mock('../../../src/main/voice/vad', () => ({ createSpeechDetector: vi.fn(), closeVad: vi.fn() }));
+vi.mock('../../../src/main/voice/voice-profile', () => ({
+  speakerGate: () => ({ registered: () => false, score: async () => null }), profileStatus: () => ({ registered: false }),
+  onProfileChange: () => () => {}, prepareEnroll: vi.fn(), enrollProfile: vi.fn(), forgetProfile: vi.fn(), updateProfile: vi.fn(), closeProfileParts: vi.fn(),
+}));
 vi.mock('../../../src/main/voice/preview', () => ({ registerPreviews: () => () => false }));
 vi.mock('../../../src/main/voice/reply', () => ({ replies: () => ({ stop: vi.fn(), queued: false, playing: false, pending: false, meter: vi.fn(), playback: vi.fn() }) }));
 vi.mock('../../../src/main/voice/requests', () => ({

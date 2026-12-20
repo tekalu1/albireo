@@ -9,6 +9,7 @@ import { DOWNLOAD_PROGRESS_MS } from '@shared/execution-limits';
 import { STT_2B_MODEL, STT_MODEL, STT_NANO_MODEL } from './stt-model.mjs';
 import { TTS_FILES } from './tts-model.mjs';
 import { download, locate, valid, type Model } from './model-download';
+import { VAD_MODEL } from './vad-model';
 import { VOICE_MODEL } from '../notes/voiceprint-model';
 
 const win = process.platform === 'win32' && process.arch === 'x64';
@@ -18,6 +19,8 @@ export const nano = win
   : STT_MODEL;
 export const gpu = { ...STT_2B_MODEL, dirName: join(STT_2B_MODEL.dirName, STT_2B_MODEL.files[0].sha256) };
 export const tts = { dirName: 'supertonic-3-int8', files: TTS_FILES };
+// 咳・物音を声と取り違えないための小さなモデル（約 2.3 MB）。読み上げの次に取る
+export const vad = VAD_MODEL;
 
 // speech.cpp 0.17.0 の配布物。Windows x64 は Vulkan（NVIDIA）版、Mac は Apple Silicon（arm64）の Metal 版。
 // Pleiad scripts/pack-speech.cjs と同じ。実行前に展開後の値も確かめる。
@@ -87,11 +90,11 @@ export function recognitionModel() {
 
 function bytes(spec: Model) { return spec.files.reduce((n, f) => n + f.bytes, 0); }
 
-// 初回設定の「文字起こし」1 行には、返事に必要な読み上げと speech.cpp の実行ファイルも含める。
+// 初回設定の「文字起こし」1 行には、返事に必要な読み上げ、声かどうかを見るモデル、speech.cpp の実行ファイルも含める。
 function item(model: Model): DownloadItem {
   return {
     id: 'stt', owner: 'voice', label: model === gpu ? 'Cohere Transcribe 2.0' : 'Cohere Transcribe 2.0 Nano',
-    bytes: bytes(model) + bytes(tts) + VOICE_MODEL.bytes + (usesSpeech(model) ? archive.bytes : 0),
+    bytes: bytes(model) + bytes(tts) + bytes(vad) + VOICE_MODEL.bytes + (usesSpeech(model) ? archive.bytes : 0),
   };
 }
 
@@ -120,7 +123,8 @@ export async function extractRuntime(zip: string, staging: string, files: string
 async function install(model: Model, report: (n: number) => void) {
   preparingVoice = installModel(tts, report);
   try { await preparingVoice; } finally { preparingVoice = undefined; }
-  const offset = bytes(tts);
+  await installModel(vad, n => report(bytes(tts) + n));
+  const offset = bytes(tts) + bytes(vad);
   await installModel(model, n => report(offset + n));
   const modelDone = offset + bytes(model);
   if (usesSpeech(model) && !await speechPath()) {
@@ -136,7 +140,7 @@ async function install(model: Model, report: (n: number) => void) {
   try {
     await download(root(), VOICE_MODEL, n => report(speechDone + n));
   } catch {
-    // campplus は話者分けだけに使う。これが取れなくても文字起こしを止めず、初回録音時の取得に任せる
+    // campplus は議事録の話者分けと、声の会話の自分の声の照合に使う。これが取れなくても文字起こしを止めず、初回録音時・声を覚えるときの取得に任せる
     report(speechDone + VOICE_MODEL.bytes);
   }
 }

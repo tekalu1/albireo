@@ -272,3 +272,6 @@ body { overflow: hidden; }
 @media (max-width: 720px) {
   .mk-obp .mk-choices { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* 自分の声を覚える（任意）：行の下に開く、読む文の欄（foundation/setup/voice-enroll.js） */
+.ob-ve { padding: var(--sp-1) 0 var(--sp-1); }

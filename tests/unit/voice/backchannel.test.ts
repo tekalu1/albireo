@@ -13,3 +13,13 @@ it.each(['うん、描いて', 'はい、東京の人口は？', 'ハハハ、�
   '依頼や質問を含む文は相づちとして捨てない (%s)', text => {
     expect(isBackchannelOnly(text)).toBe(false);
   });
+
+it.each(['あー', 'えー', 'へー', 'ほー', 'おー', 'あーあー', 'ふーん', 'はーい', 'えー。', 'あ'])(
+  '長音の付いた相づち・言いよどみも相づちと判定する (%s)', text => {
+    expect(isBackchannelOnly(text)).toBe(true);
+  });
+
+it.each(['えー、天気を教えて', 'あー、それ閉じて', 'へー、もっと詳しく'])(
+  '長音の相づちの後に依頼が続く文は捨てない (%s)', text => {
+    expect(isBackchannelOnly(text)).toBe(false);
+  });

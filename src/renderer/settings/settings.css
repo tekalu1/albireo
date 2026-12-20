@@ -276,3 +276,6 @@ html, body { height: 100%; margin: 0; background: transparent; overflow: hidden;
 .st-fld.mk-wide > :last-child { justify-self: stretch; }
 .st-fld.mk-wide > input.ui-field { text-align: left; font-size: var(--fs-3); color: var(--c-ink); }
 .st-fld.mk-wide > input.ui-field::placeholder { font-family: var(--font); }
+
+/* 声を覚え直す：行の下に開く、読む文の欄（foundation/setup/voice-enroll.js） */
+.st-ve { padding: 0 var(--sp-2) var(--sp-2) var(--sp-4); }

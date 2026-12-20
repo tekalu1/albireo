@@ -7,7 +7,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { utilityProcess } from 'electron';
+import { app, utilityProcess } from 'electron';
 import { STALL_LIMIT_MS, VOICEPRINT_EMBED_MS, VOICEPRINT_LOAD_MS } from '@shared/execution-limits';
 import { childOptions } from '../voice/stt-speech.mjs';
 import { unit } from './diarize';
@@ -147,3 +147,12 @@ export function createVoiceprint(dir: string) {
 }
 
 export type Voiceprint = ReturnType<typeof createVoiceprint>;
+
+let shared: Voiceprint | undefined;
+/**
+ * PC に 1 つの声の特徴の部品。議事録の話者分けと、声の会話の「自分の声だけに反応する」が同じモデル・同じ子を使う
+ * （CAM++ を 2 つ読まない。議事録の録音中は声の会話が止まるので、同時には使わない）
+ */
+export function sharedVoiceprint(): Voiceprint {
+  return shared ??= createVoiceprint(join(app.getPath('userData'), 'models'));
+}
