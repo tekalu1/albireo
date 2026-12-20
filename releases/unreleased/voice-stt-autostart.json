@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "起動直後に声の聞き取りの準備が一度失敗しても、マイクが入っていれば自動で開き直すようにしました。",
+      "en": "Voice input now retries automatically if transcription startup fails while the microphone is on."
+    }
+  ]
+}

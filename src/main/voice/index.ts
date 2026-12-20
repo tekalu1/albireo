@@ -30,6 +30,8 @@ import { STT_IDLE_MS } from './stt-model.mjs';
 const FAREWELL_WAIT_MS = 8000;
 /** 声を覚えるときに受け取る 1 文の音の大きさの上限（16 kHz・16 bit で約 20 秒） */
 const ENROLL_SAMPLE_BYTES = 20 * 16000 * 2;
+/** 聞き取りの開始が一時的に失敗したときに開き直す間隔。壊れたモデルを読み続けないよう回数を絞る */
+const STT_RESTART_DELAYS_MS = [2000, 5000, 15000, 30000];
 
 /** マイクの音量・読み上げの音量と語の位置・聞き取りの字幕は本体の画面だけが見る。ほかの窓（隠れた声の窓・設定など）へは流さない */
 type MainEvent = 'voice:level' | 'voice:mic' | 'voice:transcript' | 'voice:speaking' | 'voice:turn';
@@ -76,6 +78,8 @@ export function registerVoice(): void {
   let epoch = 0;
   let input: ReturnType<typeof listen> | undefined;
   let idle: NodeJS.Timeout | undefined;
+  let sttRestart: NodeJS.Timeout | undefined;
+  let sttRestartCount = 0;
   let lastConfig = '';
   // 裏で取得したモデルが届いた（Nano で続けていた聞き取りを、次に開くときに選んだモデルへ替える）
   let modelsReady = false;
@@ -152,9 +156,31 @@ export function registerVoice(): void {
     }
   }
 
+  function clearSttRestart() {
+    clearTimeout(sttRestart);
+    sttRestart = undefined;
+  }
+
+  /** 開始だけが失敗したまま残らないよう、同じ条件のまま少し待って開き直す。設定が変われば resetInput が止める */
+  function scheduleSttRestart(start: number) {
+    const delay = STT_RESTART_DELAYS_MS[sttRestartCount];
+    if (delay === undefined) return;
+    sttRestartCount += 1;
+    clearSttRestart();
+    sttRestart = setTimeout(() => {
+      sttRestart = undefined;
+      if (epoch !== start || input || !active() || !micOn) return;
+      // 失敗した worker の状態を残したまま開き直すと、中身を試さず同じ失敗を返す（特に GPU の 2B）
+      engine.stopStt();
+      sync(true);
+    }, delay);
+    sttRestart.unref();
+  }
+
   function resetInput() {
     requests.reset();
     epoch++;
+    clearSttRestart();
     input?.close();
     input = undefined;
     capturing = false;
@@ -257,11 +283,14 @@ export function registerVoice(): void {
           speaker,
         });
         epoch++;
+        sttRestartCount = 0;
+        clearSttRestart();
         send();
       }).catch(error => {
         if (epoch !== start) return;
         if (isModelMissing(error, 'voice.nano.missing') || isModelMissing(error, 'voice.stt.missing')) recovery.missing('voice.stt.unavailable');
         else issue('voice.stt.unavailable');
+        scheduleSttRestart(start);
       });
     };
     // Mac はマイクの許可を先に取る（断られたら案内は設定の macOS の許可に出す。ここでは取り込みを始めない）
@@ -278,7 +307,7 @@ export function registerVoice(): void {
 
   handle('voice:setMic', ({ on }) => {
     const retry = on && !capturing && !!input;
-    if (on) recovery.retry();
+    if (on) { recovery.retry(); sttRestartCount = 0; }
     micOn = on;
     sync(retry || (on && !engine.sttReady));
   });

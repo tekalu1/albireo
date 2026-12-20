@@ -9,7 +9,7 @@ const fake = vi.hoisted(() => {
   return {
     handlers, win,
     broadcast: vi.fn(), listen: vi.fn(() => ({ close: vi.fn(), push: vi.fn() })),
-    openStt: vi.fn(async () => ({})), openTts: vi.fn(async () => ({})),
+    openStt: vi.fn(async () => ({})), openTts: vi.fn(async () => ({})), stopStt: vi.fn(),
     startVoiceDownload: vi.fn(() => new Promise<void>(() => {})),
     ask: vi.fn(async (_kind: string) => true),
     status: vi.fn((_kind: string): string => 'denied'),
@@ -37,7 +37,7 @@ vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => n
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: vi.fn(async () => {}), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: fake.startVoiceDownload }));
 vi.mock('../../../src/main/voice/engines', () => ({
-  Engines: class { sttReady = true; ttsReady = true; openStt = fake.openStt; openTts = fake.openTts; stopStt = vi.fn(); reset = vi.fn(); close = vi.fn(); },
+  Engines: class { sttReady = true; ttsReady = true; openStt = fake.openStt; openTts = fake.openTts; stopStt = fake.stopStt; reset = vi.fn(); close = vi.fn(); },
 }));
 vi.mock('../../../src/main/voice/listening', () => ({ listen: fake.listen }));
 vi.mock('../../../src/main/voice/vad', () => ({ createSpeechDetector: vi.fn(), closeVad: vi.fn() }));
@@ -116,4 +116,36 @@ it('文字起こしと読み上げのモデルが無ければ、取り直しを 
   expect(fake.startVoiceDownload).toHaveBeenCalledTimes(1);
   expect(fake.startVoiceDownload).toHaveBeenCalledWith('stt', expect.any(Function));
   expect(fake.broadcast).toHaveBeenCalledWith('voice:issue', { key: 'voice.models.downloading', percent: 0 });
+});
+
+it('聞き取りの開始に失敗しても、マイクが入ったままなら自動で開き直す', async () => {
+  setPlatform('win32');
+  vi.useFakeTimers();
+  try {
+    fake.openStt.mockRejectedValueOnce(new Error('voice.worker.failed'));
+    sync();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.openStt).toHaveBeenCalledTimes(1);
+    expect(fake.listen).not.toHaveBeenCalled();
+    expect(fake.broadcast).toHaveBeenCalledWith('voice:issue', { key: 'voice.stt.unavailable' });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(fake.stopStt).toHaveBeenCalledTimes(1);
+    expect(fake.openStt).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fake.listen).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});
+
+it('マイクを切ったら、失敗した開始の自動の開き直しは止める', async () => {
+  setPlatform('win32');
+  vi.useFakeTimers();
+  try {
+    fake.openStt.mockRejectedValueOnce(new Error('voice.worker.failed'));
+    sync();
+    await vi.advanceTimersByTimeAsync(0);
+    fake.handlers.get('voice:setMic')!({ on: false }, { sender: {} });
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(fake.openStt).toHaveBeenCalledTimes(1);
+    expect(fake.listen).not.toHaveBeenCalled();
+  } finally { vi.useRealTimers(); }
 });
