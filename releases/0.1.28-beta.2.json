@@ -1,0 +1,39 @@
+{
+  "version": "0.1.28-beta.2",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "起動の失敗や議事録・声の取り込みが止まる問題を直しました",
+    "en": "Fixed startup failures and voice or meeting-notes capture stopping"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "起動に失敗したときに、何も表示されないまま二重起動もできない状態で残ることがある問題を直しました。",
+          "en": "Fixed an issue where, if Albireo failed to start, it could stay running with no window or tray icon and refuse to start again."
+        },
+        {
+          "ja": "Mac で星の窓を閉じた後や、星の画面が落ちたときに、星を開き直せず声も使えなくなる問題を直しました。",
+          "en": "Fixed an issue on macOS where closing the star window or a screen crash could leave the star unable to reopen and voice input unusable."
+        },
+        {
+          "ja": "議事録の録音中に音声の読み込みがやり直されると、それ以降の発言が記録されなくなることがある問題を直しました。",
+          "en": "Fixed an issue where meeting notes could stop recording speech after the voice engine reloaded during a session."
+        },
+        {
+          "ja": "議事録で文字起こしができないとき、何も表示されないまま録音が続く問題を直しました。理由をノートの窓に表示します。",
+          "en": "Fixed an issue where meeting notes kept recording silently when transcription was unavailable. The reason now appears in the notes window."
+        },
+        {
+          "ja": "PC の操作中に周りの物音がすると、読み上げが止まったり返事が途中で読まれなくなることがある問題を直しました。",
+          "en": "Fixed an issue where background noise during PC operations could stop read-aloud replies or cut them off partway."
+        },
+        {
+          "ja": "会話中にマイクが抜けたり使えなくなったりすると、聞き取りがそのまま止まってしまう問題を直しました。自動で開き直し、できないときは理由を表示します。",
+          "en": "Fixed an issue where losing the microphone during a conversation stopped voice input. It now reconnects automatically, and shows why when it can't."
+        }
+      ]
+    }
+  ]
+}
