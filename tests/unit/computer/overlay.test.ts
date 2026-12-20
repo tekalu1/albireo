@@ -10,11 +10,12 @@ const h = vi.hoisted(() => {
     destroyed = false; visible = false; focusable = false;
     ignore: { on: boolean; forward?: boolean }[] = [];
     protectedContent = false;
+    protectionCalls: boolean[] = [];
     bounds: any;
     events = new Map<string, () => void>();
     webContents = { send: () => {} };
     constructor(o: any) { this.bounds = { x: o.x, y: o.y, width: o.width, height: o.height }; FakeWindow.all.push(this); }
-    setContentProtection(v: boolean) { this.protectedContent = v; }
+    setContentProtection(v: boolean) { this.protectedContent = v; this.protectionCalls.push(v); }
     setIgnoreMouseEvents(on: boolean, o?: { forward?: boolean }) { this.ignore.push({ on, ...(o ?? {}) }); }
     setAlwaysOnTop() {}
     setFocusable(v: boolean) { this.focusable = v; }
@@ -91,10 +92,11 @@ beforeEach(() => {
 afterEach(() => { overlay.dispose(); vi.useRealTimers(); });
 
 describe('AI の書き込み', () => {
-  test('窓は写しから外し、既定は下のアプリへ入力を通す。印は割合から窓の DIP に直して出す', async () => {
+  test('窓は録画や画面共有に写るようにし、既定は下のアプリへ入力を通す。印は割合から窓の DIP に直して出す', async () => {
     const text = await overlay.annotate({ title: 't', marks: [RECT] });
     expect(text).toMatch(/Drew 1 mark/);
-    expect(win().protectedContent).toBe(true);
+    expect(win().protectedContent).toBe(false);
+    expect(win().protectionCalls).not.toContain(true);
     expect(win().ignore.at(-1)).toEqual({ on: true, forward: true });
     expect(win().visible).toBe(true);
     const board = last('computer:board');
@@ -328,6 +330,12 @@ describe('パレットと人の描き足し', () => {
     expect(overlay.state().mouse).toBe('pass');
     expect(win().focusable).toBe(false);
     expect(h.shortcuts.has('Escape')).toBe(false);
+  });
+  test('人の画面メモを撮る間も、窓を録画の対象のままにする', async () => {
+    await overlay.openBoard();
+    await invoke('computer:boardInk', { human: [{ t: 'line', c: 'red', pts: [[1, 1], [20, 20]] }] });
+    expect(win().protectionCalls).not.toContain(true);
+    expect(win().protectedContent).toBe(false);
   });
   test('描いた線ごとに画面を写して返し、焼き込んだ絵を次の送信に添える。古い版の絵は捨てる', async () => {
     await overlay.annotate({ title: 't', marks: [RECT] });
