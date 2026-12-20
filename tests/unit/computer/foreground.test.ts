@@ -1,9 +1,23 @@
 import type { BrowserWindow } from 'electron';
 import { expect, test, vi } from 'vitest';
-import { panelFocus } from '../../../src/main/computer/foreground';
+import { externalForeground, panelFocus } from '../../../src/main/computer/foreground';
 import { isPreviewNativeWindow } from '../../../src/main/content/preview-window-registry';
 
 vi.mock('../../../src/main/content/preview-window-registry', () => ({ isPreviewNativeWindow: vi.fn() }));
+
+test('印の見張りは自分の窓を除き、外の同じプロセスの別の窓は同一視する', () => {
+  let hwnd = 1;
+  let pid = process.pid;
+  const api = { foreground: () => hwnd, windowInfo: () => ({ pid, rect: null }) };
+  expect(externalForeground(api)).toBeNull();
+  pid++;
+  const first = externalForeground(api);
+  expect(first).not.toBeNull();
+  hwnd++;
+  expect(externalForeground(api)?.key).toBe(first?.key);
+  pid++;
+  expect(externalForeground(api)?.key).not.toBe(first?.key);
+});
 
 function setup() {
   const info = { pid: process.pid + 1, visible: true, iconic: false, cloaked: false, hung: false };

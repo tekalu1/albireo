@@ -8,6 +8,18 @@ type Native = {
   setForeground(hwnd: number): boolean;
 };
 
+/** 印の見張りでは、プレビューを含む自分の窓は除き、外の窓は所有プロセスで比べる。 */
+export function externalForeground(api: {
+  foreground(): number;
+  windowInfo(hwnd: number): { pid: number; rect: { left: number; right: number; top: number; bottom: number } | null };
+}) {
+  const hwnd = Number(api.foreground());
+  if (!hwnd) return null;
+  const { pid, rect } = api.windowInfo(hwnd);
+  if (!pid || pid === process.pid) return null;
+  return { key: `pid:${pid}`, rect };
+}
+
 // WM_ACTIVATE の lParam は、こちらがアクティブになったときに焦点を失った窓。
 // 窓の並び順から推測しない。前の窓が分からなければ既存の自己入力防止に任せる。
 const WM_ACTIVATE = 0x0006;

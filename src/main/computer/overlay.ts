@@ -8,6 +8,7 @@ import { BrowserWindow, desktopCapturer, globalShortcut, screen } from 'electron
 import type { BoardMode, OperateMark, ScreenBoard, ScreenColor, ScreenInk } from '@shared/computer';
 import { INK_LIMIT, SCREEN_COLORS } from '@shared/computer';
 import { center, lookAt, markBox, union } from '@shared/screen-board';
+import { logCrash } from '../crash-log';
 import { handle, sendTo } from '../ipc/handle';
 import { getMainWindow, getOrbBounds, setMainMode } from '../windows/main-window';
 import { noteScreenAnnotated } from '../pointer-sync';
@@ -77,8 +78,6 @@ interface DisplayBoardState {
   marking: boolean;
   markTimer?: NodeJS.Timeout;
   pointTimer?: NodeJS.Timeout;
-  /** AI の書き込みを出したときの前のアプリ（Albireo 自身のうちは決めず、最初に見えた外のアプリ） */
-  fgBase: string | null;
   /** 光の枠の順番（古い描きかけを捨てる） */
   sequence: number;
   /** 人の線の版（古い絵の焼き込みを捨てる） */
@@ -96,8 +95,11 @@ interface DisplayBoardState {
 export class Overlay {
   /** display.id → その画面の状態。画面を替えても書き込みを捨てない */
   private readonly displays = new Map<number, DisplayBoardState>();
-  /** 直近に触った画面（窓からの IPC が送り主を特定できない試験用の呼び出しの受け口） */
+  /** 画面ごとに、描画後に初めて見えた外のアプリと最後に採用した問い合わせ番号を持つ。 */
+  private readonly watches = new Map<DisplayBoardState, { key?: string; last: number }>();
+  private pollSequence = 0;
   private fgTimer?: NodeJS.Timeout;
+  /** 直近に触った画面 */
   private active?: DisplayBoardState;
   /** 直近に AI の印を書いた画面（[[point:N]] の指す先） */
   private aiState?: DisplayBoardState;
@@ -127,7 +129,6 @@ export class Overlay {
         pointing: false,
         speechPointing: false,
         marking: false,
-        fgBase: null,
         sequence: 0,
         inkSeq: 0,
         draftOrder: 0,
@@ -179,7 +180,7 @@ export class Overlay {
         state.ready = undefined;
         state.hover = false;
         this.releaseEsc(state);
-        this.watchForeground(state);
+        this.unwatch(state);
       }
     });
     const orb = getOrbBounds();
@@ -202,7 +203,11 @@ export class Overlay {
     if (!b.palette) { state.hover = false; if (!state.undoOpen) b.hidden = false; }
     const win = state.win;
     if (!win || win.isDestroyed()) return;
-    if (!this.needed(state)) { win.destroy(); return; }
+    if (!this.needed(state)) {
+      this.unwatch(state);
+      win.destroy();
+      return;
+    }
     this.applyMouse(state);
     sendTo(win, 'computer:board', structuredClone(b));
     if (!win.isVisible()) win.showInactive();
@@ -245,32 +250,37 @@ export class Overlay {
   }
 
   // ---------- 前のアプリの見張り ----------
-  /** AI の書き込みを出していて、人が描いていない間だけ見る。替わったらその画面の AI の書き込みを消す */
+  private unwatch(state: DisplayBoardState) {
+    this.watches.delete(state);
+    if (this.watches.size) return;
+    clearInterval(this.fgTimer);
+    this.fgTimer = undefined;
+  }
+
+  /** 前面の問い合わせは全画面で共有し、描き直し前の応答や遅れて届いた古い応答は捨てる。 */
+  private async pollForeground(initial?: DisplayBoardState) {
+    const seq = ++this.pollSequence;
+    const now = await this.deps.foreground!().catch(() => null);
+    if (!now || (initial && initial.display.id !== now.displayId)) return;
+    const state = this.displays.get(now.displayId);
+    if (!state) return;
+    const watch = this.watches.get(state);
+    if (!watch || seq <= watch.last) return;
+    watch.last = seq;
+    if (watch.key === undefined) watch.key = now.key;
+    else if (watch.key !== now.key) this.clearAiState(state, 'foreground-change');
+  }
+
   private watchForeground(state: DisplayBoardState) {
-    const watches = (s: DisplayBoardState) => s.win && (s.board.ai.length || s.pointing) && s.board.mode === 'pass';
-    const foreground = this.deps.foreground;
-    if (!foreground) return;
-    if (!watches(state)) {
-      state.fgBase = null;
-      if (![...this.displays.values()].some(watches)) {
-        clearInterval(this.fgTimer);
-        this.fgTimer = undefined;
-      }
+    if (!this.deps.foreground) return;
+    if ((!state.board.ai.length && !state.pointing) || state.board.mode !== 'pass') {
+      this.unwatch(state);
       return;
     }
-    if (this.fgTimer) return;
-    // 前面の窓は全画面で一つ。問い合わせは一度だけ行い、同じ画面の前回値と比べる。
-    const tick = async () => {
-      const now = await foreground().catch(() => null);
-      if (!now || this.fgTimer !== timer) return;
-      const target = this.displays.get(now.displayId);
-      if (!target || !watches(target)) return;
-      if (target.fgBase === null) target.fgBase = now.key;
-      else if (target.fgBase !== now.key) this.clearAiState(target);
-    };
-    const timer = setInterval(() => { void tick(); }, FOREGROUND_POLL_MS);
-    this.fgTimer = timer;
-    void tick();
+    if (this.watches.has(state)) return;
+    this.watches.set(state, { last: this.pollSequence });
+    this.fgTimer ??= setInterval(() => { void this.pollForeground(); }, FOREGROUND_POLL_MS);
+    void this.pollForeground(state);
   }
 
   // ---------- 目 ----------
@@ -346,8 +356,11 @@ export class Overlay {
       this.point(state, target, local.find((m) => m.label)?.label);
       return `Pointed at ${Math.round(target.x)},${Math.round(target.y)} on the target display (fades by itself).`;
     }
-    if (this.focusState && this.focusState !== state) this.endSpeech(this.focusState);
+    if (this.focusState && this.focusState !== state) this.endSpeech(this.focusState, 'display-switch');
+    this.unwatch(state);
+    const previous = state.board.ai.length;
     state.board.ai = mode === 'append' ? [...state.board.ai, ...local].slice(-AI_MARKS_LIMIT) : local;
+    this.logRemoval(state, mode === 'append' ? 'append-limit' : 'replace', previous + local.length - state.board.ai.length);
     if (mode !== 'append') state.board.activeIndex = null;
     state.board.hidden = false;
     this.aiState = state;
@@ -358,7 +371,7 @@ export class Overlay {
   }
 
   /** 声の指差しを外す（指しただけの point の印しか無ければ書き込みも閉じる） */
-  private endSpeech(state: DisplayBoardState) {
+  private endSpeech(state: DisplayBoardState, reason = 'speech-end') {
     if (!state.speechPointing && state.board.activeIndex == null) return;
     state.board.activeIndex = null;
     state.speechPointing = false;
@@ -366,7 +379,10 @@ export class Overlay {
     state.pointing = false;
     const win = state.win;
     if (win && !win.isDestroyed()) sendTo(win, 'computer:point', null);
-    if (state.board.ai.length && state.board.ai.every((m) => m.shape === 'point')) state.board.ai = [];
+    if (state.board.ai.length && state.board.ai.every((m) => m.shape === 'point')) {
+      this.logRemoval(state, reason);
+      state.board.ai = [];
+    }
     if (this.focusState === state) this.focusState = undefined;
     this.publish(state);
     this.look(null, state);
@@ -382,7 +398,7 @@ export class Overlay {
     const ai = state.board.ai;
     const win = state.win;
     if (index !== null && Number.isInteger(index) && index >= 1 && index <= ai.length) {
-      if (this.focusState && this.focusState !== state) this.endSpeech(this.focusState);
+      if (this.focusState && this.focusState !== state) this.endSpeech(this.focusState, 'display-switch');
       clearTimeout(state.pointTimer);
       const targetMark = ai[index - 1]!;
       const box = markBox(targetMark);
@@ -423,8 +439,12 @@ export class Overlay {
     this.publish(state);
   }
 
-  /** 1 つの画面の AI の書き込みと指差しを消す（スクロール・前のアプリが替わったとき） */
-  private clearAiState(state: DisplayBoardState) {
+  private logRemoval(state: DisplayBoardState, reason: string, count = state.board.ai.length) {
+    if (count > 0) logCrash('overlay.clear', `reason=${reason} count=${count} display=${state.display.id}`);
+  }
+
+  private clearAiState(state: DisplayBoardState, reason: string) {
+    this.logRemoval(state, reason);
     const had = state.board.ai.length > 0 || state.pointing;
     state.board.ai = [];
     this.endPoint(state);
@@ -435,12 +455,12 @@ export class Overlay {
   /** 直前の screenshot の画面の AI の書き込みと指差しを消す（その画面でスクロールしたとき） */
   clearAiTarget() {
     const state = this.displays.get(this.target().display.id);
-    if (state) this.clearAiState(state);
+    if (state) this.clearAiState(state, 'scroll');
   }
 
   /** 全部の画面の AI の書き込みと指差しを消す（screen_clear） */
   clearAi() {
-    for (const state of [...this.displays.values()]) this.clearAiState(state);
+    for (const state of [...this.displays.values()]) this.clearAiState(state, 'screen_clear');
   }
 
   // ---------- 人の描き足し ----------
@@ -475,7 +495,7 @@ export class Overlay {
     state.board.mode = 'pass';
     state.board.hidden = false;
     this.clearHuman(true, state);
-    this.clearAiState(state);
+    this.clearAiState(state, 'close');
     return had;
   }
 
@@ -632,15 +652,17 @@ export class Overlay {
       ++state.sequence;
       state.board.mode = 'pass';
       this.endMark(state);
-      this.clearAiState(state);
+      this.clearAiState(state, 'stop');
     }
   }
 
   dispose() {
     this.stopSent?.();
+    this.watches.clear();
     clearInterval(this.fgTimer);
     this.fgTimer = undefined;
     for (const state of this.displays.values()) {
+      this.logRemoval(state, 'dispose');
       clearTimeout(state.markTimer);
       clearTimeout(state.pointTimer);
       this.releaseEsc(state);

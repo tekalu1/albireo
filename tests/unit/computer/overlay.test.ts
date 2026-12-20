@@ -63,6 +63,8 @@ vi.mock('../../../src/main/windows/pages', () => ({
   secureWebPreferences: () => ({}),
 }));
 
+vi.mock('../../../src/main/crash-log', () => ({ logCrash: vi.fn() }));
+import { logCrash } from '../../../src/main/crash-log';
 import { Overlay } from '../../../src/main/computer/overlay';
 import { desktopDraftSent, linkDesktopDraft, type DesktopDraftPicture } from '../../../src/main/computer/board-link';
 
@@ -76,6 +78,7 @@ let overlay: Overlay;
 const shot = new Uint8Array([1, 2, 3]);
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.mocked(logCrash).mockClear();
   h.FakeWindow.all = [];
   h.sent.length = 0;
   h.handlers.clear();
@@ -121,6 +124,25 @@ describe('AI の書き込み', () => {
     expect(last('computer:point')).toBeNull();
     expect(overlay.state().pointing).toBe(false);
   });
+  test('描き直し前の問い合わせが遅れても、2 番目の強調を消さない', async () => {
+    overlay.dispose();
+    let resolve!: (value: { key: string; displayId: number }) => void;
+    const pending = new Promise<{ key: string; displayId: number }>((done) => { resolve = done; });
+    const foreground = vi.fn(async () => ({ key: 'new', displayId: 1 }))
+      .mockResolvedValueOnce({ key: 'old', displayId: 1 }).mockReturnValueOnce(pending);
+    overlay = new Overlay({ foreground });
+    await overlay.annotate({ marks: [RECT] });
+    await vi.advanceTimersByTimeAsync(800);
+    await overlay.annotate({ marks: [RECT, RECT] });
+    overlay.focusAi(1);
+    overlay.focusAi(2);
+    resolve({ key: 'old', displayId: 1 });
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state().board.activeIndex).toBe(2);
+    expect(overlay.state().board.ai).toHaveLength(2);
+    expect(logCrash).toHaveBeenCalledExactlyOnceWith('overlay.clear', 'reason=replace count=1 display=1');
+  });
+
   test('前のアプリが替わったら AI の印を消す（Albireo 自身が前のときは数えない）', async () => {
     const seq: (string | null)[] = [null, 'app:a', 'app:a', 'app:b'];
     overlay.dispose();
@@ -173,6 +195,54 @@ describe('複数の画面', () => {
     expect(overlay.state(1).visible).toBe(false);
     expect(overlay.state(2).visible).toBe(false);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('追記・窓の再作成で比較元を取り直し、別の画面の監視は続ける', async () => {
+    await draw(1);
+    front = { key: 'b', displayId: 2 };
+    await draw(2);
+    front = { key: 'c', displayId: 1 };
+    await draw(1, 'append');
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state(1).board.ai).toHaveLength(2);
+    overlay.clearAiTarget();
+    front = { key: 'd', displayId: 1 };
+    await draw(1);
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state(1).visible).toBe(true);
+    front = { key: 'e', displayId: 2 };
+    await vi.advanceTimersByTimeAsync(800);
+    expect(overlay.state(2).visible).toBe(false);
+    overlay.clearAi();
+    overlay.clearAi();
+    expect(vi.mocked(logCrash).mock.calls).toEqual([
+      ['overlay.clear', 'reason=scroll count=2 display=1'],
+      ['overlay.clear', 'reason=foreground-change count=1 display=2'],
+      ['overlay.clear', 'reason=screen_clear count=1 display=1'],
+    ]);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  test('閉じる・復元後の停止で実際に消した数を記録する', async () => {
+    await draw(1);
+    await draw(1, 'append');
+    on(1, 'Clear');
+    await on(1, 'Restore');
+    overlay.clear();
+    expect(vi.mocked(logCrash).mock.calls).toEqual([
+      ['overlay.clear', 'reason=close count=2 display=1'],
+      ['overlay.clear', 'reason=stop count=2 display=1'],
+    ]);
+  });
+
+  test('別画面への切り替えで指差し専用の印が消えた場合だけ記録する', async () => {
+    await overlay.annotate({ marks: [{ ...RECT, shape: 'point' }] });
+    overlay.focusAi(1);
+    await draw(2);
+    overlay.focusAi(1);
+    await draw(1);
+    expect(overlay.state(2).board.ai).toHaveLength(1);
+    expect(logCrash).toHaveBeenCalledExactlyOnceWith('overlay.clear', 'reason=display-switch count=1 display=1');
   });
 
   test('前面の窓は同じ画面の前回値と比較する', async () => {

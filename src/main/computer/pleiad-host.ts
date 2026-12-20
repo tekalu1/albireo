@@ -38,7 +38,7 @@ import { beginAiAct } from '../windows/ai-acting';
 import { screenDecider } from './screen-decision';
 import { macBackend } from './platform/darwin';
 import { createSelfGuard } from './self-guard';
-import { panelFocus } from './foreground';
+import { externalForeground, panelFocus } from './foreground';
 import { selfSurfaces } from './self-surfaces';
 import { previewWindowFocused } from '../content/preview-window-registry';
 
@@ -245,7 +245,7 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
 
   /**
    * 前にあるアプリ・窓の見分け（AI の書き込みを、人がほかのアプリへ移ったら消すため）。Albireo 自身の窓や分からないときは null。
-   * Windows は前の窓（HWND）、Mac は前のアプリ。窓の中心がある画面だけを対象にする。
+   * Windows は所有プロセス、Mac はアプリで比べる。窓の中心がある画面だけを対象にする。
    */
   async function foreground() {
     const locate = (key: string, center?: Electron.Point) => {
@@ -255,16 +255,10 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     };
     try {
       if (process.platform === 'win32' && win32?.foreground) {
-        const hwnd = Number(win32.foreground());
-        if (!hwnd) return null;
-        const own = BrowserWindow.getAllWindows().some((w) => {
-          if (w.isDestroyed()) return false;
-          const h = w.getNativeWindowHandle();
-          return Number(h.length >= 8 ? h.readBigUInt64LE(0) : h.readUInt32LE(0)) === hwnd;
-        });
-        if (own) return null;
-        const r = win32.windowInfo(hwnd).rect;
-        return locate(`hwnd:${hwnd}`, r ? screen.screenToDipPoint({
+        const fg = externalForeground(win32);
+        if (!fg) return null;
+        const r = fg.rect;
+        return locate(fg.key, r ? screen.screenToDipPoint({
           x: Math.round((r.left + r.right) / 2), y: Math.round((r.top + r.bottom) / 2),
         }) : undefined);
       }
