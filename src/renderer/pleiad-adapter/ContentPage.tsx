@@ -97,13 +97,26 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   const [content, setContent] = useState<{ value: Content; bytes?: Uint8Array<ArrayBuffer> }>();
   const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
   const [revision, setRevision] = useState(0);
+  const [boot, setBoot] = useState(0);
   const [languageRevision, setLanguageRevision] = useState(0);
   const [pending, setPending] = useState(false);
   const [source, setSource] = useState(query.get('view') === 'source');
   const [ai, setAi] = useState<ContentAiState | null>(null);
   const touched = useRef(false);
   const changeSource = useCallback((next: boolean) => { setSource(next); reportPageView(next ? 'source' : 'preview'); }, []);
-  const finish = useCallback((e?: unknown) => setState(e ? 'failed' : 'ready'), []);
+  const finish = useCallback((e?: unknown) => {
+    if (e) { setError(e); setState('failed'); } else setState('ready');
+  }, []);
+  // 読み込みに失敗したら、開き直さずにその場でやり直せるようにする
+  const retry = useCallback(() => {
+    setError(undefined);
+    setState('loading');
+    setReady(false);
+    setPending(false);
+    touched.current = false;
+    setBoot(value => value + 1);
+    setRevision(value => value + 1);
+  }, []);
   // 以下の reread と command は Pleiad の web/ui/read-only-pages/entry.tsx（fa5c77882）の ReadOnlyPage と同じ。
   // 見せているファイルが変わった（main の pleiad-host.ts の pageChanged が 'changed' を届ける）: 人が触っていなければ読み直し、
   // 触っていれば「更新を表示」を出す
@@ -115,7 +128,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
   useEffect(() => {
     const lifetime = new AbortController();
     const { signal } = lifetime;
-    void initializeEnv(signal).then(() => { if (!signal.aborted) setReady(true); }, e => { if (!signal.aborted) setError(e); });
+    void initializeEnv(signal).then(() => { if (!signal.aborted) setReady(true); }, e => { if (!signal.aborted) { setError(e); setState('failed'); } });
     function markTouched() { touched.current = true; }
     function command(event: Event) {
       const detail = (event as CustomEvent).detail;
@@ -138,7 +151,7 @@ export function ContentPage({ container }: { container: HTMLElement }) {
     const channel = new BroadcastChannel(CONTENT_CHANNEL);
     channel.onmessage = (event) => { if (event.data?.type === 'changed' && event.data.id === id) setRevision(value => value + 1); };
     return () => { lifetime.abort(); channel.close(); };
-  }, [reread]);
+  }, [reread, boot]);
   useEffect(() => {
     if (!ready) return;
     const controller = new AbortController();
@@ -160,7 +173,10 @@ export function ContentPage({ container }: { container: HTMLElement }) {
     container.setAttribute('aria-busy', String(state === 'loading'));
     reportPageState(error ? 'failed' : state);
   }, [container, state, error]);
-  if (error) return <p className="page-error" role="alert">{text('errors.read-failed')}</p>;
+  if (error) return <div className="page-error error" role="alert">
+    <p>{text('errors.read-failed')}</p>
+    <Button onClick={retry}>{text('reload')}</Button>
+  </div>;
   return <>
     {ready && content && <ContentPreview key={`${languageRevision}:${content.value.version}`} content={content.value} bytes={content.bytes}
       source={source} onSource={changeSource} finish={finish} />}
