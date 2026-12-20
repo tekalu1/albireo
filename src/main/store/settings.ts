@@ -61,7 +61,7 @@ export function initialFastSettings() {
 
 /**
  * v0.1 の保存の形を読む分岐。次の版で消す。変えるものが無ければ同じものを返す。
- * - fireworks（Claude Code ＋ Fireworks）と、鍵を持つ claude-code・codex・opencode は Pleiad Agent（openai-compatible）にする。
+ * - 旧形式の fireworks（Claude Code ＋ Fireworks）だけは Pleiad Agent（openai-compatible）にする。
  *   組み込みの鍵はその接続先の URL、カスタムの鍵は保存の URL のまま。名前は「Pleiad Agent · 接続先」
  * - 同じ組（sameEntry）は最初の 1 つだけ残し、振り分けの id を残した方へ付け替える
  * - routing.split が無ければ、4 つの並び（軽い・ふつう・重い・PC 操作）が同じかで決める。同じなら分けない（list はその並び）。
@@ -71,9 +71,7 @@ export function readOldShape(settings: Settings): Settings {
   let changed = false;
   const converted = settings.agents.map((agent): AgentProfile => {
     const kind = agent.kind as string;
-    const keyed = kind === 'fireworks' ||
-      // 接続先を Pleiad Agent に移した旧版の保存には split が無い。現行の並びはそのまま残す。
-      (settings.routing.split === undefined && !!agent.secretRef && (kind === 'claude-code' || kind === 'codex' || kind === 'opencode'));
+    const keyed = kind === 'fireworks';
     const provider = agent.secretRef ? API_PROVIDERS[agent.secretRef] : undefined;
     // 組み込みの鍵の Pleiad Agent は、URL をその接続先の口にそろえる（以前の Anthropic の URL など。同じ組を見分けるため）
     if (!keyed && (kind !== 'openai-compatible' || !provider || agent.baseUrl === provider.baseUrl)) return agent;

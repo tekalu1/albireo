@@ -31,7 +31,7 @@ function environment(profile?: AgentProfile, key = '') {
   Object.assign(env, computerShellEnv() ?? {});
   // Mac の GUI 起動では PATH が狭く、npm 版の claude（/usr/bin/env node）が node を見つけられない。CLI を探した場所を PATH に足す
   env.PATH = cliPath(env.PATH);
-  // Claude Code 自身のログインの印（claudeLogin がログイン済みとみなす）はそのまま渡す。Albireo の接続先の鍵（ANTHROPIC_API_KEY など）は渡さない
+  // ログイン時は Claude Code のトークンを引き継ぐ。接続先を選んだときは endpointEnv でトークンを空にし、選んだ接続先の鍵を渡す。
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
   if (profile && endpointProfile(profile)) Object.assign(env, endpointEnv(profile, key));
   return env;

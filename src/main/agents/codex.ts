@@ -10,7 +10,7 @@ export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0
 const NATIVE_TOOLS = new Set(['commandExecution', 'fileChange', 'mcpToolCall', 'webSearch', 'imageView']);
 
 // app-server の dynamicTools で Albireo の道具を足し、Codex 標準の道具（シェル・ファイル・検索・Web）も全部使う。
-// 接続先とログインは、その PC の Codex の設定（~/.codex）のまま。モデルは指定したときだけ渡す（無ければ Codex の既定）。
+// ログイン時は PC の Codex の設定を使い、接続先を選んだときは専用のプロバイダーとモデルを指定する。
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   await rpc.request('initialize', CODEX_INITIALIZE);
   rpc.send({ method: 'initialized' });
@@ -21,7 +21,7 @@ export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
     ...(model ? { model } : {}), baseInstructions: turn.system,
     ...(endpoint ? { modelProvider: 'albireo' } : {}),
     config: {
-      web_search: endpoint ? 'disabled' : 'live',
+      web_search: 'live',
       ...(endpoint ? {
         'model_providers.albireo': {
           name: turn.profile.name || 'Custom', env_key: 'ALBIREO_API_KEY', base_url: turn.profile.baseUrl,
