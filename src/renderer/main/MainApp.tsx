@@ -80,10 +80,15 @@ export function MainApp() {
                 <Go />
               </span>
             </div>
+            {/* 頼みの行（青）。頼みで送った絵の縮み絵を左に置く（承認済みモック 05-annotation） */}
             <div className="req-line"><span className="atts" data-ratt /><p className="p-req" data-req-p hidden /></div>
-            {/* 人の頼みの字幕の左に、その頼みで送った絵の縮み絵（承認済みモック 05-annotation） */}
-            <div className="cap-line">
+            {/* 聞き取りの窓（2 行に固定。承認済み 2026-12-20 の「吹き出しの枠を動かさない」） */}
+            <div className="listen-win" data-lwin hidden>
               <span className="atts" data-batt />
+              <p className="b-caption" data-lcap aria-hidden="true" />
+            </div>
+            {/* 返事の窓（4 行に固定。話した文を積み上げ、中でスクロールする） */}
+            <div className="ai-win" data-awin hidden>
               <p className="b-caption" data-cap aria-hidden="true" />
             </div>
             <Ask />

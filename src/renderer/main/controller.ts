@@ -176,7 +176,8 @@ export function startMain(root: HTMLElement): () => void {
   ui.mount(root);
 
   const shell = root, orb = $('[data-orb]'), bubble = $('[data-bubble]');
-  const reqEl = $('[data-req-p]');
+  const reqEl = $('[data-req-p]'), reqLine = $('.req-line');
+  const listenWin = $('[data-lwin]'), aiWin = $('[data-awin]');
   const charEl = $('[data-char]'), comp = $<HTMLFormElement>('[data-comp]'), mic = $('[data-mic]');
   const inp = $<HTMLInputElement>('[data-inp]'), slot = $('[data-slot]');
   const brow = $('[data-brow]'), bslot = $('[data-bslot]');
@@ -191,8 +192,8 @@ export function startMain(root: HTMLElement): () => void {
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a'), edgeFade: true }),
   ];
   const sh = ui.shine(comp);
-  // 返事の欄と吹き出しの字幕：細い棒と、続きがあるときだけ下端をフェード
-  const scrolls = [ui.scrollArea($('[data-cap]'))];
+  // 返事の窓：細い棒と、続きがあるときだけ上下の端をフェード（承認済み 2026-12-20）
+  const scrolls = [ui.scrollArea(aiWin)];
 
   const S = {
     base: 'on' as CharacterState, // 本体が流した状態
@@ -221,9 +222,20 @@ export function startMain(root: HTMLElement): () => void {
     spoke: false, // この頼みの返事を声で読んだ（読まなかった文字だけの返事は、待機に戻るときに一度だけ弾む・身震いする）
   };
   const capEl = () => $('[data-cap]');
+  const listenEl = () => $('[data-lcap]');
   const whereEl = () => $('[data-where]');
   const busy = () => BUSY.has(S.view);
   const say = (k: string) => { live.textContent = t(k); };
+  /** 返事の窓に積み上げた文（承認済み 2026-12-20）。文ごとに消さず、話した分を残す */
+  const flow = {
+    text: '', // 窓に出ている返事（文をつないだもの）
+    sents: [] as { text: string; h: Caption }[],
+    cur: null as null | { text: string; h: Caption }, // いま話している文（voice:speaking の text と見比べる）
+  };
+  /** 英語の文どうしなど、つなぐと語がくっつく所にだけ空白を入れる（日本語は句読点の後ろに空けない） */
+  const CJK_END = /[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef。、！？…」』）]$/;
+  const CJK_START = /^[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]/;
+  const needsSpace = (a: string, b: string) => !/\s$/.test(a) && !/^\s/.test(b) && !CJK_END.test(a) && !CJK_START.test(b);
 
   // ---------- 置き場（承認済み 2026-12-18。本体の main-window.ts が win:layout で渡す） ----------
   /** いまの置き場（開く向き・星の位置・隠しているか） */
@@ -294,20 +306,79 @@ export function startMain(root: HTMLElement): () => void {
     }
   }
 
-  // ---------- 吹き出し（星の形のとき、字幕・札・■・［続ける］・渡すのを待つ行があるときだけ） ----------
-  function sync(instant = false) {
-    const text = !!capEl().textContent?.trim(), chip = shown.get(whereEl()) ?? !whereEl().hidden;
+  // ---------- 吹き出しの枠（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しの枠を動かさない」） ----------
+  // 形が変わるとき（聞き取り → 作業 → 返事 → 読み返し）だけ、高さを 240ms の ease-out で開閉する。
+  // 返事の文が増える間は形が変わらないので、高さは動かない
+  let bubbleSig = '';
+  let resizeId = 0, resizeAnim: { stop(): void } | null = null;
+  function resizeBubble(change: () => void, animate: boolean) {
+    const had = !bubble.hidden && bubble.offsetHeight > 0;
+    const from = had ? bubble.offsetHeight : 0;
+    resizeAnim?.stop(); resizeAnim = null;
+    const id = ++resizeId;
+    bubble.style.height = '';
+    change();
+    if (!animate || ui.reduce || !had || bubble.hidden) { bubble.style.height = ''; return; }
+    const to = bubble.offsetHeight;
+    if (!to || Math.abs(to - from) < 0.5) return;
+    bubble.style.height = px(from);
+    const anim = ui.animate(bubble, { height: [from, to] }, ui.time('--dur-base', 'easeOut'));
+    resizeAnim = anim;
+    void Promise.resolve(anim).then(() => { if (id === resizeId) { bubble.style.height = ''; resizeAnim = null; } });
+  }
+  type BubbleView = {
+    on: boolean;
+    mode: 'hidden' | 'listen' | 'work' | 'turn' | 'note' | 'ask';
+    header: boolean; req: boolean; ai: boolean; listen: boolean; note: boolean; row: boolean;
+  };
+  /** いま吹き出しに何を出すか（聞き取り・作業・返事・知らせ・人の欄） */
+  function bubbleView(): BubbleView {
+    const textCap = capEl().textContent?.trim() ?? '';
+    const chip = !!chipSpec() || (shown.get(whereEl()) ?? !whereEl().hidden);
     const row = bslotKinds().length > 0;
-    bubble.classList.toggle('has-row', row);
-    bubble.classList.toggle('no-text', !text);
-    const hasRow = chip || row;
-    bubble.toggleAttribute('data-wide', hasRow || !!S.ask);
-    if (hasRow && brow.hidden && !instant) void ui.show(brow, { scale: 1, kind: 'slide' });
-    else brow.hidden = !hasRow;
-    const on = !S.hidBub && (text || chip || row || !!S.ask);
+    const header = chip || row;
+    const ask = !!S.ask, askLogin = S.ask?.kind === 'login';
+    const human = S.cap?.who === 'human';
+    // 聞き取り中（と、送る直前の人の字幕）は聞き取りの窓に出す。止めた後の頼みは頼みの行に出す
+    const listen = !ask && human && !S.stopped && !busy();
+    const reqText = reqEl.textContent?.trim() ?? '';
+    const req = !listen && !!reqText;
+    // ログインの欄は字幕の代わりに欄の頭に文を出す。確認を渡す欄は AI の頼みの文を残して下に［終わった］を置く
+    const ai = !listen && !askLogin && S.cap?.who === 'ai' && !!textCap;
+    const headerOn = header && !listen;
+    const mode: BubbleView['mode'] = ask ? 'ask'
+      : listen ? 'listen'
+      : ai ? (req && !ask ? 'turn' : 'note')
+      : headerOn ? 'work'
+      : 'hidden';
+    const note = ai && (mode === 'note' || ask);
+    return { on: !S.hidBub && mode !== 'hidden', mode, header: headerOn, req, ai, listen, note, row };
+  }
+  function sync(instant = false) {
+    const v = bubbleView();
+    if (!v.on) { bubbleSig = ''; presence(bubble, false, instant); return; }
     // 隠している間に吹き出しを出すときは、星を戻す（モックの setBubble）
-    if (on && lay?.hidden) unhide();
-    presence(bubble, on, instant);
+    if (lay?.hidden) unhide();
+    const sig = `${v.mode}|${v.header ? 1 : 0}|${v.req ? 1 : 0}|${v.ai ? 1 : 0}|${v.listen ? 1 : 0}|${v.note ? 1 : 0}|${v.row ? 1 : 0}`;
+    if (sig !== bubbleSig || instant) {
+      bubbleSig = sig;
+      resizeBubble(() => {
+        bubble.classList.toggle('has-row', v.row);
+        bubble.toggleAttribute('data-wide', v.header);
+        bubble.toggleAttribute('data-note', v.note);
+        if (v.header && brow.hidden && !instant) void ui.show(brow, { scale: 1, kind: 'slide' });
+        else brow.hidden = !v.header;
+        reqLine.hidden = !v.req;
+        listenWin.hidden = !v.listen;
+        aiWin.hidden = !v.ai;
+        if (!v.listen) {
+          listenWin.removeAttribute('data-more'); listenWin.scrollTop = 0;
+          const le = listenEl();
+          if (le.textContent) { le.textContent = ''; le.style.opacity = ''; }
+        }
+      }, !instant);
+    }
+    presence(bubble, true, instant);
   }
 
   // ---------- 場所の札と経過時間（モックの chipHTML・setTm） ----------
@@ -581,15 +652,76 @@ export function startMain(root: HTMLElement): () => void {
     setAtts(ratt, text ? sentPics : []);
   }
   function cancelClear() { if (S.clearT) { clearTimeout(S.clearT); S.clearT = 0; } }
+  /** 返事の窓のスクロール。文が増えたとき・終わって先頭へ戻すときは滑らかに動かす（動きを減らす設定ではすぐ移す） */
+  let scrollRaf = 0, scrollId = 0;
+  function cancelScroll() { if (scrollRaf) { cancelAnimationFrame(scrollRaf); scrollRaf = 0; } scrollId++; }
+  function scrollAiTo(target: number, smooth = true) {
+    const el = aiWin;
+    cancelScroll();
+    if (!smooth || ui.reduce) { el.scrollTop = target; return; }
+    const from = el.scrollTop, d = target - from;
+    if (Math.abs(d) < 1) return;
+    const dur = ui.sec('--dur-bub-scroll') * 1000, t0 = performance.now(), id = scrollId;
+    const step = () => {
+      if (id !== scrollId) return;
+      const p = Math.min(1, (performance.now() - t0) / dur);
+      el.scrollTop = from + d * (1 - Math.pow(1 - p, 3));
+      if (p < 1) scrollRaf = requestAnimationFrame(step); else scrollRaf = 0;
+    };
+    scrollRaf = requestAnimationFrame(step);
+  }
+  /** 返事の窓を空にする（次のターン・次の頼みのとき） */
+  function resetFlow(clearDom = true) {
+    flow.text = ''; flow.sents = []; flow.cur = null;
+    cancelScroll();
+    aiWin.scrollTop = 0;
+    if (clearDom) {
+      const c = capEl();
+      c.textContent = ''; c.style.opacity = ''; c.removeAttribute('data-dim');
+    }
+  }
+  /** 積み上げた文の 1 つ分の点灯（土台の caption() と同じく、語ごとに --on を 1 へ薄く上げる） */
+  function captionHandle(spans: HTMLElement[]): Caption {
+    return {
+      spans,
+      light(i) { const s = spans[i]; if (s) ui.fade(s, { '--on': 1 }, '--dur-base'); },
+      all() { spans.forEach((s) => ui.fade(s, { '--on': 1 }, '--dur-base')); },
+      push(i) { const s = spans[i]; if (s) ui.fade(s, { '--on': 1 }, '--dur-base'); },
+    };
+  }
+  /** 話し始めた文を返事の窓の下へ足す（前の文は消さない。承認済み 2026-12-20） */
+  function appendSentence(text: string): Caption {
+    const el = capEl();
+    el.style.opacity = '';
+    el.dataset.who = 'ai';
+    el.removeAttribute('data-dim');
+    const sep = flow.text !== '' && needsSpace(flow.text, text);
+    if (sep) el.append(document.createTextNode(' '));
+    const spans = (ui.words(text) as string[]).map((w) => {
+      const s = document.createElement('span'); s.className = 'w'; s.textContent = w; s.style.setProperty('--on', '0'); el.append(s); return s;
+    });
+    const h = captionHandle(spans);
+    flow.text += (sep ? ' ' : '') + text;
+    flow.sents.push({ text, h });
+    flow.cur = { text, h };
+    S.cap = { who: 'ai', text: flow.text, h, n: flow.sents.reduce((n, x) => n + x.h.spans.length, 0) };
+    sync();
+    scrollAiTo(Math.max(0, aiWin.scrollHeight - aiWin.clientHeight));
+    return h;
+  }
   function clearCap() {
     cancelClear(); S.cap = null; voiceNotice = null;
     endAwait(); resetTone();
     if (S.view !== 'speaking') chs.forEach((c) => c.setTone('normal'));
     paintBatt();
     setReq('');
-    const c = capEl();
-    c.removeAttribute('data-live');
-    return c.textContent ? ui.clearCaption(c).then(() => sync()) : Promise.resolve();
+    flow.text = ''; flow.sents = []; flow.cur = null; cancelScroll();
+    aiWin.scrollTop = 0;
+    const l = listenEl(), c = capEl();
+    l.removeAttribute('data-live'); l.removeAttribute('data-dim'); c.removeAttribute('data-dim');
+    const p1 = l.textContent ? ui.clearCaption(l) : Promise.resolve();
+    const p2 = c.textContent ? ui.clearCaption(c) : Promise.resolve();
+    return Promise.all([p1, p2]).then(() => sync());
   }
   /** 待機に戻ってから字幕を消す。星だけのときの返事は読む時間だけ残す */
   function clearLater() {
@@ -613,25 +745,49 @@ export function startMain(root: HTMLElement): () => void {
   }
   function showCap(text: string, who: 'ai' | 'human', all = true) {
     cancelClear(); voiceNotice = null;
-    const el = capEl(); el.style.opacity = '';
-    S.hidBub = false; el.removeAttribute('data-live');
+    S.hidBub = false;
     endAwait(); resetTone();
-    // 止めた後の字幕は薄く残す（語の明るさの行き先を --c-ink-3 にする。orb.css の [data-dim]）
-    el.toggleAttribute('data-dim', S.stopped && who !== 'human');
     let h!: Caption;
-    replaceText(el, () => { h = ui.caption(el, text, { who }) as Caption; }, false, true);
-    if (all) h.all();
-    S.cap = { who, text, h, n: h.spans.length };
-    if (who === 'human') { last.req = text; last.reply = ''; setReq(''); } else setReq(last.req);
-    paintBatt();
-    scrollTo(0);
-    sync();
+    if (who === 'human') {
+      resetFlow(true);
+      const el = listenEl(); el.style.opacity = '';
+      el.removeAttribute('data-dim'); el.removeAttribute('data-live');
+      h = ui.caption(el, text, { who }) as Caption;
+      if (all) h.all();
+      S.cap = { who, text, h, n: h.spans.length };
+      last.req = text; last.reply = '';
+      setReq(last.req);
+      paintBatt();
+      sync();
+    } else {
+      flow.text = ''; flow.sents = []; flow.cur = null;
+      cancelScroll();
+      const le = listenEl(); le.textContent = ''; le.style.opacity = '';
+      const el = capEl(); el.style.opacity = ''; el.removeAttribute('data-live');
+      // 止めた後の字幕は薄く残す（語の明るさの行き先を --c-ink-3 にする。orb.css の [data-dim]）
+      el.toggleAttribute('data-dim', S.stopped);
+      h = ui.caption(el, text, { who }) as Caption;
+      if (all) h.all();
+      flow.text = text; flow.sents = [{ text, h }]; flow.cur = { text, h };
+      S.cap = { who, text, h, n: h.spans.length };
+      setReq(last.req);
+      paintBatt();
+      const hadScroll = !aiWin.hidden && aiWin.scrollTop > 0;
+      sync();
+      if (hadScroll) scrollAiTo(0, true); else { cancelScroll(); aiWin.scrollTop = 0; }
+    }
     return h;
   }
-  /** 返事が終わったら、区切りごとの字幕を返事の全文に替えて残す（読み返せるように） */
+  /** 返事が終わったら、話した文を返事の全文に替えて残し、先頭から読み返せるようにする */
   function settle() {
     if (S.stopped) { capEl().toggleAttribute('data-dim', S.cap?.who !== 'human'); clearLater(); return; }
-    if (last.reply && (!S.cap || S.cap.who === 'ai') && S.cap?.text !== last.reply) showCap(last.reply, 'ai');
+    if (last.reply && (!S.cap || S.cap.who === 'ai')) {
+      if (S.cap?.text !== last.reply) showCap(last.reply, 'ai');
+      else {
+        flow.sents.forEach((s) => s.h.all());
+        scrollAiTo(0, true);
+      }
+    }
     applyReplyTone();
     clearLater();
   }
@@ -670,26 +826,25 @@ export function startMain(root: HTMLElement): () => void {
     if (tone === 'highlight') chs.forEach((c) => c.triggerBurst());
     else if (tone === 'alert') chs.forEach((c) => c.triggerShiver());
   }
-  /** 字幕の入れ物（吹き出しの字幕）のスクロール */
-  const scroller = capEl;
-  function scrollTo(top: number) { scroller().scrollTop = top; }
-  /** 読み上げている語が見えるように、入れ物の中だけをスクロールする（窓や外の入れ物は動かさない） */
+  /** 読み上げている語が見えるように、返事の窓の中だけをスクロールする（窓や外の入れ物は動かさない） */
   function follow(span: HTMLElement | undefined) {
-    const box = scroller();
-    if (!span || box.scrollHeight <= box.clientHeight) return;
+    const box = aiWin;
+    if (!span || box.hidden || box.scrollHeight <= box.clientHeight) return;
     const b = box.getBoundingClientRect(), r = span.getBoundingClientRect();
-    if (r.bottom > b.bottom) box.scrollTop += r.bottom - b.bottom;
-    else if (r.top < b.top) box.scrollTop -= b.top - r.top;
+    let target = box.scrollTop;
+    if (r.bottom > b.bottom) target += r.bottom - b.bottom;
+    else if (r.top < b.top) target -= b.top - r.top;
+    if (target !== box.scrollTop) scrollAiTo(target, true);
   }
-  /** 聞き取りの途中：聞こえた語はすぐ見せる。前に出した語はそのまま、新しい語だけ下から短く浮かせる。
-   *  浮かせる分（--sz-rise）は字幕の中に取ってある（orb.css の [data-live]）。取っていないと、浮いている語が
-   *  「下に続きがある」（.ui-scroll の data-more）と測られ、1 行の字幕が下端のフェードで丸ごと見えなくなる */
+  /** 聞き取りの途中：聞こえた語はすぐ見せる。前に出した語はそのまま、新しい語だけ下から短く浮かせる（聞き取りの窓は 2 行に固定） */
   function liveCap(text: string) {
     cancelClear(); voiceNotice = null;
     // 話している頼みの絵はまだ送っていない。前の頼みの縮み絵は下げる（送ると content:sent で替わる）
     sentPics = [];
-    last.req = text; last.reply = ''; setReq(''); paintBatt();
-    const el = capEl(); el.style.opacity = '';
+    last.req = text; last.reply = '';
+    resetFlow(true);
+    setReq(last.req); paintBatt();
+    const el = listenEl(); el.style.opacity = '';
     S.hidBub = false; el.removeAttribute('data-dim'); el.setAttribute('data-live', '');
     const prev = S.cap?.who === 'human' && text.startsWith(S.cap.text.slice(0, 1)) ? S.cap.n : 0;
     const h = ui.caption(el, text, { who: 'human', live: true }) as Caption;
@@ -700,6 +855,12 @@ export function startMain(root: HTMLElement): () => void {
     });
     S.cap = { who: 'human', text, h, n: h.spans.length };
     sync();
+    // 2 行を超えたら、最新の語が見えるように下へ寄せる。
+    // 字幕の下に取ってある --sz-rise（新しい語の浮かび上がり分）は中身の高さから除く。
+    // 除かないと、ちょうど 2 行でもあふれたと見なされ、上端のフェードと 6px のずれで 2 行目が切れる
+    const content = listenEl().offsetHeight - ui.num('--sz-rise');
+    listenWin.toggleAttribute('data-more', content > listenWin.clientHeight + 0.5);
+    listenWin.scrollTop = Math.max(0, content - listenWin.clientHeight);
   }
 
   const placeholder = $('.ph span');
@@ -858,30 +1019,19 @@ export function startMain(root: HTMLElement): () => void {
   }
 
   // 同じフレームで変わった行をまとめて測る。列の下に増えた分だけ上の部品を元の位置から滑らせる。
+  // 吹き出しの高さは sync の resizeBubble が 240ms で開閉するので、ここでは触らない（承認済み 2026-12-20）
   const column = $('.co-col');
   const positions = new Map<HTMLElement, number>();
-  let size: number[] | undefined, morphId = 0;
   function layout() {
-    if (ui.reduce) { positions.clear(); size = undefined; return; }
-    const id = ++morphId;
-    const from = [bubble.offsetWidth, bubble.offsetHeight];
-    bubble.style.width = bubble.style.height = '';
-    const next = [bubble.offsetWidth, bubble.offsetHeight];
+    if (ui.reduce) { positions.clear(); return; }
     const down = shell.dataset.oy === 'down';
     for (const el of column.children as HTMLCollectionOf<HTMLElement>) {
-      if (!el.offsetHeight) { positions.delete(el); continue; }
+      if (el === bubble || !el.offsetHeight) { positions.delete(el); continue; }
       const y = down ? el.offsetTop : el.offsetTop + el.offsetHeight - column.offsetHeight;
       const prev = positions.get(el);
       positions.set(el, y);
       if (prev !== undefined && prev !== y) ui.move(el, { y: [prev - y, 0] }, 'move');
     }
-    if (size && next[0] && (from[0] !== next[0] || from[1] !== next[1] || size[0] !== next[0] || size[1] !== next[1])) {
-      const [w, h] = from[0] === next[0] && from[1] === next[1] ? size : from;
-      ui.move(bubble, { width: [w, next[0]], height: [h, next[1]] }, 'morph').then(() => {
-        if (id === morphId) bubble.style.width = bubble.style.height = '';
-      });
-    }
-    size = next[0] ? next : undefined;
   }
   const observer = new MutationObserver(layout);
   observer.observe(column, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-wide'] });
@@ -1146,9 +1296,11 @@ export function startMain(root: HTMLElement): () => void {
     presence(askB, !!a, instant);
     presence(askB.querySelector<HTMLElement>('[data-ask-act]')!, a?.kind === 'handoff', instant);
     presence(form, login, instant);
-    bubble.classList.toggle('has-ask', login);
+    // 欄の出し入れで中身の高さが変わる。形の印を消して測り直す（消える欄は薄れてから隠れるので、その後にもう一度）
+    bubbleSig = '';
     sync(instant);
     slotForInput(instant);
+    if (!instant) setTimeout(() => { bubbleSig = ''; sync(); }, ui.sec('--dur-fade') * 1000);
   }
   function setAsk(ask: ComputerAsk | null) {
     const prev = S.ask;
@@ -1379,19 +1531,20 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('voice:transcript', ({ text }) => { if (!S.off && text.trim()) liveCap(text); }),
     bridge.on('voice:speaking', ({ text, wordIndex, done, tone }) => {
       if (S.off) return;
-      // 止めた読み上げの終わり（今の字幕でない区切り）は出さない。新しい頼みを送った直後も同じ
-      if (done && (S.sending || S.cap?.text !== text)) return;
+      // 止めた読み上げの終わり（今の文でない区切り）は出さない。新しい頼みを送った直後も同じ
+      if (done && (S.sending || flow.cur?.text !== text)) return;
       // ログインを頼む文は欄の頭にだけ出す（字幕は足さない。03）
       if (S.askSpeech && text === S.askSpeech) return;
       S.spoke = true;
-      if (!S.cap || S.cap.who !== 'ai' || S.cap.text !== text) {
-        showCap(text, 'ai', false);
+      // 新しい文は、前の文を残したまま返事の窓の下へ足す（承認済み 2026-12-20）
+      if (flow.cur?.text !== text) {
+        appendSentence(text);
         // 区切りごとの調子：重要は金、注意は赤の枠。質問の青は話し終えて待つときだけ
         S.segTone = tone ?? 'normal';
         setBubbleTone(speakTone(S.segTone));
         if (S.view === 'speaking') chs.forEach((c) => c.setTone(speakTone(S.segTone)));
       }
-      const h = S.cap!.h;
+      const h = flow.cur!.h;
       if (typeof wordIndex === 'number') { for (let i = 0; i <= wordIndex; i++) h.light(i); follow(h.spans[wordIndex]); }
       if (done) h.all();
     }),
@@ -1406,7 +1559,7 @@ export function startMain(root: HTMLElement): () => void {
       // 頼みの字幕（声の聞き取り・送った文字）はそのまま残す
       if (ev.type === 'start') {
         last.reply = '';
-        if (S.cap?.who === 'ai') void clearCap();
+        if (S.cap?.who === 'ai') void clearCap(); else resetFlow(true);
       }
       // 人が止めた（■・キャラ・Esc・どこでも効く停止キー）。途中までの返事と最後の字幕を薄く残し、［続ける］を出す
       if (ev.type === 'end' && ev.stopped) {
@@ -1441,7 +1594,7 @@ export function startMain(root: HTMLElement): () => void {
     bridge.on('content:sent', ({ pictures }) => {
       sentPics = pictures;
       closeList();
-      setAtts(ratt, reqEl.hidden ? [] : sentPics);
+      setAtts(ratt, reqEl.textContent ? sentPics : []);
       paintBatt();
     }),
     bridge.on('win:mainMode', ({ mode }) => reveal(mode === 'compose', 'main')),

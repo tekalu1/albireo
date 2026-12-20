@@ -326,7 +326,7 @@ export async function runSmoke(win: BrowserWindow, dir: string): Promise<void> {
     // 返事（鍵があれば本物、無ければ「キーがまだありません」）が AI の字幕で出るまで待つ
     for (let i = 0; i < 100 && !cap; i++) {
       await sleep(150);
-      cap = await js<string>(`(() => { const c = document.querySelector('.bubble .b-caption');
+      cap = await js<string>(`(() => { const c = document.querySelector('.bubble [data-cap]');
         return c && c.dataset.who === 'ai' ? c.textContent || '' : ''; })()`);
     }
     log.push(`caption=${cap}`);

@@ -37,35 +37,52 @@ html, body { background: transparent; overflow: hidden; }
 .bubble[data-tone="alert"] { box-shadow: var(--sh-bub-alert); }
 .bubble[data-tone="ask"] { box-shadow: var(--sh-bub-ask); }
 
-/* 吹き出し・知らせ・入力欄の列：星の左で、下を星にそろえる */
+/* 吹き出し・知らせ・入力欄の列：星の左で、下を星にそろえる。
+   入力欄が入る帯（--co-slot）を列の下に常に空けておき、吹き出しの下端をその上に固定する（入力欄の開閉で動かない。承認済み 2026-12-20） */
 .co-col {
   position: absolute; right: calc(100% + var(--sp-3)); bottom: 0;
   width: calc(100vw - var(--co-col-l) - var(--orb-x, var(--sp-6)) - var(--sz-orb) - var(--sp-3));
   display: flex; flex-direction: column; align-items: flex-end; gap: var(--co-gap); pointer-events: none;
+  padding-bottom: var(--co-slot);
 }
 .co-col > * { pointer-events: auto; flex: none; transform-origin: 100% 100%; }
 
-/* ---- 吹き出し ---- */
+/* ---- 吹き出し（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しの枠を動かさない」） ---- */
+/* 幅は列いっぱい（既定 340px）に固定。中身に合わせて幅を変えない */
 .bubble {
-  position: relative; display: grid; gap: var(--sp-2); width: max-content; max-width: 100%; box-sizing: border-box;
+  position: relative; display: grid; gap: var(--sp-2); width: 100%; box-sizing: border-box;
   padding: var(--sp-3) var(--sp-4); border-radius: var(--r-lg); overflow: hidden;
   background: var(--c-glass-read); box-shadow: var(--sh-pop); color: var(--c-ink);
 }
-.bubble[data-wide] { width: 100%; padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-4); }
-.bubble[data-wide] .cap-line, .bubble[data-wide] .req-line { padding-right: var(--sp-2); }
+.bubble[data-wide] { padding: var(--sp-2) var(--sp-2) var(--sp-3) var(--sp-4); }
+.bubble[data-wide] .req-line, .bubble[data-wide] .ai-win { padding-right: var(--sp-2); }
+.bubble > [hidden] { display: none; }
 
-/* 頼みの行（AI が答えている間。人の色で 1 行） */
-.req-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-3); line-height: var(--lh-snug); color: var(--c-human-hi); }
+/* 頼みの行（人の色で 1 行）。作業中も読み返しも同じ位置に置く */
+.req-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-3); line-height: var(--sz-bub-line); color: var(--c-human-hi); }
 .req-line .p-req { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-/* 字幕（吹き出しの中は左そろえ。長い返事は中で送る） */
+/* 字幕（吹き出しの中は左そろえ。語の箱は句読点だけ前の語にくっつけ、行は自然に詰める） */
 .ghost { position: fixed; inset: 0; z-index: 61; pointer-events: none; }
-.cap-line .b-caption { max-width: none; min-height: 0; margin: 0; text-align: start; font-size: var(--fs-4); text-wrap: pretty; }
-/* ---- 入力欄（ホバーで星の左に出る） ---- */
+.bubble .b-caption { max-width: none; min-height: 0; margin: 0; text-align: start; font-size: var(--fs-4); line-height: var(--sz-bub-line); letter-spacing: var(--ls-tight); text-wrap: wrap; }
+/* 聞き取りの窓：2 行に固定。あふれたら最新の語が見えるように下へ寄せる */
+.listen-win { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; height: var(--sz-bub-listen-h); overflow: hidden; }
+.listen-win[data-more] {
+  align-items: flex-start;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--sz-bub-listen-fade)); /* design-ignore: マスクの濃さで、色ではない */
+  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--sz-bub-listen-fade)); /* design-ignore: マスクの濃さで、色ではない */
+}
+.listen-win > .b-caption { flex: 1; min-width: 0; }
+/* 返事の窓：4 行に固定し、あふれた分は中でスクロールする（送る・棒・端のフェードは土台の .ui-scroll。controller で ui.scrollArea）。
+   頼みの行が無い知らせ（挨拶・お知らせ）だけは中身の高さに合わせ、4 行を上限にする */
+.ai-win { height: var(--sz-bub-cap-h); min-width: 0; }
+.bubble[data-note] .ai-win { height: auto; max-height: var(--sz-bub-cap-h); }
+.ai-win > .b-caption { width: 100%; }
+/* ---- 入力欄（ホバーで星の左に出る。列の下の帯に重ね、開閉で吹き出しを動かさない） ---- */
 .co-comp.b-composer {
   --shine-bg: var(--c-glass-read);
-  position: relative; width: 100%; box-sizing: border-box;
-  margin-bottom: calc((var(--sz-orb) - var(--sz-field)) / 2);
+  position: absolute; left: 0; bottom: calc((var(--sz-orb) - var(--sz-field)) / 2);
+  width: 100%; box-sizing: border-box;
   box-shadow: var(--sh-pop), 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus);
 }
 .co-comp .inp { position: relative; flex: 1; min-width: 0; height: 100%; display: grid; }
@@ -97,13 +114,12 @@ html, body { background: transparent; overflow: hidden; }
 .co-rec .ico { width: var(--sz-icon-sm); height: var(--sz-icon-sm); color: var(--c-danger); }
 
 .shell[data-ox="right"] .co-col { right: auto; left: calc(100% + var(--sp-3)); align-items: flex-start; }
-.shell[data-oy="down"] .co-col { bottom: auto; top: 0; flex-direction: column-reverse; }
+.shell[data-oy="down"] .co-col { bottom: auto; top: 0; flex-direction: column-reverse; padding-bottom: 0; padding-top: var(--co-slot); }
 .shell[data-oy="down"] .co-above { bottom: auto; top: calc(100% + var(--sp-2)); flex-direction: column-reverse; }
 .shell[data-oy="down"] .co-tools { flex-direction: column-reverse; }
-.shell[data-oy="down"] .co-comp { margin: calc((var(--sz-orb) - var(--sz-field)) / 2) 0 0; }
+.shell[data-oy="down"] .co-comp { bottom: auto; top: calc((var(--sz-orb) - var(--sz-field)) / 2); }
 .shell .b-toast { width: 100%; background: var(--c-glass-read); }
 .bubble { grid-template-columns: minmax(0, 1fr); }
-.bubble.has-ask .cap-line { display: none; }
 .b-act { justify-content: flex-end; }
 .p-req { margin: 0; }
 .p-comments { max-width: 100%; display: grid; justify-items: end; gap: var(--sp-2); }
@@ -116,8 +132,7 @@ html, body { background: transparent; overflow: hidden; }
 .shell .b-where { width: 100%; background: transparent; padding: 0; font-size: var(--fs-3); color: var(--c-ink); }
 .shell .b-where .tm { margin-left: auto; font-size: var(--fs-2); }
 
-.res-a .bubble .b-caption { max-height: var(--sz-bub-h); } /* 送る・棒・下端のフェードは土台の .ui-scroll（controller で ui.scrollArea） */
-.bub-row { min-width: 0; display: flex; align-items: center; gap: var(--sp-2); width: 100%; }
+.bub-row { min-width: 0; display: flex; align-items: center; gap: var(--sp-2); width: 100%; height: var(--sz-bub-head); }
 .bw { flex: 1; min-width: 0; }
 .bslot, .co-comp .send-slot { position: relative; flex: none; display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--sp-1); width: auto; }
 .shell .b-where { white-space: nowrap; }
@@ -187,9 +202,6 @@ html, body { background: transparent; overflow: hidden; }
   font: inherit; font-size: var(--fs-3); font-weight: var(--fw-medium); color: var(--c-ink-2); font-variant-numeric: tabular-nums; cursor: pointer;
   background: color-mix(in srgb, var(--c-press) calc(var(--p) * 100%), color-mix(in srgb, var(--c-btn-hi) calc(var(--h) * 100%), var(--c-btn)));
   box-shadow: 0 0 0 calc(var(--f) * var(--sz-ring)) var(--c-focus); }
-.cap-line { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; max-width: 100%; }
-.cap-line > .b-caption { min-width: 0; }
-.cap-line:has(> .atts:empty):has(> .b-caption:empty) { display: none; }
 /* 添付の一覧（Pleiad の web/attachment-list.mjs と同じ中身。押した数の近くに浮かせる） */
 .att-list { position: fixed; z-index: 86; /* 星（60）と借りる知らせ（85）より手前 */ width: min(var(--sz-an-list-w), 100%); display: grid; gap: var(--sp-0); padding: var(--sp-1);
   border-radius: var(--r-lg); background: var(--c-raised); box-shadow: var(--sh-pop); }
