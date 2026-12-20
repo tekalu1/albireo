@@ -1,1 +1,0 @@
-{"kind":"fix","items":[{"ja":"表の見出しや注、合計行に画面の言語を使うようにし、返事の強調記号が吹き出しや読み上げに混じるのを防ぎました。","en":"Generated table headings, notes and totals follow the interface language. Bold markers no longer appear in replies or speech."}]}

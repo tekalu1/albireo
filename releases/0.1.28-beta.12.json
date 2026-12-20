@@ -1,0 +1,23 @@
+{
+  "version": "0.1.28-beta.12",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "印のラベルと表が英語の設定で英語になり、印が文字を隠しにくくなりました",
+    "en": "Labels and tables follow the English setting, and marks cover less text"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "AI が印のラベルや手順の題を画面の言語で書くようにしました。プレビューでは表の行ずれを減らし、矢印のラベルや番号、囲み線が文字に重なりにくくなりました。",
+          "en": "Labels and step titles now follow the interface language. Preview annotations target table rows more reliably and leave text easier to read."
+        },
+        {
+          "ja": "表の見出しや注、合計行に画面の言語を使うようにし、返事の強調記号が吹き出しや読み上げに混じるのを防ぎました。",
+          "en": "Generated table headings, notes and totals follow the interface language. Bold markers no longer appear in replies or speech."
+        }
+      ]
+    }
+  ]
+}
