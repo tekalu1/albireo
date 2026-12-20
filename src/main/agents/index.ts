@@ -20,7 +20,7 @@ import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
 import { quietFor } from './speech';
-import { createSilence, silentFor } from './silence';
+import { createSilence, silentFor, SILENT_MARK } from './silence';
 import { testConnection } from './test-connection';
 import { cliInfos, noteLoginRejected, noteLoginWorked } from './cli-status';
 import { login } from './cli-login';
@@ -144,7 +144,10 @@ function scheduleShellNotices(): void {
 
 function flushShellNotices(): void {
   if (current || closed || !shellNotices.length) return;
-  begin({ text: shellNotices.shift()!, via: 'text' });
+  const guidance = loadSettings().lang === 'ja'
+    ? `これは自動通知です。人から頼まれた完了報告など、伝えることがあれば伝えてください。なければ説明や相づちを書かず、${SILENT_MARK} だけを返してください。`
+    : `This is an automatic notice. Report anything the user needs to know, including a completion update they requested. Otherwise reply with only ${SILENT_MARK}, without explanation or acknowledgment.`;
+  begin({ text: `${shellNotices.shift()!}\n\n${guidance}`, via: 'text' });
 }
 
 function shellNotice(prompt: string): void {

@@ -133,7 +133,29 @@ it('裏のシェルのジョブの終わりの知らせは、走っている回�
   shellEnd.fn!('ジョブ sh-2 が終わりました（終了コード 0）');
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: 'テストも終わりました。' }));
   expect(events.filter(e => e.type === 'start')).toHaveLength(2);
-  expect(body(mock, 2).messages.at(-1)).toEqual({ role: 'user', content: 'ジョブ sh-2 が終わりました（終了コード 0）' });
+  expect(body(mock, 2).messages.at(-1)).toEqual({ role: 'user', content: expect.stringContaining('ジョブ sh-2 が終わりました（終了コード 0）') });
+  expect(events).toContainEqual(expect.objectContaining({ type: 'delta', text: 'テストも終わりました。' }));
+});
+
+it('ジョブの通知に黙る印を返すと、吹き出しと読み上げに何も流さず空の返事で終える', async () => {
+  const mock = vi.fn().mockResolvedValueOnce(stream({ content: '[[no-reply]]' }));
+  vi.stubGlobal('fetch', mock);
+  shellEnd.fn!('ジョブ sh-3 が終わりました');
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
+  expect(body(mock, 0).messages.at(-1).content).toContain('[[no-reply]]');
+  expect(events.filter(e => e.type === 'delta')).toEqual([]);
+});
+
+it('ジョブの通知で道具を使った後の返事が空なら、吹き出しと読み上げに何も流さない', async () => {
+  const tool = slowTool();
+  vi.stubGlobal('fetch', vi.fn()
+    .mockResolvedValueOnce(stream(call('test_slow')))
+    .mockResolvedValueOnce(stream({ content: '' })));
+  shellEnd.fn!('ジョブ sh-4 が終わりました');
+  await tool.started;
+  tool.release();
+  await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '' }));
+  expect(events.filter(e => e.type === 'delta')).toEqual([]);
 });
 
 it('返事を書いている途中に足した頼みは、その応答を取り消して同じ回で送り直す', async () => {

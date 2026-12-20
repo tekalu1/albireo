@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "バックグラウンド処理が終わったとき、頼まれた完了報告など、伝えることがある場合だけ吹き出しと読み上げでお知らせするようにしました。", "en": "When a background task finishes, Albireo now shows and reads aloud a message only when there’s something to report, such as a completion update you requested." }
+] }
