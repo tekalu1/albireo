@@ -1,0 +1,5 @@
+{ "kind": "fix", "items": [
+  { "ja": "休んでいる間に星へ重ねると出る入力欄が、使えないことが分かる薄い見た目になり、「休んでいます」と案内します。", "en": "When Albireo is resting, the input field that appears on hover now looks disabled and says it is resting." },
+  { "ja": "返事の本文がスクリーンリーダーでも読まれるようになり、暗い画面の薄い文字が読みやすくなりました。", "en": "Reply text is now read by screen readers, and dim text on dark backgrounds is easier to read." },
+  { "ja": "Mac の停止キーの案内を設定と同じ「Ctrl+Option+Delete」にそろえ、言葉を切り替えるとログイン依頼の文や録音の読み上げ名もすぐ変わるようにしました。", "en": "The Mac stop-key hint now matches Settings (Ctrl+Option+Delete), and switching language mid-task updates the sign-in prompt and recording label right away." }
+] }

@@ -26,14 +26,15 @@ export function startNotesBar(root: HTMLElement, mic: HTMLElement) {
 
   let state: NotesState | null = null;
   let shape = '';
+  let micOver = false; // 録音中にマイクの読み上げ名を上書きした
   const elapsed = () => !state ? 0 : state.paused || !state.recording ? state.elapsedMs : state.elapsedMs + Math.max(0, Date.now() - state.at);
 
   function render() {
     const on = !!state?.recording;
     // 録音中はマイクのボタンを押せなくする（本体も会話のマイクを止めている）
     mic.setAttribute('aria-disabled', String(on));
-    if (on) mic.setAttribute('aria-label', t('rec.mic'));
-    else if (mic.getAttribute('aria-label') === t('rec.mic')) A.i18n.apply(mic.parentElement ?? mic);
+    if (on) { mic.setAttribute('aria-label', t('rec.mic')); micOver = true; }
+    else if (micOver) { micOver = false; A.i18n.apply(mic.parentElement ?? mic); }
     if (!on) {
       if (shape) void ui.hide(badge, { scale: 0.8 });
       shape = '';
@@ -44,16 +45,20 @@ export function startNotesBar(root: HTMLElement, mic: HTMLElement) {
     if (shape !== next) {
       shape = next;
       badge.innerHTML = `<span data-icon="${paused ? 'pause' : 'rec'}"></span><span class="tm" data-btm>${clock(elapsed())}</span>`;
-      badge.setAttribute('aria-label', t('rec.badge'));
       badge.dataset.paused = String(paused);
       ui.mount(badge);
       void ui.show(badge, { scale: 0.8 });
     }
+    // 言葉を替えたときも読み上げ名を合わせる（中身は作り直さない）
+    badge.setAttribute('aria-label', t('rec.badge'));
   }
   badge.addEventListener('click', () => call(bridge.invoke('notes:open', {})));
   // 録音中は、マイクのボタンの押しを先に止める（controller の setMuted に届かせない）
   const blockMic = (e: Event) => { if (state?.recording) { e.stopImmediatePropagation(); e.preventDefault(); } };
   mic.addEventListener('click', blockMic, true);
+  // 実行中に言葉を替えたら、札とマイクの読み上げ名も今の言葉にする
+  const onLang = () => render();
+  addEventListener('albireo:lang', onLang);
 
   function onState(s: NotesState) { state = s; render(); }
   const off = bridge.on('notes:state', onState);
@@ -65,5 +70,5 @@ export function startNotesBar(root: HTMLElement, mic: HTMLElement) {
     if (b) b.textContent = v;
   }, SECOND);
 
-  return { onState, off: () => { off(); clearInterval(tick); mic.removeEventListener('click', blockMic, true); } };
+  return { onState, off: () => { off(); removeEventListener('albireo:lang', onLang); clearInterval(tick); mic.removeEventListener('click', blockMic, true); } };
 }

@@ -117,6 +117,8 @@ export function MainApp() {
           data-press を付けて ui.mount の bind 対象にし、ホバーの拡大（--h）と焦点の輪（--f）を動かす */}
       <button className="etab" type="button" data-etab data-i18n-label="orb.show" data-press data-press-scale="--press-chip" data-tip data-tip-side="left" hidden><span data-icon="sparkle" /></button>
       <p className="sr" data-live aria-live="polite" />
+      {/* 返事の本文（字幕は aria-hidden なので、本文はここから読み上げる） */}
+      <p className="sr" data-live-cap aria-live="polite" />
     </div>
   );
 }

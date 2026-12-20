@@ -1,6 +1,6 @@
 // 星の横の入力欄と吹き出し。承認 2026-12-19。
 // 止める仕組み（承認済み 2026-12-17。docs/ui-rules.md の「AI の作業を止める」）：止めるのはトパーズの ■ 1 種類で、
-//   吹き出しとマウスを借りる知らせに同じ形で出す。どこでも効く Ctrl+Alt+Esc（登録は C）。
+//   吹き出しとマウスを借りる知らせに同じ形で出す。どこでも効く Ctrl+Alt+Esc（Mac は Ctrl+Option+Delete。登録は C）。
 //   Esc 単独で止まるのは、この窓に焦点があるときと、本物のマウスを借りる知らせが出ている間だけ。
 //   星を押すと入力欄に焦点が移る。
 //   止めた後は途中までの字幕を薄く残し、札を「止めました」と止まった時間に替え、［続ける］を出す。
@@ -83,6 +83,7 @@ export function startMain(root: HTMLElement): () => void {
   A.i18n.add({
     ja: {
       'kbd.stop': 'Ctrl Alt Esc',
+      'kbd.stop.mac': 'Ctrl+Option+Delete',
       'agent.error.noKey': 'AI のキーがまだありません。設定で入れてください。',
       'agent.error.key': 'AI のキーが通りませんでした。設定で確かめてください。',
       'agent.error.model': '使う AI が選ばれていません。設定で選んでください。',
@@ -124,6 +125,7 @@ export function startMain(root: HTMLElement): () => void {
       'ask.pass': 'パスワード',
       'toast.back.sub': '手が止まったら、また借ります',
       'composer.ph.stopped': '指示を変えて続ける',
+      'composer.ph.off': '休み中・星を押すと起きます',
       'greet.done': 'よろしくお願いします。用があれば、ここを押すか話しかけてください。',
       'greet.ready': 'お待たせしました。用があれば、ここを押すか話しかけてください。',
       'orb.talk': '話しかける',
@@ -131,6 +133,7 @@ export function startMain(root: HTMLElement): () => void {
     },
     en: {
       'kbd.stop': 'Ctrl Alt Esc',
+      'kbd.stop.mac': 'Ctrl+Option+Delete',
       'agent.error.noKey': 'No AI key yet. Add one in Settings.',
       'agent.error.key': 'The AI key was rejected. Check it in Settings.',
       'agent.error.model': 'No AI is selected. Pick one in Settings.',
@@ -172,6 +175,7 @@ export function startMain(root: HTMLElement): () => void {
       'ask.pass': 'Password',
       'toast.back.sub': "I'll borrow it again when you stop",
       'composer.ph.stopped': 'Change the instruction and continue',
+      'composer.ph.off': 'Resting · click the star to wake',
       'greet.done': "Nice to meet you. I'll be right here. Click me or just talk.",
       'greet.ready': 'All set. Click me or just talk whenever you need me.',
       'orb.talk': 'Talk to Albireo',
@@ -191,7 +195,11 @@ export function startMain(root: HTMLElement): () => void {
   // 入れ物ごとのボタン（モックの BTN。残るボタンは滑り、消えるボタンは縮んで消え、新しいボタンははねて出る）
   const slotBtns = { send: $('[data-send]') };
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
+  // 止めるキーの案内は本体の登録（computer/index.ts の stopShortcut）に合わせる。
+  // Mac の Control+Alt+Backspace は、設定・オンボーディングと同じ「Ctrl+Option+Delete」と書く
+  if (bridge.platform === 'darwin') bslotBtns.stop.dataset.kbd = 'kbd.stop.mac';
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
+  const liveReply = $('[data-live-cap]');
   const etab = $('[data-etab]'), recBadge = $('[data-recbadge]');
   const chs: CharacterHandle[] = [
     A.createCharacter($<HTMLCanvasElement>('[data-cv]'), { state: 'on', pointerTarget: $('.res-a'), edgeFade: true }),
@@ -231,6 +239,8 @@ export function startMain(root: HTMLElement): () => void {
   const whereEl = () => $('[data-where]');
   const busy = () => BUSY.has(S.view);
   const say = (k: string) => { live.textContent = t(k); };
+  /** 返事の本文をスクリーンリーダーへ届ける（字幕は aria-hidden なので、別の live の領域に出す。同じ文は二度読まない） */
+  const announce = (text: string) => { if (liveReply.textContent !== text) liveReply.textContent = text; };
   /** 返事の窓に積み上げた文（承認済み 2026-12-20）。文ごとに消さず、話した分を残す */
   const flow = {
     text: '', // 窓に出ている返事（文をつないだもの）
@@ -726,6 +736,8 @@ export function startMain(root: HTMLElement): () => void {
   }
   function clearCap() {
     cancelClear(); S.cap = null; voiceNotice = null;
+    // 読み上げた返事は領域から消す（同じ返事を出し直したときに、もう一度読み上げられるように）
+    liveReply.textContent = '';
     endAwait(); resetTone();
     if (S.view !== 'speaking') chs.forEach((c) => c.setTone('normal'));
     paintBatt();
@@ -785,6 +797,7 @@ export function startMain(root: HTMLElement): () => void {
       if (all) h.all();
       flow.text = text; flow.sents = [{ text, h }]; flow.cur = { text, h };
       S.cap = { who, text, h, n: h.spans.length };
+      announce(text);
       setReq(last.req);
       paintBatt();
       const hadScroll = !aiWin.hidden && aiWin.scrollTop > 0;
@@ -802,6 +815,7 @@ export function startMain(root: HTMLElement): () => void {
         flow.sents.forEach((s) => s.h.all());
         scrollAiTo(0, true);
       }
+      announce(last.reply);
     }
     applyReplyTone();
     clearLater();
@@ -883,7 +897,8 @@ export function startMain(root: HTMLElement): () => void {
     syncDraft();
     setBtns(slot, inp.value.trim() || previewCount() ? ['send'] : [], slotBtns, instant);
     placeholder.parentElement!.hidden = !!inp.value;
-    const ph = S.view === 'listening' ? 'composer.ph.listening' : S.stopped ? 'composer.ph.stopped' : 'composer.ph';
+    // 休んでいる間は入力欄を使えないので、案内の文に替える（星を押すと起きる）
+    const ph = S.view === 'off' ? 'composer.ph.off' : S.view === 'listening' ? 'composer.ph.listening' : S.stopped ? 'composer.ph.stopped' : 'composer.ph';
     if (placeholder.dataset.i18n !== ph) replaceText(placeholder, () => {
       placeholder.dataset.i18n = ph;
       A.i18n.apply(comp);
@@ -1319,6 +1334,8 @@ export function startMain(root: HTMLElement): () => void {
     slotForInput(instant);
     if (!instant) setTimeout(() => { bubbleSig = ''; sync(); }, ui.sec('--dur-fade') * 1000);
   }
+  /** ログインを頼む文（欄の頭と声に出す。言葉を替えたときも作り直せるように関数にしておく） */
+  const loginText = (a: { site: string; failed?: boolean }) => t(a.failed ? 'ask.loginFail' : 'ask.login').replace('{site}', a.site);
   function setAsk(ask: ComputerAsk | null) {
     const prev = S.ask;
     S.ask = ask;
@@ -1330,7 +1347,7 @@ export function startMain(root: HTMLElement): () => void {
       if (!bubble.hidden) ui.bulge(bubble, 1.03);
     } else if (ask?.kind === 'login') {
       S.hidBub = false;
-      const q = t(ask.failed ? 'ask.loginFail' : 'ask.login').replace('{site}', ask.site);
+      const q = loginText(ask);
       {
         const f = form;
         const prompt = f.querySelector<HTMLElement>('[data-lq]')!;
@@ -1772,6 +1789,13 @@ export function startMain(root: HTMLElement): () => void {
   });
   const onLang = () => {
     updateComments();
+    // 実行中のログイン依頼の文も、いまの言葉へ替える
+    const ask = S.ask;
+    if (ask?.kind === 'login') {
+      const prompt = form.querySelector<HTMLElement>('[data-lq]')!;
+      const q = loginText(ask);
+      replaceText(prompt, () => { prompt.textContent = q; });
+    }
     if (!upState) return;
     upChip?.remove(); upChip = null; upKind = null;
     setChip(upKindOf(upState), true);

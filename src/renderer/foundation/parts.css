@@ -43,7 +43,7 @@ input, textarea { font: inherit; color: inherit; }
 .ui-btn[data-variant="pri"] { --bg-a: var(--c-pri); --bg-b: var(--c-ink-2); --bg-c: var(--c-ink-3); --ink-a: var(--c-on-pri); --ink-b: var(--c-on-pri); }
 .ui-btn[data-variant="ai"] { --bg-a: var(--c-ai); --bg-b: var(--c-ai-hi); --bg-c: var(--c-ai-hi); --ink-a: var(--c-on-ai); --ink-b: var(--c-on-ai); }
 .ui-btn[aria-pressed="true"][data-toggle="danger"] { --ink-a: var(--c-danger); --ink-b: var(--c-danger); --bg-a: var(--c-btn); }
-.ui-btn[aria-disabled="true"] { opacity: var(--op-off); cursor: default; }
+.ui-btn[aria-disabled="true"], .ui-btn[disabled] { opacity: var(--op-off); cursor: default; }
 .ui-btn .ico { pointer-events: none; }
 .ui-btn > .swap { display: grid; place-items: center; grid-area: 1 / 1; }
 
@@ -147,6 +147,8 @@ input, textarea { font: inherit; color: inherit; }
   padding: 0 var(--sp-2); font-size: var(--fs-5); color: var(--c-ink);
 }
 .b-composer input::placeholder { color: var(--c-ink-4); }
+/* 休んでいる間（休ませる）は入力欄を使えない。使えないことが見た目で分かるよう薄くする */
+.b-composer input:disabled { color: var(--c-ink-3); cursor: default; }
 .b-composer .mic { --lv: 0; }
 .b-composer .mic::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
