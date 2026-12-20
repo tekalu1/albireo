@@ -102,6 +102,8 @@ export interface NotesState {
   level: number;
   system: SystemAudio;
   split: SplitState;
+  /** 文字起こしの状態。unavailable＝音声モデルを読み込めず、文字にならない（録音は続く） */
+  stt: 'on' | 'unavailable';
   /** 要約を作っているノート */
   summarizing: string | null;
   /** 無音の知らせを出しているときの、無音の分（15・20・25）。0＝知らせていない（声が戻るか「続ける」で 0 に戻る） */
@@ -156,8 +158,8 @@ export type NotesEvents = {
   'notes:state': NotesState;
   /** ノートが変わった（文字起こし・話者・要約・題）。一覧も読み直す */
   'notes:changed': { id: string; note: Note | null };
-  /** 知らせ（無音が続いたので録音を自動で止めた） */
-  'notes:notice': { id: string; kind: 'silenceStop'; minutes: number };
+  /** 知らせ（無音が続いたので録音を自動で止めた）。kept＝発言があり、ノートを残した */
+  'notes:notice': { id: string; kind: 'silenceStop'; minutes: number; kept: boolean };
   /** 話している途中の文（確定前） */
   'notes:partial': { id: string; source: 'mic' | 'system'; text: string | null };
   /** 声の隠れ窓へ：録音の入口を開く・閉じる */

@@ -8,7 +8,7 @@ import { NOTES_SILENCE_STOP_MS, NOTES_SUMMARY_PER_NOTE } from '@shared/execution
 import type { Note, NotesStartResult, NotesState, NoteSummaryError } from '@shared/notes';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
-import { setNotesBusy, voiceEngine, voiceWindow } from '../voice';
+import { onVoiceReady, setNotesBusy, voiceEngine, voiceWindow } from '../voice';
 import { registerNotesTools } from './tools';
 import { applySpeakerOp, briefOf, speakerOpOf, nextRowId, addRow, NOTE_LIMITS, toMarkdown } from './record';
 import { createSession, type NotesSession } from './session';
@@ -39,7 +39,7 @@ const summaryCount = new Map<string, number>();
 /** 無音の知らせを出した段（0＝出していない。1＝15 分、2＝20 分 …）と、そのときの分 */
 let silenceShown = 0, silenceMinutes = 0;
 
-const idleState = (): NotesState => ({ recording: false, paused: false, noteId: null, title: '', elapsedMs: 0, at: Date.now(), level: 0, system: 'off', split: 'off', summarizing, silence: 0 });
+const idleState = (): NotesState => ({ recording: false, paused: false, noteId: null, title: '', elapsedMs: 0, at: Date.now(), level: 0, system: 'off', split: 'off', stt: 'on', summarizing, silence: 0 });
 export const notesState = (): NotesState => (session ? { ...session.state(), summarizing, silence: silenceMinutes } : idleState());
 const emitState = () => broadcast('notes:state', notesState());
 
@@ -50,12 +50,14 @@ const NOTICE = {
     warn: (m: number, left: number) => `${m} 分間、声が聞こえていません。録音を止めますか？（あと ${left} 分無音が続くと自動で止めます）`,
     stopTitle: '議事録の録音を止めました',
     stop: (m: number) => `${m} 分間、声が聞こえなかったため止めました。ノートは保存してあります。`,
+    empty: (m: number) => `${m} 分間、声が聞こえなかったため止めました。発言が無かったので、ノートは残していません。`,
   },
   en: {
     warnTitle: 'Meeting notes: no one is speaking',
     warn: (m: number, left: number) => `No voice for ${m} minutes. Stop recording? (It stops automatically after ${left} more silent minutes.)`,
     stopTitle: 'Meeting notes stopped',
     stop: (m: number) => `Stopped after ${m} minutes without voice. The note has been saved.`,
+    empty: (m: number) => `Stopped after ${m} minutes without voice. Nothing was said, so the note was not kept.`,
   },
 } as const;
 
@@ -125,6 +127,7 @@ export async function startNotes(title?: string): Promise<NotesStartResult> {
       hooks: {
         changed: note => { if (session === made) changed(note); },
         partial: (source, text) => broadcast('notes:partial', { id, source, text }),
+        status: () => { if (session === made) emitState(); },
       },
     });
     session = made;
@@ -149,8 +152,10 @@ function tick() {
   if (step.kind === 'stop') {
     const id = session.note.id, words = NOTICE[session.note.language];
     void stopNotes().then(() => {
-      notify(words.stopTitle, words.stop(step.minutes));
-      broadcast('notes:notice', { id, kind: 'silenceStop', minutes: step.minutes });
+      // 発言が 1 つも無ければ stopNotes がノートを消す。「保存してあります」と言わない
+      const kept = !!getNote(id);
+      notify(words.stopTitle, kept ? words.stop(step.minutes) : words.empty(step.minutes));
+      broadcast('notes:notice', { id, kind: 'silenceStop', minutes: step.minutes, kept });
     });
     return;
   }
@@ -249,6 +254,9 @@ export function registerNotes(): void {
     return !!main && !!frame && frame.processId === main.processId && frame.routingId === main.routingId;
   });
   registerNotesTools();
+  // 声の隠れ窓が落ちて開き直された・読み込み直されたときは、録音の入口（notes:capture）をもう一度送る。
+  // 送らないと、本体の録音は生きたまま時計だけ進み、以降の発言が届かない
+  onVoiceReady(() => { if (session) capture(true, session.paused); });
   const fromVoice = (e: Electron.IpcMainInvokeEvent) => { const win = voiceWindow(); return !!win && e.sender === win.webContents; };
 
   handle('notes:list', req => listNotes(req?.q ?? ''));

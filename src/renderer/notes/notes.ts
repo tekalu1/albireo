@@ -177,6 +177,13 @@ export function startNotes(root: HTMLElement): void {
       ui.mount(box);
       return;
     }
+    // 文字起こしができない（音声モデルを読めない）：録音は続くが何も残らないので、PC の音の知らせより先に出す
+    if (on && state!.stt === 'unavailable') {
+      box.innerHTML = `<div class="n-ban" role="alert"><span data-icon="alert"></span><b>${esc(t('n.ban.stt'))}</b>
+        <p>${esc(t('n.ban.stt.sub'))}</p></div>`;
+      ui.mount(box);
+      return;
+    }
     const sys = state?.system;
     if (!on || (sys !== 'denied' && sys !== 'lost')) { box.innerHTML = ''; return; }
     const denied = sys === 'denied';
@@ -540,7 +547,7 @@ export function startNotes(root: HTMLElement): void {
   function onState(s: NotesState) {
     const prev = state;
     state = s;
-    const same = prev && prev.recording === s.recording && prev.paused === s.paused && prev.noteId === s.noteId && prev.system === s.system && prev.split === s.split && prev.summarizing === s.summarizing && prev.silence === s.silence;
+    const same = prev && prev.recording === s.recording && prev.paused === s.paused && prev.noteId === s.noteId && prev.system === s.system && prev.split === s.split && prev.stt === s.stt && prev.summarizing === s.summarizing && prev.silence === s.silence;
     if (same) { meterSet?.(s.paused ? 0 : s.level); return; }
     if (prev?.recording && !s.recording) { partials = {}; renderTranscript(); }
     renderChrome(); renderHead(); renderRec(); renderSummary();
@@ -562,7 +569,7 @@ export function startNotes(root: HTMLElement): void {
     renderTranscript();
   });
   bridge.on('notes:show', ({ id }) => { void show(id); });
-  bridge.on('notes:notice', ({ minutes }) => { toast(f('n.silenceStopped', { m: String(minutes) })); });
+  bridge.on('notes:notice', ({ minutes, kept }) => { toast(f(kept ? 'n.silenceStopped' : 'n.silenceStoppedEmpty', { m: String(minutes) })); });
 
   // 経過時間を刻む（録音中で止めていないときだけ）
   window.setInterval(() => {
