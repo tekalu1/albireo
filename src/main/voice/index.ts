@@ -50,6 +50,12 @@ export const voiceWindow = (): BrowserWindow | undefined => {
   const win = shared?.win;
   return win && !win.isDestroyed() ? win : undefined;
 };
+const voiceReady = new Set<() => void>();
+/** 声の隠れ窓が読み込みを終えるたびに呼ぶ（議事録が、開き直した窓へ録音の入口を送り直す） */
+export function onVoiceReady(fn: () => void): () => void {
+  voiceReady.add(fn);
+  return () => voiceReady.delete(fn);
+}
 export function setNotesBusy(on: boolean): void {
   if (notesBusy === on) return;
   notesBusy = on;
@@ -373,6 +379,11 @@ export function registerVoice(): void {
     win = w;
     if (shared) shared.win = w;
     w.webContents.on('did-start-loading', () => { if (win === w) { connected = false; sync(true); } });
+    // 読み込みを終えるたびに知らせる（落ちて開き直した窓にも、議事録の録音の入口を行き渡らせる）
+    w.webContents.on('did-finish-load', () => {
+      if (win !== w) return;
+      for (const fn of [...voiceReady]) { try { fn(); } catch { /* 受け手の失敗で他を止めない */ } }
+    });
     // 描画のプロセスが落ちたら窓を作り直す（放っておくと、声の窓が死んだまま戻らない）
     w.webContents.on('render-process-gone', () => { if (!w.isDestroyed()) w.destroy(); });
     w.on('closed', () => {

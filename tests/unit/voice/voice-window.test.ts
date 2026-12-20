@@ -65,7 +65,7 @@ vi.mock('../../../src/main/voice/requests', () => ({
   voiceRequests: () => ({ reset: vi.fn(), start: vi.fn(), discard: vi.fn(), caption: () => '', submit: vi.fn(), stop: vi.fn(), stream: vi.fn(), track: vi.fn(), playback: vi.fn() }),
 }));
 
-const { registerVoice } = await import('../../../src/main/voice/index');
+const { registerVoice, onVoiceReady } = await import('../../../src/main/voice/index');
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -138,4 +138,20 @@ it('描画のプロセスが落ちたら窓を壊し、開き直す', async () =
   first.listeners.get('closed')!();
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(fake.windows).toHaveLength(2);
+});
+
+it('声の窓が読み込みを終えるたびに onVoiceReady の受け手を呼ぶ（議事録が録音の入口を送り直す）', async () => {
+  const ready = vi.fn();
+  const off = onVoiceReady(ready);
+  try {
+    registerVoice();
+    const fire = (w: any) => { for (const [ev, fn] of w.webContents.on.mock.calls) if (ev === 'did-finish-load') fn(); };
+    fire(fake.windows[0]);
+    expect(ready).toHaveBeenCalledTimes(1);
+    // 落ちて開き直した窓でも呼ぶ
+    fake.windows[0].listeners.get('closed')!();
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    fire(fake.windows[1]);
+    expect(ready).toHaveBeenCalledTimes(2);
+  } finally { off(); }
 });

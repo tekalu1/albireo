@@ -27,12 +27,14 @@ const BYTES_PER_MS = 32;
 
 type Channel = 'mic' | 'system';
 interface FinalEvent { type: 'final'; text: string; startMs: number; endMs: number; voicedMs?: number; pcm?: Uint8Array }
-type SttEvent = FinalEvent | { type: 'partial'; text: string } | { type: 'speaking'; on?: boolean } | { type: 'drop' | 'error' | 'busy' | 'status' };
+type SttEvent = FinalEvent | { type: 'partial'; text: string } | { type: 'speaking'; on?: boolean } | { type: 'status'; status?: string; reason?: string; percent?: number } | { type: 'drop' | 'error' | 'busy' };
 
 export interface SessionHooks {
   /** ノートが変わった（保存と画面への知らせは呼ぶ側） */
   changed(note: Note): void;
   partial(source: Channel, text: string | null): void;
+  /** 文字起こしの状態（stt）が変わった（画面への知らせは呼ぶ側） */
+  status?(): void;
   log?(event: string, detail?: Record<string, unknown>): void;
 }
 
@@ -62,6 +64,7 @@ export function createSession(o: SessionOptions) {
   let level = 0;
   let system: SystemAudio = o.system ? 'on' : 'off';
   let split: SplitState = o.voiceprint ? 'loading' : 'off';
+  let stt: 'on' | 'unavailable' = 'on';
   /** 話者をまとめたとき、新しい行の既定の話者も付いていく（me → 統合先） */
   const redirect = new Map<string, string>();
   const follow = (key: string) => { let k = key, n = 0; while (redirect.has(k) && n++ < 64) k = redirect.get(k)!; return k; };
@@ -117,6 +120,12 @@ export function createSession(o: SessionOptions) {
   // ---- 文字起こし（マイクと PC の音を別々に） ----
   function emitter(source: Channel) {
     return (event: SttEvent) => {
+      // 音声モデルを読めず文字にならない（声は聞こえているので無音の計測は戻る）。画面に知らせて、止めるかの判断を人に任せる
+      if (event.type === 'status') {
+        const next = event.status === 'unavailable' ? 'unavailable' : 'on';
+        if (next !== stt) { stt = next; o.hooks.status?.(); }
+        return;
+      }
       if (event.type === 'speaking' || event.type === 'partial' || event.type === 'final') heard();
       if (event.type === 'partial') { o.hooks.partial(source, event.text); return; }
       if (event.type === 'drop' || event.type === 'error') { o.hooks.partial(source, null); return; }
@@ -150,7 +159,7 @@ export function createSession(o: SessionOptions) {
     get paused() { return paused; },
     get stopped() { return stopped; },
     state(): Omit<NotesState, 'summarizing' | 'silence'> {
-      return { recording: !stopped, paused, noteId: note.id, title: note.title, elapsedMs: recordedMs, at: now(), level, system, split };
+      return { recording: !stopped, paused, noteId: note.id, title: note.title, elapsedMs: recordedMs, at: now(), level, system, split, stt };
     },
     /** 声の隠れ窓から届いた音（mic と system は同じ長さ） */
     push(micPcm: Uint8Array, systemPcm: Uint8Array | undefined, lv: number) {
