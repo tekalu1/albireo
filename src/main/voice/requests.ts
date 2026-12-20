@@ -36,9 +36,14 @@ export function voiceRequests(
     reply.stop();
     reset();
   }
+  /** 声を止めている間も、頼みが走っているかだけは追う（端の end・error を取りこぼして working が残らないように） */
+  function track(event: AgentStreamEvent) {
+    if (event.type === 'start') working = true;
+    if (event.type === 'end' || event.type === 'error') working = false;
+  }
 
   return {
-    reset, stop,
+    reset, stop, track,
     /** 送った頼みの回（覚えた声の合わせ直しで、その回が最後まで動いたかを見る） */
     get turn() { return voiceTurn; },
     /**
@@ -82,8 +87,7 @@ export function voiceRequests(
       return true;
     },
     stream(event: AgentStreamEvent) {
-      if (event.type === 'start') working = true;
-      if (event.type === 'end' || event.type === 'error') working = false;
+      track(event);
       reply.stream(event);
       if (operating && (event.type === 'start' || event.turnId === operating && (event.type === 'end' || event.type === 'error'))) reset();
       if (!voiceTurn) return;

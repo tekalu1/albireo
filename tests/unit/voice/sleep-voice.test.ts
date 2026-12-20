@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
   systemPreferences: { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true },
 }));
 vi.mock('../../../src/main/agents', () => ({ sendTurn: vi.fn(), subscribeStream: (fn: (event: any) => void) => { fake.stream = fn; return () => {}; } }));
-vi.mock('../../../src/main/app-ipc', () => ({ setAppState: fake.setAppState }));
+vi.mock('../../../src/main/app-ipc', () => ({ setAppState: fake.setAppState, getAppState: () => ({ off: false, state: 'on', where: null }) }));
 vi.mock('../../../src/main/computer', () => ({ answerHandoffByVoice: () => false }));
 vi.mock('../../../src/main/content/pleiad-host', () => ({ sendWithNotes: vi.fn() }));
 vi.mock('../../../src/main/stop-all', () => ({ registerStopHandler: vi.fn() }));

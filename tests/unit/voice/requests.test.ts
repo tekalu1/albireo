@@ -216,3 +216,14 @@ it.each(['reset', 'stop'] as const)('マイク切替や手動停止で保留を�
   requests[action]();
   expect(hold).toHaveBeenLastCalledWith(false);
 });
+
+it('声を止めている間に届いた start・end でも working を追う', () => {
+  const { submit, requests, send } = call();
+  submit('質問です。');
+  requests.stream({ type: 'start', turnId: '1', agentId: 'test' });
+  requests.stream({ type: 'delta', turnId: '1', text: '返事です。' });
+  requests.hold(true);
+  requests.track({ type: 'start', turnId: '2', agentId: 'test' });
+  submit('止めて');
+  expect(send).toHaveBeenLastCalledWith({ text: '止めて', via: 'voice' });
+});

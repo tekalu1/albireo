@@ -26,7 +26,7 @@ vi.mock('electron', () => ({
   },
 }));
 vi.mock('../../../src/main/agents', () => ({ sendTurn: vi.fn(), subscribeStream: () => () => {} }));
-vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
+vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn(), getAppState: () => ({ off: false, state: 'on', where: null }) }));
 vi.mock('../../../src/main/stop-all', () => ({ registerStopHandler: vi.fn() }));
 vi.mock('../../../src/main/ipc/handle', () => ({
   handle: (channel: string, fn: (req: any, e: any) => unknown) => fake.handlers.set(channel, fn),
