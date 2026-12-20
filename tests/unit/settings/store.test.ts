@@ -153,6 +153,15 @@ describe('v0.1 の保存の形を読む', () => {
     expect(loadSettings(p)).toEqual(s);
   });
 
+  it('現在の並びは再起動しても同じキーの CLI と Pleiad Agent を別々に残す', () => {
+    const p = join(dir, 'settings.json');
+    const agents = ['openai-compatible', 'claude-code', 'codex', 'opencode', 'copilot', 'grok'].map(kind =>
+      ({ ...fw, id: kind, kind, model: '' }));
+    const routing = { skipAt: 85, split: false, list: agents.map(a => a.id) };
+    write(p, { agents, routing });
+    expect(loadSettings(p)).toMatchObject({ agents, routing });
+  });
+
   it('鍵を持つ Claude Code・Codex・OpenCode は Pleiad Agent にし、同じ組は最初の 1 つにまとめて振り分けの id を付け替える', () => {
     const p = join(dir, 'settings.json');
     const agents = [

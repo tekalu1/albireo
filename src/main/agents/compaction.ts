@@ -62,7 +62,7 @@ async function run({ agent, system }: Job, nativeId: string, signal: AbortSignal
   } else {
     const { runClaude, transcriptExists } = await import('./claude');
     // 記録が無ければ続けられない（次の回は新しく始めて引き継ぐ）。新しい会話に /compact を送らない
-    if (!transcriptExists(nativeId)) return;
+    if (!transcriptExists(nativeId, profile)) return;
     await runClaude({
       profile, key, system, images: [], tools: [], signal, compact: true,
       prompt: '/compact', resume: { id: nativeId, prompt: '/compact', images: [] },

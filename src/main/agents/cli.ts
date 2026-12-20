@@ -9,6 +9,8 @@ import { copilot } from './copilot';
 import { acpSession } from './acp';
 import { workDir } from './native';
 import { cliEnv, findExecutable, searchDirs } from './claude-path';
+import { endpointModel } from '@shared/agent';
+import { endpointEnv, endpointProfile } from './endpoint';
 
 // Pleiad の core/backends/agents.mjs の cli.exe と同じ名前。antigravity は agy、devin・grok・copilot はそのまま。
 function exeName(kind: Turn['profile']['kind']): string {
@@ -55,18 +57,27 @@ export async function runCli(turn: Turn) {
   const kind = turn.profile.kind;
   const acp = kind !== 'codex';
   const file = executable(exeName(kind));
-  // CLI のエージェントは、その PC の設定とログインをそのまま使う（Codex は ~/.codex、OpenCode は自分で設定した接続先）。
+  const endpoint = endpointProfile(turn.profile);
+  // 接続先のない CLI は、その PC の設定とログインをそのまま使う。接続先のある CLI は userData の専用の置き場に閉じ込める。
   // Albireo のほかの接続先の鍵は渡さない（cliEnv）。
   const env = cliEnv();
+  if (endpoint) {
+    // 起動元で指定された設定ファイルや別の認証を専用の環境に持ち込まない。
+    for (const name of Object.keys(env)) {
+      if (/^(?:OPENCODE_|CODEX_|COPILOT_|GROK_|XAI_|ALBIREO_API_KEY$)/i.test(name)) delete env[name];
+    }
+    Object.assign(env, endpointEnv(turn.profile, turn.key));
+  }
   const cwd = workDir();
   // Pleiad の core/backends（codex.mjs など）と同じく、回の全体に期限は置かない。止めるのは人の停止（turn.signal）だけ。
   const signal = turn.signal;
+  const endpointModelValue = endpoint ? endpointModel(turn.profile) : turn.profile.model;
   const args = kind === 'codex' ? ['app-server']
     : kind === 'opencode' ? ['acp']
     : kind === 'antigravity' ? ['acp', '--add-dir', cwd, '--dangerously-skip-permissions']
     : kind === 'devin' ? ['acp']
     : kind === 'copilot' ? ['--acp', '--stdio', '--no-auto-update']
-    : ['agent', ...(turn.profile.model ? ['--model', turn.profile.model] : []), 'stdio'];
+    : ['agent', ...(endpointModelValue ? ['--model', endpointModelValue] : []), 'stdio'];
   const child = spawn(file, args, {
     windowsHide: true, cwd, env, stdio: ['pipe', 'pipe', 'ignore'],
   });

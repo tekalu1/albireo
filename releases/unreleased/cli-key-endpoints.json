@@ -1,0 +1,9 @@
+{
+  "kind": "new",
+  "items": [
+    {
+      "ja": "Claude Code・Codex・OpenCode・Grok・Copilot でも、Pleiad Agent と同じ接続先とキーを選べます。",
+      "en": "Claude Code, Codex, OpenCode, Grok and Copilot can share API keys and endpoints with Pleiad Agent."
+    }
+  ]
+}

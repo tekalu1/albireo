@@ -2,8 +2,10 @@ import type { Rpc } from './cli';
 import { toolServer } from './mcp';
 import { acpUpdate, openSession, promptBlocks, type AcpUpdate } from './acp';
 import { AgentError, type Turn } from './turn';
+import { endpointModel } from '@shared/agent';
+import { endpointProfile } from './endpoint';
 
-// ACP でセッションごとにモデルと道具を指定する。接続先は OpenCode に自分で設定したもの（opencode auth login）をそのまま使う。
+// ACP でセッションごとにモデルと道具を指定する。接続先を選ばなければ OpenCode に自分で設定したもの（opencode auth login）をそのまま使う。
 // モデルは指定したとき（「接続先/モデル」の形）だけ、そのまま渡す。無ければ OpenCode の既定。
 // 前の回の会話は session/resume・session/load で続ける（acp.ts の openSession）。
 export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
@@ -29,7 +31,8 @@ export async function openCode(turn: Turn, rpc: Rpc, cwd: string) {
     };
     const opened = await openSession(turn, rpc, cwd, server ? [server.config] : [], live);
     sessionId = opened.sessionId;
-    const model = turn.profile.model.trim();
+    const endpoint = endpointProfile(turn.profile);
+    const model = endpoint ? 'albireo/' + endpointModel(turn.profile) : turn.profile.model.trim();
     if (model) await rpc.request('session/set_config_option', { sessionId, configId: 'model', value: model });
     const { stopReason } = await rpc.request('session/prompt', { sessionId, prompt: promptBlocks(turn, server, opened.text, opened.images) });
     if (stopReason !== 'end_turn') throw new AgentError('net');

@@ -7,20 +7,22 @@ import {
   type Options, type SDKUserMessage, type SpawnOptions, type SpawnedProcess,
 } from '@anthropic-ai/claude-agent-sdk';
 import workerPath from './claude-spawn.ts?modulePath';
+import { endpointModel, type AgentProfile } from '@shared/agent';
 import { z } from 'zod';
 import { noteUsage } from './connections';
 import { cliPath, findClaude } from './claude-path';
+import { endpointEnv, endpointHome, endpointProfile } from './endpoint';
 import { AgentError, checkProviderError, ephemeralOf, modelId, promptOf, type Turn } from './turn';
 import { workDir } from './native';
 import { computerShellEnv, SERVER_NAME } from '../computer';
 
-type Setup = Pick<Turn, 'profile' | 'system' | 'tools'>;
+type Setup = Pick<Turn, 'profile' | 'key' | 'system' | 'tools'>;
 
-// Claude Code はその PC のログインのまま使う（鍵も接続先も渡さない）。
+// 接続先のない Claude Code はその PC のログインのまま使う。接続先があるときは専用の置き場と鍵を渡す。
 // Pleiad の claudeCompatVars と同様、別の接続先の認証や追加ヘッダーを混ぜない（決まった名前だけ渡す）。
 // Mac の Claude Code はログインをキーチェーンに置き、USER（無ければ LOGNAME）をアカウント名にして読む。
 // 渡さないと読めずに Not logged in（authentication_failed）になる。
-function environment() {
+function environment(profile?: AgentProfile, key = '') {
   const env: NodeJS.ProcessEnv = {};
   for (const name of ['PATH', 'HOME', 'USER', 'LOGNAME', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR', 'LANG']) {
     env[name] = process.env[name];
@@ -31,6 +33,7 @@ function environment() {
   env.PATH = cliPath(env.PATH);
   // Claude Code 自身のログインの印（claudeLogin がログイン済みとみなす）はそのまま渡す。Albireo の接続先の鍵（ANTHROPIC_API_KEY など）は渡さない
   if (process.env.CLAUDE_CODE_OAUTH_TOKEN) env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  if (profile && endpointProfile(profile)) Object.assign(env, endpointEnv(profile, key));
   return env;
 }
 
@@ -38,8 +41,9 @@ function environment() {
  * 続ける会話の記録（transcript）があるか。無ければ resume は失敗するので、新しく始めて引き継ぐ
  * （Pleiad の claude.mjs の transcriptFileMissing。~/.claude/projects/<作業場所>/<id>.jsonl を探す）
  */
-export function transcriptExists(id: string): boolean {
-  const root = join(homedir(), '.claude', 'projects');
+export function transcriptExists(id: string, profile?: AgentProfile): boolean {
+  const base = profile && endpointProfile(profile) ? endpointHome(profile) : join(homedir(), '.claude');
+  const root = join(base, 'projects');
   try {
     return readdirSync(root).some(dir => existsSync(join(root, dir, id + '.jsonl')));
   } catch { return false; }
@@ -112,8 +116,8 @@ function options(setup: Setup, abortController: AbortController, runTool: Turn['
   if (!pathToClaudeCodeExecutable) throw new AgentError('notInstalled');
   return {
     pathToClaudeCodeExecutable,
-    model: modelId(setup.profile.model) || undefined,
-    env: environment(), abortController,
+    model: endpointProfile(setup.profile) ? endpointModel(setup.profile) : modelId(setup.profile.model) || undefined,
+    env: environment(setup.profile, setup.key), abortController,
     spawnClaudeCodeProcess: process.platform === 'win32' ? spawnInWorker : undefined,
     // 会話は Claude Code に残し、次の回は resume で続ける（Pleiad の claude.mjs と同じ。persistSession は既定のまま）。
     // resume は作業場所ごとに会話を探すので、作業場所は回によらず同じにする（Pleiad Agent と同じ置き場）
@@ -146,7 +150,7 @@ export async function runClaude(turn: Turn): Promise<void> {
   turn.signal.addEventListener('abort', abort, { once: true });
   try {
     // 続ける会話の記録が無ければ、新しく始めて引き継ぐ（Pleiad の transcriptFileMissing → 記録から作り直す）
-    const resume = turn.resume && transcriptExists(turn.resume.id) ? turn.resume : undefined;
+    const resume = turn.resume && transcriptExists(turn.resume.id, turn.profile) ? turn.resume : undefined;
     const session = query({
       prompt: prompt(turn, resume ? resume.prompt : promptOf(turn), resume ? resume.images : turn.images),
       options: options(turn, abortController, turn.runTool, resume?.id, ephemeralOf(turn)),

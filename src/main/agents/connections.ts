@@ -5,6 +5,7 @@ import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
 import { loadSettings } from '../store/settings';
 import { getSecret } from '../store/secrets';
 import { AgentError, checkResponseError, modelId } from './turn';
+import { endpointProfile } from './endpoint';
 import type { Availability } from './routing';
 
 /** 鍵の名前 → 組み込みの接続先の URL（Pleiad Agent の OpenAI 互換の口） */
@@ -35,7 +36,7 @@ export function profiles(input: unknown): AgentProfile[] {
   return parsed.data;
 }
 
-/** ログインだけで使うエージェント（CLI のエージェントすべて。鍵を持たず、その PC の CLI のログインをそのまま使う） */
+/** PC のログインで使える CLI の種類 */
 export function loginKind(kind: AgentProfile['kind']): kind is (typeof CLI_KINDS)[number] {
   return (CLI_KINDS as readonly string[]).includes(kind);
 }
@@ -62,13 +63,20 @@ function endpointOf(agent: AgentProfile, value?: string) {
   return { profile, key };
 }
 
-// CLI のエージェントは鍵も接続先も持たない（その PC のログインのまま）。Pleiad Agent は接続先・鍵・モデルを決める。
-// value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
+// CLI のエージェントは接続先がなければその PC のログインのまま、接続先があれば鍵でつなぐ。
+// Pleiad Agent は接続先・鍵・モデルを決める。value は保存前の鍵を試すとき（カスタムの接続先・キーの入れ替えの確認）。
 export async function connect(agent: AgentProfile, signal: AbortSignal, value?: string) {
   if (loginKind(agent.kind)) {
     const parsed = profileSchema.safeParse(agent);
     if (!parsed.success) throw new AgentError('model');
-    return { profile: { ...parsed.data, secretRef: undefined, baseUrl: undefined }, key: '' };
+    const profile = parsed.data;
+    if (!endpointProfile(profile)) {
+      if (profile.secretRef || profile.baseUrl) throw new AgentError('model');
+      return { profile: { ...profile, secretRef: undefined, baseUrl: undefined }, key: '' };
+    }
+    const connected = endpointOf(profile, value);
+    if (!endpointProfile(connected.profile)) throw new AgentError('model');
+    return connected;
   }
   const { profile, key } = endpointOf(agent, value);
   const model = modelId(profile.model);
@@ -194,17 +202,17 @@ const MIN_HOLD_MS = 60_000;
 type UsageWindow = { percent: number; until: number; keyId?: string };
 const usage = new Map<string, Map<string, UsageWindow>>();
 // until は上限のときだけ時刻。上限でない失敗（つながらない・鍵・モデル）は、Pleiad の振り分けの rejected と同じく、その依頼の間だけ覚える（startRequest で消す）。
-const failed = new Map<string, { until: number; error: AgentError; keyId?: string; kind: AgentProfile['kind'] }>();
+const failed = new Map<string, { until: number; error: AgentError; keyId?: string; kind?: AgentProfile['kind'] }>();
 
 function refForUrl(baseUrl: string): string | undefined {
   const origin = new URL(baseUrl).origin;
   return [...endpoints].find(([, url]) => new URL(url).origin === origin)?.[0];
 }
 
-/** 使用量・上限を数える単位。CLI のエージェントはエージェントごと（その PC のログイン）、Pleiad Agent は鍵ごと */
+/** 使用量・上限を数える単位。ログインは CLI ごと、接続先を選んだ行は鍵ごと */
 export function account(profile: AgentProfile): string {
-  if (loginKind(profile.kind)) return profile.kind;
   if (profile.secretRef) return profile.secretRef;
+  if (loginKind(profile.kind)) return profile.kind;
   if (!profile.baseUrl) return DEFAULT_AGENT.secretRef!;
   return (validUrl(profile.baseUrl) && refForUrl(profile.baseUrl)) || profile.id;
 }
@@ -334,7 +342,7 @@ export function noteFailure(profile: AgentProfile, error: AgentError) {
     const until = limited ? Date.now() + MIN_HOLD_MS : Infinity;
     if (limited) noteUsage(profile, 'limit', 100, until, key);
     failed.delete(profile.id);
-    failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined, kind: profile.kind });
+    failed.set(profile.id, { until, error, keyId: key ? keyId(key) : undefined, kind: profile.secretRef ? undefined : profile.kind });
   }
 }
 

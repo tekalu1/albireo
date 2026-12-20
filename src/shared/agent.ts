@@ -5,7 +5,7 @@ import type { SpeechPoint, SpeechTone } from './speech-tone';
 
 /**
  * openai-compatible は Pleiad Agent（API のキーで使う接続先：Fireworks・OpenRouter・OpenAI・Anthropic・カスタム）。
- * ほかは CLI のエージェントで、その PC のログインをそのまま使う（キーは持たない）。
+ * ほかは CLI のエージェントで、接続先を選ばなければその PC のログインを使う。
  */
 export type AgentKind = 'claude-code' | 'openai-compatible' | 'codex' | 'copilot' | 'opencode' | 'antigravity' | 'devin' | 'grok';
 
@@ -39,7 +39,7 @@ export interface AgentProfile {
   kind: AgentKind;
   label: string;
   model: string;
-  /** 接続先の URL（Pleiad Agent だけ。OpenAI 互換の口。組み込みの接続先は API_PROVIDERS の URL） */
+  /** 接続先の URL（組み込みの接続先は API_PROVIDERS の URL） */
   baseUrl?: string;
   /** 秘密情報の名前（src/shared/settings.ts の SecretName）。値はここに持たない */
   secretRef?: string;
@@ -48,6 +48,29 @@ export interface AgentProfile {
   /** 振り分けの段。小さいほど速く軽い（Pleiad の RoutingLevels に倣う） */
   level: 1 | 2 | 3;
   enabled: boolean;
+}
+
+/** 接続先で使える API と、モデルを選ばなかったときの値。画面と実行で共用する。 */
+type ApiShape = 'messages' | 'responses' | 'chat';
+const shapes: Partial<Record<AgentKind, readonly ApiShape[]>> = {
+  'claude-code': ['messages'], codex: ['responses'], opencode: ['chat'], grok: ['chat'],
+  copilot: ['chat', 'messages', 'responses'],
+};
+const presets: Record<string, Partial<Record<ApiShape, string>>> = {
+  FIREWORKS_API_KEY: { messages: 'auto', responses: 'auto', chat: 'auto' },
+  OPENROUTER_API_KEY: { messages: 'anthropic/claude-sonnet-5-5', responses: 'openai/gpt-5.5', chat: 'anthropic/claude-sonnet-5-5' },
+  OPENAI_API_KEY: { responses: 'gpt-5.5', chat: 'gpt-5.5' },
+  ANTHROPIC_API_KEY: { messages: 'claude-opus-5-5' },
+};
+
+export function shapeOf({ kind, secretRef }: Pick<AgentProfile, 'kind' | 'secretRef'>) {
+  const preset = secretRef && presets[secretRef];
+  return shapes[kind]?.find(shape => !preset || preset[shape]);
+}
+
+export function endpointModel(profile: AgentProfile): string {
+  const shape = shapeOf(profile);
+  return profile.model.trim() || (shape && profile.secretRef && presets[profile.secretRef]?.[shape]) || 'auto';
 }
 
 /** 登録時の既定（Pleiad Agent · Fireworks）。Claude Code の有無で差し替えない */
@@ -129,7 +152,8 @@ export function modelLabel(agent: Pick<AgentProfile, 'model' | 'secretRef'>): st
 
 /** 同じ組か（エージェント・接続先・モデル）。並びに同じ組を 2 つ置かない */
 export function sameEntry(a: AgentProfile, b: AgentProfile): boolean {
-  const conn = (p: AgentProfile) => p.kind === 'openai-compatible' ? `${p.secretRef ?? ''}|${(p.baseUrl ?? '').replace(/\/+$/, '')}` : '';
+  const conn = (p: AgentProfile) => p.kind === 'openai-compatible' || p.secretRef || p.baseUrl
+    ? `${p.secretRef ?? ''}|${(p.baseUrl ?? '').replace(/\/+$/, '')}` : '';
   const model = (p: AgentProfile) => modelLabel(p) ?? '';
   return a.kind === b.kind && conn(a) === conn(b) && model(a) === model(b);
 }
@@ -219,7 +243,7 @@ export type AgentInvoke = {
    */
   'agent:login': { req: { kind: AgentKind; cancel?: boolean }; res: { ok: boolean; error?: 'notInstalled' | 'cancelled' | 'failed' | 'unsupported' } };
   /** API キーの名前 → 週の使用率（0〜100）。週の上限または使用量が不明なら null */
-  'agent:usage': { req: void; res: Record<string, number | null> };
+  'agent:usage': { req: void | { current: true }; res: Record<string, number | null> };
   'agent:save': { req: AgentProfile[]; res: void };
   /**
    * 接続を試す（オンボーディングと設定の「試す」）。id は保存済みの候補。
@@ -227,7 +251,7 @@ export type AgentInvoke = {
    */
   'agent:test': {
     req: { id?: string; agent?: AgentProfile; value?: string };
-    res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' | 'notInstalled' | 'login' };
+    res: { ok: boolean; ms?: number; message?: string; error?: 'key' | 'model' | 'net' | 'billing' | 'limit' | 'notInstalled' | 'login' | 'shape' };
   };
   /**
    * CLI が入っているか・ログインしているか（エージェントの選ぶ欄と状態の行）。

@@ -583,7 +583,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           };
         });
         if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', null);
-        if (loginKind(agent.kind)) noteLoginWorked(agent.kind);
+        if (loginKind(agent.kind) && !agent.secretRef && !agent.baseUrl) noteLoginWorked(agent.kind);
         failure = undefined;
         break;
       } catch (error) {
@@ -596,7 +596,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
           continue;
         }
         // CLI のエージェントがログインを断られた（期限切れなど）。状態の行に「ログインし直す」を出す
-        if (issue.reason === 'key' && loginKind(agent.kind)) noteLoginRejected(agent.kind);
+        if (issue.reason === 'key' && loginKind(agent.kind) && !agent.secretRef && !agent.baseUrl) noteLoginRejected(agent.kind);
         if (issue.accountIssue) {
           accountFailure = issue;
           if (agent.secretRef === DEFAULT_AGENT.secretRef) broadcast('agent:fireworksIssue', issue.accountIssue);
@@ -640,7 +640,12 @@ export function registerAgent(): void {
   handle('agent:resume', () => resumeTurn());
   handle('agent:history', readHistory);
   handle('agent:list', () => loadSettings().agents);
-  handle('agent:usage', () => weeklyUsage(loadSettings().agents));
+  handle('agent:usage', req => {
+    const agents = loadSettings().agents;
+    // 短時間の上限も札に反映する。週の棒には週の値だけを返す。
+    if (req?.current) return Object.fromEntries(agents.filter(a => a.secretRef).map(a => [a.secretRef!, availability(a).usage ?? null]));
+    return weeklyUsage(agents);
+  });
   handle('agent:save', input => {
     const agents = profiles(input);
     const previous = loadSettings();

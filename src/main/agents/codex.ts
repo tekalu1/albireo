@@ -1,5 +1,7 @@
 import type { Rpc } from './cli';
 import { AgentError, cliError, ephemeralOf, promptOf, type Turn } from './turn';
+import { endpointModel } from '@shared/agent';
+import { endpointProfile } from './endpoint';
 
 /** app-server の initialize（Pleiad の core/backends/codex-rpc.mjs と同じ 2 手。initialize の後に initialized を送る） */
 export const CODEX_INITIALIZE = { clientInfo: { name: 'albireo', version: '1.0.0' }, capabilities: { experimentalApi: true } };
@@ -12,10 +14,21 @@ const NATIVE_TOOLS = new Set(['commandExecution', 'fileChange', 'mcpToolCall', '
 export async function codex(turn: Turn, rpc: Rpc, cwd: string) {
   await rpc.request('initialize', CODEX_INITIALIZE);
   rpc.send({ method: 'initialized' });
+  const endpoint = endpointProfile(turn.profile);
+  const model = endpoint ? endpointModel(turn.profile) : turn.profile.model;
   const common = {
     cwd, approvalPolicy: 'never', sandbox: 'danger-full-access',
-    ...(turn.profile.model ? { model: turn.profile.model } : {}), baseInstructions: turn.system,
-    config: { web_search: 'live' },
+    ...(model ? { model } : {}), baseInstructions: turn.system,
+    ...(endpoint ? { modelProvider: 'albireo' } : {}),
+    config: {
+      web_search: endpoint ? 'disabled' : 'live',
+      ...(endpoint ? {
+        'model_providers.albireo': {
+          name: turn.profile.name || 'Custom', env_key: 'ALBIREO_API_KEY', base_url: turn.profile.baseUrl,
+          wire_api: 'responses', request_max_retries: 0, stream_max_retries: 0,
+        },
+      } : {}),
+    },
   };
   // 前の回の thread を続ける（Pleiad の codex.mjs の thread/resume）。Albireo の道具（dynamicTools）は thread に残っている。
   // 続けられなければ（消えた・読めない）、新しく始めて引き継ぐ

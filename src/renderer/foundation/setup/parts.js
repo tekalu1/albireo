@@ -3,7 +3,7 @@
 // - 各社のアイコン（brand.js）・状態の一言・状態の行（✓ ログイン中 · メール ／ ✓ つながっています 0.38 秒）・使用率の棒・見た目の色の丸
 // - キーの末尾は、どこにも出さない
 // 見た目は parts.css、言葉は i18n.parts.js（pt.*）。
-import { DEFAULT_AGENT, modelLabel } from "@shared/agent";
+import { DEFAULT_AGENT, modelLabel, shapeOf } from "@shared/agent";
 import { brandIcon, brandOf } from "./brand.js";
 
 const A = () => window.Albireo;
@@ -49,29 +49,44 @@ const SECRET_CONN = Object.fromEntries(CONNS.map((c) => [PROV[c].secret, c]));
 export const connName = (c, customMap) => PROV[c]?.name || customMap?.[c]?.name || t("pt.conn.custom");
 export const connIcon = (c) => PROV[c]?.icon || "custom";
 
+// ---------- CLI のエージェントの接続先（ログイン（既定）か、キーの接続先） ----------
+// キーは Pleiad Agent と同じ（同じ接続先は同じキー）。並べるのは、そのエージェントの API の形で話せる接続先だけ。
+// Fireworks（Nexus）は Messages・Responses・Chat Completions のどれでも通る（2026-12-20 の実測）ので、選べる CLI すべてに出す
+/** 接続先を選べない CLI と、その理由（pt.*） */
+export const LOGIN_ONLY = { ag: "pt.ep.only.ag", dv: "pt.ep.only.dv" };
+/** エージェントごとの接続先の並び（cu を除く。カスタムは最後に足す） */
+export const AGENT_CONNS = Object.fromEntries(AGENT_IDS.filter((a) => !LOGIN_ONLY[a]).map((a) =>
+  [a, CONNS.filter((c) => a === PA || shapeOf({ kind: AGENT_KIND[a], secretRef: PROV[c].secret }))]));
+/** カスタムの URL の形（選ぶ欄の 2 行目・形が合わないときの言葉） */
+export const AGENT_API = { cc: "pt.api.messages", cx: "pt.api.responses", oc: "pt.api.chat", gk: "pt.api.chat", cp: "pt.api.chat", pa: "pt.api.chat" };
+/** キーの接続先で動く組か（Pleiad Agent はいつも。CLI は c があるとき） */
+export const viaConn = (e) => e.a === PA || !!e.c;
+export const canConn = (a) => a === PA || !!AGENT_CONNS[a];
+
 // ---------- 並びの 1 行（エージェント・接続先・モデルの組）と、設定に書く形 ----------
-// 画面の 1 行は { a, c, m }。a はエージェント、c は Pleiad Agent の接続先（fw・or・oa・an か、カスタムの鍵の名前）、m は保存したモデル（空は既定のモデル）
+// 画面の 1 行は { a, c, m }。a はエージェント、c はキーの接続先（fw・or・oa・an か、カスタムの鍵の名前）、m は保存したモデル（空は既定のモデル）
 const SLUG = { cc: "claude-code", cx: "codex", oc: "opencode", ag: "antigravity", dv: "devin", cp: "copilot", gk: "grok", pa: "pleiad" };
 const CONN_ID = { fw: "fireworks", or: "openrouter", oa: "openai", an: "anthropic" };
 /** 同じ組（エージェント・接続先・モデル）を同じ id にする（Pleiad の backend@接続先:model の形） */
 export const idOf = (e) => {
   if (e.a === PA && e.c === "fw" && !e.m) return DEFAULT_AGENT.id;
-  return `${SLUG[e.a]}@${e.a === PA ? (CONN_ID[e.c] || e.c) : "login"}:${e.m || ""}`;
+  return `${SLUG[e.a]}@${viaConn(e) ? (CONN_ID[e.c] || e.c) : "login"}:${e.m || ""}`;
 };
-/** 行の名前（Pleiad Agent は「Pleiad Agent · 接続先」） */
-export const entryName = (e, customMap) => (e.a === PA ? fmt("pt.pa.with", { conn: connName(e.c, customMap) }) : AGENT_NAME[e.a]);
-/** 同じ組か */
-export const sameEntry = (x, y) => x.a === y.a && (x.a !== PA || x.c === y.c) && (x.m || "") === (y.m || "");
+/** 行の名前（キーの接続先で動く組は「エージェント · 接続先」。ログインはエージェントの名前だけ） */
+export const entryName = (e, customMap) => (viaConn(e) ? fmt("pt.ep.with", { agent: AGENT_NAME[e.a], conn: connName(e.c, customMap) }) : AGENT_NAME[e.a]);
+/** 同じ組か（ログインと接続先は別の組） */
+export const sameEntry = (x, y) => x.a === y.a && (x.c || "") === (y.c || "") && (x.m || "") === (y.m || "");
 
-/** 設定に書く形（AgentProfile）。customMap はカスタムの接続先（鍵の名前 → { name, url }） */
+/** 設定に書く形（AgentProfile）。customMap はカスタムの接続先（鍵の名前 → { name, url }）。
+ * CLI の接続先は baseUrl・secretRef を持つ（Claude Code の用途ごとのモデルは、すべて model の 1 つ） */
 export function profileOf(e, customMap) {
-  if (e.a !== PA) return { id: idOf(e), kind: AGENT_KIND[e.a], label: AGENT_NAME[e.a], model: e.m || "", level: 1, enabled: true };
-  if (e.c === "fw" && !e.m) return { ...DEFAULT_AGENT };
-  const P = PROV[e.c];
-  if (P) return { id: idOf(e), kind: AGENT_KIND.pa, label: entryName(e, customMap), model: e.m || "", baseUrl: P.base, secretRef: P.secret, level: 1, enabled: true };
+  if (!viaConn(e)) return { id: idOf(e), kind: AGENT_KIND[e.a], label: AGENT_NAME[e.a], model: e.m || "", level: 1, enabled: true };
+  if (e.a === PA && e.c === "fw" && !e.m) return { ...DEFAULT_AGENT };
+  const P = PROV[e.c], kind = AGENT_KIND[e.a];
+  if (P) return { id: idOf(e), kind, label: entryName(e, customMap), model: e.m || "", baseUrl: P.base, secretRef: P.secret, level: 1, enabled: true };
   const info = customMap?.[e.c] ?? {};
   return {
-    id: idOf(e), kind: AGENT_KIND.pa, label: entryName(e, customMap), name: info.name || t("pt.conn.custom"),
+    id: idOf(e), kind, label: entryName(e, customMap), name: info.name || t("pt.conn.custom"),
     model: e.m || "", baseUrl: info.url || "", secretRef: e.c, level: 1, enabled: true,
   };
 }
@@ -80,13 +95,13 @@ export function entryOf(p) {
   if (!p) return null;
   const a = KIND_AGENT[p.kind];
   if (!a) return null;
-  if (a !== PA) return { id: p.id, a, m: p.model || "" };
   const c = SECRET_CONN[p.secretRef] || (p.secretRef && p.baseUrl ? p.secretRef : null);
+  if (a !== PA && !c) return { id: p.id, a, m: p.model || "" };
   if (!c) return null;
   return { id: p.id, a, c, m: modelLabel(p) == null ? "" : p.model };
 }
-/** 保存したモデルを画面に出す名前（空・接続先の既定は null。画面は「既定のモデル」） */
-export const modelText = (e) => (e.m ? modelLabel({ model: e.m, secretRef: e.a === PA ? PROV[e.c]?.secret || e.c : undefined }) : null);
+/** 保存したモデルを画面に出す名前（空・接続先の既定は null。画面は「既定のモデル」。Fireworks の Nexus は auto） */
+export const modelText = (e) => (e.m ? modelLabel({ model: e.m, secretRef: viaConn(e) ? PROV[e.c]?.secret || e.c : undefined }) : null);
 
 // ---------- 小さな部品の HTML ----------
 /** 接続先のアイコン付きの印。cls：is-use（使う候補）・is-add（足す行） */
@@ -215,10 +230,20 @@ export async function testAgent(agent, value) {
   return { ok: !!r.ok, ms: r.ms, error: r.error || "net", message: r.message };
 }
 
+// CLI の接続先は、その CLI で応答を確かめてからキーを保存する。
+export async function verifyCli(e, customMap, value) {
+  const result = await testAgent(profileOf(e, customMap), value || undefined);
+  if (result.ok && value) {
+    try { await window.albireo.invoke("secrets:set", { name: PROV[e.c].secret, value }); }
+    catch { return { ok: false, error: "save" }; }
+  }
+  return result;
+}
+
 // ---------- モデルの一覧（選ぶ欄） ----------
 // 一覧は組（エージェント・接続先）ごとに、窓を開いている間だけ持つ。読めないときは null（ID を打つ）
 const modelCache = new Map();
-const modelKey = (e) => `${e.a}|${e.a === PA ? e.c : ""}`;
+const modelKey = (e) => `${e.a}|${viaConn(e) ? e.c : ""}`;
 /** すぐ使える一覧（まだ読んでいなければ undefined） */
 export const cachedModels = (e) => modelCache.get(modelKey(e));
 /** 一覧を読む。value は保存前の鍵 */

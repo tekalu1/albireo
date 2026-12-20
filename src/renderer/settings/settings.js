@@ -12,7 +12,8 @@ import { loadFast, saveFast, verifyFast } from "../fast.js";
 import { previewVoice, testSpeaker } from "../voice/preview";
 import { createEnroll } from "../foundation/setup/voice-enroll.js";
 import { RELEASES, cmpVer, pick, releaseOf, between, merge } from "./releases.js";
-import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
+import { LOGIN_ONLY, AGENT_CONNS, AGENT_API, viaConn, canConn } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyCli, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
@@ -110,9 +111,11 @@ const keyState = (c) => (S.conns[c] ??= blankConn());
 const shown = (k) => k.accountIssue ? { st: "stopped", issue: k.accountIssue } : k;
 const keyShown = (c) => shown(keyState(c));
 /** 使える行か（ログイン中・キーがつながっている）。CLI の状態が届く前は使える扱い（並びの札がちらつかないように） */
-const usable = (e) => e.a === PA ? keyState(e.c).st === "ok" && !keyState(e.c).accountIssue : ["on", "checking"].includes(cliSt(e.a));
+// CLI の接続先の行は、ログインは要らない（キーがつながっていて、CLI が入っていれば使える）
+const usable = (e) => viaConn(e) ? keyState(e.c).st === "ok" && !keyState(e.c).accountIssue && (e.a === PA || cliSt(e.a) !== "missing") : ["on", "checking"].includes(cliSt(e.a));
 const secretOf = (e) => PROV[e.c]?.secret || e.c;
-const usageOf = (e) => (e.a === PA && keyState(e.c).st === "ok" ? S.usage?.[secretOf(e)] ?? null : null);
+// 使用率はキーごと（同じキーの行は同じ値。上限に当たると、そのキーの行がまとめて飛ぶ）
+const usageOf = (e) => (viaConn(e) && keyState(e.c).st === "ok" ? S.usage?.[secretOf(e)] ?? null : null);
 const nameOf = (e) => entryName(e, S.custom);
 const cur = () => (S.split ? S.tiers[S.tier] : S.list);
 const allLists = () => (S.split ? TABS.map((k) => S.tiers[k]) : [S.list]);
@@ -125,7 +128,7 @@ function tagsOf(list) {
   return list.map((e) => {
     if (!usable(e)) return "";
     const u = usageOf(e);
-    if (u != null && u >= S.skipAt) return "skip";
+    if ((u != null && u >= S.skipAt) || (viaConn(e) && S.currentUsage?.[secretOf(e)] >= S.skipAt)) return "skip";
     if (!used) { used = true; return "use"; }
     return "";
   });
@@ -196,7 +199,7 @@ function agentsSum() {
     if (!list.length) return ["warn", t("st.sum.conn.none")];
     if (!ok.length) {
       const e = list[0];
-      if (e.a === PA) {
+      if (viaConn(e) && (e.a === PA || cliSt(e.a) !== "missing")) {
         const k = keyState(e.c);
         if (k.accountIssue) return ["danger", stoppedText(k.accountIssue, connName(e.c))];
         return k.st === "unset" ? ["warn", f("st.sum.conn.unset", { name: connName(e.c) })] : ["danger", f("st.sum.conn.failed", { name: connName(e.c) })];
@@ -511,12 +514,14 @@ function onVoiceProfile(v) {
 }
 
 // ---------- エージェント（並び・仕事ごとに分ける・飛ばす使用率）。モック agent-settings の ToBe ----------
-const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save", unreadable: "st.err.unreadable" };
-const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: e.a === PA ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a] });
+const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save", unreadable: "st.err.unreadable", shape: "pt.err.shape" };
+// shape：接続先がそのエージェントの API の形を持っていない（例：Responses API の無い URL を Codex で）
+const API_NAME = { cc: "pt.api.name.messages", cx: "pt.api.name.responses" };
+const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: viaConn(e) ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a], api: t(API_NAME[e.a] || "pt.api.name.chat") });
 const issueOf = (r) => r.error === "billing" ? String(r.message || "").split(".").pop() : null;
-/** 行の 3 行目・欄の中の状態の行。btn は要るときだけのボタン（CLI のエージェント） */
+/** 行の 3 行目・欄の中の状態の行。btn は要るときだけのボタン（CLI のエージェント）。CLI の接続先はキーの状態（入っていなければ入れ方） */
 function statusLine(e, btn = true) {
-  if (e.a !== PA) { const st = cliSt(e.a); return cliLine(st, cliOf(e.a)?.login?.account, btn ? cliBtn(st, e.a) : ""); }
+  if (e.a !== PA && (!e.c || cliSt(e.a) === "missing")) { const st = cliSt(e.a); return cliLine(st, cliOf(e.a)?.login?.account, btn ? cliBtn(st, e.a) : ""); }
   return keyLine(keyShown(e.c), connName(e.c));
 }
 const modelShown = (e) => modelText(e) || t("pt.model.def");
@@ -550,7 +555,7 @@ const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat")
 const DK = "or";
 const decisionKey = blankConn();
 let FAST_BYTES = 3e9;   // 画面写し用。起動時に本体の定義を読む
-const dkShared = () => allLists().some((l) => l.some((e) => e.a === PA && e.c === DK));
+const dkShared = () => allLists().some((l) => l.some((e) => viaConn(e) && e.c === DK));
 /** この PC で動かすときの場所：gpu（NVIDIA）・mac（Apple GPU）・cpu */
 const fastWhere = () => ({ nvidia: "gpu", metal: "mac", cpu: "cpu" })[S.fast.accelerator] || (S.os === "mac" ? (S.sttGpu ? "mac" : "cpu") : S.gpu ? "gpu" : "cpu");
 const WHERE_KEY = { gpu: "st.gpu.name", mac: "st.mac.gpu.name", cpu: "st.fast.cpu" };
@@ -639,21 +644,28 @@ function vAgents() {
 // ---------- 編集の欄（足すときも同じ欄） ----------
 const D = () => S.edit.d;
 const editIndex = () => (S.edit && !S.edit.add ? S.edit.i : -1);
-const dEntry = (d = D()) => (d.a === PA ? { a: PA, c: d.c, m: d.m || "" } : { a: d.a, m: d.m || "" });
+const dEntry = (d = D()) => (viaConn(d) ? { a: d.a, c: d.c, m: d.m || "" } : { a: d.a, m: d.m || "" });
+/** 同じキーを使っているほかの組（欄の「… と同じキーを使います」）。いちばん上の 1 つ */
+function keyPeer(d = D()) {
+  if (!viaConn(d) || d.c === CUSTOM) return null;
+  const from = S.edit && !S.edit.add ? S.edit.from : null;
+  return allLists().flat().find((e) => viaConn(e) && e.c === d.c && e.a !== d.a && !(from && sameEntry(e, from))) || null;
+}
 const isDup = () => D().c !== CUSTOM && cur().some((e, j) => j !== editIndex() && sameEntry(e, dEntry()));
 /** 編集している組を使っている段の数（分けているときだけ） */
 function usedTiers() {
   if (!S.split || S.edit.add) return 0;
   return TABS.filter((k) => S.tiers[k].some((e) => sameEntry(e, S.edit.from))).length;
 }
+// pa：キーの接続先で動く組（Pleiad Agent と、接続先を選んだ CLI）。CLI の接続先はログインが要らず、CLI が入っていればよい
 function formState() {
-  const E = S.edit, d = E.d, pa = d.a === PA, custom = pa && (d.c === CUSTOM || isCustomConn(d.c));
+  const E = S.edit, d = E.d, pa = viaConn(d), custom = pa && (d.c === CUSTOM || isCustomConn(d.c));
   const typed = !!(d.key || "").trim();
   const k = pa && d.c !== CUSTOM ? keyState(d.c) : null;
   const saved = !!k && k.st !== "unset";
   const keyOk = !pa ? true : custom ? !!(d.url || "").trim() && (typed || saved) : (typed || saved);
-  const loginOk = pa || cliSt(d.a) === "on";
-  const changed = E.add || d.a !== E.from.a || (pa && d.c !== E.from.c);
+  const loginOk = d.a === PA || (pa ? cliSt(d.a) !== "missing" : cliSt(d.a) === "on");
+  const changed = E.add || d.a !== E.from.a || (d.c || "") !== (E.from.c || "");
   const info = S.custom[d.c] || {};
   const customChanged = custom && ((d.url || "") !== (info.url || "") || (d.name || "") !== (info.name || ""));
   const verify = E.add ? !(pa && !custom && !typed && k?.st === "ok") : (changed || typed || customChanged);
@@ -664,11 +676,16 @@ const saveLabel = (st) => (S.edit.busy ? t("pt.testing") : S.edit.add ? t(st.ver
 function formHTML() {
   const d = D(), st = formState(), add = S.edit.add;
   let h = `<div class="st-fld"><span class="k">${esc(t("st.c.agent"))}</span>${selBtn("aa", t("st.c.agent"), AGENT_NAME[d.a])}</div>`;
+  // 接続先：Pleiad Agent はキーの接続先だけ。CLI は「ログイン（既定）」か、API の形が合う接続先。ログインだけの CLI は選べない（理由を 1 行）
+  const only = LOGIN_ONLY[d.a];
+  const connV = !st.pa ? t("pt.conn.login") : d.c === CUSTOM ? t("pt.conn.custom") : connName(d.c);
+  h += `<div class="st-fld"><span class="k">${esc(t("st.c.conn"))}</span>${selBtn("ac", t("st.c.conn"), connV, !!only)}</div>`;
+  if (only) h += `<p class="st-sub" data-only>${esc(t(only))}</p>`;
   if (!st.pa) {
     h += `<div class="st-fld is-stat">${statusLine(dEntry(), false)}${cliBtn(cliSt(d.a), d.a)}</div>`;
   } else {
     const k = d.c === CUSTOM ? blankConn() : keyState(d.c);
-    h += `<div class="st-fld"><span class="k">${esc(t("st.c.conn"))}</span>${selBtn("ac", t("st.c.conn"), d.c === CUSTOM ? t("pt.conn.custom") : connName(d.c))}</div>`;
+    if (d.a !== PA && cliSt(d.a) === "missing") h += `<div class="st-fld is-stat">${statusLine(dEntry(), false)}${cliBtn("missing", d.a)}</div>`;
     if (st.saved) h += `<div class="st-fld is-stat">${keyLine(keyShown(d.c), connName(d.c))}${k.st === "testing" ? "" : tb(t("pt.key.test"), 'data-act="test"', "")}</div>`;
     const keyPh = esc(t(st.saved ? "pt.key.keep" : "pt.key.ph"));
     if (st.custom) {
@@ -678,10 +695,13 @@ function formHTML() {
     } else {
       h += `<div class="st-fld mk-wide has-link"><span class="k">${esc(t("st.c.key"))}</span><input class="ui-field mono" type="password" data-af="key" value="${esc(d.key)}" aria-label="${esc(f("st.key.field", { name: connName(d.c) }))}" placeholder="${keyPh}" autocomplete="off" spellcheck="false">`
         + `<a class="st-link" href="${esc(PROV[d.c].url)}" target="_blank" rel="noopener" data-press data-press-scale="--press-chip">${esc(t("pt.key.make"))}${ic("external", "sm")}</a></div>`;
+      const peer = keyPeer();
+      if (peer) h += `<p class="st-sub" data-peer>${esc(f("pt.ep.shared", { name: nameOf(peer) }))}</p>`;
       if (d.c === DK && S.fast.on && S.fast.way === "or") h += `<p class="st-sub">${esc(t("st.c.alsoDk"))}</p>`;
     }
   }
   h += `<div class="st-fld"><span class="k">${esc(t("st.c.model"))}</span>${selBtn("am", t("st.c.model"), modelShown(dEntry()))}</div>`;
+  if (d.a === "cc" && st.pa) h += `<p class="st-sub">${esc(t("pt.ep.roles"))}</p>`;
   const nt = usedTiers();
   if (nt >= 2) h += `<p class="st-sub" data-usedin>${esc(f("st.c.usedIn", { n: nt }))}</p>`;
   if (S.edit.err) h += `<p class="st-err">${stat("danger", S.edit.err === "stopped" ? stoppedText(keyState(d.c).accountIssue, connName(d.c)) : errText(S.edit.err, dEntry()))}</p>`;
@@ -904,11 +924,11 @@ function agentWord(a) {
   const c = S.edit?.d.a === PA && S.edit.d.c !== CUSTOM ? S.edit.d.c : "fw";
   return t(keyState(c).st === "unset" ? "pt.conn.unset.sub" : "pt.conn.ok.sub");
 }
-const modelKeyOf = (e) => (e.a === PA ? `pa|${e.c}` : e.a);
-/** モデルの一覧（読んでいなければ読みに行き、届いたら開いている一覧を描き直す） */
+const modelKeyOf = (e) => (viaConn(e) ? `${e.a}|${e.c}` : e.a);
+/** モデルの一覧（読んでいなければ読みに行き、届いたら開いている一覧を描き直す）。接続先の一覧は /v1/models（どのエージェントでも同じ） */
 function modelList(e) {
-  if (SHOT) return DEMO_MODELS[modelKeyOf(e)] ?? null;
-  if (e.a === PA && e.c === CUSTOM) return null;
+  if (SHOT) return DEMO_MODELS[modelKeyOf(e)] ?? (viaConn(e) ? DEMO_MODELS[`pa|${e.c}`] : null) ?? null;
+  if (viaConn(e) && e.c === CUSTOM) return null;
   const got = cachedModels(e);
   if (got !== undefined && !(D().key || "").trim()) return got;
   const k = modelKeyOf(e), value = (D().key || "").trim() || undefined;
@@ -925,18 +945,22 @@ function selDef(id) {
   if (id === "skip") return { cur: S.skipAt, opts: [80, 85, 90, 95].map((v) => ({ v, label: f("st.skipat.v", { p: v }) })), pick: (v) => { S.skipAt = v; saveAgents(); rerenderList(); } };
   const d = S.edit ? D() : null;
   if (!d) return null;
+  // エージェントを替えたとき、選んでいた接続先がそのエージェントでも使えれば残す（使えなければログイン。Pleiad Agent は Fireworks）
   if (id === "aa") return { cur: d.a, opts: AGENT_IDS.map((a) => ({ v: a, label: AGENT_NAME[a], icon: AGENT_ICON[a], sub: agentWord(a) })), pick: (v) => {
     if (v === d.a) return;
+    const keep = d.c && (d.c === CUSTOM || isCustomConn(d.c) ? canConn(v) : AGENT_CONNS[v]?.includes(d.c));
     d.a = v; d.m = ""; d.key = "";
-    if (v === PA && !d.c) Object.assign(d, { c: "fw", name: "", url: "" });
+    if (!keep) Object.assign(d, { c: v === PA ? "fw" : "", name: "", url: "" });
     S.edit.err = null; refreshForm('form [data-sel="aa"]');
   } };
   if (id === "ac") {
     const customs = Object.keys(S.custom);
-    const opts = [...CONNS, ...customs].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: t(keyState(c).st === "unset" ? "pt.conn.unset.sub" : "pt.conn.ok.sub") }))
-      .concat({ v: CUSTOM, label: t("pt.conn.custom"), icon: "custom", sub: t("pt.cu.openai") });
-    return { cur: d.c, opts, pick: (v) => {
-      if (v === d.c) return;
+    const opts = [...(AGENT_CONNS[d.a] || []), ...customs].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: t(keyState(c).st === "unset" ? "pt.conn.unset.sub" : "pt.conn.ok.sub") }))
+      .concat({ v: CUSTOM, label: t("pt.conn.custom"), icon: "custom", sub: t(AGENT_API[d.a] || "pt.cu.openai") });
+    // CLI は先頭に「ログイン（既定）」（2 行目は今のログインの状態）
+    if (d.a !== PA) opts.unshift({ v: "", label: t("pt.conn.login"), icon: AGENT_ICON[d.a], sub: cliWord(cliSt(d.a)) });
+    return { cur: d.c || "", opts, pick: (v) => {
+      if (v === (d.c || "")) return;
       const info = S.custom[v] || {};
       Object.assign(d, { c: v, m: "", key: "", name: info.name || "", url: info.url || "" });
       S.edit.err = null; refreshForm('form [data-sel="ac"]');
@@ -1378,7 +1402,7 @@ async function shrinkOut(instant) {
   const form = q("form[data-aform]", viewEl("agents"));
   if (form && !instant && !ui.reduce) await ui.move(form, { height: 0, opacity: 0 }, "morph", "--dur-fast");
 }
-const formOf = (e) => Object.assign({ key: "", name: "", url: "" }, clone(e), e.a === PA && S.custom[e.c] ? { name: S.custom[e.c].name, url: S.custom[e.c].url } : {});
+const formOf = (e) => Object.assign({ key: "", name: "", url: "", c: "" }, clone(e), viaConn(e) && S.custom[e.c] ? { name: S.custom[e.c].name, url: S.custom[e.c].url } : {});
 async function openEdit(i, { instant = false } = {}) {
   if (S.edit) { closeMenu(true); await shrinkOut(true); }
   if (S.dk) { S.dk = null; refreshDk(); }
@@ -1422,11 +1446,15 @@ async function verifyEntry(st) {
   if (st.custom) {
     const c = d.c === CUSTOM ? newCustomRef() : d.c;
     const info = { name: (d.name || "").trim() || hostOf(d.url) || t("pt.conn.custom"), url: (d.url || "").trim() };
-    const r = await testAgent(profileOf({ a: PA, c, m: d.m || "" }, { ...S.custom, [c]: info }), value || undefined);
+    const r = await testAgent(profileOf({ a: d.a, c, m: d.m || "" }, { ...S.custom, [c]: info }), value || undefined);
     const issue = issueOf(r);
     if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "save" }; } }
     if (r.ok || issue) S.custom[c] = info;
     return { ...r, issue, c };
+  }
+  if (d.a !== PA) {
+    const r = await verifyCli(dEntry(), S.custom, value);
+    return { ...r, issue: issueOf(r), c: d.c };
   }
   const r = value ? await verifyKey(d.c, value, d.m || "") : await verifySaved(d.c, d.m || "");
   return { ...r, issue: r.issue || null, c: d.c };
@@ -1459,7 +1487,7 @@ async function saveEdit() {
   }
   d.key = "";
   if (st.custom && !st.verify) S.custom[c] = { ...S.custom[c], name: (d.name || "").trim() || hostOf(d.url), url: (d.url || "").trim() };
-  const entry = st.pa ? { a: PA, c, m: d.m || "" } : { a: d.a, m: d.m || "" };
+  const entry = st.pa ? { a: d.a, c, m: d.m || "" } : { a: d.a, m: d.m || "" };
   const add = E.add, from = E.from, i = add ? cur().length : E.i;
   await shrinkOut(false);
   if (add) cur().push(entry);
@@ -1946,7 +1974,7 @@ function readAgents(s) {
   for (const p of s.agents || []) {
     const e = entryOf(p); if (!e) continue;
     byId.set(p.id, { a: e.a, ...(e.c ? { c: e.c } : {}), m: e.m });
-    if (e.a === PA && isCustomConn(e.c)) S.custom[e.c] = { name: p.name || String(p.label || "").split(" · ").slice(1).join(" · ") || t("pt.conn.custom"), url: p.baseUrl || "" };
+    if (viaConn(e) && isCustomConn(e.c)) S.custom[e.c] = { name: p.name || String(p.label || "").split(" · ").slice(1).join(" · ") || t("pt.conn.custom"), url: p.baseUrl || "" };
   }
   const enabled = (s.agents || []).filter((p) => p.enabled !== false).map((p) => byId.get(p.id)).filter(Boolean);
   const pick = (ids) => uniq(ids ? ids.map((id) => byId.get(id)).filter(Boolean) : enabled).map(clone);
@@ -1986,6 +2014,7 @@ function readSecrets(list) {
 async function readUsage() {
   const u = await api.invoke("agent:usage").catch(() => null);
   if (!u) return;
+  S.currentUsage = await api.invoke("agent:usage", { current: true }).catch(() => null);
   const keys = [...CONNS.map((c) => PROV[c].secret), ...Object.keys(S.custom)];
   S.usage = Object.fromEntries(keys.map((k) => [k, u[k] ?? null]));
   if (S.view === "agents" && !S.edit) rerenderList();
@@ -2087,8 +2116,39 @@ async function boot() {
 const F_MODS = ["fon", "fdl", "fcpu", "fverify", "fstop", "fspace", "fok", "fmem", "for", "forbad", "forok", "forshared", "forstop", "fpa", "fsplit"];
 // update：アップデートの画面（?up= の状態でいちばん上のまとまりが変わる）。update-open：これまでのバージョンの 1 つ（?ver=）を開いた形。
 // update-more：過去の版を全部出した形。root の ?fx=hover-row|hover-btn|focus-row|focus-btn：アップデートの行を触った形
+// CLI の接続先（モック agent-endpoints）：
+//   pairs（Pleiad Agent · Claude Code · Codex を Fireworks で並べた形）・conn（Claude Code の接続先の一覧を開いた形。?fx=hover|focus）・
+//   fw（Claude Code で Fireworks を選んだ形）・verify（保存して確かめている）・ok（保存した後の並び）・badkey（打ったキーが違う）・
+//   shape（Codex で Responses API の無いカスタムの URL）・limit（Fireworks のキーが上限で、同じキーの行がまとめて飛ぶ）・
+//   only（Antigravity：接続先を選べない）・onlydv（Devin）・epmodel（Claude Code · Fireworks のモデルの一覧）・cust（Codex でカスタムを選んだ形）
+const EP_MODS = ["pairs", "conn", "fw", "verify", "ok", "badkey", "shape", "limit", "only", "onlydv", "epmodel", "cust"];
 const STATES = ["root", "call", "call-nogpu", "call-venone", "call-verec", "call-vedone", "agents", "agents-one", "agents-edit", "agents-model", "agents-pa", "agents-add", "agents-login", "agents-agent", "agents-split", "agents-noclaude", "perm", "perm-mac", "secret", "secret-add", "char", "char-look", "update", "update-open", "update-more",
-  ...F_MODS.map((m) => "agents-" + m), "root-forstop", "root-fdlstop", "root-fsplit"];
+  ...F_MODS.map((m) => "agents-" + m), ...EP_MODS.map((m) => "agents-" + m), "root-forstop", "root-fdlstop", "root-fsplit", "root-pairs", "root-limit"];
+/** CLI の接続先の見本の並び（比べる組：Pleiad Agent · Claude Code · Codex をどれも Fireworks の Nexus で。最後にログインの Claude Code） */
+const PAIRS = () => [{ a: PA, c: "fw", m: "" }, { a: "cc", c: "fw", m: "" }, { a: "cx", c: "fw", m: "" }, { a: "cc", m: "claude-opus-5-5" }];
+async function presetEp(mod, fx) {
+  const el = () => viewEl("agents");
+  if (mod === "conn" || mod === "fw" || mod === "verify" || mod === "epmodel") await openEdit(0, { instant: true });
+  if (mod === "conn") {
+    const b = q('form [data-sel="ac"]', el());
+    if (fx === "focus") { b.style.setProperty("--f", "1"); return; }
+    if (fx === "hover") { b.style.setProperty("--h", "1"); return; }
+    openMenu(b); hlOpt(1);   // Fireworks の上にいる
+    return;
+  }
+  if (["fw", "verify", "epmodel"].includes(mod)) { Object.assign(S.edit.d, { c: "fw", m: "" }); refreshForm(); }
+  if (mod === "verify") {
+    S.edit.busy = true; const form = refreshForm() && q("form[data-aform]", el());
+    qa("input", form).forEach((x) => { x.readOnly = true; });
+  }
+  if (mod === "epmodel") openMenu(q('form [data-sel="am"]', el()));
+  if (mod === "badkey") { await openAdd({ instant: true, d: { a: "cc", c: "or", key: "demo-key" } }); S.edit.err = "key"; refreshForm(); }
+  if (mod === "shape") { await openAdd({ instant: true, d: { a: "cx", c: DEMO_CUSTOM, name: S.custom[DEMO_CUSTOM].name, url: S.custom[DEMO_CUSTOM].url } }); S.edit.err = "shape"; refreshForm(); }
+  if (mod === "cust") await openAdd({ instant: true, d: { a: "cx", c: CUSTOM } });
+  if (mod === "only") await openAdd({ instant: true, d: { a: "ag" } });
+  if (mod === "onlydv") await openAdd({ instant: true, d: { a: "dv" } });
+  if (mod === "ok") flash(q('.st-li[data-i="0"] .st-cand', el()));
+}
 async function preset(v) {
   S = fixture();
   up = fixtureUp(UP_STATE || "current");
@@ -2119,6 +2179,11 @@ async function preset(v) {
   if (mod === "forstop") Object.assign(dkk, { st: "failed", ms: null, accountIssue: "billing" });
   if (["forshared", "fpa"].includes(mod)) { Object.assign(keyState(DK), dkk); S.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: DK, m: "" }]; S.usage.OPENROUTER_API_KEY = 12; }
   if (mod === "fsplit" || v === "root-fsplit") { S.split = true; S.tiers = Object.fromEntries(TABS.map((k) => [k, clone(S.list)])); }
+  // CLI の接続先の見本
+  if (["pairs", "limit"].includes(mod)) S.list = PAIRS();
+  if (["conn", "fw", "verify", "epmodel"].includes(mod)) S.list = [{ a: "cc", m: "claude-opus-5-5" }, { a: PA, c: "fw", m: "" }];
+  if (mod === "ok") { S.list = [{ a: "cc", c: "fw", m: "" }, { a: "cc", m: "claude-opus-5-5" }, { a: PA, c: "fw", m: "" }]; S.conns.fw.ms = 470; }
+  if (mod === "limit") S.usage.FIREWORKS_API_KEY = 100;
   setLook(mod === "look" ? "amber" : S.prof.look, true);
   if (mod === "look") S.prof.look = "amber";
   render("root", false); setTitle("root", true); backSlot(false, true);
@@ -2138,6 +2203,7 @@ async function preset(v) {
     el?.style.setProperty(fx.startsWith("focus") ? "--f" : "--h", "1");
   }
   if (b !== "agents") return;
+  if (EP_MODS.includes(mod)) { await presetEp(mod, fx); return; }
   if (mod === "edit" || mod === "model") await openEdit(0, { instant: true });
   if (mod === "pa") await openEdit(1, { instant: true });
   if (mod === "add") await openAdd({ instant: true, d: { a: "cx" } });

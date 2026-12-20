@@ -1,11 +1,41 @@
-import { modelRefused, probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
+import { API_PROVIDERS, endpointModel, shapeOf, modelRefused, probeModel, type AgentInvoke, type AgentProfile } from '@shared/agent';
 import { connect, loginKind, noteFailure, noteModel, readUsage, retry } from './connections';
+import { endpointProfile } from './endpoint';
 import { AgentError, checkProviderError } from './turn';
 import { findCli } from './claude-path';
 import { noteLoginRejected, noteLoginWorked } from './cli-status';
-import { CHECK_TIMEOUT_MS } from '@shared/execution-limits';
+import { CHECK_TIMEOUT_MS, PROBE_MAX_TOKENS, PROBE_RESPONSES_MAX_TOKENS } from '@shared/execution-limits';
 
 type TestResult = AgentInvoke['agent:test']['res'];
+
+/** カスタムの接続先が、その CLI の API の形の口を持つか。モデルの拒否と形の欠如を分ける */
+async function shapeSupported(profile: AgentProfile, key: string, signal: AbortSignal): Promise<boolean> {
+  const shape = shapeOf(profile);
+  if (!shape) return true;
+  const base = profile.baseUrl!.replace(/\/+$/, '');
+  const model = endpointModel(profile);
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key };
+  let url = base;
+  let body: object;
+  if (shape === 'messages') {
+    url = base.replace(/\/v1$/, '') + '/v1/messages';
+    headers['x-api-key'] = key;
+    headers['anthropic-version'] = '2023-06-01';
+    body = { model, max_tokens: PROBE_MAX_TOKENS, messages: [{ role: 'user', content: 'Hi' }] };
+  } else if (shape === 'responses') {
+    url = base + '/responses';
+    body = { model, input: 'Hi', max_output_tokens: PROBE_RESPONSES_MAX_TOKENS };
+  } else {
+    url = base + '/chat/completions';
+    body = { model, messages: [{ role: 'user', content: 'Hi' }], max_tokens: PROBE_MAX_TOKENS };
+  }
+  const response = await fetch(url, { method: 'POST', redirect: 'error', signal, headers, body: JSON.stringify(body) });
+  if (response.ok) { await response.body?.cancel(); return true; }
+  const text = await response.text().catch(() => '');
+  if ([404, 405].includes(response.status) && !modelRefused(response.status, text)) return false;
+  checkProviderError(profile, response.status, text);
+  return true;
+}
 
 // 試す候補だけを呼ぶ。履歴や道具を送らず、別の候補への切り替えもしない。
 // value は保存前の鍵（カスタムの接続先・キーの入れ替えを保存前に確かめるとき）。
@@ -18,6 +48,9 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
   const signal = AbortSignal.timeout(CHECK_TIMEOUT_MS);
   try {
     const { profile, key } = await connect(agent, signal, value);
+    if (endpointProfile(profile) && !API_PROVIDERS[profile.secretRef ?? ''] && !(await shapeSupported(profile, key, signal))) {
+      return { ok: false, error: 'shape', message: 'agent.error.shape' };
+    }
     let ms: number;
     if (loginKind(profile.kind)) {
       const run = profile.kind === 'claude-code' ? (await import('./claude')).runClaude : (await import('./cli')).runCli;
@@ -28,7 +61,7 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
         delta() {}, runTool: async () => ({ parts: [] }),
       });
       ms = performance.now() - start;
-      noteLoginWorked(profile.kind);
+      if (!endpointProfile(profile)) noteLoginWorked(profile.kind);
     } else {
       // Pleiad Agent（OpenAI 互換の口）。Anthropic の一覧だけは Anthropic の形の認証で読む
       const anthropic = profile.secretRef === 'ANTHROPIC_API_KEY';
@@ -65,7 +98,7 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
       // 既定のモデルなら、覚えたもの（connect が選んだもの）から候補を順に試し、通ったものを覚える
       const result = await probeModel(profile.secretRef, profile.model, model => request('/chat/completions', {
         model, messages: [{ role: 'user', content: 'Hi' }],
-        ...(profile.secretRef === 'OPENAI_API_KEY' ? { max_completion_tokens: 1 } : { max_tokens: 1 }),
+        ...(profile.secretRef === 'OPENAI_API_KEY' ? { max_completion_tokens: PROBE_MAX_TOKENS } : { max_tokens: PROBE_MAX_TOKENS }),
       }));
       check(result, 'model');
       ms = performance.now() - start;
@@ -78,7 +111,7 @@ export async function testConnection(agent: AgentProfile | undefined, value?: st
     noteFailure(agent, issue);
     if (issue.reason === 'billing' || issue.reason === 'limit') return { ok: false, error: issue.reason, message: issue.message };
     if (issue.reason === 'notInstalled') return { ok: false, error: 'notInstalled', message: 'agent.error.notInstalled' };
-    const login = loginKind(agent.kind);
+    const login = loginKind(agent.kind) && !agent.secretRef && !agent.baseUrl;
     if (login && issue.reason === 'key') noteLoginRejected(agent.kind);
     const reason = issue.reason === 'key' || issue.reason === 'noKey' ? (login ? 'login' : 'key') :
       issue.reason === 'model' || issue.reason === 'refused' ? 'model' : 'net';

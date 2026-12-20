@@ -31,6 +31,18 @@ export const CHECK_TIMEOUT_MS = limit('CHECK_TIMEOUT_MS', 20_000, {
   protects: '鍵や接続先の確認が応答しないまま、設定画面やオンボーディングの確認が止まらないこと',
   shown: false, lastResort: true,
 });
+
+/** 接続の確認に要る出力の上限（OpenAI 互換・Anthropic 互換の 1 トークン） */
+export const PROBE_MAX_TOKENS = limit('PROBE_MAX_TOKENS', 1, {
+  protects: '接続の確認が、使えるかを調べるだけなのに鍵の使用量を余計に使わないこと',
+  shown: false, lastResort: false,
+});
+/** Responses API の確認に要る出力の上限（OpenAI Responses API の最小値 16） */
+export const PROBE_RESPONSES_MAX_TOKENS = limit('PROBE_RESPONSES_MAX_TOKENS', 16, {
+  protects: 'Responses API の確認が、使えるかを調べるだけなのに鍵の使用量を余計に使わないこと',
+  shown: false, lastResort: false,
+});
+
 /** 読み上げ（音声 worker）1 回の上限。Pleiad の core/voice/tts.mjs の SYNTHESIS_TIMEOUT_MS（30_000）に合わせた */
 export const SYNTHESIS_TIMEOUT_MS = limit('SYNTHESIS_TIMEOUT_MS', 30_000, {
   protects: '読み上げの合成が応答しないまま、通話がその文を待ち続けないこと',

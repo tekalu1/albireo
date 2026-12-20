@@ -72,7 +72,8 @@ export function readOldShape(settings: Settings): Settings {
   const converted = settings.agents.map((agent): AgentProfile => {
     const kind = agent.kind as string;
     const keyed = kind === 'fireworks' ||
-      (!!agent.secretRef && (kind === 'claude-code' || kind === 'codex' || kind === 'opencode'));
+      // 接続先を Pleiad Agent に移した旧版の保存には split が無い。現行の並びはそのまま残す。
+      (settings.routing.split === undefined && !!agent.secretRef && (kind === 'claude-code' || kind === 'codex' || kind === 'opencode'));
     const provider = agent.secretRef ? API_PROVIDERS[agent.secretRef] : undefined;
     // 組み込みの鍵の Pleiad Agent は、URL をその接続先の口にそろえる（以前の Anthropic の URL など。同じ組を見分けるため）
     if (!keyed && (kind !== 'openai-compatible' || !provider || agent.baseUrl === provider.baseUrl)) return agent;

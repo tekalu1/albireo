@@ -15,7 +15,8 @@ import {
   addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyLanguage,
   PROV, CONNS, CUSTOM, PA, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, isCustomConn, connName as connNameOf, connIcon, hostOf,
   idOf, entryName, entryOf, profileOf, modelText, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, stoppedText,
-  verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
+  verifyCli, verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
+  LOGIN_ONLY, AGENT_CONNS, AGENT_API, viaConn,
 } from "../foundation/setup/parts.js";
 import { progressFromState, sanitizeProgress, nextDisabled } from "./progress.js";
 import { createEnroll } from "../foundation/setup/voice-enroll.js";
@@ -57,7 +58,8 @@ shAgree.set({ color: "--c-ai", hi: "--c-ai-hi", gl: 1, gp: 8 }); shAgree.speed(1
 const dlRow = () => ({ items: [], got: {}, s: "wait" });
 const rand4 = () => { const b = new Uint8Array(2); crypto.getRandomValues(b); return [...b].map((x) => x.toString(16).padStart(2, "0")).join("").toUpperCase(); };
 /** 欄（選ぶときも、編集のときも同じ）。a・c・m：エージェント・接続先・モデル。key・name・url：入れている値（確かめた後は空にする） */
-const panelOf = (a, mode = "add", over = {}) => ({ mode, a, c: "fw", m: "", key: "", name: "", url: "", busy: false, chk: [], chkL: null, err: null, touched: false, ...over });
+// c：Pleiad Agent は接続先（既定 Fireworks）。CLI は空ならログイン（既定）、入っていれば接続先
+const panelOf = (a, mode = "add", over = {}) => ({ mode, a, c: a === PA ? "fw" : "", m: "", key: "", name: "", url: "", busy: false, chk: [], chkL: null, err: null, touched: false, ...over });
 const S = {
   phase: "hello", step: "agent", seen: new Set(["agent"]), again: false,
   name: "Albireo", voice: "soft", look: "gold",
@@ -93,7 +95,7 @@ function readCustom(s) {
   S.custom = {};
   for (const p of s?.agents || []) {
     const e = entryOf(p);
-    if (e?.a === PA && isCustomConn(e.c)) S.custom[e.c] = { name: p.name || hostOf(p.baseUrl) || t("pt.conn.custom"), url: p.baseUrl || "" };
+    if (e && viaConn(e) && isCustomConn(e.c)) S.custom[e.c] = { name: p.name || hostOf(p.baseUrl) || t("pt.conn.custom"), url: p.baseUrl || "" };
   }
 }
 /** 保存してあるキー（名前だけ。値も末尾も画面に来ない） */
@@ -233,12 +235,12 @@ function renderFoot() {
 // ---------- エージェントの節（モック agent-settings 06） ----------
 // 7 つのエージェントを 2 列で見せ、1 つだけ選ぶ。選んだものに合わせて、ログインの状態か、接続先・キーの欄を出す。モデルは選ぶ欄（一覧・検索・ID）。
 // つなぐと欄が閉じて 1 行になり、［編集］か行を押すと同じ欄が開く（［外す］は置かない）。
-const selBtn = (kind, label, value) => `<button class="st-sel" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="obMenu" data-sel="${kind}" data-press data-press-scale="--press-chip" aria-label="${esc(label)}"><span class="v">${esc(value)}</span>${ui.icon("chev-d", "sm")}</button>`;
+const selBtn = (kind, label, value, dis) => `<button class="st-sel" type="button" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="obMenu" data-sel="${kind}" data-press data-press-scale="--press-chip" aria-label="${esc(label)}"${dis ? ' aria-disabled="true"' : ""}><span class="v">${esc(value)}</span>${ui.icon("chev-d", "sm")}</button>`;
 const sep = '<span class="sep" aria-hidden="true">·</span>';
-const newKey = (p) => p.a === PA && !!p.key.trim();
-const isNewCustom = (p) => p.a === PA && p.c === CUSTOM;
-const panelEntry = (p) => (p.a === PA ? { a: PA, c: p.c, m: p.m } : { a: p.a, m: p.m });
-const checkList = (p) => (newKey(p) && !isCustomConn(p.c) ? ["ob.chk.key", "ob.chk.model"] : ["ob.chk.model"]);
+const newKey = (p) => viaConn(p) && !!p.key.trim();
+const isNewCustom = (p) => viaConn(p) && p.c === CUSTOM;
+const panelEntry = (p) => (viaConn(p) ? { a: p.a, c: p.c, m: p.m } : { a: p.a, m: p.m });
+const checkList = (p) => (p.a === PA && newKey(p) && !isCustomConn(p.c) ? ["ob.chk.key", "ob.chk.model"] : ["ob.chk.model"]);
 /** 確かめの段の名前（確かめた後はキーの欄を空にするので、確かめたときの段を覚えておく） */
 const checkLabels = (p) => p.chkL || checkList(p);
 /** 選ぶ行の 1 語（ログイン中・未ログイン …。Pleiad Agent は今選んでいる接続先のキーの状態） */
@@ -250,7 +252,8 @@ function agentWord(a) {
 function errText(p) {
   const e = panelEntry(p);
   if (p.err === "model") return f("ob.err.model", { model: modelText(e) || (p.a === PA ? modelText({ a: PA, c: p.c, m: PROV[p.c]?.test || "" }) : "") || t("pt.model.def") });
-  if (p.err === "net") return f("ob.err.net", { prov: p.a === PA ? connName(p.c) : AGENT_NAME[p.a] });
+  if (p.err === "shape") return f("pt.err.shape", { agent: AGENT_NAME[p.a], api: t(({ cc: "pt.api.name.messages", cx: "pt.api.name.responses" })[p.a] || "pt.api.name.chat") });
+  if (p.err === "net") return f("ob.err.net", { prov: viaConn(p) ? connName(p.c) : AGENT_NAME[p.a] });
   if (p.err === "login") return f("ob.err.login", { agent: AGENT_NAME[p.a] });
   if (p.err === "notInstalled") return f("ob.err.notInstalled", { agent: AGENT_NAME[p.a] });
   if (p.err === "gone") return t("ob.err.gone");
@@ -262,16 +265,24 @@ function choiceHTML(a) {
   const on = a === S.panel.a;
   return `<button class="st-choice" type="button" role="radio" data-v="${a}" aria-checked="${on}" tabindex="${on ? 0 : -1}" data-press data-press-scale="--press-row"><span class="mk">${brandIcon(AGENT_ICON[a])}</span><span class="tx"><span class="lb">${esc(AGENT_NAME[a])}</span><span class="sub">${esc(agentWord(a))}</span></span><span class="ck">${ui.icon("check")}</span></button>`;
 }
-/** CLI のエージェント：状態の行と、要るときだけのボタン（［ログイン］［ログインし直す］［やめる］［インストール］［状態を確認］） */
+/** 接続先を選ぶ行（設定と同じ）。CLI は「ログイン（既定）」か接続先。ログインだけの CLI は選べず、理由を 1 行 */
+function connTop(p) {
+  const only = LOGIN_ONLY[p.a];
+  const v = !viaConn(p) ? t("pt.conn.login") : p.c === CUSTOM ? t("pt.conn.custom") : connName(p.c);
+  return `<div class="kf-top"><span class="kl">${esc(t("ob.f.conn"))}</span>${selBtn("conn", t("ob.f.conn"), v, !!only)}</div>`
+    + (only ? `<p class="ag-why">${esc(t(only))}</p>` : "");
+}
+/** CLI のエージェント（ログイン）：接続先・状態の行と、要るときだけのボタン（［ログイン］［ログインし直す］［やめる］［インストール］［状態を確認］） */
 function loginKf(a) {
   const st = cliSt(a);
-  return `<div class="kf"><div class="kf-top">${cliLine(st, cliOf(a)?.login?.account)}${cliBtn(st, a)}</div></div>`;
+  return `<div class="kf">${connTop(S.panel)}<div class="kf-top">${cliLine(st, cliOf(a)?.login?.account)}${cliBtn(st, a)}</div></div>`;
 }
-/** Pleiad Agent：接続先・状態の行・（カスタムなら名前と URL）・キー */
+/** キーの接続先（Pleiad Agent・接続先を選んだ CLI）：接続先・状態の行・（カスタムなら名前と URL）・キー */
 function paKf(p) {
   const c = p.c, custom = isCustomConn(c), k = keyOf(c), saved = !isNewCustom(p) && hasKey(c);
-  const stopped = k.st === "stopped" ? k : S.entry?.st === "stopped" && S.entry.a === PA && S.entry.c === c ? { st: "stopped", issue: S.entry.issue } : null;
-  let h = `<div class="kf"><div class="kf-top"><span class="kl">${esc(t("ob.f.conn"))}</span>${selBtn("conn", t("ob.f.conn"), c === CUSTOM ? t("pt.conn.custom") : connName(c))}</div>`;
+  const stopped = k.st === "stopped" ? k : S.entry?.st === "stopped" && viaConn(S.entry) && S.entry.c === c ? { st: "stopped", issue: S.entry.issue } : null;
+  let h = `<div class="kf">${connTop(p)}`;
+  if (p.a !== PA && cliSt(p.a) === "missing") h += `<div class="kf-top">${cliLine("missing")}${cliBtn("missing", p.a)}</div>`;
   h += isNewCustom(p) ? "" : keyLine(stopped || k, connName(c));
   if (custom) {
     h += `<div class="kf-top"><label class="kl" for="ob-name">${esc(t("ob.f.name"))}</label></div><input class="ui-field" id="ob-name" type="text" data-f="name" value="${esc(p.name)}" autocomplete="off" spellcheck="false">`;
@@ -294,7 +305,7 @@ function renderPanel() {
   addp.hidden = !S.open;
   if (!S.open) { obp.innerHTML = ""; return; }
   let h = `<span class="seg-k" id="ob-ag-l">${esc(t("ob.f.agent"))}</span><div class="mk-choices" role="radiogroup" aria-labelledby="ob-ag-l">${AGENT_IDS.map(choiceHTML).join("")}</div>`;
-  h += p.a === PA ? paKf(p) : loginKf(p.a);
+  h += viaConn(p) ? paKf(p) : loginKf(p.a);
   h += modelKf(p);
   h += actsKf(p);
   obp.innerHTML = h;
@@ -306,13 +317,14 @@ function renderPanel() {
 function canGo() {
   const p = S.panel;
   if (p.busy) return false;
-  if (p.a !== PA) return cliSt(p.a) === "on";
+  if (!viaConn(p)) return cliSt(p.a) === "on";
+  if (p.a !== PA && cliSt(p.a) === "missing") return false;
   if (isNewCustom(p)) return !!(p.url.trim() && p.key.trim());
   if (isCustomConn(p.c)) return !!(p.url.trim() && (p.key.trim() || hasKey(p.c)));
   return !!(p.key.trim() || hasKey(p.c));
 }
 /** 確かめずに保存してよいか（編集で、同じエージェント・接続先のままモデルだけ替えた） */
-const sameAsEntry = (p) => p.mode === "edit" && S.entry?.st === "ok" && S.entry.a === p.a && (p.a !== PA || (S.entry.c === p.c && !isCustomConn(p.c))) && !newKey(p);
+const sameAsEntry = (p) => p.mode === "edit" && S.entry?.st === "ok" && S.entry.a === p.a && (S.entry.c || "") === (p.c || "") && !isCustomConn(p.c) && !newKey(p);
 function goLabel(p) {
   if (p.busy) return t("pt.testing");
   if (p.mode === "edit") return t(newKey(p) ? "ob.save.verify" : "ob.save");
@@ -371,7 +383,7 @@ function wirePanel() {
   qa(".lnk", obp).forEach((a) => a.addEventListener("click", () => ui.sfx("tick")));
   qa("[data-cli]", obp).forEach((b) => b.addEventListener("click", () => cliAct(b.dataset.cli, b.dataset.a, b)));
   qa(".st-sel", obp).forEach((b) => {
-    b.addEventListener("click", () => { if (!p.busy) toggleMenu(b); });
+    b.addEventListener("click", () => { if (!p.busy && b.getAttribute("aria-disabled") !== "true") toggleMenu(b); });
     b.addEventListener("keydown", (e) => menuKey(e, b));
   });
   qa('[data-act="go"]', obp).forEach((b) => b.addEventListener("click", () => {
@@ -383,7 +395,7 @@ function wirePanel() {
 /** 押せないボタンを押した：足りないもの（キーの欄・ログインのボタン）に目を向ける */
 function nudge() {
   const p = S.panel;
-  const el = p.a === PA ? q('[data-f="url"]', obp)?.value.trim() === "" ? q('[data-f="url"]', obp) : q('[data-f="key"]', obp) : q("[data-cli]", obp);
+  const el = viaConn(p) ? q('[data-f="url"]', obp)?.value.trim() === "" ? q('[data-f="url"]', obp) : q('[data-f="key"]', obp) : q("[data-cli]", obp);
   if (!el) return;
   ui.bulge(el.closest(".keyf") || el, 1.04);
   el.focus({ preventScroll: true });
@@ -394,7 +406,7 @@ function focusFirst() {
 
 // ---------- つないだ行（設定の並びの 1 行と同じ中身） ----------
 function rowLine(e) {
-  if (e.a !== PA) return cliLine(cliSt(e.a), cliOf(e.a)?.login?.account);
+  if (!viaConn(e)) return cliLine(cliSt(e.a), cliOf(e.a)?.login?.account);
   return keyLine(e.st === "stopped" ? { st: "stopped", issue: e.issue } : keyOf(e.c), connName(e.c));
 }
 function renderList() {
@@ -422,7 +434,7 @@ function renderAgents() {
 const fastBlk = $("fast"), fastg = $("fastg");
 const dk = { open: false, key: "", busy: false, err: null };
 const fastShow = () => connected() && !S.open;
-const orShared = () => connected() && S.entry.a === PA && S.entry.c === DK;
+const orShared = () => connected() && viaConn(S.entry) && S.entry.c === DK;
 const WHERE_KEY = { nvidia: "ob.fast.gpu", metal: "ob.fast.mac", none: "ob.fast.cpu" };
 const fastLocalSub = () => {
   if (fast.accelerator === "cpu") return t(api.platform === "darwin" ? "ob.fast.macUnavailable" : "ob.fast.cpu");
@@ -763,10 +775,10 @@ const DEMO_MODELS = {
   "pa|oa": ["gpt-5.5", "gpt-5.5-mini"],
   "pa|an": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
 };
-const modelKeyOf = (e) => (e.a === PA ? `pa|${e.c}` : e.a);
+const modelKeyOf = (e) => (viaConn(e) ? `${e.a}|${e.c}` : e.a);
 /** モデルの一覧（読んでいなければ読みに行き、届いたら開いている一覧を描き直す）。"loading"・配列・null（一覧が無い） */
 function modelList(e) {
-  if (SHOT) return DEMO_MODELS[modelKeyOf(e)] ?? null;
+  if (SHOT) return DEMO_MODELS[modelKeyOf(e)] ?? (viaConn(e) ? DEMO_MODELS[`pa|${e.c}`] : null) ?? null;
   if (isNewCustom(S.panel)) return null;
   const value = S.panel.key.trim() || undefined, got = cachedModels(e);
   if (got !== undefined && !value) return got;
@@ -777,9 +789,11 @@ function modelList(e) {
 function selDef(kind) {
   const p = S.panel;
   if (kind === "conn") {
-    const opts = [...CONNS, ...Object.keys(S.custom)].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: connSub(c) }))
-      .concat({ v: CUSTOM, label: t("pt.conn.custom"), icon: "custom", sub: t("pt.cu.openai") });
-    return { cur: p.c, opts, pick: (v) => {
+    const opts = [...(AGENT_CONNS[p.a] || []), ...Object.keys(S.custom)].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: connSub(c) }))
+      .concat({ v: CUSTOM, label: t("pt.conn.custom"), icon: "custom", sub: t(AGENT_API[p.a] || "pt.cu.openai") });
+    // CLI は先頭に「ログイン（既定）」（2 行目は今のログインの状態）
+    if (p.a !== PA) opts.unshift({ v: "", label: t("pt.conn.login"), icon: AGENT_ICON[p.a], sub: cliWord(cliSt(p.a)) });
+    return { cur: p.c || "", opts, pick: (v) => {
       const info = S.custom[v] || {};
       Object.assign(p, { c: v, m: "", key: "", name: info.name || "", url: info.url || "", err: null, touched: true });
       renderPanel();
@@ -892,18 +906,23 @@ const issueOf = (r) => (r.error === "billing" ? String(r.message || "").split(".
 async function verifyPanel(onStage) {
   const p = S.panel, value = p.key.trim();
   if (SHOT) { onStage(0); await wait("--dur-ob-check"); onStage(1); await wait("--dur-ob-check"); return { ok: true, ms: 470, c: p.c === CUSTOM ? "CUSTOM_DEMO_API_KEY" : p.c }; }
-  if (p.a !== PA) { onStage(0); const r = await testAgent(profileOf(panelEntry(p))); return { ...r, stage: 0 }; }
+  if (!viaConn(p)) { onStage(0); const r = await testAgent(profileOf(panelEntry(p))); return { ...r, stage: 0 }; }
   if (isCustomConn(p.c)) {
     const c = p.c === CUSTOM ? newCustomRef() : p.c;
     const info = { name: p.name.trim() || hostOf(p.url.trim()) || t("pt.conn.custom"), url: p.url.trim() };
     onStage(0);
-    const r = await testAgent(profileOf({ a: PA, c, m: p.m }, { ...S.custom, [c]: info }), value || undefined);
+    const r = await testAgent(profileOf({ a: p.a, c, m: p.m }, { ...S.custom, [c]: info }), value || undefined);
     const issue = issueOf(r);
     if ((r.ok || issue) && value) { try { await api.invoke("secrets:set", { name: c, value }); } catch { return { ok: false, error: "save", stage: 0 }; } }
     if (r.ok || issue) S.custom[c] = info;
     return { ...r, issue, c, stage: 0 };
   }
   // キーを新しく入れたときは「キー → モデルの応答」の 2 段。保存済みのキーは 1 段（モデルの応答）に見せる
+  if (p.a !== PA) {
+    onStage(0);
+    const r = await verifyCli(panelEntry(p), S.custom, value);
+    return { ...r, issue: issueOf(r), c: p.c, stage: 0 };
+  }
   const r = value ? await verifyKey(p.c, value, p.m, onStage) : await verifySaved(p.c, p.m, () => onStage(0));
   const issue = r.issue || null;
   return { ...r, issue, c: p.c, stage: value ? r.stage : 0 };
@@ -942,14 +961,14 @@ async function goPanel() {
     }
     p.chk = p.chk.map(() => "ok"); syncPanel(); ui.sfx("tick");
     c = r.c ?? c; ms = r.ms ?? null; issue = r.issue || null;
-    if (p.a === PA) Object.assign(keyOf(c), issue ? { st: "stopped", issue, ms } : { st: "ok", issue: null, ms });
-    if (p.a === PA && c === DK && !SHOT) {
+    if (viaConn(p)) Object.assign(keyOf(c), issue ? { st: "stopped", issue, ms } : { st: "ok", issue: null, ms });
+    if (viaConn(p) && c === DK && !SHOT) {
       decisionKey.st = "ok";
       if (fast.on && fast.way === "or") checkDecisionKey();
     }
     await wait("--dur-ob-check", .5); if (!alive()) return;
   }
-  S.entry = { ...(p.a === PA ? { a: PA, c, m: p.m } : { a: p.a, m: p.m }), st: issue ? "stopped" : "ok", ...(issue ? { issue } : {}) };
+  S.entry = { ...(viaConn(p) ? { a: p.a, c, m: p.m } : { a: p.a, m: p.m }), st: issue ? "stopped" : "ok", ...(issue ? { issue } : {}) };
   saveAgents(); saveProgress();
   await ui.hide(addp);
   S.open = false; S.panel = panelOf(p.a);
@@ -1294,14 +1313,15 @@ function preset(v) {
   if (main === "done") { connectFirst(); S.seen = new Set(ORDER); go("trust", { instant: true }); renderChar(); finish(true); return; }
   if (main === "agent") {
     const qa0 = P.get("ag"), a = AGENT_IDS.includes(qa0) ? qa0 : defaultAgent();
-    S.panel = panelOf(a, "add", { c: [...CONNS, CUSTOM].includes(P.get("cn")) ? P.get("cn") : "fw" });
+    const cn = P.get("cn");
+    S.panel = panelOf(a, "add", [...CONNS, CUSTOM].includes(cn) ? { c: cn } : {});
     if (sub === "failed") {
       const err = P.get("fail") || (a === PA ? "key" : "login");
       const two = err !== "login" && a === PA && !isCustomConn(S.panel.c);
       Object.assign(S.panel, { err, chkL: two ? ["ob.chk.key", "ob.chk.model"] : ["ob.chk.model"], chk: two ? (err === "model" ? ["ok", "bad"] : ["bad", "wait"]) : ["bad"] });
     }
     if (sub === "pending") S.pending[a] = "login";
-    if (sub === "done") { connectFirst(); sayNow(f("ob.say.wake", { name: S.name })); }
+    if (sub === "done") { connectFirst(); if (cn && a !== PA) S.entry = { a, c: cn, m: "", st: "ok" }; sayNow(f("ob.say.wake", { name: S.name })); }
     if (sub === "edit") { connectFirst(); S.open = true; S.panel = panelOf("cc", "edit", { m: S.entry.m }); }
     if (sub === "stopped") { S.entry = { a: PA, c: "fw", m: "", st: "stopped", issue: P.get("fail") || "billing" }; S.open = false; }
     // レスポンスを速くする（任意）。fast（つないだ後・OFF）・faston（ON・まだ選んでいない）・fastdl（この PC・ダウンロード中）・
@@ -1359,8 +1379,8 @@ function applyLook(s) {
 function resume(prog) {
   const p = prog.agent ? (S.settings?.agents || []).find((x) => x.id === prog.agent) : null;
   const e = entryOf(p);
-  S.entry = e ? { a: e.a, ...(e.a === PA ? { c: e.c } : {}), m: e.m, st: prog.stopped ? "stopped" : "ok", ...(prog.stopped ? { issue: prog.stopped } : {}) } : null;
-  if (S.entry?.st === "stopped" && S.entry.a === PA) Object.assign(keyOf(S.entry.c), { st: "stopped", issue: S.entry.issue });
+  S.entry = e ? { a: e.a, ...(viaConn(e) ? { c: e.c } : {}), m: e.m, st: prog.stopped ? "stopped" : "ok", ...(prog.stopped ? { issue: prog.stopped } : {}) } : null;
+  if (S.entry?.st === "stopped" && viaConn(S.entry)) Object.assign(keyOf(S.entry.c), { st: "stopped", issue: S.entry.issue });
   S.open = !S.entry;
   S.panel = panelOf(defaultAgent());
   S.seen = new Set(prog.seen);

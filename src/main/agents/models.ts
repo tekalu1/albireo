@@ -7,6 +7,7 @@ import { agyModels, parseAgyModels } from './cli-status';
 import { codexModels } from './codex-app';
 import { copilotModels } from './copilot';
 import { providerModels } from './connections';
+import { endpointProfile } from './endpoint';
 
 /**
  * Claude Code のモデルの別名（Pleiad の core/backends/claude-models.mjs の FALLBACK_MODELS と同じ語彙）。
@@ -17,6 +18,7 @@ export const CLAUDE_ALIASES = ['fable', 'opus', 'sonnet', 'haiku'] as const;
 type Req = AgentInvoke['agent:models']['req'];
 
 async function list({ agent, value }: Req): Promise<string[] | null> {
+  if (endpointProfile(agent)) return providerModels(agent, AbortSignal.timeout(CHECK_TIMEOUT_MS), value);
   switch (agent.kind) {
     case 'openai-compatible': return providerModels(agent, AbortSignal.timeout(CHECK_TIMEOUT_MS), value);
     case 'claude-code': return [...CLAUDE_ALIASES];

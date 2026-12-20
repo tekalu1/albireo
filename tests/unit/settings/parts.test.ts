@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DEFAULT_AGENT } from '../../../src/shared/agent';
 
-const WORDS: Record<string, string> = { 'pt.pa.with': 'Pleiad Agent · {conn}', 'pt.conn.custom': 'カスタム' };
+const WORDS: Record<string, string> = { 'pt.ep.with': '{agent} · {conn}', 'pt.conn.custom': 'カスタム' };
 let parts: typeof import('../../../src/renderer/foundation/setup/parts.js');
 beforeAll(async () => {
   // 部品は言葉を window.Albireo.i18n から引く（呼んだときだけ）
@@ -23,14 +23,14 @@ describe('並びの 1 行（エージェント・接続先・モデル）', () =
   it('どの組も、設定に書いた形から同じ組に読み戻せる（CLI はログインで、キーを持たない）', () => {
     const { profileOf, entryOf, AGENT_IDS, CONNS, PROV } = parts;
     for (const a of AGENT_IDS) {
-      const conns = a === 'pa' ? CONNS : [undefined];
+      const conns = a === 'pa' ? CONNS : [undefined, ...((parts.AGENT_CONNS as any)[a] ?? [])];
       for (const c of conns) {
         for (const m of ['', 'some-model']) {
-          const e = a === 'pa' ? { a, c, m } : { a, m };
+          const e = c ? { a, c, m } : { a, m };
           const p = profileOf(e) as any;
           const back = entryOf(p)!;
-          expect({ a: back.a, c: back.c, m: back.m }).toEqual({ a, c: a === 'pa' ? c : undefined, m });
-          if (a === 'pa') expect(p).toMatchObject({ kind: 'openai-compatible', secretRef: (PROV as any)[c!].secret, baseUrl: (PROV as any)[c!].base });
+          expect({ a: back.a, c: back.c, m: back.m }).toEqual({ a, c, m });
+          if (c) expect(p).toMatchObject({ secretRef: (PROV as any)[c].secret, baseUrl: (PROV as any)[c].base });
           else expect(p.secretRef).toBeUndefined();
         }
       }
@@ -45,7 +45,7 @@ describe('並びの 1 行（エージェント・接続先・モデル）', () =
     ];
     const ids = rows.map(idOf);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(sameEntry({ a: 'cc', m: 'x' }, { a: 'cc', c: 'fw', m: 'x' })).toBe(true);   // CLI は接続先を見ない
+    expect(sameEntry({ a: 'cc', m: 'x' }, { a: 'cc', c: 'fw', m: 'x' })).toBe(false);   // CLI も接続先で別の行
     expect(sameEntry({ a: 'pa', c: 'fw', m: '' }, { a: 'pa', c: 'or', m: '' })).toBe(false);
   });
 

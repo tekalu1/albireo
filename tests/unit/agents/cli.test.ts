@@ -201,15 +201,27 @@ it('停止すると応答を待たずに子プロセスを終える', async () =
   expect(turn.delta).not.toHaveBeenCalled();
 });
 
-it.each(['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'copilot', 'grok'] as const)('%s はログインだけで使い、鍵と接続先を渡さない', async kind => {
-  vi.stubEnv('OPENAI_API_KEY', 'test-only');
+it.each(['claude-code', 'codex', 'opencode', 'antigravity', 'devin', 'copilot', 'grok'] as const)('%s は接続先がなければログインだけで使う', async kind => {
   expect(loginKind(kind)).toBe(true);
-  const [agent] = profiles([{ kind, id: kind, label: kind, level: 1, model: '', enabled: true, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  const [agent] = profiles([{ kind, id: kind, label: kind, level: 1, model: '', enabled: true }]);
   const { profile, key } = await connect(agent, new AbortController().signal);
   expect(key).toBe('');
   expect(profile.secretRef).toBeUndefined();
   expect(profile.baseUrl).toBeUndefined();
   expect(spawn).not.toHaveBeenCalled();
+});
+
+it('CLI の接続先は鍵を通し、同じ鍵を使う Pleiad Agent と同じ接続先として数える', async () => {
+  vi.stubEnv('FIREWORKS_API_KEY', 'test-only');
+  const [agent] = profiles([{ kind: 'codex', id: 'cx-fw', label: 'Codex · Fireworks', level: 1, model: '', enabled: true, secretRef: 'FIREWORKS_API_KEY', baseUrl: 'https://api.fireworks.ai/inference/v1' }]);
+  const { profile, key } = await connect(agent, new AbortController().signal);
+  expect(key).toBe('test-only');
+  expect(profile).toMatchObject({ secretRef: 'FIREWORKS_API_KEY', baseUrl: 'https://api.fireworks.ai/inference/v1' });
+});
+
+it.each(['antigravity', 'devin'] as const)('%s は接続先を受けない', async kind => {
+  const [agent] = profiles([{ kind, id: kind, label: kind, level: 1, model: '', enabled: true, secretRef: 'OPENAI_API_KEY', baseUrl: 'https://api.openai.com/v1' }]);
+  await expect(connect(agent, new AbortController().signal)).rejects.toThrow('agent.error.model');
 });
 
 it('fireworks の種類は保存の口では受けない（読み替えは設定を読むときだけ）', () => {
