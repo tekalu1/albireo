@@ -19,6 +19,8 @@ const fake = vi.hoisted(() => {
   return {
     handlers, appHandlers, windows, makeWin,
     main: { current: null as any },
+    mainClosed: new Set<() => void>(),
+    mainOpened: new Set<() => void>(),
     engine: { reset: vi.fn(), close: vi.fn(), openStt: vi.fn(async () => ({})), openTts: vi.fn(async () => ({})), stopStt: vi.fn(), sttReady: true, ttsReady: true },
     loadPage: vi.fn(async (..._args: unknown[]) => {}),
     settings: { onboarded: true, lang: 'ja', call: { micOnAtStart: false, stt: 'auto', micId: '', speakerId: '', barge: true } },
@@ -43,7 +45,11 @@ vi.mock('../../../src/main/ipc/handle', () => ({
   broadcast: vi.fn(), sendTo: vi.fn(),
 }));
 vi.mock('../../../src/main/store/settings', () => ({ loadSettings: () => fake.settings }));
-vi.mock('../../../src/main/windows/main-window', () => ({ getMainWindow: () => fake.main.current }));
+vi.mock('../../../src/main/windows/main-window', () => ({
+  getMainWindow: () => fake.main.current,
+  onMainClosed: (fn: () => void) => { fake.mainClosed.add(fn); return () => fake.mainClosed.delete(fn); },
+  onMainOpened: (fn: () => void) => { fake.mainOpened.add(fn); return () => fake.mainOpened.delete(fn); },
+}));
 vi.mock('../../../src/main/windows/pages', () => ({ loadPage: (...args: unknown[]) => fake.loadPage(...args), secureWebPreferences: () => ({}) }));
 vi.mock('../../../src/main/voice/downloads', () => ({ onModelsReady: () => () => {}, startVoiceDownload: vi.fn(async () => {}) }));
 vi.mock('../../../src/main/voice/engines', () => ({ Engines: class { constructor() { return fake.engine; } } }));
@@ -65,6 +71,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   fake.handlers.clear();
   fake.appHandlers.clear();
+  fake.mainClosed.clear();
+  fake.mainOpened.clear();
   fake.windows.length = 0;
   fake.main.current = { isDestroyed: () => false, once: vi.fn() };
 });
@@ -89,15 +97,34 @@ it('本体の窓が残っているのに声の窓が閉じられたら、開き�
   expect(fake.loadPage).toHaveBeenCalledTimes(2);
 });
 
-it('本体の窓も無くなったときは開き直さない（activate で本体の窓が戻ったときに開く）', async () => {
+it('本体の窓も無くなったときは開き直さない（本体の窓が開き直されたときに開く）', async () => {
   registerVoice();
   fake.main.current = null;
   fake.windows[0].listeners.get('closed')!();
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(fake.windows).toHaveLength(1);
   fake.main.current = { isDestroyed: () => false, once: vi.fn() };
-  fake.appHandlers.get('activate')!();
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const fn of fake.mainOpened) fn();
+  expect(fake.windows).toHaveLength(2);
+});
+
+it('本体の窓が閉じられたら、見えない声の窓だけで録音を続けないよう一緒に閉じる', () => {
+  registerVoice();
+  const first = fake.windows[0];
+  fake.main.current = null;   // 本体の窓の closed は、窓を空にしてから知らせる
+  for (const fn of fake.mainClosed) fn();
+  expect(first.destroy).toHaveBeenCalled();
+});
+
+it('本体の窓が開き直されたら、閉じていた声の窓も開く', () => {
+  registerVoice();
+  const first = fake.windows[0];
+  fake.main.current = null;
+  for (const fn of fake.mainClosed) fn();
+  first.listeners.get('closed')!();
+  expect(fake.windows).toHaveLength(1);
+  fake.main.current = { isDestroyed: () => false, once: vi.fn() };
+  for (const fn of fake.mainOpened) fn();
   expect(fake.windows).toHaveLength(2);
 });
 

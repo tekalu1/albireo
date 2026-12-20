@@ -11,8 +11,7 @@ import macPng from '../../../resources/tray/trayTemplate.png?asset';
 import macPng2x from '../../../resources/tray/trayTemplate@2x.png?asset';
 import { loadSettings } from '../store/settings';
 import { stopAll } from '../stop-all';
-import { sendTo } from '../ipc/handle';
-import { getMainWindow, goHome, isAtHome, isHidden, setHidden, setMainMode } from './main-window';
+import { ensureMainWindow, goHome, isAtHome, isHidden, openComposer, sendToMain, setHidden } from './main-window';
 import { openPageWindow } from '../settings/windows';
 
 const LABELS = {
@@ -76,7 +75,8 @@ export function trayPreview(): { win: Array<{ px: number; url: string }>; mac: s
   return { win, mac: [macPng, macPng2x].map((p) => nativeImage.createFromPath(p).toDataURL()) };
 }
 
-const onTrayClick = () => setMainMode('compose');
+// 星の窓が閉じられていても（Mac の Cmd+W・画面が落ちた後）、作って開く
+const onTrayClick = () => openComposer();
 
 /** 動いている作業・声・PC 操作を止め（借りたマウスも返す）、アプリを終える。確認は出さない */
 export function quitApp(): void {
@@ -99,19 +99,16 @@ export function buildMenu(lang = loadSettings().lang): Menu {
     ...top,
     ...(top.length ? [{ type: 'separator' as const }] : []),
     { id: 'talk', label: L.talk, click: onTrayClick },
-    { id: 'power', label: ui.off ? L.wake : L.sleep, click: () => {
-      const w = getMainWindow();
-      if (w) sendTo(w, 'win:menuAction', { action: 'power' });
-    } },
+    { id: 'power', label: ui.off ? L.wake : L.sleep, click: () => sendToMain('win:menuAction', { action: 'power' }) },
     { type: 'separator' },
     // 置き場（承認済み 2026-12-18）：元の位置に戻す（もう定位置なら押せない）・一時的に隠す / 表示する
-    { id: 'home', label: L.home, enabled: !isAtHome(), click: goHome },
-    { id: 'hide', label: isHidden() ? L.show : L.hide, click: () => setHidden(!isHidden()) },
+    { id: 'home', label: L.home, enabled: !isAtHome(), click: () => { ensureMainWindow(); goHome(); } },
+    { id: 'hide', label: isHidden() ? L.show : L.hide, click: () => { ensureMainWindow(); setHidden(!isHidden()); } },
     { type: 'separator' },
     { id: 'settings', label: L.settings, click: () => openPageWindow('settings') },
     {
       id: 'mic', label: ui.muted ? L.micOn : L.micOff, enabled: !ui.off,
-      click: () => { const w = getMainWindow(); if (w) sendTo(w, 'win:menuAction', { action: 'mic' }); },
+      click: () => sendToMain('win:menuAction', { action: 'mic' }),
     },
     { type: 'separator' },
     { id: 'quit', label: L.quit, click: quitApp },
