@@ -4,27 +4,42 @@ import type { BrowserWindow } from 'electron';
 const PREVIEW_FRONT_MS = 3000;
 
 // 窓の表示と入力先の変更を切り離す。既存の窓では focus だけが呼ばれる。
-export function previewWindowClass(Base: typeof BrowserWindow, platform: NodeJS.Platform): typeof BrowserWindow {
-  return class extends Base {
-    private release?: ReturnType<typeof setTimeout>;
-
-    override show() { this.showInactive(); }
-    override restore() { this.showInactive(); }
-    override focus() {
-      // Mac の showInactive は orderFrontRegardless で前へ出す。
-      if (platform === 'darwin') return this.showInactive();
-      // Windows で即座に解除すると、描画中に別の窓が前に戻れる。
-      // 元から最前面の窓は解除しない。続けて描いたら最後の印から数える。
-      if (!this.release && this.isAlwaysOnTop()) return this.moveTop();
-      clearTimeout(this.release);
-      this.setAlwaysOnTop(true, 'floating');
-      this.moveTop();
-      this.release = setTimeout(() => {
-        this.release = undefined;
-        if (!this.isDestroyed()) this.setAlwaysOnTop(false);
-      }, PREVIEW_FRONT_MS);
-    }
-  };
+export function previewWindowClass(Base: typeof BrowserWindow, platform: NodeJS.Platform,
+  raised: (win: BrowserWindow, api: string[]) => void) {
+  // Electron 44 の fromId / getAllWindows は constructor.name が BrowserWindow の窓だけを返す。
+  // 無名の派生クラスにすると一覧から消えるため、生成したプレビューだけに適用する。
+  return new Proxy(Base, {
+    construct(Target, [options]) {
+      const win = new Target(options);
+      let release: ReturnType<typeof setTimeout> | undefined;
+      win.show = win.restore = () => win.showInactive();
+      win.focus = () => {
+        const mac = platform === 'darwin';
+        const api: string[] = [];
+        // 主窓が既に Dock を設定済み。Space を切り替えず、全画面の文書にも重ねる。
+        if (mac) {
+          win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
+          api.push('setVisibleOnAllWorkspaces');
+        }
+        // Windows の floating は Electron がタスクバーの後ろに置き直す。
+        // 元から最前面の窓は解除しない。連続した描画は最後から数える。
+        if (release || !win.isAlwaysOnTop()) {
+          clearTimeout(release);
+          const level = mac ? 'floating' : 'screen-saver';
+          win.setAlwaysOnTop(true, level);
+          api.push('setAlwaysOnTop:' + level);
+          release = setTimeout(() => {
+            release = undefined;
+            if (!win.isDestroyed()) win.setAlwaysOnTop(false);
+          }, PREVIEW_FRONT_MS);
+        }
+        win.showInactive();
+        api.push('showInactive');
+        raised(win, api);
+      };
+      return win;
+    },
+  });
 }
 
 interface Preview {
@@ -47,7 +62,6 @@ export function focusTab(entries: Iterable<Preview>, url: string) {
     win.show();
     win.focus();
     if (win.isFocused()) return 'focused';
-    win.moveTop();
     return 'raised';
   }
   return 'missing';

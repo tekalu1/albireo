@@ -101,7 +101,13 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
   const kind: ContentKind = input.kind ?? (input.file ? 'file' : input.table ? 'table' : input.html !== undefined ? 'html' : input.image ? 'explain' : 'markdown');
   if (input.url || (kind === 'file' && /^\s*https?:\/\//i.test(input.file ?? ''))) return externalPage;
   const id = `c${++seq}`;
-  const title = String(input.title ?? '').slice(0, 120);
+  let title = String(input.title ?? '').slice(0, 120);
+  if (kind === 'table') {
+    const en = loadSettings().lang === 'en';
+    if (!title.trim() || (en && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(title))) {
+      title = en ? 'Table' : '表';
+    }
+  }
   let body: Omit<Shown, 'id' | 'n' | 'openedAt' | 'title' | 'kind'>;
   try {
     if (kind === 'explain' || kind === 'annotate') {
@@ -259,7 +265,7 @@ function registerTools(): void {
       properties: {
         id: { type: 'string', description: '前に出すタブの id（content_open の結果または content_list）。ほかの引数は不要。' },
         kind: { type: 'string', enum: ['explain', 'annotate', 'table', 'markdown', 'html', 'file'] },
-        title: { type: 'string' },
+        title: { type: 'string', description: 'Use the interface language for the table title. For English, write the title in English.' },
         image: { type: 'string', description: '画像のファイルのパス・http(s) の URL・data: の URL（explain・annotate）' },
         marks: { type: 'array', items: MARK_SCHEMA, description: '最初に描く印（どの種類の窓にも。順に番号が付く）' },
         step: STEP_SCHEMA,

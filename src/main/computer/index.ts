@@ -55,6 +55,12 @@ const locale = () => (loadSettings().lang === 'en' ? 'en' : 'ja');
 const MODE = { scope: 'full', autonomy: 'never' };
 
 let host: ComputerHost | undefined;
+// プレビューの表示記録にはパスや題を渡さない。
+export async function foregroundBundle() {
+  const key = (await host?.foreground())?.key;
+  return key?.startsWith('bundle:') ? key : null;
+}
+
 let browser: BrowserHost | undefined;
 let server: ComputerServer | undefined;
 let shellBridge: Any;

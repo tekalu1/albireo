@@ -45,6 +45,17 @@ beforeEach(() => {
 });
 
 describe('content_open（全種類の窓に印とステップ）', () => {
+  it('表の題は英語設定で日本語のまま出さず、英語の題と表の値は保つ', async () => {
+    const table = { columns: ['Company'], rows: [['東京']] };
+    for (const [title, expected] of [['料金比較', 'Table'], ['', 'Table'], ['Pricing', 'Pricing']]) {
+      vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
+      const s = get(idOf(await openContent({ title, table })));
+      expect(s.title).toBe(expected);
+      expect(s.text).toContain('東京');
+    }
+    expect(get(idOf(await openContent({ table }))).title).toBe('表');
+    expect(get(idOf(await openContent({ title: '料金比較', table }))).title).toBe('料金比較');
+  });
   it('Markdown に最初の印とステップを渡せる', async () => {
     const msg = await openContent({ kind: 'markdown', title: '設計', markdown: '# 題\n## 認証\n本文',
       marks: [{ shape: 'rect', targetText: '認証', color: 'blue' }], step: { current: 1, total: 3, title: '認証の流れ' } });

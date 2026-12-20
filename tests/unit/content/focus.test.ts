@@ -6,12 +6,14 @@ function makeWindow(platform: NodeJS.Platform, onTop = false) {
   class Base {
     showInactive = vi.fn();
     setAlwaysOnTop = vi.fn((value: boolean) => { onTop = value; });
-    moveTop = vi.fn();
+    setVisibleOnAllWorkspaces = vi.fn();
     isAlwaysOnTop = () => onTop;
     isDestroyed = vi.fn(() => false);
   }
-  const Preview = previewWindowClass(Base as unknown as typeof BrowserWindow, platform);
-  return new Preview();
+  const Preview = previewWindowClass(Base as unknown as typeof BrowserWindow, platform, vi.fn());
+  const win = new Preview();
+  expect(win.constructor).toBe(Base);
+  return win;
 }
 
 test('Windows は最後の描画まで最前面の解除を延ばし、入力先を変えない', () => {
@@ -25,8 +27,8 @@ test('Windows は最後の描画まで最前面の解除を延ばし、入力先
     win.focus();
     vi.advanceTimersByTime(2000);
     expect(win.isAlwaysOnTop()).toBe(true);
-    expect(win.showInactive).toHaveBeenCalledTimes(2);
-    expect(win.moveTop).toHaveBeenCalledTimes(2);
+    expect(win.showInactive).toHaveBeenCalledTimes(4);
+    expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'screen-saver');
     vi.advanceTimersByTime(1000);
     expect(win.isAlwaysOnTop()).toBe(false);
   } finally { vi.useRealTimers(); }
@@ -53,7 +55,8 @@ test('Mac は初回・再表示・復帰のどれも入力先を移さない', (
   win.restore();
   win.focus();
   expect(win.showInactive).toHaveBeenCalledTimes(4);
-  expect(win.setAlwaysOnTop).not.toHaveBeenCalled();
+  expect(win.setAlwaysOnTop).toHaveBeenCalledWith(true, 'floating');
+  expect(win.setVisibleOnAllWorkspaces).toHaveBeenCalledWith(true, { visibleOnFullScreen: true, skipTransformProcessType: true });
 });
 
 test('既存のタブを選んで最小化を戻し、タブを増やさず窓を前に出す', () => {
@@ -75,5 +78,5 @@ test('既存のタブを選んで最小化を戻し、タブを増やさず窓�
   expect(win.focus).toHaveBeenCalledOnce();
   win.isFocused.mockReturnValue(false);
   expect(focusTab([entry], 'one')).toBe('raised');
-  expect(win.moveTop).toHaveBeenCalledOnce();
+  expect(win.moveTop).not.toHaveBeenCalled();
 });

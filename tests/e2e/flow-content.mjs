@@ -5,7 +5,7 @@
 //   1. 画像・Markdown・HTML のタブが Pleiad のプレビューで出る（AI の印つきの画像も）
 //   2. 画像に線を書き、コメントを付けると、主の窓の入力欄の上に束が出て、次の頼みに「[コメント N 件]」の文と印を描いた PNG が付く。送ると束が消える
 //   3. 窓：ピン無しの窓は 1 枚でタブが増える・束から押すとそのタブが前に出る・ピンを付けると次は別の窓・AI はピンの窓を閉じない・タブの × で閉じる
-import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Flow, invoke, launch, pageOf, sleep, writeJson, ROOT, cleanDir } from './lib.mjs';
 
@@ -98,10 +98,25 @@ try {
         if (split) throw new Error(`${width}px で単語が分割された: ${split}`);
         if (width === 880) await f.shot(pw, '05-wide-table');
       }
-      await call(app, 'drawContent', ids.table, [{ shape: 'circle', selector: 'th:last-child' }]);
       const win = await app.browserWindow(pw);
+      const id = await win.evaluate(w => w.id);
+      if (!await app.evaluate(({ BrowserWindow }, id) => BrowserWindow.getAllWindows().includes(BrowserWindow.fromId(id)), id)) {
+        throw new Error('プレビューが Electron の窓の一覧にない');
+      }
+      const records = () => readFileSync(join(userData, 'logs', 'main.log'), 'utf8').split('\n')
+        .filter(line => line.includes('] preview-raise: ')).map(line => JSON.parse(line.split('] preview-raise: ')[1]))
+        .filter(r => r.id === id);
+      const opened = process.platform === 'win32' ? records().length : 0;
+      await call(app, 'drawContent', ids.table, [{ shape: 'circle', selector: 'th:last-child' }]);
       if (await win.evaluate(w => w.isFocused())) throw new Error('プレビューが入力先を奪った');
-      if (process.platform === 'win32' && !await win.evaluate(w => w.isAlwaysOnTop())) throw new Error('描画時に最前面にならなかった');
+      if (['win32', 'darwin'].includes(process.platform) && !await win.evaluate(w => w.isAlwaysOnTop())) throw new Error('描画時に最前面にならなかった');
+      if (process.platform === 'win32') {
+        const raised = records();
+        const last = raised.at(-1);
+        if (!opened || raised.length !== opened + 1 || !last.ok || !last.topmost || !last.isVisible || last.isMinimized || last.rank < 0) {
+          throw new Error('表示・描画時のプレビューの重なり順を確認できない');
+        }
+      }
     } finally {
       await pw.setViewportSize({ width: 1000, height: 720 });
       await call(app, 'closeContent', ids.table);
