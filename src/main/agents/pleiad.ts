@@ -214,7 +214,7 @@ export async function runPleiad(turn: Turn) {
   let label = '';
   let unchanged = false;
   const screen = {
-    pending: !images.length,
+    pending: turn.initialScreen?.needed === true && !images.length,
     remember(parts: Part[]) {
       const image = parts.findLast(p => p.type === 'image');
       if (!image) return false;
@@ -226,13 +226,16 @@ export async function runPleiad(turn: Turn) {
       return true;
     },
   };
+  let initialCapture = screen.pending ? turn.initialScreen?.capture : undefined;
   // 直前の操作が複数あっても、次の要求を作るときに一度だけ撮る。要約や接続試験では撮らない。
   const withScreen = async (args: ProviderArgs) => {
     if (!screenshot || turn.compact || (!turn.prompt && !resume)) return runProviderImpl(args);
     if (!latest && !screen.pending) return runProviderImpl(args);
     if (screen.pending) {
       signal.throwIfAborted();
-      const result = await captureScreen(signal).catch(() => null);
+      const capture = initialCapture;
+      initialCapture = undefined;
+      const result = await Promise.resolve(capture ?? captureScreen(signal)).catch(() => null);
       signal.throwIfAborted();
       screen.pending = !screen.remember(result ? toolParts(result) : []);
     }

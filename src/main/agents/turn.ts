@@ -40,6 +40,7 @@ export interface Turn {
   steers?: Steers;
   /** 前の回を人が止めたときの中断の記録（interrupt-stops.ts）。人の発言とは別に、その前へ置く */
   note?: string;
+  initialScreen?: { needed: boolean; capture?: Promise<ToolResult | undefined> };
   delta(text: string): void;
   runTool(name: string, input: unknown): Promise<ToolExecution>;
 }
