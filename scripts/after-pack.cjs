@@ -20,12 +20,13 @@ function walk(dir, out = []) {
 module.exports = async function afterPack(context) {
   const platform = context.electronPlatformName;
   if (platform !== 'win32' && platform !== 'darwin') return;
-  // Mac は Albireo.app/Contents/Resources/app、Windows は resources/app
+  // 本体はアーカイブ内、外部から直接読むファイルはその隣にある
   const app =
     platform === 'darwin'
       ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents', 'Resources', 'app')
       : path.join(context.appOutDir, 'resources', 'app');
-  const nm = path.join(app, 'node_modules');
+  const files = new Set(require('@electron/asar').listPackage(app + '.asar').map((p) => p.split(path.sep).join('/')));
+  const nm = path.join(app + '.asar.unpacked', 'node_modules');
   const contents = platform === 'darwin'
     ? path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`, 'Contents')
     : null;
@@ -46,7 +47,10 @@ module.exports = async function afterPack(context) {
     need.push(['Contents/Helpers/pleiad-computer-helper', helper]);
     need.push(['resources/tray/trayTemplate.png', path.join(app, 'resources', 'tray', 'trayTemplate.png')]);
   }
-  const missing = need.filter(([, p]) => !fs.existsSync(p)).map(([n]) => n);
+  const missing = need.filter(([, p]) => {
+    if (p.startsWith(app + path.sep)) return !files.has('/' + path.relative(app, p).split(path.sep).join('/'));
+    return !fs.existsSync(p);
+  }).map(([n]) => n);
   // .node は koffi と sherpa-onnx のそれぞれが 1 つ以上要る
   const nodeFiles = fs.existsSync(nm) ? walk(nm).filter((p) => p.endsWith('.node')) : [];
   for (const dep of ['koffi', 'sherpa-onnx']) {

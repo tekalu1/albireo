@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { compareVersions, displayVersion, isNewerVersion, parseVersion } from '../../../src/main/update/version';
+import { restartCaption } from '../../../src/renderer/main/update-caption';
 import { clearPending, EMPTY_UPDATE_STORE, readUpdateStore, rememberPending, resolveUpdated, writeUpdateStore, type UpdateStore } from '../../../src/main/update/store';
 import { UPDATE_LABELS, updateMenuRows } from '../../../src/main/update/menu';
 import { notesBetween, sanitizeRelease } from '../../../src/main/update/notes';
@@ -47,6 +48,9 @@ describe('更新後の字幕の覚え書き（update.json）', () => {
     writeUpdateStore(p, { pending: '0.5.0', from: '0.4.2', last: null });
     expect(readUpdateStore(p)).toEqual({ pending: '0.5.0', from: '0.4.2', last: null });
     expect(JSON.parse(readFileSync(p, 'utf8'))).toEqual({ pending: '0.5.0', from: '0.4.2', last: null });
+    const attempted = rememberPending(EMPTY_UPDATE_STORE, '0.5.0', '0.4.2', true);
+    writeUpdateStore(p, attempted);
+    expect(readUpdateStore(p)).toEqual(attempted);
     // 前の版が書いた形（pending だけ）も読める
     writeFileSync(p, JSON.stringify({ pending: '0.5.0' }));
     expect(readUpdateStore(p)).toEqual({ pending: '0.5.0', from: null, last: null });
@@ -140,4 +144,24 @@ describe('配布まわりの判定', () => {
     expect(isDeveloperIdSigned('Signature=adhoc\nTeamIdentifier=not set')).toBe(false);
     expect(isDeveloperIdSigned('code object is not signed at all')).toBe(false);
   });
+});
+
+it('再起動したのに同じ版だったときだけ、失敗を一度知らせる', () => {
+  const tried = rememberPending(EMPTY_UPDATE_STORE, '0.5.0', '0.4.2', true);
+  const first = resolveUpdated(tried, '0.4.2', compareVersions);
+  expect(first.failed).toBe(true);
+  expect(resolveUpdated(first.store, '0.4.2', compareVersions).failed).toBeFalsy();
+  expect(resolveUpdated(tried, '0.5.0', compareVersions).updated).toBe('0.5.0');
+  expect(resolveUpdated(tried, '0.4.3', compareVersions).failed).toBeFalsy();
+  const quit = rememberPending(EMPTY_UPDATE_STORE, '0.5.0', '0.4.2');
+  expect(resolveUpdated(quit, '0.4.2', compareVersions).failed).toBeFalsy();
+});
+
+it('閉じたキャラで再起動に入るときだけ吹き出しを出す', () => {
+  const view = { restarting: false, open: false, off: false };
+  expect(restartCaption(view, true)).toBe('update.restarting');
+  expect(restartCaption(view, false)).toBeNull();
+  expect(restartCaption({ ...view, open: true }, true)).toBeNull();
+  expect(restartCaption({ ...view, off: true }, true)).toBeNull();
+  expect(restartCaption({ ...view, restarting: true }, true)).toBeNull();
 });

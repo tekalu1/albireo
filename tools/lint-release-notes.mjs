@@ -75,7 +75,8 @@ export function lint(argv, { root = ROOT, git = (...args) => execFileSync('git',
   const notes = [];
   const dir = path.join(root, ...UNRELEASED_DIR.split('/'));
   const fragmentFiles = fs.existsSync(dir) ? fs.readdirSync(dir).map((n) => `${UNRELEASED_DIR}/${n}`) : [];
-  const release = /^release\/(\d+\.\d+\.\d+)$/.exec(opts.branch ?? '')?.[1] ?? null;
+  const candidate = opts.branch?.startsWith('release/') ? opts.branch.slice('release/'.length) : null;
+  const release = candidate && VERSION_RE.test(candidate) ? candidate : null;
   const version = opts.version ?? release;
   if (version) {
     errors.push(...versionErrors(root, version, releases, fragmentFiles));

@@ -190,6 +190,7 @@ describe('書き忘れの検査', () => {
     fs.rmSync(path.join(root, 'releases', 'unreleased'), { recursive: true });
     expect(lint(['--range', 'a..b', '--branch', 'release/0.1.5'], { root, git }).errors).toEqual([]);
     expect(lint(['--version', '0.1.6'], { root, git }).errors.join()).toContain('releases/0.1.6.json がありません');
+    expect(lint(['--range', 'a..b', '--branch', 'release/0.1.6-beta.1'], { root, git }).errors.join()).toContain('releases/0.1.6-beta.1.json がありません');
     put('releases/unreleased/bad.json', frag({ kind: 'better', items: [item('句点なし', 'x')] }));
     expect(lint([], { root, git }).errors.join()).toContain('「。」で終える');
   });

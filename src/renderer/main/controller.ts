@@ -12,6 +12,7 @@ import type { ComputerAsk } from '@shared/computer';
 import type { SentPicture } from '@shared/content';
 import type { Settings } from '@shared/settings';
 import type { SpeechTone } from '@shared/speech-tone';
+import { restartCaption } from './update-caption';
 import type { UpdateState } from '@shared/update';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
@@ -1720,7 +1721,14 @@ export function startMain(root: HTMLElement): () => void {
     upState = s;
     // 再起動に入ったらキャラを休ませる（モックの restarting は setState('off')）
     const restarting = !!(s.restarting && s.enabled);
+    const caption = restartCaption(S, restarting);
     if (S.restarting !== restarting) { S.restarting = restarting; render(); }
+    if (caption) showCap(t(caption), 'ai');
+    if (s.restartFailed && !upSeen) {
+      upSeen = true;
+      if (!S.off) showCap(t('update.error'), 'ai');
+      call(bridge.invoke('update:seen', undefined));
+    }
     // 更新した直後の起動：字幕で 1 回だけ知らせる（声では言わない）
     if (s.updated && !upSeen) {
       upSeen = true;

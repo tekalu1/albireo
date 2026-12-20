@@ -105,7 +105,7 @@ export function createUpdateController(
     },
     install() {
       if (!opts.enabled || state.phase !== 'ready') return;
-      updater.quitAndInstall(false, true);
+      updater.quitAndInstall(true, true);
     },
   };
 }

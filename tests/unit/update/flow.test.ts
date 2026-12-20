@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createUpdateFlow, type UpdateFlowDeps } from '../../../src/main/update/flow';
 import type { UpdaterLike } from '../../../src/main/update/controller';
 import type { UpdateState } from '@shared/update';
@@ -49,7 +49,10 @@ function makeFlow(over: Partial<UpdateFlowDeps> = {}) {
 }
 
 describe('更新の流れ（createUpdateFlow）', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
   it('知らせ → 自動でダウンロード → 準備できた → 1 クリックで入れて再起動（quitAndInstall の呼び出しまで）', async () => {
+    vi.useFakeTimers();
     const { flow, u, emit, seen, deps } = makeFlow();
     await flow.check();
     expect(u.checkForUpdates).toHaveBeenCalledTimes(1);
@@ -63,10 +66,15 @@ describe('更新の流れ（createUpdateFlow）', () => {
     expect(flow.state()).toMatchObject({ phase: 'ready', version: '0.5.0', percent: 100, waiting: false, restarting: false });
     // 入れて再起動（作業中でないのでそのまま）
     flow.install();
-    expect(u.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(flow.state().restarting).toBe(true);
+    flow.install();
+    vi.advanceTimersByTime(1199);
+    expect(u.quitAndInstall).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(u.quitAndInstall).toHaveBeenCalledWith(true, true);
     expect(flow.state()).toMatchObject({ restarting: true, waiting: false });
     // 再起動の前に、次の起動で字幕を出す版を覚える
-    expect(deps.rememberUpdate).toHaveBeenCalledWith('0.5.0');
+    expect(deps.rememberUpdate).toHaveBeenCalledWith('0.5.0', true);
     // restarting を流してから quitAndInstall を呼ぶ（画面が「再起動しています…」を出せるように）
     const i = seen.findIndex((s) => s.restarting);
     expect(i).toBeGreaterThanOrEqual(0);
@@ -77,6 +85,7 @@ describe('更新の流れ（createUpdateFlow）', () => {
   });
 
   it('AI が作業中に押したら待つ。作業が終わったら自動で再起動する。取り消すと ready に戻る', async () => {
+    vi.useFakeTimers();
     const { flow, u, emit, setBusy } = makeFlow();
     setBusy(true);
     await flow.check();
@@ -96,17 +105,20 @@ describe('更新の流れ（createUpdateFlow）', () => {
     expect(flow.state().waiting).toBe(true);
     expect(u.quitAndInstall).not.toHaveBeenCalled();
     setBusy(false);
-    expect(u.quitAndInstall).toHaveBeenCalledWith(false, true);
+    vi.advanceTimersByTime(1200);
+    expect(u.quitAndInstall).toHaveBeenCalledWith(true, true);
     expect(flow.state()).toMatchObject({ waiting: false, restarting: true });
   });
 
   it('準備できたときにすでに作業が終わっていれば、待たずに再起動する', () => {
+    vi.useFakeTimers();
     const { flow, u, emit } = makeFlow();
     // 作業中にダウンロードが終わったが、待ちに入る前に終わっていた場合
     void flow.check();
     emit('update-available', { version: '0.5.0' });
     emit('update-downloaded', { version: '0.5.0' });
     flow.install();
+    vi.advanceTimersByTime(1200);
     expect(u.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
@@ -184,6 +196,12 @@ describe('更新の流れ（createUpdateFlow）', () => {
     emit('update-downloaded', { version: '0.5.0' });
     flow.noteQuit();
     expect(deps.rememberUpdate).toHaveBeenCalledWith('0.5.0');
+  });
+
+  it('再起動に失敗した知らせは確認後に消える', () => {
+    const { flow } = makeFlow({ restartFailed: true });
+    expect(flow.state().restartFailed).toBe(true);
+    expect(flow.seen().restartFailed).toBe(false);
   });
 
   it('更新後の字幕は 1 回だけ。seen で updated を消して覚えたのを忘れる', () => {

@@ -1,11 +1,11 @@
-// 版を出す道具（パッチだけ上げる）。手本は Pleiad の scripts/release-bump.mjs を小さくしたもの。
+// 版を出す道具（既定はパッチ、--beta で先行版）。手本は Pleiad の scripts/release-bump.mjs を小さくしたもの。
 // `node scripts/release.mjs <段>` で実行する（shebang は付けない。vitest が読み込むとき、変換後のコードの先頭に来ずに構文エラーになるため）。
 //
 // main は CI の check が通らないと入らない（リポジトリの ruleset）。GitHub の画面で入れるとコミッターに GitHub のプロフィール名が入るので、
 // 画面では入れず、CI が通った release/<版> の head を main へ fast-forward で送る。流れは 2 段に分ける。
 // CI を待つのは人（か依頼元）で、このスクリプトは待ち続けない。
 //
-//   node scripts/release.mjs prepare [--title-ja <題> --title-en <題>] [--dry-run]
+//   node scripts/release.mjs prepare [--beta] [--title-ja <題> --title-en <題>] [--dry-run]
 //     origin/main を含む今の HEAD から release/<版> の枝を作り（今の枝が release/<版> ならそのまま使う）、
 //     package.json と package-lock.json の版を上げ、リリースノートの断片（releases/unreleased/*.json）を releases/<版>.json に集めて断片を消し、
 //     コミットして枝を origin へ送って main への PR を作る（gh）。
@@ -25,35 +25,40 @@ import { aggregate, describeSections, readFragments, releaseJson, RELEASES_DIR, 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // main で必須にしている CI のジョブ（.github/workflows/ci.yml の jobs.check）
 const CI_CHECK = 'check';
-const USAGE = '使い方: node scripts/release.mjs prepare [--title-ja <題> --title-en <題>] [--dry-run] | publish [<版>] [--dry-run]';
+const USAGE = '使い方: node scripts/release.mjs prepare [--beta] [--title-ja <題> --title-en <題>] [--dry-run] | publish [<版>] [--dry-run]';
+
+const RELEASE_VERSION = /^(\d+\.\d+)\.(\d+)(?:-beta\.([1-9]\d*))?$/;
 
 export function parseArgs(argv) {
-  const opts = { step: null, version: null, dryRun: false, help: false, titleJa: null, titleEn: null };
+  const opts = { step: null, version: null, beta: false, dryRun: false, help: false, titleJa: null, titleEn: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === '--dry-run') opts.dryRun = true;
+    if (a === '--beta' && opts.step === 'prepare') opts.beta = true;
+    else if (a === '--dry-run') opts.dryRun = true;
     else if (a === '--help' || a === '-h') opts.help = true;
     else if (a === '--title-ja' || a === '--title-en') {
       const v = argv[++i];
       if (opts.step !== 'prepare' || v === undefined) throw new Error(`${a} は prepare の後に「${a} <題>」で書く`);
       opts[a === '--title-ja' ? 'titleJa' : 'titleEn'] = v;
-    } else if (a.startsWith('-')) throw new Error(`知らない引数: ${a}（--dry-run・--title-ja・--title-en だけ）`);
+    } else if (a.startsWith('-')) throw new Error(`知らない引数: ${a}（--beta・--dry-run・--title-ja・--title-en だけ）`);
     else if (!opts.step) {
       if (a !== 'prepare' && a !== 'publish') throw new Error(`知らない段: ${a}（prepare か publish）`);
       opts.step = a;
     } else if (opts.step === 'publish' && !opts.version) {
       opts.version = a.replace(/^v/, '');
-      if (!/^\d+\.\d+\.\d+$/.test(opts.version)) throw new Error(`版が X.Y.Z の形ではありません: ${a}`);
+      if (!RELEASE_VERSION.test(opts.version)) throw new Error(`版は X.Y.Z または X.Y.Z-beta.N で指定してください: ${a}`);
     } else throw new Error(`知らない引数: ${a}`);
   }
   if (!opts.step && !opts.help) throw new Error(USAGE);
   return opts;
 }
 
-export function bumpPatch(version) {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
-  if (!m) throw new Error(`版が X.Y.Z の形ではありません: ${JSON.stringify(version)}`);
-  return `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
+export function bumpPatch(version, beta = false) {
+  const m = RELEASE_VERSION.exec(version);
+  if (!m) throw new Error(`版は X.Y.Z または X.Y.Z-beta.N で指定してください: ${JSON.stringify(version)}`);
+  const patch = m[3] ? Number(m[2]) : Number(m[2]) + 1;
+  const base = m[1] + '.' + patch;
+  return beta ? base + '-beta.' + (Number(m[3] ?? 0) + 1) : base;
 }
 
 export const releaseBranch = (version) => `release/${version}`;
@@ -141,7 +146,7 @@ export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultR
     const oldVersion = JSON.parse(pkgText).version;
     const mainVersion = JSON.parse(git('show', 'origin/main:package.json')).version;
     if (oldVersion !== mainVersion) throw new Error(`版がもう上がっています（main: ${mainVersion}・今: ${oldVersion}）`);
-    const newVersion = bumpPatch(oldVersion);
+    const newVersion = bumpPatch(oldVersion, opts.beta);
     const tag = `v${newVersion}`;
     const branch = releaseBranch(newVersion);
     tagFree(tag);
@@ -200,9 +205,9 @@ export function main(argv = process.argv.slice(2), { root = ROOT, run = defaultR
   function publish() {
     let version = opts.version;
     if (!version) {
-      const m = /^release\/(\d+\.\d+\.\d+)$/.exec(git('rev-parse', '--abbrev-ref', 'HEAD'));
-      if (!m) throw new Error('版を指定してください（例: node scripts/release.mjs publish 0.1.3）。今の枝が release/<版> なら省けます');
-      version = m[1];
+      const branch = git('rev-parse', '--abbrev-ref', 'HEAD');
+      version = branch.slice('release/'.length);
+      if (!branch.startsWith('release/') || !RELEASE_VERSION.test(version)) throw new Error('版を指定してください（例: node scripts/release.mjs publish 0.1.3）。今の枝が release/<版> なら省けます');
     }
     const branch = releaseBranch(version);
     const tag = `v${version}`;

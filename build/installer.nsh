@@ -5,6 +5,17 @@
 !define MUI_WELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
 !define MUI_UNWELCOMEFINISHPAGE_BITMAP_STRETCH AspectFitHeight
 
+; 更新のたびに走る「PowerShell が使えるか」の 2 回の確かめ（約 3 秒）を飛ばす。
+; 入れ先の下のプロセスを PowerShell で探して止める道（allowOnlyOneInstallerInstance.nsh:64-67,93-94）はそのまま使う。
+; customCheckAppRunning を定義すると、テンプレートは getProcessInfo.nsh と Var pid を入れなくなる（同 :5-8）ので、ここで入れる
+!include "getProcessInfo.nsh"
+Var pid
+!macro customCheckAppRunning
+  Var /GLOBAL IsPowerShellAvailable
+  StrCpy $IsPowerShellAvailable 0
+  !insertmacro _CHECK_APP_RUNNING
+!macroend
+
 ; ショートカットに AUMID を付ける。付けないと、タスクバーと通知が Albireo として解決されない
 !macro customInstall
   ${if} ${FileExists} "$newStartMenuLink"

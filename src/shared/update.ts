@@ -27,6 +27,8 @@ export interface UpdateState {
   waiting: boolean;
   /** 再起動に入った（画面は「再起動しています…」を出し、キャラを休ませる） */
   restarting: boolean;
+  /** 手動で再起動したあとも版が上がっていない */
+  restartFailed?: boolean;
   /** 更新した直後の起動でだけ入る版（「{版} にアップデートしました」の字幕を 1 回出す。見たら null になる） */
   updated: string | null;
   /**

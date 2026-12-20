@@ -5,16 +5,14 @@
 appId: dev.albireo.desktop
 productName: Albireo
 artifactName: Albireo-${version}-${os}-${arch}.${ext}
-# asar は使わない（koffi・sherpa-onnx・agent-browser を展開済みで読む）
-asar: false
+asar: true
+electronLanguages: [ja, en-US]
 afterPack: ./scripts/after-pack.cjs
 # ネイティブ（koffi・sherpa-onnx）は N-API の prebuild をそのまま Electron で読む。ソースからの作り直しはしない
 npmRebuild: false
-# asar を有効にしても読めるように、.node は外に置く指定を残す（今は asar: false で全部が展開済み）
 asarUnpack:
-  - node_modules/koffi/**/*.node
-  - node_modules/@koromix/**/*.node
-  - node_modules/sherpa-onnx-*/**/*.node
+  - "**/*.{node,dll,exe,dylib,so}"
+  - node_modules/agent-browser/bin/**
 directories:
   output: release
   buildResources: build
@@ -49,6 +47,8 @@ win:
     - target: nsis
       arch: [x64]
 nsis:
+  # app.asar を非圧縮で格納し、更新で変わった部分だけを取得できるようにする
+  differentialPackage: store-asar
   oneClick: false
   perMachine: false
   allowToChangeInstallationDirectory: true

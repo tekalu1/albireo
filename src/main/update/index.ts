@@ -111,9 +111,10 @@ export function registerUpdate(): void {
       const json = (await res.json()) as { tag_name?: unknown };
       return typeof json.tag_name === 'string' ? json.tag_name : null;
     },
-    rememberUpdate: (version) => save(rememberPending(store, version, app.getVersion())),
+    rememberUpdate: (version, tried) => save(rememberPending(store, version, app.getVersion(), tried)),
     forgetUpdate: () => save(clearPending(store, app.getVersion())),
     initialUpdated: resolved.updated,
+    restartFailed: resolved.failed,
     initialLastFrom: resolved.lastFrom,
     fetchNotes: async (version) => {
       const res = await net.fetch(releaseNotesAssetUrl(releaseRepo.owner, releaseRepo.repo, version), {

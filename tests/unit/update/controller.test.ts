@@ -75,7 +75,7 @@ describe('自動更新の状態の機械（createUpdateController）', () => {
     emit('update-downloaded', { version: '0.1.1' });
     expect(c.state()).toMatchObject({ phase: 'ready', version: '0.1.1', percent: 100 });
     c.install();
-    expect(u.quitAndInstall).toHaveBeenCalledWith(false, true);
+    expect(u.quitAndInstall).toHaveBeenCalledWith(true, true);
     // 変化のたびに知らせる
     expect(seen.at(-1)?.phase).toBe('ready');
   });

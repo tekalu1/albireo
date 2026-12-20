@@ -99,6 +99,16 @@ describe('scripts/release.mjs', () => {
     expect(bumpPatch('0.1.9')).toBe('0.1.10');
   });
 
+  it('次のパッチの先行版を重ねて同じ版で正式に出す', () => {
+    const { beta } = parseArgs(['prepare', '--beta']);
+    expect(bumpPatch('0.1.27', beta)).toBe('0.1.28-beta.1');
+    expect(bumpPatch('0.1.28-beta.1', beta)).toBe('0.1.28-beta.2');
+    expect(bumpPatch('0.1.28-beta.2')).toBe('0.1.28');
+    expect(parseArgs(['publish', 'v0.1.28-beta.2']).version).toBe('0.1.28-beta.2');
+    expect(() => parseArgs(['publish', '--beta'])).toThrow();
+    expect(() => parseArgs(['publish', '0.1.28-beta.0'])).toThrow();
+  });
+
   it('CI の結果は最後に走った check を見る', () => {
     const run = (status: string, conclusion: string | null, started_at: string, name = 'check') => ({ name, status, conclusion, started_at });
     expect(ciState([])).toBe('missing');

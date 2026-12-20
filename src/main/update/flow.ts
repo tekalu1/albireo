@@ -11,6 +11,9 @@ import { createUpdateController, type UpdaterLike } from './controller';
 import { notesBetween } from './notes';
 import { displayVersion, isNewerVersion } from './version';
 
+// 閉じる前に再起動の字幕を読めるようにする。
+const RESTART_CAPTION_MS = 1_200;
+
 export interface UpdateFlowDeps {
   enabled: boolean;
   mode: UpdateMode;
@@ -26,7 +29,8 @@ export interface UpdateFlowDeps {
   /** page：最新の版（タグ。例 'v0.5.0'）。無ければ null、つながらなければ投げる */
   fetchLatest: () => Promise<string | null>;
   /** 次の起動で「{版} にアップデートしました」と言うために覚える */
-  rememberUpdate: (version: string) => void;
+  rememberUpdate: (version: string, tried?: boolean) => void;
+  restartFailed?: boolean;
   /** 更新後の字幕を見た（覚えたのを消す） */
   forgetUpdate?: () => void;
   /** この起動で字幕を出す版（更新した直後の起動のときだけ） */
@@ -70,6 +74,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
     mode: deps.mode,
     waiting: false,
     restarting: false,
+    restartFailed: deps.restartFailed,
     updated: deps.initialUpdated ?? null,
     lastFrom: deps.initialLastFrom ?? null,
   };
@@ -77,6 +82,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
   let autoDownloading = false;
   let pageChecking = false;
   let autoChecking = false;
+  let restartTimer: ReturnType<typeof setTimeout> | undefined;
   let disposed = false;
   let offBusy: (() => void) | null = null;
   // リリースノートを読んだ版と、その中身（読んでいる間は undefined・読めなければ null）
@@ -114,9 +120,9 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
 
   function restart(): void {
     if (!controller || state.restarting || state.phase !== 'ready') return;
-    if (state.version) deps.rememberUpdate(state.version);
+    if (state.version) deps.rememberUpdate(state.version, true);
     emit({ ...state, waiting: false, restarting: true });
-    controller.install();
+    restartTimer = setTimeout(() => controller?.install(), RESTART_CAPTION_MS);
   }
 
   function onController(s: UpdateState): void {
@@ -127,6 +133,7 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       waiting: s.phase === 'ready' ? state.waiting : false,
       restarting: state.restarting,
       updated: state.updated,
+      restartFailed: state.restartFailed,
       lastFrom: state.lastFrom,
     };
     state = withNotes(next);
@@ -210,14 +217,15 @@ export function createUpdateFlow(deps: UpdateFlowDeps): UpdateFlow {
       if (state.phase === 'ready' && state.version && !state.restarting) deps.rememberUpdate(state.version);
     },
     seen() {
-      if (state.updated !== null) {
-        set({ updated: null });
+      if (state.updated !== null || state.restartFailed) {
+        set({ updated: null, restartFailed: false });
         deps.forgetUpdate?.();
       }
       return state;
     },
     dispose() {
       disposed = true;
+      clearTimeout(restartTimer);
       offBusy?.();
       offBusy = null;
     },

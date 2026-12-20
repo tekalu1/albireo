@@ -7,6 +7,7 @@ import { dirname } from 'node:path';
 export interface UpdateStore {
   /** 次に入るはずの版（入れて再起動したとき・終了したときに書く）。まだ入れ替わっていなければ null */
   pending: string | null;
+  tried?: boolean;
   /** pending を書いたときの版（更新する前の版）。無ければ null */
   from: string | null;
   /** 最後の更新。入れ替わったのを起動で確かめたときに書き、次の更新まで残す（字幕を見ても消さない） */
@@ -22,7 +23,7 @@ export function readUpdateStore(path: string): UpdateStore {
     if (!existsSync(path)) return { ...EMPTY_UPDATE_STORE };
     const raw = JSON.parse(readFileSync(path, 'utf8'));
     const lf = str(raw?.last?.from), lt = str(raw?.last?.to);
-    return { pending: str(raw?.pending), from: str(raw?.from), last: lf && lt ? { from: lf, to: lt } : null };
+    return { ...(raw?.tried === true ? { tried: true } : {}), pending: str(raw?.pending), from: str(raw?.from), last: lf && lt ? { from: lf, to: lt } : null };
   } catch {
     return { ...EMPTY_UPDATE_STORE };
   }
@@ -49,7 +50,7 @@ export function resolveUpdated(
   store: UpdateStore,
   current: string,
   compare: (a: string, b: string) => number | null,
-): { store: UpdateStore; updated: string | null; lastFrom: string | null } {
+): { store: UpdateStore; updated: string | null; failed?: boolean; lastFrom: string | null } {
   let next = store, updated: string | null = null;
   if (store.pending === current) {
     updated = store.pending;
@@ -60,11 +61,20 @@ export function resolveUpdated(
     if (order !== null && order < 0) next = { ...store, pending: null, from: null };
   }
   const lastFrom = next.last && next.last.to === current ? next.last.from : null;
+  // 手動で再起動した直後だけ判定する。遅れて入ったときのために pending は残す。
+  if (store.tried) {
+    next = { ...next };
+    delete next.tried;
+    if (store.from === current && store.pending && (compare(store.pending, current) ?? 0) > 0) {
+      return { store: next, updated, lastFrom, failed: true };
+    }
+  }
   return { store: next, updated, lastFrom };
 }
 
 /** 入れて再起動する・終了で入るときに覚える（今の版を from に） */
-export const rememberPending = (store: UpdateStore, version: string, current: string): UpdateStore => ({ ...store, pending: version, from: current });
+export const rememberPending = (store: UpdateStore, version: string, current: string, tried?: boolean): UpdateStore =>
+  ({ ...store, pending: version, from: current, tried });
 
 /** 更新後の字幕を見た：pending と from を消す（last は次の更新まで残す） */
 export const clearPending = (store: UpdateStore, current: string): UpdateStore =>
