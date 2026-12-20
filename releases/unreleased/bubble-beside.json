@@ -1,0 +1,9 @@
+{
+  "kind": "better",
+  "items": [
+    {
+      "ja": "吹き出しを普段は星の横に表示し、入力欄を開くときだけ上下に移動するようにしました。",
+      "en": "The speech bubble now sits beside the star and moves out of the way when the input field opens."
+    }
+  ]
+}

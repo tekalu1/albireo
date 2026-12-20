@@ -317,7 +317,7 @@ export function startMain(root: HTMLElement): () => void {
     }
   }
 
-  // ---------- 吹き出しの枠（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しの枠を動かさない」） ----------
+  // ---------- 吹き出しの枠（承認済み 2026-12-20。docs/ui-rules.md の「吹き出しを星の横に置く」） ----------
   // 形が変わるとき（聞き取り → 作業 → 返事 → 読み返し）だけ、高さを 240ms の ease-out で開閉する。
   // 返事の文が増える間は形が変わらないので、高さは動かない
   let bubbleSig = '';
@@ -1115,6 +1115,9 @@ export function startMain(root: HTMLElement): () => void {
       S.open = open;
       const id = ++generation;
       zoomStar();
+      // 入力欄と同じばねで列を動かす。途中で反転したら現在の進み具合から続ける。
+      const slide = ui.animate(column, { '--co-open': open ? 1 : 0 }, ui.reduce ? { duration: 0 } : ui.spring('slide'));
+      void slide.then(() => { if (id === generation) refreshHit(); });
       if (open) {
         cancelClear();
         S.hidBub = false;
@@ -1462,12 +1465,13 @@ export function startMain(root: HTMLElement): () => void {
     });
   };
   // 部品がポインターの下で消えたら、次のマウス移動を待たずにクリックを下へ通す。
-  const hitObserver = new MutationObserver(() => {
+  function refreshHit() {
     if (!hit) return;
     const el = document.elementFromPoint(moveX, moveY);
     if (!el?.closest(HIT)) { hover(false, false); setHit(false); }
     else setHit(true, !!el.closest(STOP_HIT));
-  });
+  }
+  const hitObserver = new MutationObserver(refreshHit);
   hitObserver.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-hidden'] });
   const onLeave = () => { if (moveRaf) { cancelAnimationFrame(moveRaf); moveRaf = 0; } hover(false, false); setHit(false); };
   addEventListener('mousemove', onMove);
