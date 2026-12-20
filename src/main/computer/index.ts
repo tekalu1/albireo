@@ -5,6 +5,7 @@ import { getMainWindow } from '../windows/main-window';
 import { app, globalShortcut } from 'electron';
 import type { ToolDef, ToolResult } from '@shared/tools';
 import type { OperatingWhere } from '@shared/app';
+import { stopShortcut } from '@shared/stop-shortcut';
 import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler, stopAll } from '../stop-all';
 import { handle } from '../ipc/handle';
@@ -22,16 +23,13 @@ import { powershellGuide } from './guide';
 import { createStopResumeGuard, type StopResumeGuard } from './stop-resume-guard';
 import { installQuitWait } from '../quit';
 
-export { SERVER_NAME };
+export { SERVER_NAME, stopShortcut };
 
 /* eslint-disable @typescript-eslint/no-explicit-any -- Pleiad の JS の部品の境目 */
 type Any = any;
 
 /** アプリの終了で、裏のシェルのジョブを止め終えるのを待つ上限。Pleiad の core/server.mjs の stopHeldChildren の 2500 と同じ */
 const QUIT_STOP_WAIT_MS = 2500;
-
-/** 止めるキー。Mac の Control+Alt+Escape は Option+Esc 系の強制終了と紛らわしいので別のキーにする。 */
-export const stopShortcut = (platform = process.platform) => platform === 'darwin' ? 'Control+Alt+Backspace' : 'Control+Alt+Escape';
 
 let stopKeyHeld = false;
 /**
@@ -42,14 +40,14 @@ let stopKeyHeld = false;
 function holdStopKey() {
   if (stopKeyHeld) return;
   let ok = false;
-  try { ok = globalShortcut.register(stopShortcut(), () => stopAll('shortcut')); } catch (error) { console.warn('[computer] could not register the stop key:', error); }
+  try { ok = globalShortcut.register(stopShortcut(process.platform), () => stopAll('shortcut')); } catch (error) { console.warn('[computer] could not register the stop key:', error); }
   if (ok) stopKeyHeld = true;
   else console.warn('[computer] computer.shortcutUnavailable: another app holds the stop key; only the Stop button works');
 }
 function releaseStopKey() {
   if (!stopKeyHeld) return;
   stopKeyHeld = false;
-  try { globalShortcut.unregister(stopShortcut()); } catch { /* 解除済み */ }
+  try { globalShortcut.unregister(stopShortcut(process.platform)); } catch { /* 解除済み */ }
 }
 
 const locale = () => (loadSettings().lang === 'en' ? 'en' : 'ja');

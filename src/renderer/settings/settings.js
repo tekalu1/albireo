@@ -13,10 +13,11 @@ import { previewVoice, testSpeaker } from "../voice/preview";
 import { createEnroll } from "../foundation/setup/voice-enroll.js";
 import { RELEASES, cmpVer, pick, releaseOf, between, merge } from "./releases.js";
 import { LOGIN_ONLY, AGENT_CONNS, AGENT_API, viaConn, canConn } from "../foundation/setup/parts.js";
-import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyCli, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, fmt as f, esc } from "../foundation/setup/parts.js";
+import { addIcons, PROV, CONNS, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, PA, CUSTOM, isCustomConn, connName as connNameOf, connIcon, entryName, sameEntry, idOf, profileOf, entryOf, modelText, hostOf, stat, mask, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, useBar, looks, wireLooks, spin, verifyCli, verifyKey, verifySaved, stoppedText, testAgent, cachedModels, loadModels, startLogin, cancelLogin, prefs, wirePrefs, applyLanguage, brandIcon, platformKey, fmt as f, esc } from "../foundation/setup/parts.js";
 
 const A = window.Albireo, ui = A.ui, I = A.i18n, api = window.albireo;
 const t = (k) => I.t(k);
+const osKey = (k) => platformKey(k, S.os === "mac");
 const $ = (id) => document.getElementById(id);
 const q = (s, r = document) => r.querySelector(s);
 const qa = (s, r = document) => [...r.querySelectorAll(s)];
@@ -204,7 +205,7 @@ function agentsSum() {
         if (k.accountIssue) return ["danger", stoppedText(k.accountIssue, connName(e.c))];
         return k.st === "unset" ? ["warn", f("st.sum.conn.unset", { name: connName(e.c) })] : ["danger", f("st.sum.conn.failed", { name: connName(e.c) })];
       }
-      if (cliSt(e.a) === "missing") return ["warn", f("st.err.notInstalled", { agent: AGENT_NAME[e.a] })];
+      if (cliSt(e.a) === "missing") return ["warn", f(osKey("st.err.notInstalled"), { agent: AGENT_NAME[e.a] })];
       return ["warn", f("st.sum.conn.login", { name: AGENT_NAME[e.a] })];
     }
     return dkSum() || ["", list.length > 1 ? f("st.sum.more", { name: nameOf(ok[0]), n: list.length - 1 }) : nameOf(ok[0])];
@@ -225,7 +226,7 @@ function dkSum() {
   }
   if (F.on && F.way === "local" && ["stop", "checksum"].includes(F.dl.st)) return ["warn", t("st.sum.fast.stop")];
   if (F.on && F.way === "local" && F.dl.st === "space") return ["warn", t("st.sum.fast.space")];
-  if (F.on && F.way === "local" && F.dl.st === "memory") return ["warn", t("st.fast.mem")];
+  if (F.on && F.way === "local" && F.dl.st === "memory") return ["warn", t(osKey("st.fast.mem"))];
   if (S.split && ["off", "bad"].includes(fastState())) return ["warn", t("st.sum.fast.split")];
   return null;
 }
@@ -468,7 +469,7 @@ function vCall() {
 }
 // 自分の声を覚え直す（1 行だけ。スイッチは置かない）。覚えている間は、行の下に読む文の欄が開く（foundation/setup/voice-enroll.js）
 const enroll = createEnroll({
-  deviceId: () => S.call.mic, shot: SHOT,
+  deviceId: () => S.call.mic, shot: SHOT, isMac: () => S.os === "mac",
   onUpdate: () => paintVeRow(),
   onEnd: (ok) => { if (ok) say(t("pt.ve.done")); },
 });
@@ -517,7 +518,8 @@ function onVoiceProfile(v) {
 const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save", unreadable: "st.err.unreadable", shape: "pt.err.shape" };
 // shape：接続先がそのエージェントの API の形を持っていない（例：Responses API の無い URL を Codex で）
 const API_NAME = { cc: "pt.api.name.messages", cx: "pt.api.name.responses" };
-const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: viaConn(e) ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a], api: t(API_NAME[e.a] || "pt.api.name.chat") });
+const errKey = (code) => (code === "notInstalled" ? osKey(ERR[code]) : ERR[code] || "st.err.net");
+const errText = (code, e) => f(errKey(code), { model: modelText(e) || t("pt.model.def"), prov: viaConn(e) ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a], api: t(API_NAME[e.a] || "pt.api.name.chat") });
 const issueOf = (r) => r.error === "billing" ? String(r.message || "").split(".").pop() : null;
 /** 行の 3 行目・欄の中の状態の行。btn は要るときだけのボタン（CLI のエージェント）。CLI の接続先はキーの状態（入っていなければ入れ方） */
 function statusLine(e, btn = true) {
@@ -546,7 +548,7 @@ function listBody() {
     + `<ol class="st-cands" data-cands>${list.map((e, i) => rowHTML(e, i, list.length, tags[i])).join("")}</ol>`
     + (S.edit?.add ? formHTML() : addRow(t("st.c.add"), "add"));
 }
-const tierBar = () => (S.split ? `<div class="st-tierbar" data-tierbar>${seg("tier", TABS.map((k) => [k, t("pt.tier." + k)]), S.tier, "st-tiers")}</div>` : "");
+const tierBar = () => (S.split ? `<div class="st-tierbar" data-tierbar>${seg("tier", TABS.map((k) => [k, t(k === "pc" ? osKey("pt.tier.pc") : "pt.tier." + k)]), S.tier, "st-tiers")}</div>` : "");
 const needSkip = () => allLists().some((l) => l.length > 1);
 const skipGroup = () => group(item(t("st.skipat"), selBtn("skip", t("st.skipat"), f("st.skipat.v", { p: S.skipAt }))), "data-skipg");
 // ---------- レスポンスを速くする。ON・OFF と、やり方 2 つ ----------
@@ -582,7 +584,7 @@ function dkRowHTML() {
 /** この PC で動かす：選ぶ行の 2 行目（大きさと動く場所。メモリが足りないときは選べない） */
 const fastLocalSub = () => {
   if (S.fast.accelerator === "cpu") return t(api.platform === "darwin" ? "st.fast.macUnavailable" : "st.fast.cpu");
-  return S.fast.mem ? `${f("st.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fastWhere()])}` : t("st.fast.mem");
+  return S.fast.mem ? `${f("st.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fastWhere()])}` : t(osKey("st.fast.mem"));
 };
 /** ダウンロードの行（設定の「アップデート」の行と同じ、割合と輪・確かめ中の回る輪・要るときだけのボタン 1 つ） */
 function fastDlRow() {
@@ -602,7 +604,7 @@ function fastDlRow() {
     sub = `<span class="st-stl">${stat("danger", f("st.fast.space", { n: gbs(d.need) }))}</span>`;
     ctl = tb(t("st.fast.retry"), 'data-act="fresume"', "");
   } else if (d.st === "memory") {
-    sub = `<span class="st-stl">${stat("danger", t("st.fast.mem"))}</span>`;
+    sub = `<span class="st-stl">${stat("danger", t(osKey("st.fast.mem")))}</span>`;
   } else if (d.st === "ok") {
     sub = `<span class="st-stl">${stat("ok", t("st.fast.ready"))}</span>`;
   }
@@ -613,7 +615,7 @@ function fastBody() {
   let h = item(t("st.fast"), sw("fast", F.on, t("st.fast")), esc(t("st.fast.sub")));
   if (F.on) {
     h += `<div class="st-fways" role="radiogroup" aria-label="${esc(t("st.fast"))}">`
-      + choice("fway", "local", t("st.fast.local"), F.way, { sub: fastLocalSub(), dis: !F.mem })
+      + choice("fway", "local", t(osKey("st.fast.local")), F.way, { sub: fastLocalSub(), dis: !F.mem })
       + (F.mem && F.way === "local" ? fastDlRow() : "")
       + choice("fway", "or", t("st.fast.or"), F.way, { sub: dkShared() ? t("st.fast.or.shared") : "" })
       + (F.way === "or" ? `<div class="st-li">${dkRowHTML()}${S.dk ? dkFormHTML() : ""}</div>` : "")

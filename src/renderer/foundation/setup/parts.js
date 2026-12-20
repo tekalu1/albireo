@@ -8,6 +8,7 @@ import { brandIcon, brandOf } from "./brand.js";
 
 const A = () => window.Albireo;
 const t = (k) => A().i18n.t(k);
+export const platformKey = (key, mac) => (mac ? `${key}.mac` : key);
 export const fmt = (k, o = {}) => t(k).replace(/\{(\w+)\}/g, (_, n) => (o[n] ?? ""));
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);

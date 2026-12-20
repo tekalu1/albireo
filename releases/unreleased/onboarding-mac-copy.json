@@ -1,0 +1,3 @@
+{ "kind": "fix", "items": [
+  { "ja": "最初の設定の画面を簡潔にし、Mac で Windows 向けのキーや「PC」の表記が出るのを直しました。", "en": "Simplified the first setup screen and fixed Windows-oriented key and PC wording on Mac." }
+] }

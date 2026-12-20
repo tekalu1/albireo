@@ -1,5 +1,7 @@
 // オンボーディングと設定で共通の言葉（2 か所で別々に書かない）。土台の部品（foundation/setup/）。キーは pt.* だけ。
 // 日本語が正本、英語はその訳。{s} などは parts.js の fmt() が埋める。
+import { stopShortcutLabel } from "@shared/stop-shortcut";
+
 window.Albireo.i18n.add({
   ja: {
     "pt.ok": "つながっています",
@@ -24,8 +26,9 @@ window.Albireo.i18n.add({
     "pt.tier.normal": "ふつうの仕事",
     "pt.tier.heavy": "重い仕事",
     "pt.tier.pc": "PC 操作",
-    "pt.stop.kbd": "Ctrl+Alt+Esc",
-    "pt.stop.kbd.mac": "Ctrl+Option+Delete",
+    "pt.tier.pc.mac": "Mac 操作",
+    "pt.stop.kbd": stopShortcutLabel("win32"),
+    "pt.stop.kbd.mac": stopShortcutLabel("darwin"),
     "pt.conn.custom": "カスタム",
     "pt.cu.openai": "OpenAI 互換の URL",
     "pt.conn.ok.sub": "つながっています",
@@ -82,6 +85,7 @@ window.Albireo.i18n.add({
     "pt.ve.fail.short": "声がうまく取れませんでした。静かなところで、もう一度お試しください",
     "pt.ve.fail.model": "準備ができませんでした。ネットにつながっているか確かめて、もう一度お試しください",
     "pt.ve.fail.storage": "この PC では声を安全にしまえないため、覚えられませんでした",
+    "pt.ve.fail.storage.mac": "この Mac では声を安全にしまえないため、覚えられませんでした",
     "pt.ve.fail.busy": "ほかの窓で声を覚えている途中です。終わってからお試しください",
     "pt.ve.fail.denied": "マイクの使用が許可されていません。OS の設定で Albireo にマイクを許可してから、もう一度お試しください",
     "pt.ve.fail.nodevice": "マイクが見つかりません。マイクがつながっているかを確かめてください",
@@ -111,8 +115,9 @@ window.Albireo.i18n.add({
     "pt.tier.normal": "Normal work",
     "pt.tier.heavy": "Heavy work",
     "pt.tier.pc": "PC control",
-    "pt.stop.kbd": "Ctrl+Alt+Esc",
-    "pt.stop.kbd.mac": "Ctrl+Option+Delete",
+    "pt.tier.pc.mac": "Mac control",
+    "pt.stop.kbd": stopShortcutLabel("win32"),
+    "pt.stop.kbd.mac": stopShortcutLabel("darwin"),
     "pt.conn.custom": "Custom",
     "pt.cu.openai": "OpenAI-compatible URL",
     "pt.conn.ok.sub": "Connected",
@@ -165,6 +170,7 @@ window.Albireo.i18n.add({
     "pt.ve.fail.short": "I couldn't hear your voice clearly. Try again somewhere quiet",
     "pt.ve.fail.model": "Couldn't get ready. Check your internet connection and try again",
     "pt.ve.fail.storage": "This PC can't store your voice safely, so it wasn't saved",
+    "pt.ve.fail.storage.mac": "This Mac can't store your voice safely, so it wasn't saved",
     "pt.ve.fail.busy": "Another window is learning your voice. Try again when it's done",
     "pt.ve.fail.denied": "Albireo isn't allowed to use the mic. Allow it in your system settings and try again",
     "pt.ve.fail.nodevice": "Can't find a mic. Check that it's connected",

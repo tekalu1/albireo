@@ -1,6 +1,6 @@
 // 星の横の入力欄と吹き出し。承認 2026-12-19。
 // 止める仕組み（承認済み 2026-12-17。docs/ui-rules.md の「AI の作業を止める」）：止めるのはトパーズの ■ 1 種類で、
-//   吹き出しとマウスを借りる知らせに同じ形で出す。どこでも効く Ctrl+Alt+Esc（Mac は Ctrl+Option+Delete。登録は C）。
+//   吹き出しとマウスを借りる知らせに同じ形で出す。どこでも効く Ctrl+Alt+Esc（Mac は Control+Option+Delete。登録は Control+Alt+Backspace）。
 //   Esc 単独で止まるのは、この窓に焦点があるときと、本物のマウスを借りる知らせが出ている間だけ。
 //   星を押すと入力欄に焦点が移る。
 //   止めた後は途中までの字幕を薄く残し、札を「止めました」と止まった時間に替え、［続ける］を出す。
@@ -14,6 +14,7 @@ import type { Settings } from '@shared/settings';
 import type { SpeechTone } from '@shared/speech-tone';
 import { restartCaption } from './update-caption';
 import type { UpdateState } from '@shared/update';
+import { stopShortcutLabel } from '@shared/stop-shortcut';
 import { Albireo, type CharacterHandle } from '../foundation';
 import { liveSettings } from '../foundation/live-settings';
 import { previewCount, watchPreviewCount } from '../pleiad-adapter/MainNotes';
@@ -83,7 +84,7 @@ export function startMain(root: HTMLElement): () => void {
   A.i18n.add({
     ja: {
       'kbd.stop': 'Ctrl Alt Esc',
-      'kbd.stop.mac': 'Ctrl+Option+Delete',
+      'kbd.stop.mac': stopShortcutLabel('darwin'),
       'agent.error.noKey': 'AI のキーがまだありません。設定で入れてください。',
       'agent.error.key': 'AI のキーが通りませんでした。設定で確かめてください。',
       'agent.error.model': '使う AI が選ばれていません。設定で選んでください。',
@@ -135,7 +136,7 @@ export function startMain(root: HTMLElement): () => void {
     },
     en: {
       'kbd.stop': 'Ctrl Alt Esc',
-      'kbd.stop.mac': 'Ctrl+Option+Delete',
+      'kbd.stop.mac': stopShortcutLabel('darwin'),
       'agent.error.noKey': 'No AI key yet. Add one in Settings.',
       'agent.error.key': 'The AI key was rejected. Check it in Settings.',
       'agent.error.model': 'No AI is selected. Pick one in Settings.',
@@ -200,7 +201,7 @@ export function startMain(root: HTMLElement): () => void {
   const slotBtns = { send: $('[data-send]') };
   const bslotBtns: Record<string, HTMLElement> = { stop: $('[data-bstop]'), go: $('[data-bgo]') };
   // 止めるキーの案内は本体の登録（computer/index.ts の stopShortcut）に合わせる。
-  // Mac の Control+Alt+Backspace は、設定・オンボーディングと同じ「Ctrl+Option+Delete」と書く
+  // Mac の Control+Alt+Backspace は、設定・オンボーディングと同じ「Control+Option+Delete」と書く
   if (bridge.platform === 'darwin') bslotBtns.stop.dataset.kbd = 'kbd.stop.mac';
   const toast = $('[data-toast]'), t1 = $('[data-t1]'), t2 = $('[data-t2]'), live = $('[data-live]');
   const liveReply = $('[data-live-cap]');

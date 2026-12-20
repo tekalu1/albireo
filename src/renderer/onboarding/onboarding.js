@@ -12,7 +12,7 @@ import { loadFast, saveFast, verifyFast } from "../fast.js";
 // エージェント・接続先の表・アイコン・状態の行・色の丸・言葉（pt.*）は設定と共通（foundation/setup/parts.js）。
 import { previewVoice } from "../voice/preview";
 import {
-  addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyLanguage,
+  addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyLanguage, platformKey,
   PROV, CONNS, CUSTOM, PA, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, isCustomConn, connName as connNameOf, connIcon, hostOf,
   idOf, entryName, entryOf, profileOf, modelText, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, stoppedText,
   verifyCli, verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
@@ -75,6 +75,7 @@ const S = {
   voiceOk: false,   // 自分の声を覚えてある（voice:profile。覚えなくても始められる）
   settings: null,
 };
+const osKey = (k) => platformKey(k, S.os === "mac");
 
 // ---------- エージェント・接続先の見え方 ----------
 const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] : undefined);
@@ -255,7 +256,7 @@ function errText(p) {
   if (p.err === "shape") return f("pt.err.shape", { agent: AGENT_NAME[p.a], api: t(({ cc: "pt.api.name.messages", cx: "pt.api.name.responses" })[p.a] || "pt.api.name.chat") });
   if (p.err === "net") return f("ob.err.net", { prov: viaConn(p) ? connName(p.c) : AGENT_NAME[p.a] });
   if (p.err === "login") return f("ob.err.login", { agent: AGENT_NAME[p.a] });
-  if (p.err === "notInstalled") return f("ob.err.notInstalled", { agent: AGENT_NAME[p.a] });
+  if (p.err === "notInstalled") return f(osKey("ob.err.notInstalled"), { agent: AGENT_NAME[p.a] });
   if (p.err === "gone") return t("ob.err.gone");
   if (p.err === "save") return t("ob.err.save");
   if (p.err === "unreadable") return t("ob.err.unreadable");
@@ -438,7 +439,7 @@ const orShared = () => connected() && viaConn(S.entry) && S.entry.c === DK;
 const WHERE_KEY = { nvidia: "ob.fast.gpu", metal: "ob.fast.mac", none: "ob.fast.cpu" };
 const fastLocalSub = () => {
   if (fast.accelerator === "cpu") return t(api.platform === "darwin" ? "ob.fast.macUnavailable" : "ob.fast.cpu");
-  return fast.mem ? `${f("ob.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fast.accelerator || S.gpu] || "ob.fast.cpu")}` : t("ob.fast.mem");
+  return fast.mem ? `${f("ob.fast.size", { b: (FAST_BYTES / 1e9).toFixed(1) })} · ${t(WHERE_KEY[fast.accelerator || S.gpu] || "ob.fast.cpu")}` : t(osKey("ob.fast.mem"));
 };
 const wayChoice = (v, lb, sub, dis = false) => `<button class="st-choice" type="button" role="radio" data-way="${v}" aria-checked="${fast.way === v}" tabindex="${fast.way === v ? 0 : -1}" data-press data-press-scale="--press-row"${dis ? ' aria-disabled="true"' : ""}><span class="tx"><span class="lb">${esc(lb)}</span>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}</span><span class="ck">${ui.icon("check")}</span></button>`;
 const gb1 = (n) => (n / 1e9).toFixed(1);
@@ -454,7 +455,7 @@ function fastDlHTML(at) {
   else if (d.st === "stop") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.fast.stop")}</span>${retry("ob.fast.resume")}`;
   else if (d.st === "checksum") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.dl.fail")}</span>${retry("ob.dl.retry")}`;
   else if (d.st === "space") rt = `<span>${ui.icon("alert", "sm")}</span><span>${f("ob.fast.space", { n: gb1(d.need) })}</span>${retry("ob.dl.retry")}`;
-  else if (d.st === "memory") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.fast.mem")}</span>`;
+  else if (d.st === "memory") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t(osKey("ob.fast.mem"))}</span>`;
   // 2 行目：操作の権限ではほかの行と同じ「大きさ · 動く場所」。やり方の下では、止まったときだけ受け取った分
   const sub = at === "trust" ? fastLocalSub() : d.st === "stop" ? f("ob.dl.size", { a: gb1(d.got), b }) : "";
   const lb = at === "trust" ? t("ob.fast.name") : t("ob.dl.h");
@@ -477,7 +478,7 @@ function fastHTML() {
   let h = `<div class="b-setrow fsw"><span class="tx"><span class="lb">${esc(t("ob.fast.h"))}</span><span class="sub">${esc(t("ob.fast.sub"))}</span></span><button class="ui-switch" type="button" role="switch" aria-checked="${fast.on}" aria-label="${esc(t("ob.fast.name"))}" data-fsw></button></div>`;
   if (fast.on) {
     h += `<div class="fways" role="radiogroup" aria-label="${esc(t("ob.fast.name"))}">`
-      + wayChoice("local", t("ob.fast.local"), fastLocalSub(), !fast.mem)
+      + wayChoice("local", t(osKey("ob.fast.local")), fastLocalSub(), !fast.mem)
       + (fast.mem && fast.way === "local" && fast.dl.st !== "none" ? fastDlHTML("agent") : "")
       + wayChoice("or", t("ob.fast.or"), orShared() ? t("ob.fast.or.shared") : "")
       + (fast.way === "or" ? orRowHTML() : "")
@@ -1051,10 +1052,13 @@ nameIn.addEventListener("change", () => saveProgress());
 
 // ---------- 操作の権限・ダウンロード・Mac の許可 ----------
 function renderTrust() {
-  $("mac").hidden = S.os !== "mac";
+  const mac = S.os === "mac";
+  $("mac").hidden = !mac;
+  q('[data-i18n="ob.t.key"]', $("p-trust")).textContent = t(platformKey("ob.t.key", mac));
   ["stt", "op"].forEach((k) => {
     const x = S.dl[k], row = document.querySelector(`.dl[data-k="${k}"]`);
     row.hidden = !x.items.length;
+    row.querySelector(".lb").textContent = t(k === "op" ? platformKey("ob.dl.op", mac) : "ob.dl.stt");
     const size = f("ob.dl.total", { b: gb(rowBytes(x)).toFixed(k === "op" ? 2 : 1) });
     const label = x.items[0]?.label;
     row.querySelector(".sub").textContent = (label && k === "stt" ? `${label} · ` : "") + size + (k === "stt" && S.gpu === "none" ? ` · ${t("ob.dl.nogpu")}` : "");
@@ -1083,7 +1087,7 @@ function renderTrust() {
 }
 // 自分の声を覚える（任意）。行の右に［はじめる］、押すと行の下に読む文の欄が開く。覚えたら「覚えました」
 // 覚えたら欄は閉じ、行の「覚えました」だけを残す（同じことを 2 か所で言わない）
-const enroll = createEnroll({ shot: SHOT, onUpdate: () => renderVe(), onEnd: (ok) => { if (ok) { S.voiceOk = true; void enroll.close(); A.ui.bulge($("ve-rt"), 1.08); } renderVe(); } });
+const enroll = createEnroll({ shot: SHOT, isMac: () => S.os === "mac", onUpdate: () => renderVe(), onEnd: (ok) => { if (ok) { S.voiceOk = true; void enroll.close(); A.ui.bulge($("ve-rt"), 1.08); } renderVe(); } });
 enroll.mount($("ve"));
 function renderVe() {
   const row = q(".ve-row"), rt = $("ve-rt"), busy = enroll.active();
@@ -1181,7 +1185,7 @@ agree.addEventListener("click", () => finish());
 // ---------- あいさつ（光の点 → キャラが現れる） ----------
 async function intro() {
   const id = ++S.run, alive = () => id === S.run;
-  const items = [plate, $("hello").querySelector(".tag"), $("go")];
+  const items = [plate, $("go")];
   ui.animate(charEl, { opacity: 0, scale: .06 }, { duration: 0 });
   ui.animate(items, { opacity: 0 }, { duration: 0 });
   ui.animate(spark, { opacity: 0, scale: 0 }, { duration: 0 });

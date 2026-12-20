@@ -7,7 +7,7 @@
 // 秒・px は書かない（トークンだけ。tools/lint-ui.py）。
 import { CaptureError, createCapture } from "../../voice/capture.mjs";
 import { createEnrollCut } from "../../voice/enroll-cut.mjs";
-import { esc, fmt, stat, spin } from "./parts.js";
+import { esc, fmt, platformKey, stat, spin } from "./parts.js";
 
 const A = () => window.Albireo;
 const t = (k) => A().i18n.t(k);
@@ -48,7 +48,8 @@ function enrollHTML(s) {
   if (s.phase === "save") return `<div class="ve" data-phase="save">${stat("busy", t("pt.ve.save"))}</div>`;
   if (s.phase === "done") return `<div class="ve" data-phase="done">${stat("ok", t("pt.ve.done"))}</div>`;
   if (s.phase === "fail") {
-    return `<div class="ve" data-phase="fail"><p class="ve-msg">${ui.icon("alert", "sm")}<span>${esc(t(FAIL[s.reason] || FAIL.short))}</span></p>
+    const key = FAIL[s.reason] || FAIL.short;
+    return `<div class="ve" data-phase="fail"><p class="ve-msg">${ui.icon("alert", "sm")}<span>${esc(t(s.reason === "storage" ? platformKey(key, isMac()) : key))}</span></p>
       <div class="ve-acts">${btn(t("pt.ve.cancel"), "cancel", "")}${btn(t("pt.ve.again"), "start", "pri")}</div></div>`;
   }
   const n = Math.min(s.i, ENROLL_LINES - 1);
@@ -62,10 +63,10 @@ function enrollHTML(s) {
 }
 
 /**
- * @param {{ deviceId?: () => string, shot?: boolean, onUpdate?: (s: object) => void, onEnd?: (ok: boolean) => void }} o
+ * @param {{ deviceId?: () => string, shot?: boolean, isMac?: () => boolean, onUpdate?: (s: object) => void, onEnd?: (ok: boolean) => void }} o
  *   onUpdate は形が変わるたび（呼ぶ側の行の言葉を合わせる）。onEnd は覚えた（true）・やめた（false）とき
  */
-export function createEnroll({ deviceId = () => "", shot = false, onUpdate = () => {}, onEnd = () => {} } = {}) {
+export function createEnroll({ deviceId = () => "", shot = false, isMac = () => api().platform === "darwin", onUpdate = () => {}, onEnd = () => {} } = {}) {
   const s = { phase: "off", i: 0, retry: false, reason: "" };
   let host = null, setLevel = null, cap = null, ctx = null, cut = null, samples = [], begin = null, run = 0;
 

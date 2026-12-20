@@ -64,10 +64,6 @@ body { overflow: hidden; }
 }
 
 .hello { display: grid; justify-items: center; gap: var(--sp-5); }
-.hello .tag {
-  margin: 0; max-width: var(--sz-caption); text-align: center; text-wrap: balance;
-  font-size: var(--fs-5); line-height: var(--lh-snug); color: var(--c-ink-2);
-}
 .ui-cta .ic, .ic { display: grid; place-items: center; flex: none; }
 
 /* ---------- 右：手順 ---------- */

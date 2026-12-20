@@ -17,7 +17,7 @@ vi.stubGlobal('window', {
 let mod: typeof import('../../../src/renderer/foundation/setup/voice-enroll.js');
 let CaptureError: typeof import('../../../src/renderer/voice/capture.mjs').CaptureError;
 beforeAll(async () => {
-  // @ts-expect-error 言葉を window.Albireo.i18n.add で足すだけのスクリプト（export が無い）
+  // 言葉を window.Albireo.i18n.add で足すだけのスクリプト（export が無い）
   await import('../../../src/renderer/foundation/setup/i18n.parts.js');
   mod = await import('../../../src/renderer/foundation/setup/voice-enroll.js');
   ({ CaptureError } = await import('../../../src/renderer/voice/capture.mjs'));
