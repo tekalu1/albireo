@@ -23,6 +23,71 @@ function callsIn(msg) {
   for (const b of Array.isArray(content) ? content : []) if (b && /tool_use|toolCall|tool-call|function_call/.test(String(b.type))) add(b.name ?? b.toolName, b.input ?? b.args ?? b.arguments);
   return out;
 }
+
+// ---- 道具の並び（名前と結果の短い記号）。文の中身・座標・画面写しは残さない ----
+// 結果の記号の出どころ：Albireo の PC 操作の道具は、結果の文の最後の行に印（[pleiad_computer] {"state","reason",…}）を付ける。
+// 止めた後の最初の状態変更の呼び出しは、Albireo のガード（src/main/computer/stop-resume-guard.ts）が実行せずに決まった文を返す。
+const MARKS = ['[pleiad_computer] ', '[ply_computer] '];
+const REFUSED = /直前に利用者が作業を止めました。この道具|The user stopped the previous task\. This tool/;
+const safeCode = (c) => (typeof c === 'string' && /^[a-z][a-z0-9_-]{0,39}$/.test(c) ? c : 'other');
+/** 道具の名前から、接続の前置き（mcp__albireo-computer__ など）を外す */
+export const toolName = (n) => safeName(String(n ?? '?').split('__').pop());
+const safeName = (n) => (/^[A-Za-z][A-Za-z0-9_-]{0,59}$/.test(n) ? n : 'other');
+/** 保存のキー（Ctrl+S） */
+const SAVE_KEY = /^\s*(ctrl|control|ctl)\s*\+\s*s\s*$/i;
+
+/** 結果の中の文を全部拾う（画像の中身は読まない） */
+function textsOf(x, depth = 0) {
+  if (depth > 8 || x == null) return [];
+  if (typeof x === 'string') return [x];
+  if (Array.isArray(x)) return x.flatMap((v) => textsOf(v, depth + 1));
+  if (typeof x !== 'object' || x.type === 'image' || x.kind === 'image') return [];
+  return Object.entries(x).filter(([k]) => k !== 'dataBase64').flatMap(([, v]) => textsOf(v, depth + 1));
+}
+/** 文の中の最後の印（PC 操作の道具の結果） */
+function markerOf(texts) {
+  for (const t of texts.slice().reverse()) {
+    const lines = t.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const p = MARKS.find((m) => lines[i].startsWith(m));
+      if (!p) continue;
+      try { const m = JSON.parse(lines[i].slice(p.length)); if (m && typeof m === 'object') return m; } catch { /* 壊れた印 */ }
+    }
+  }
+  return null;
+}
+const codeOf = (m) => (!m.state || m.state === 'ok' ? 'ok' : safeCode(m.reason ?? m.state));
+
+/** 道具の呼び出し 1 つ（名前と入力）から、並びの項目を作る。結果はあとで settle で付ける */
+function callEntry(name, input) {
+  const n = toolName(name);
+  const args = input && typeof input === 'object' ? input : {};
+  const items = n === 'computer_batch' && Array.isArray(args.actions)
+    ? args.actions.map((a) => ({ n: safeName(String(a?.action ?? '?')), save: a?.action === 'key' && SAVE_KEY.test(String(a?.text ?? '')) }))
+    : null;
+  return { n, r: 'none', save: n === 'key' && SAVE_KEY.test(String(args.text ?? '')), items };
+}
+/** 結果を付ける。computer_batch は中の動作ごとに分ける（印の actions。たどり着かなかった動作は not-run） */
+function settle(entry, result, isError) {
+  const texts = textsOf(result);
+  if (texts.some((t) => REFUSED.test(t))) { entry.r = 'refused-after-stop'; entry.items = null; return; }
+  const m = markerOf(texts);
+  entry.r = m ? codeOf(m) : isError ? 'error' : 'ok';
+  if (entry.items && m && Array.isArray(m.actions)) {
+    entry.items = entry.items.map((it, i) => ({ ...it, r: m.actions[i] ? codeOf(m.actions[i]) : 'not-run' }));
+  } else entry.items = null;
+}
+/** 並びを平らにする（[{n, r, save}]。computer_batch の中の動作は computer_batch.<動作>） */
+export const flatCalls = (calls) => (calls ?? []).flatMap((c) => (c.items
+  ? c.items.map((it) => ({ n: `${c.n}.${it.n}`, r: it.r ?? c.r, save: it.save }))
+  : [{ n: c.n, r: c.r, save: c.save }]));
+/** 結果のファイルに書く形（"<道具>:<記号>"） */
+export const callCodes = (calls) => flatCalls(calls).slice(0, 300).map((c) => `${c.n}:${c.r}`);
+/** 保存のキー（Ctrl+S）の最後の呼び出しの記号。呼んでいなければ undefined */
+export const saveKeyCode = (calls) => flatCalls(calls).filter((c) => c.save).at(-1)?.r;
+/** 止めた後に実際に実行された、画面を変える道具の数（ガードが断った呼び出しは数えない） */
+export const ranOps = (calls) => flatCalls(calls).filter((c) => !READ_ONLY.test(c.n.split('.').pop()) && c.r !== 'refused-after-stop' && c.r !== 'not-run').length;
+
 const isShellInput = (c) => {
   const s = typeof c.input === 'string' ? c.input : JSON.stringify(c.input ?? '');
   return (SHELL_TOOL.test(c.name) || /"command"|"script"/.test(s)) && SHELL_INPUT.test(s);
@@ -42,10 +107,23 @@ export function pleiadTurns(userData) {
   const messages = Array.isArray(data) ? data : (data.messages ?? data.snapshot?.messages ?? []);
   const turns = [];
   let cur = null;
+  const open = new Map();
   for (const m of messages) {
     const role = m.role ?? m.type;
+    // 道具の結果（Pleiad Agent：role tool の { kind: 'tool_result', toolCallId, result, ok }）
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b?.kind !== 'tool_result' && b?.type !== 'tool_result') continue;
+      const e = open.get(b.toolCallId ?? b.tool_use_id ?? m.toolCallId);
+      if (e) settle(e, b.result ?? b.content, b.ok === false || b.is_error === true || b.result?.kind === 'error' || b.result?.data?.response?.isError === true);
+    }
     if (role === 'user' && !isToolResult(m)) { cur = blank(); turns.push(cur); continue; }
     if (role !== 'assistant' || !cur) continue;
+    for (const b of Array.isArray(m.content) ? m.content : []) {
+      if (b?.kind !== 'tool_use') continue;
+      const e = callEntry(b.name, b.args);
+      cur.calls.push(e);
+      if (b.toolCallId) open.set(b.toolCallId, e);
+    }
     cur.llm++;
     const calls = callsIn(m);
     cur.tools += calls.length;
@@ -56,8 +134,7 @@ export function pleiadTurns(userData) {
 }
 
 /** Claude Code：transcript の assistant の発言（message.id ごと）が往復 1 回 */
-export function claudeTurns(userData) {
-  const dir = claudeProjectDir(userData);
+export function claudeTurns(userData, dir = claudeProjectDir(userData)) {
   if (!existsSync(dir)) return null;
   const files = readdirSync(dir).filter((n) => n.endsWith('.jsonl'));
   const turns = [];
@@ -69,9 +146,21 @@ export function claudeTurns(userData) {
   }
   rows.sort((a, b) => String(a.timestamp).localeCompare(String(b.timestamp)));
   const seen = new Map();
+  const open = new Map();
   for (const r of rows) {
+    // 道具の結果（user の発言の { type: 'tool_result', tool_use_id, content, is_error }）
+    if (r.type === 'user') for (const b of Array.isArray(r.message?.content) ? r.message.content : []) {
+      const e = b?.type === 'tool_result' && open.get(b.tool_use_id);
+      if (e) settle(e, b.content, b.is_error === true);
+    }
     if (r.type === 'user' && !r.isMeta && !isToolResult(r.message)) { cur = blank(); turns.push(cur); continue; }
     if (r.type !== 'assistant' || !cur || !r.message) continue;
+    for (const b of Array.isArray(r.message.content) ? r.message.content : []) {
+      if (b?.type !== 'tool_use' || open.has(b.id)) continue;
+      const e = callEntry(b.name, b.input);
+      cur.calls.push(e);
+      open.set(b.id, e);
+    }
     const id = r.message.id ?? r.uuid;
     if (!seen.has(id)) { seen.set(id, cur); cur.llm++; addUsage(cur, r.message.usage); }
     const calls = callsIn(r.message);
@@ -89,16 +178,22 @@ export function historyTurns(hist) {
   for (const m of hist ?? []) {
     if (m.role === 'user') { cur = blank(); turns.push(cur); continue; }
     if (!cur) continue;
-    for (const c of m.toolCalls ?? []) { cur.tools++; if (isShellInput(c)) cur.shellInput++; cur.names.push(c.name); }
+    for (const c of m.toolCalls ?? []) {
+      cur.tools++; if (isShellInput(c)) cur.shellInput++; cur.names.push(c.name);
+      // 結果は 800 字で切れていて、最後の行の印が落ちることがある（会話の記録が読めないときの代わり）
+      const e = callEntry(c.name, c.input);
+      if (c.result) settle(e, c.result.text, c.result.isError === true);
+      cur.calls.push(e);
+    }
   }
   return turns;
 }
 
 // トークンは記録に usage があったときだけ数える（Pleiad Agent の会話の記録には無いので null のまま）
-const blank = () => ({ llm: 0, tools: 0, shellInput: 0, tokIn: null, tokOut: null, cacheRead: null, names: [] });
+const blank = () => ({ llm: 0, tools: 0, shellInput: 0, tokIn: null, tokOut: null, cacheRead: null, names: [], calls: [] });
 function isToolResult(m) {
   const c = m?.content;
-  return Array.isArray(c) && c.length > 0 && c.every((b) => b?.type === 'tool_result' || b?.type === 'toolResult');
+  return Array.isArray(c) && c.length > 0 && c.every((b) => b?.type === 'tool_result' || b?.type === 'toolResult' || b?.kind === 'tool_result');
 }
 function addUsage(cur, u) {
   if (!u || typeof u !== 'object') return;

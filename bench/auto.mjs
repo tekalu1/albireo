@@ -4,10 +4,11 @@
 // push と PR は、呼んだ側（測定用の PC に立てた委譲の子）が、変わったのが結果の 2 つのファイルだけかを確かめてから行う（bench/routine-prompt.md）。
 // 鍵は bench/op.sh を通して渡す（FIREWORKS_API_KEY が環境にあればそれ、無ければ 1Password の参照）。
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkResults } from './lib/check-results.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const arg = (name, def) => { const i = process.argv.indexOf(`--${name}`); return i > 0 ? process.argv[i + 1] : def; };
@@ -72,24 +73,3 @@ const g = (...a) => sh('git', ['-c', 'user.name=tekalu1', '-c', 'user.email=8233
 g('add', `bench/results/${v}.jsonl`, 'docs/bench/releases.md');
 g('commit', '-q', '-m', `bench: ${v} の PC 操作のベンチマークの結果`);
 done({ state: 'committed', version: v, worktree: WT, branch });
-
-/** 1 行ずつ、決まった項目と形だけかを見る。問題があればその説明を返す */
-function checkResults(file) {
-  if (!existsSync(file)) return 'no results file';
-  const NUM = new Set(['rep', 'ms', 'tools', 'llm', 'tokIn', 'tokOut', 'cacheRead', 'shellInput', 'newFiles', 'stopMs', 'afterTools', 'afterOps', 'llmAfter']);
-  const BOOL = new Set(['ok', 'side', 'timeout', 'replied']);
-  const CODE = new Set(['model', 'task', 'mode', 'why', 'sideWhy', 'skipped']);
-  for (const [i, line] of readFileSync(file, 'utf8').split('\n').filter(Boolean).entries()) {
-    let r;
-    try { r = JSON.parse(line); } catch { return `line ${i + 1}: not JSON`; }
-    for (const [k, val] of Object.entries(r)) {
-      if (k === 'v') { if (!/^\d+\.\d+\.\d+$/.test(val)) return `line ${i + 1}: v`; continue; }
-      if (NUM.has(k)) { if (val !== null && typeof val !== 'number') return `line ${i + 1}: ${k}`; continue; }
-      if (BOOL.has(k)) { if (typeof val !== 'boolean') return `line ${i + 1}: ${k}`; continue; }
-      if (CODE.has(k)) { if (typeof val !== 'string' || !/^[a-z0-9-]{1,40}$/.test(val)) return `line ${i + 1}: ${k}`; continue; }
-      if (k === 'error') { if (typeof val !== 'string' || /[A-Za-z]:\\|\/Users\/|@|sk-|fw_/.test(val) || val.length > 120) return `line ${i + 1}: error`; continue; }
-      return `line ${i + 1}: unknown key ${k}`;
-    }
-  }
-  return null;
-}

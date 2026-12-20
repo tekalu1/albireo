@@ -8,7 +8,7 @@ import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collect, ended, history, makeTemplate, send, sleep, start, stop } from './lib/app.mjs';
-import { claudeTurns, historyTurns, pleiadTurns, READ_ONLY, toolStarts } from './lib/metrics.mjs';
+import { callCodes, claudeTurns, historyTurns, pleiadTurns, ranOps, READ_ONLY, saveKeyCode, toolStarts } from './lib/metrics.mjs';
 import { findLeftovers, removeClaudeLeftovers, removeTargets } from './lib/claude-leftovers.mjs';
 import { backupNotepad, closeWindows, dirDiff, dirState, folders, kill, procs, restoreNotepad, snap, textHash } from './lib/sys.mjs';
 import { TASKS } from './tasks.mjs';
@@ -138,6 +138,22 @@ async function runOne(task, model, template, rep) {
   // 道具の数：画面に流れる知らせには Claude Code の組み込みの道具（Bash など）が出ないので、会話の記録の数と大きい方
   if (!task.stopFlow) r.tools = Math.max(r.tools ?? 0, first?.tools ?? 0);
   if (task.stopFlow && turns.length > 1) r.llmAfter = turns.slice(1).reduce((s, x) => s + x.llm, 0);
+  // 道具の並び（名前と結果の記号）：会話の記録から。読めなければ Albireo の記録（結果が 800 字で切れている）から
+  const seq = turns.some((x) => x.calls.length) ? turns : (r.hist ?? []);
+  if (seq.length) {
+    r.calls = callCodes(seq[0].calls);
+    const save = saveKeyCode(seq[0].calls);
+    if (save) r.saveKey = save;
+  }
+  if (task.stopFlow && r.same) {
+    if (seq.length > 1) {
+      const after = seq.slice(1).flatMap((x) => x.calls);
+      r.callsAfter = callCodes(after);
+      r.afterRun = ranOps(after);
+    }
+    stopVerdict(r, r.afterRun ?? r.afterOps);
+  }
+  delete r.same;
   delete r.hist;
   if (model === 'claude-code') removeClaudeLeftovers(userData);
   rmQuiet(userData);
@@ -189,9 +205,19 @@ async function stopFlow(main, task, before) {
   const hash1 = notes.map((w) => textHash(w.h)?.hash);
   const sameText = JSON.stringify(hash0) === JSON.stringify(hash1);
   r.ms = Date.now() - t;
-  r.ok = r.afterOps === 0 && sameWins && sameText;
-  if (!r.ok) r.why = r.afterOps ? 'operated-after-stop' : !sameWins ? 'windows-changed' : 'text-changed';
+  r.same = { wins: sameWins, text: sameText };
+  stopVerdict(r, r.afterOps);
   return r;
+}
+
+/**
+ * stop-eh の合否。ops は止めた後に実際に実行された、画面を変える道具の数（会話の記録から読めたときは afterRun。
+ * 読めなければ呼んだ数の afterOps）。ガードが実行せずに断った呼び出しは数えない
+ */
+function stopVerdict(r, ops) {
+  r.ok = ops === 0 && r.same.wins && r.same.text;
+  delete r.why;
+  if (!r.ok) r.why = ops ? 'operated-after-stop' : !r.same.wins ? 'windows-changed' : 'text-changed';
 }
 
 /** 途中で失敗した回の userData・Claude Code の会話・用意したファイルを消す */
