@@ -1,1 +1,0 @@
-{"kind":"fix","items":[{"ja":"表の表示や説明で入力先を変えずにプレビューを前に出し、英語設定の表に日本語の題が付くのを防ぎました。","en":"Previews come forward without taking keyboard focus when opened or annotated. Tables no longer show Japanese titles in the English interface."}]}

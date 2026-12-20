@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "英語の頼みで次の文の出だしが小さくても続きを待ち、Claude Code の応答準備中に言い足した内容を元の頼みと一緒に送り直すようにしました。",
-      "en": "Albireo waits for quiet English follow-ups and resends both parts together if Claude Code has yet to reply or use a tool."
-    }
-  ]
-}

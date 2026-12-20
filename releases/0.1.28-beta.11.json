@@ -1,0 +1,31 @@
+{
+  "version": "0.1.28-beta.11",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "表のプレビューが前に出て、画面の印が文字を隠しにくくなりました",
+    "en": "Table previews come to the front, and screen marks cover less text"
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "画面に印を付けるとき、囲み線やラベルで本文や隣の行が隠れにくくなりました。",
+          "en": "Outlines and labels on the screen are less likely to cover the text being explained or nearby lines."
+        },
+        {
+          "ja": "文書の編集後は文字と保存状態を確認してから報告し、指定のない個人情報や署名は文書やメールに加えないよう AI への指示を改めました。",
+          "en": "The AI is instructed to verify edits and save status before reporting them and to add personal details or signatures only on request."
+        },
+        {
+          "ja": "表の表示や説明で入力先を変えずにプレビューを前に出し、英語設定の表に日本語の題が付くのを防ぎました。",
+          "en": "Previews come forward without taking keyboard focus when opened or annotated. Tables no longer show Japanese titles in the English interface."
+        },
+        {
+          "ja": "英語の頼みで次の文の出だしが小さくても続きを待ち、Claude Code の応答準備中に言い足した内容を元の頼みと一緒に送り直すようにしました。",
+          "en": "Albireo waits for quiet English follow-ups and resends both parts together if Claude Code has yet to reply or use a tool."
+        }
+      ]
+    }
+  ]
+}
