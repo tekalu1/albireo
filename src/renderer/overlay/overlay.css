@@ -11,17 +11,38 @@ body { overflow: hidden; background: transparent; pointer-events: none; }
 /* 上の中央のパレットと画面メモの札 */
 .ov-top {
   position: fixed; left: 0; right: 0; top: var(--sp-3); z-index: 90; pointer-events: none;
-  display: flex; flex-direction: column; align-items: center; gap: var(--sp-2);
+  display: flex; flex-direction: column; align-items: center;
 }
-.ov-pal, .ov-memo {
-  pointer-events: auto; display: flex; align-items: center; gap: var(--sp-0);
+.ov-pal, .ov-memo, .ov-undo {
+  position: absolute; pointer-events: auto; display: flex; align-items: center; gap: var(--sp-0);
   padding: var(--sp-1); border-radius: var(--r-pill);
   background: var(--c-glass-read); color: var(--c-ink); box-shadow: var(--sh-pop);
 }
 .ov-pal .ui-btn[aria-pressed="true"] { --bg-a: var(--c-btn-hi); --bg-b: var(--c-btn-hi); --ink-a: var(--c-ink); }
 .ov-colors { display: flex; align-items: center; gap: var(--sp-0); padding: 0 var(--sp-1); }
-.ov-memo { gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); font-size: var(--fs-3); font-weight: var(--fw-medium); }
+.ov-pal .close { margin-left: calc(var(--sp-3) - var(--sp-0)); }
+.ov-memo, .ov-undo { gap: var(--sp-2); padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-3); font-size: var(--fs-3); font-weight: var(--fw-medium); line-height: var(--lh-snug); white-space: nowrap; }
 .ov-memo .ico-wrap { display: grid; place-items: center; color: var(--c-human); }
+
+/* 1 つだけ消す小さなゴミ箱（選んだ線・枠・札の右上の外。一度に 1 つだけ出す） */
+.ui-btn.ov-del {
+  --bg-a: var(--c-glass-read); --bg-b: var(--c-raised-2); --bg-c: var(--c-raised-2);
+  --ink-b: var(--c-danger); box-shadow: var(--sh-pop);
+  position: fixed; z-index: 95; width: var(--sz-btn-sm); height: var(--sz-btn-sm); padding: 0;
+  display: grid; place-items: center; pointer-events: auto;
+}
+.ui-btn.ov-del.kb { box-shadow: 0 0 0 var(--sz-ring) var(--c-focus), var(--sh-pop); }
+
+/* コメントの入力。置いた後の札と同じ白い面・色の枠で、札と同じ位置に重ねる */
+.ov-cin { position: fixed; z-index: 96; pointer-events: auto; }
+.ov-cin textarea {
+  display: block; width: 100%; height: 100%; box-sizing: border-box; resize: none; overflow: hidden;
+  border: 0; outline: none; border-radius: var(--r-md); padding: var(--sp-1) var(--sp-2);
+  background: var(--c-mk-paper); color: var(--c-mk-text);
+  font-family: var(--font); font-size: var(--fs-mk); font-weight: 600; line-height: 1.3; white-space: pre-wrap; overflow-wrap: anywhere; caret-color: var(--c-mk-text);
+  box-shadow: 0 0 0 var(--sz-ring) var(--ring, var(--c-mk-red)), 0 0 0 calc(var(--sz-ring) + var(--sz-line)) var(--c-mk-edge);
+}
+.ov-cin textarea::placeholder { color: var(--c-ink-4); }
 
 /* 色を選ぶボタンの中の見本（小さな角丸の四角） */
 .ov-chip {
@@ -35,7 +56,7 @@ body { overflow: hidden; background: transparent; pointer-events: none; }
 .ov-chip[data-c="blue"] { background: var(--c-mk-blue); }
 .ov-chip[data-c="purple"] { background: var(--c-mk-purple); }
 .ov-chip[data-c="pink"] { background: var(--c-mk-pink); }
-.ov-chip[data-c="ink"] { background: var(--c-mk-ink); }
+.ov-chip[data-c="ink"] { background: var(--c-mk-ink); box-shadow: 0 0 0 var(--sz-line) var(--c-mk-chip-ring); }
 
 /* 声に合わせた指差し（focusAi）。印に番号の札があるので、ゴーストの札を隠して矢印だけを見せる */
 .b-ghost.bare .tag { display: none; }

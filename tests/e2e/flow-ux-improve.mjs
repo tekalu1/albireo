@@ -339,10 +339,10 @@ try {
     return `隠す: aria-pressed=${hid.pressed}・不透明度 ${hid.op} → 戻す: ${shown}`;
   });
 
-  await f.step('Step 2: パレットの消去で AI の印が消え、パレットが閉じ、窓も畳まれる', async () => {
-    await ovp.click('#wipe');
+  await f.step('Step 2: 閉じるで AI の印とパレットが消え、元に戻すが出る', async () => {
+    await ovp.click('#close');
     await waitFor(async () => { const s = await ov(app, 'state'); return s.board.ai.length === 0 && !s.board.palette; }, { what: '消去' });
-    await sleep(500);
+    await ovp.locator('#undobtn').waitFor({ state: 'visible' });
     const st = await ov(app, 'state');
     return `ai=${st.board.ai.length}・palette=${st.board.palette}・窓 visible=${st.visible}`;
   });

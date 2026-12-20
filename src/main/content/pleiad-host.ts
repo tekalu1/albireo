@@ -374,10 +374,17 @@ export const DESKTOP_PICTURE_ID = 'screen:desktop';
 export function setDesktopDraftPicture(pic: DesktopDraftPicture | null): void {
   desktopDraft = pic;
 }
-/** 画面メモを添えたと AI に伝える 1 行 */
-export const desktopNote = (lang: string) => lang === 'en'
-  ? '[Screen memo: the attached picture is the person\'s screen with what they drew on it]'
-  : '［画面メモ：添付の絵は、人が自分の画面に描き込んだもの］';
+/** 画面メモを添えたと AI に伝える 1 行。人のコメントの札は、絵が読めなくても伝わるよう文字でも足す */
+export const desktopNote = (lang: string, comments: string[] = []) => {
+  const base = lang === 'en'
+    ? '[Screen memo: the attached picture is the person\'s screen with what they drew on it'
+    : '［画面メモ：添付の絵は、人が自分の画面に描き込んだもの';
+  const list = comments.map((c) => c.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  if (!list.length) return `${base}${lang === 'en' ? ']' : '］'}`;
+  return lang === 'en'
+    ? `${base}. Comments: ${list.map((c) => `"${c}"`).join(' / ')}]`
+    : `${base}。コメント: ${list.map((c) => `「${c}」`).join(' / ')}］`;
+};
 /** コンテンツの窓の下書きに、画面の絵を足す（どちらも無ければ null） */
 export function mergeDesktop(n: ContentNotes | null, desk: DesktopDraftPicture | null): ContentNotes | null {
   const real = n && (n.notes.length > 0 || n.pictures.length > 0) ? n : null;
@@ -414,7 +421,7 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
   }
   const lang = loadSettings().lang;
   const withComments = (body: string) => commentMessage(body, n.notes, lang, (attached.size ? attached : null) as never) // comment-text.mjs の既定値 null から型が絞られるため;
-  const text = desk ? (body: string) => `${withComments(body)}\n\n${desktopNote(lang)}` : withComments;
+  const text = desk ? (body: string) => `${withComments(body)}\n\n${desktopNote(lang, desk.comments ?? [])}` : withComments;
   notes = null;
   desktopDraft = null;
   return {
