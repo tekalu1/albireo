@@ -96,6 +96,8 @@ export function createToneStreamParser() {
   let held = '';                 // 印の頭と一致している間、手元に止めている文字
   let pending: SpeechTone | undefined; // 剥がした印の調子（次に出す本文の頭に付ける）
   let pendingPoint: SpeechPoint | undefined; // 剥がした指差しの印（次に出す本文の頭に付ける）
+  let stars = 0;
+  let inlineCode = false;
   let eatSpace = false;          // 印の直後の半角空白 1 つを捨てる
   let eatClose = false;          // 一重の印の直後の余った ] 1 つを捨てる（[tone:alert]] の書き損じ）
   let lineHead = '';             // いまの行の頭（コードの塊の始まり・終わりを見る）
@@ -159,6 +161,14 @@ export function createToneStreamParser() {
     if (eatSpace) {
       eatSpace = false;
       if (ch === ' ') return;
+    }
+    // 強調の ** は差分や読み上げの文の境目をまたぐ。単独の * は掛け算などに残す。
+    if (!held && !fence) {
+      if (ch === '*' && !inlineCode) { stars++; return; }
+      if (stars === 1) emitText('*');
+      stars = 0;
+      if (ch === '\n') inlineCode = false;
+      else if (ch === '`') inlineCode = !inlineCode;
     }
     if (!held) {
       // コードの塊の中・行の頭が ``` かもしれない間は、印として読まない
@@ -243,6 +253,9 @@ export function createToneStreamParser() {
     /** 止めていた断片を本文として出す（流れの終わり・道具の前）。本文の続かない印は文字として出さず、調子だけ残す */
     flush(): TonePiece[] {
       out = [];
+      if (stars === 1) emitText('*');
+      stars = 0;
+      inlineCode = false;
       const rest = MARK.test(held) ? '' : held;
       held = '';
       eatSpace = false;

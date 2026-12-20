@@ -19,6 +19,13 @@ function run(chunks: string[]) {
 }
 
 describe('印を剥がす', () => {
+  it('強調の途中で差分が割れても記号を出さず、計算やコードの星印は残す', () => {
+    const raw = '**Annual** costs 2 * 3. `x ** 2`\n```js\nx ** 2\n```\n**Done.**';
+    for (let i = 0; i <= raw.length; i++) {
+      expect(run([raw.slice(0, i), raw.slice(i)]).text).toBe('Annual costs 2 * 3. `x ** 2`\n```js\nx ** 2\n```\nDone.');
+    }
+  });
+
   it('二重括弧の印を剥がし、直後の半角空白 1 つも捨てる', () => {
     const r = parseToneText('[[tone:alert]] この操作は元に戻せません。');
     expect(r.text).toBe('この操作は元に戻せません。');

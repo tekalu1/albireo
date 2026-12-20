@@ -149,6 +149,7 @@ it('文の調子の印は、割れて届いても agent:stream・履歴のどこ
 });
 
 it.each([
+  ['[[tone:ask]]**進めますか？**', 'ask'],
   ['進め[[tone:ask]]ますか？', 'ask'],
   ['進めますか？[[tone:ask]]', 'ask'],
   ['進めますか？[[/tone:a', undefined],
@@ -740,6 +741,8 @@ it('声のときも黙る方針を上書きせず、話すときの形と、聞�
 it('日本語の利用者には日本語の静かに話す指示を渡し、英語には英語を渡す', () => {
   const character = { name: 'アルビレオ', persona: 'polite', note: '' } as Parameters<typeof instructions>[0];
   const ja = instructions(character, 'text', undefined, 'ja');
+  expect(ja).toContain('column headings, row labels, descriptions and notes in Japanese');
+  expect(instructions(character, 'text', undefined, 'en')).toContain('column headings, row labels, descriptions and notes in English');
   expect(ja).toContain(QUIET_JA);
   expect(ja).not.toContain(QUIET_EN);
   expect(instructions(character, 'text', undefined, 'en')).toContain(QUIET_EN);

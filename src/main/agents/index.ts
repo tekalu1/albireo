@@ -280,6 +280,9 @@ export function instructions(character: Settings['character'], via: 'voice' | 't
     computerGuide(),
     // 言語に合わせた静かに話す指示。声のとき、頼みでない発話には [[no-reply]] だけを返させる（字幕・読み上げに出ない。silence.ts）
     quietFor(lang),
+    'Write replies for the bubble and speech as plain text without Markdown formatting, including bold markers. Keep the hidden tone and pointing tags.',
+    `For every table you create, write the title, column headings, row labels, descriptions and notes in ${lang === 'en' ? 'English' : 'Japanese'}. ` +
+    'Check all columns and cells before calling content_open. Preserve names, quoted source data and numbers. Follow explicit requests for a different table language.',
     via === 'voice' && silentFor(lang),
     TONE_EN,
     EXPLAIN_EN,

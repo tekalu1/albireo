@@ -55,10 +55,10 @@ export interface OpenInput {
 }
 
 /** 表を CSV にする（Pleiad のプレビューは表を CSV の種類で見せる） */
-function tableCsv(t: ContentTable): string {
+function tableCsv(t: ContentTable, en: boolean): string {
   const cell = (v: string | number) => { const s = String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const rows = t.rows.map((r) => r.map((v) => (typeof v === 'number' ? v : String(v))));
-  if (t.sum) rows.push(t.columns.map((_, i) => (i === 0 ? '合計' : rows.every((r) => typeof r[i] === 'number') ? rows.reduce((a, r) => a + (r[i] as number), 0) : '')));
+  if (t.sum) rows.push(t.columns.map((_, i) => (i === 0 ? (en ? 'Total' : '合計') : rows.every((r) => typeof r[i] === 'number') ? rows.reduce((a, r) => a + (r[i] as number), 0) : '')));
   return [t.columns, ...rows].map((r) => r.map(cell).join(',')).join('\n');
 }
 
@@ -102,11 +102,9 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
   if (input.url || (kind === 'file' && /^\s*https?:\/\//i.test(input.file ?? ''))) return externalPage;
   const id = `c${++seq}`;
   let title = String(input.title ?? '').slice(0, 120);
-  if (kind === 'table') {
-    const en = loadSettings().lang === 'en';
-    if (!title.trim() || (en && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(title))) {
-      title = en ? 'Table' : '表';
-    }
+  const en = kind === 'table' && loadSettings().lang === 'en';
+  if (kind === 'table' && (!title.trim() || (en && /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u.test(title)))) {
+    title = en ? 'Table' : '表';
   }
   let body: Omit<Shown, 'id' | 'n' | 'openedAt' | 'title' | 'kind'>;
   try {
@@ -116,7 +114,7 @@ export async function openContent(input: OpenInput): Promise<ToolResult> {
       body = { name: img.name, coarse: 'image', what: 'image', bytes: img.bytes, mime: img.mime, w: img.w, h: img.h, file: localFile(input.image) };
     } else if (kind === 'table') {
       if (!input.table?.columns?.length) return toolFailure('table の窓には table.columns と table.rows が要ります。');
-      body = { name: `${title || 'table'}.csv`, coarse: 'table', what: 'doc', text: tableCsv(input.table), delimiter: ',' };
+      body = { name: `${title || 'table'}.csv`, coarse: 'table', what: 'doc', text: tableCsv(input.table, en), delimiter: ',' };
     } else if (kind === 'html') {
       body = { name: `${title || 'page'}.html`, coarse: 'html', what: 'html', text: String(input.html ?? '') };
     } else if (kind === 'file') {
@@ -265,12 +263,13 @@ function registerTools(): void {
       properties: {
         id: { type: 'string', description: '前に出すタブの id（content_open の結果または content_list）。ほかの引数は不要。' },
         kind: { type: 'string', enum: ['explain', 'annotate', 'table', 'markdown', 'html', 'file'] },
-        title: { type: 'string', description: 'Use the interface language for the table title. For English, write the title in English.' },
+        title: { type: 'string', description: 'For a table, use the same language as its headings and notes.' },
         image: { type: 'string', description: '画像のファイルのパス・http(s) の URL・data: の URL（explain・annotate）' },
         marks: { type: 'array', items: MARK_SCHEMA, description: '最初に描く印（どの種類の窓にも。順に番号が付く）' },
         step: STEP_SCHEMA,
         table: {
           type: 'object',
+          description: 'Use the interface language for all generated headings, labels, cell text and notes unless the user requests another language. Preserve source values.',
           properties: {
             columns: { type: 'array', items: { type: 'string' } },
             rows: { type: 'array', items: { type: 'array', items: { type: ['string', 'number'] } } },

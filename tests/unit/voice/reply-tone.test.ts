@@ -11,6 +11,21 @@ function reader() {
   return { r, said };
 }
 
+it('英語の強調が一文字ずつ届いても読み上げには本文だけを渡す', () => {
+  const { r, said } = reader();
+  for (const ch of 'The **annual plan** costs less.') r.push(ch);
+  r.end();
+  expect(said.map(s => s.text).join('')).toBe('The annual plan costs less.');
+});
+
+it('強調が文の境目をまたいでも音声合成に星印を渡さない', () => {
+  const { r, said } = reader();
+  for (const ch of '[[tone:highlight]]**月払いです。年払いです。**') r.push(ch);
+  r.end();
+  expect(said.map(s => s.text).join('')).toBe('月払いです。年払いです。');
+  expect(said[0]?.tone).toBe('highlight');
+});
+
 it('剥がした印（push の tone）を、その文にだけ付け、次の文へ引きずらない', () => {
   const { r, said } = reader();
   r.push('結論は金曜です。', 'highlight');

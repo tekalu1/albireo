@@ -45,6 +45,12 @@ beforeEach(() => {
 });
 
 describe('content_open（全種類の窓に印とステップ）', () => {
+  it('合計行は設定の言語で表示し、元の値は保つ', async () => {
+    const table = { columns: ['City', 'Price'], rows: [['東京', 10], ['大阪', 20]], sum: true };
+    vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
+    expect(get(idOf(await openContent({ table }))).text).toBe('City,Price\n東京,10\n大阪,20\nTotal,30');
+    expect(get(idOf(await openContent({ table }))).text).toContain('合計,30');
+  });
   it('表の題は英語設定で日本語のまま出さず、英語の題と表の値は保つ', async () => {
     const table = { columns: ['Company'], rows: [['東京']] };
     for (const [title, expected] of [['料金比較', 'Table'], ['', 'Table'], ['Pricing', 'Pricing']]) {
