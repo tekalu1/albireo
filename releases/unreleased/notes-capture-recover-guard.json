@@ -1,0 +1,9 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "議事録の録音中にマイクや音声の取り込みが止まったとき、開き直しが重なって録音が二重に始まることがある問題を直しました。",
+      "en": "Fixed an issue where, if microphone or audio capture failed during meeting notes recording, recovery could run twice and start recording twice."
+    }
+  ]
+}
