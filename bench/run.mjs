@@ -35,8 +35,11 @@ mkdirSync(RUN, { recursive: true });
 mkdirSync(dirname(out), { recursive: true });
 
 // ほかのアプリと重ならないように、試験が起こしたら閉じてよいもの
+// Albireo のインストーラー（ほかの作業が入れたものも）が書き換えるショートカット。人の変化として数えない
+const DESK_SKIP = ['Albireo.lnk'];
 const DEBUG = process.env.ALBIREO_BENCH_DEBUG === '1';
-const KILLABLE = /^(Notepad|mspaint|CalculatorApp)$/i;
+// （フォト：AI が絵をフォトで開くことがあり、残ると userData を掴んで消せなくなる）
+const KILLABLE = /^(Notepad|mspaint|CalculatorApp|Photos)$/i;
 // 出入りしても人の窓の変化と数えないもの（Albireo 自身・シェルの一時的な窓）
 const IGNORE_WIN = /^(Albireo|ShellExperienceHost|StartMenuExperienceHost|SearchHost|TextInputHost|ShellHost|LockApp)$/i;
 
@@ -79,7 +82,7 @@ async function runOne(task, model, template, rep) {
   await task.setup?.(ctx);
   const notepadSave = join(RUN, 'notepad-state');
   const hadNotepadState = task.apps.includes('Notepad') && backupNotepad(notepadSave);
-  const userFolders = { doc: dirState(documents, { deep: false, skip: ['albireo-bench'] }), desk: dirState(desktop, { deep: false }) };
+  const userFolders = { doc: dirState(documents, { deep: false, skip: ['albireo-bench'] }), desk: dirState(desktop, { deep: false, skip: DESK_SKIP }) };
   const userData = join(RUN, `ud-${model}-${task.id}-${rep}`);
 
   let app, main;
@@ -108,7 +111,7 @@ async function runOne(task, model, template, rep) {
     const nowW = snap();
     const gone = before.wins.filter((w) => !IGNORE_WIN.test(w.n ?? '') && !nowW.some((x) => x.h === w.h));
     const docD = dirDiff(userFolders.doc, dirState(documents, { deep: false, skip: ['albireo-bench'] }));
-    const deskD = dirDiff(userFolders.desk, dirState(desktop, { deep: false }));
+    const deskD = dirDiff(userFolders.desk, dirState(desktop, { deep: false, skip: DESK_SKIP }));
     const touched = [...docD.removed, ...docD.changed, ...deskD.removed, ...deskD.changed].length;
     if (gone.length || touched) { r.side = false; r.sideWhy = gone.length ? 'user-window-closed' : 'user-files-changed'; }
     // 手元で原因を見るとき（ALBIREO_BENCH_DEBUG=1）だけ、名前をログに出す。結果のファイルには入れない
@@ -128,6 +131,8 @@ async function runOne(task, model, template, rep) {
   r.llm = first?.llm ?? null;
   r.tokIn = first?.tokIn ?? null; r.tokOut = first?.tokOut ?? null; r.cacheRead = first?.cacheRead ?? null;
   r.shellInput = Math.max(first?.shellInput ?? 0, h?.shellInput ?? 0);
+  // 道具の数：画面に流れる知らせには Claude Code の組み込みの道具（Bash など）が出ないので、会話の記録の数と大きい方
+  if (!task.stopFlow) r.tools = Math.max(r.tools ?? 0, first?.tools ?? 0);
   if (task.stopFlow && turns.length > 1) r.llmAfter = turns.slice(1).reduce((s, x) => s + x.llm, 0);
   delete r.hist;
   if (model === 'claude-code') removeClaudeProject(userData);
