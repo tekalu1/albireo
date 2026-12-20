@@ -4,7 +4,7 @@
 // 座標は CoreGraphics のグローバル座標（point）。待ち時間は input.cjs にそろえる。
 // 押したままのキーとボタンはここでも覚え、releaseAll は名前をすぐ返し、ヘルパーへの releaseAll は投げっぱなしにする（service の releaseAll は同期）。
 const { dragPoints, watchDrag } = require('../../../../pleiad/desktop/computer/drag.cjs');
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 const { AsyncLocalStorage } = require('node:async_hooks');
 const { KVK, parseCombo, resolveKeys, keyName, systemComboOf } = require('./mac-keymap.cjs');
 

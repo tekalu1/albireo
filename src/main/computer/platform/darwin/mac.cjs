@@ -6,7 +6,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 const { createHelperClient } = require('./mac-helper.cjs');
 const { createMacInput } = require('./mac-input.cjs');
 const { createMacApps } = require('./mac-apps.cjs');

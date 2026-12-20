@@ -288,11 +288,14 @@ export function createComputerHost({ current, onEscape }: { current: () => Turn 
     bridge, lock, driver, service, win32, focus, foreground,
     /** AI が見た最後の画面の撮影（無ければ null） */
     lastShot: () => lastShot,
-    /** Albireo 自身の道具（シェル・要素）が走っている間の入力は人の手と見なさない。シェルが送る Esc で Pleiad の Esc が働かないよう、その間は外す */
+    /**
+     * Albireo 自身の道具（シェル・要素）が走っている間は、シェルが送る Esc で Pleiad の Esc が働かないよう外す。
+     * 人の手の見張りは休めない（長いシェルの実行中に人がマウスを動かしたら、その場で返す）。
+     * 見張りを休めるのは、こちらの入力（driver の input）を送っている間だけ（call の busy）
+     */
     async ownWork<T>(work: () => Promise<T>): Promise<T> {
-      busy++;
       const resume = overlay?.suspendEscape?.() ?? (() => {});
-      try { return await work(); } finally { resume(); busy--; settled(); }
+      try { return await work(); } finally { resume(); }
     },
     /** ターンの終わり: ロックを外し、押したままを離し、借りたマウスを返す */
     endTurn(turnId: string) {

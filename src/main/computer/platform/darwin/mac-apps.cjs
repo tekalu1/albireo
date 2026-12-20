@@ -4,7 +4,7 @@
 // id は `bundle:<バンドル ID>`、バンドルの無いプロセスは `exe:<実行ファイルのパス>`。elevated は常に false（macOS に UIPI に当たる仕組みは無い）。
 // 名前での検索（findApp）の点数の付け方は apps.cjs（Windows）と同じ形。
 const path = require('node:path');
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 
 const SELF_BUNDLE_ID = 'dev.albireo.desktop';
 const SELF_BUNDLE_IDS = [SELF_BUNDLE_ID];

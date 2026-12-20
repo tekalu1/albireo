@@ -3,7 +3,7 @@
 // xdotool の形のキー名（`cmd+s`・`Return`・`F5`）→ macOS の仮想キーコード（Carbon の kVK_*）。
 // 1 文字のキー（`a`・`/`・`@`）はここでは決めず { char } で返し、ヘルパーが今のキー配列で引く（keys の頼み）。
 // ⌘（cmd・command・super・meta）は通す。Spotlight・強制終了・ロック・ログアウトの組み合わせは system_key で拒む。
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 
 const KVK = {
   RETURN: 0x24, TAB: 0x30, SPACE: 0x31, DELETE: 0x33, ESCAPE: 0x35, RIGHT_COMMAND: 0x36, COMMAND: 0x37, SHIFT: 0x38, CAPS_LOCK: 0x39,

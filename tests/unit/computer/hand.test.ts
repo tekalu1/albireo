@@ -150,3 +150,18 @@ test('止めるキーは作業の間だけ握る。ほかのアプリが持っ�
   expect(h.unregister).toHaveBeenCalledWith('Control+Alt+Escape');
   timers.mockRestore();
 });
+
+test('長いシェルの実行中（ownWork）でも、人がマウスを動かしたらその場で返す', async () => {
+  const { host, input, phases } = start();
+  await input();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(phases()).toEqual(['borrowing']);
+  let release!: () => void;
+  const work = host.ownWork(() => new Promise<void>((resolve) => { release = resolve; }));
+  h.cursor = { x: 200, y: 10 };
+  await vi.advanceTimersByTimeAsync(200);
+  expect(phases()).toEqual(['borrowing', 'yielded']);
+  expect(h.releaseAll).toHaveBeenCalled();
+  release();
+  await work;
+});

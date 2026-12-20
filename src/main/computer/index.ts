@@ -272,7 +272,7 @@ export function registerComputer(): void {
   browserBridge.useDownloads(browser.downloads);
   server = createComputerServer({
     computerBridge: host.bridge, browserBridge,
-    // シェル（pleiad_shell）と要素の道具が送る入力（貼り付けのキーなど）を人の入力と取り違えないよう、走っている間は見張りを休める
+    // シェル（pleiad_shell）と要素の道具が送る Esc で Pleiad の Esc が働かないよう、走っている間は外す（人の手の見張りは休めない）
     shellBridge: { open: (...args: Any[]) => shellBridge.open(...args), handle: (req: Any, res: Any) => host!.ownWork(() => shellBridge.handle(req, res)) },
     local: () => [...local.map((tool): LocalTool => ({ ...tool, run: (args, signal) => host!.ownWork(() => tool.run(args, signal)) })), ...boardTools, ...asking.tools],
     locale,

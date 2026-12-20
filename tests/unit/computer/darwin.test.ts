@@ -6,6 +6,9 @@ import {
 import { helperCandidates, PERMISSION_PANES } from '../../../src/main/computer/platform/darwin/mac.cjs';
 import { callOnce, callSync } from '../../../src/main/computer/platform/darwin/mac-helper.cjs';
 import { trackPreviewWindowTrust } from '../../../src/main/content/preview-window-registry';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
 
 function markPreview(id: number) {
   const win = { getMediaSourceId: () => `window:${id}:0`, once: vi.fn(), isDestroyed: () => false, isFocused: () => false };
@@ -230,4 +233,12 @@ test('Mac では対象の窓かそのダイアログのうち、ヘルパーが�
   const win = { hwnd: 11, pid: 200, title: 'メモ' };
   await expect(desktop.keyboardReceiver?.(win)).resolves.toEqual({ hwnd: 12, pid: 200, title: '名前を付けて保存' });
   expect(call).toHaveBeenLastCalledWith('axIsFocusedWindow', { id: 11, pid: 200 });
+});
+
+test('Mac のヘルパーのエラーは Pleiad の service と同じ ComputerError（instanceof が通り、code と permission を失わない）', () => {
+  const { parseLine } = require('../../../src/main/computer/platform/darwin/mac-helper.cjs');
+  const { ComputerError } = require('../../../src/pleiad/desktop/computer/errors.cjs');
+  const parsed = parseLine(JSON.stringify({ id: 1, ok: false, error: { code: 'permission', message: 'no screen recording', permission: 'screen' } }));
+  expect(parsed.error).toBeInstanceOf(ComputerError);
+  expect(parsed.error).toMatchObject({ code: 'permission', permission: 'screen' });
 });

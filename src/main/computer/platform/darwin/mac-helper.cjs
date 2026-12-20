@@ -7,7 +7,7 @@
 const { spawnSync } = require('node:child_process');
 const { spawnRaw, run: runProcess } = require('./process.cjs');
 const { StringDecoder } = require('node:string_decoder');
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 
 const PROTOCOL = 1;
 const REQUEST_TIMEOUT_MS = 10_000;

@@ -2,7 +2,7 @@
 'use strict';
 // モニター単位の撮影 → 縮小 → JPEG。BitBlt で写し（win32.captureRect）、Electron の nativeImage で縮めて符号化する。
 // 撮影の座標系は物理画素。縮小の倍率は docs/specs/desktop.md。
-const { ComputerError } = require('./errors.cjs');
+const { ComputerError } = require('../../../../pleiad/desktop/computer/errors.cjs');
 const { pickDisplay } = require('./displays.cjs');
 
 /** 拡大しない倍率（upscale のときは上限まで拡大もする） */
