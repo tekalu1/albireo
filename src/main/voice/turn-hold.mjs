@@ -89,6 +89,8 @@ export function createTurnHold({ holdMs = 1200, join = joinText } = {}) {
     get version() { return version; },
     get active() { return active; },
     get busy() { return busy; },
+    /** ホストの busy が始まった時刻（BUSY_MAX_MS の期限を測る） */
+    get busySince() { return busySince; },
     setHold(ms) { base = ms; touch(); },
     get holdMs() { return base; },
     /** クライアントが声を聞いた（送信ゲートの前のフレームで測った音量。話している間は毎フレーム）。t は now() */

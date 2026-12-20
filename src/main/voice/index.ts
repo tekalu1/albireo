@@ -5,7 +5,7 @@ import type { IpcEventMap } from '@shared/ipc';
 import { subscribeStream } from '../agents';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
-import { setAppState } from '../app-ipc';
+import { getAppState, setAppState } from '../app-ipc';
 import { registerStopHandler } from '../stop-all';
 import { broadcast, handle, sendTo } from '../ipc/handle';
 import { decisionAvailable } from '../fast/decision';
@@ -64,6 +64,8 @@ export function registerVoice(): void {
   // working：本体の頼みが走っている（agent:stream の start から end・error まで）。operating：その中で道具が走っている
   let off = false, operating = false, working = false;
   let connected = false, capturing = false, listening = false;
+  // 声を聞き始めてから確定・取り消しまで（本人の声と確かめる前も含む）
+  let hearing = false;
   let sleeping = false;
   let epoch = 0;
   let input: ReturnType<typeof listen> | undefined;
@@ -99,6 +101,7 @@ export function registerVoice(): void {
       // 前の返事の読み上げが、次の頼みの途中で鳴り終わったときは待機に戻さない（戻すと作業中なのに ■ が消える）
       else if (working) setAppState({ state: 'thinking', where: null });
       else idleState();
+      if (!playing) applyModels();
     },
   });
 
@@ -109,6 +112,22 @@ export function registerVoice(): void {
   const requests = voiceRequests(sendWithNotes, reply, on => toVoice({ type: 'hold', on }));
   const stopRequests = () => { learn = undefined; requests.stop(); };
 
+  /** 聞き取りが終わったときに戻る状態。作業中・読み上げ中ならそれを保つ（待機に戻して表示を消さない） */
+  function restoreState() {
+    if (operating) setAppState({ state: 'operating' });
+    else if (reply.pending) setAppState({ state: 'speaking', where: null });
+    else if (working) setAppState({ state: 'thinking', where: null });
+    else idleState();
+  }
+  /** 裏で取得したモデルへ切り替える。聞き取り中・読み上げ中・作業中は止めず、落ち着いてから呼び直す */
+  function applyModels() {
+    if (!modelsReady || notesBusy || !active()) return;
+    if (hearing || listening || reply.pending || working || operating) return;
+    modelsReady = false;
+    engine.stopStt();
+    sync(true);
+  }
+
   /** ひとこと言ってから休む。言い終われば休み、割り込まれて止められたときは休まない */
   async function sleepAfterFarewell(kind: SleepKind) {
     if (sleeping) return;
@@ -116,10 +135,12 @@ export function registerVoice(): void {
     try {
       const text = sleepFarewell(kind, loadSettings().lang);
       let timer: NodeJS.Timeout | undefined;
-      const timeout = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(true), FAREWELL_WAIT_MS); timer.unref?.(); });
+      let timedOut = false;
+      const timeout = new Promise<boolean>(resolve => { timer = setTimeout(() => { timedOut = true; resolve(true); }, FAREWELL_WAIT_MS); timer.unref?.(); });
       const done = await Promise.race([reply.say(text), timeout]);
       clearTimeout(timer);
-      if (done && !working && !operating && !reply.pending) broadcast('app:sleep', { from: 'voice' });
+      // 8 秒を過ぎたら、挨拶がまだ鳴っていても休む（reply.pending は自分の挨拶で true のままなので見ない）
+      if (done && !working && !operating && (timedOut || !reply.pending)) broadcast('app:sleep', { from: 'voice' });
     } finally {
       sleeping = false;
     }
@@ -132,7 +153,8 @@ export function registerVoice(): void {
     input = undefined;
     capturing = false;
     toMain('voice:mic', { level: 0 });
-    if (listening) { listening = false; idleState(); }
+    hearing = false;
+    if (listening) { listening = false; restoreState(); }
     clearTimeout(idle);
     // 議事録が同じ部品で文字起こしをしている間は解放しない
     idle = setTimeout(() => { if (!notesBusy) engine.stopStt(); }, STT_IDLE_MS);
@@ -167,19 +189,23 @@ export function registerVoice(): void {
         if (engine.wantsModelDownload) recovery.background();
         const dropTurn = () => {
           requests.discard();
-          if (listening) {
-            if (reply.playing) setAppState({ state: 'speaking', where: null });
-            else idleState();
-          }
+          const wasListening = listening;
           listening = false;
+          hearing = false;
+          if (wasListening) restoreState();
+          applyModels();
         };
         input = listen(engine, lang, {
           // 人の声が入った（咳・物音ではない）。読み上げは一時停止にとどめる
-          hold: () => requests.hold(loadSettings().call.barge !== false),
+          hold: () => {
+            hearing = true;
+            requests.hold(loadSettings().call.barge !== false);
+          },
           // 本人の声と確かめた（声を覚えていなければ、人の声が入った時点）
           start() {
             listening = true;
-            setAppState({ state: 'listening', where: null });
+            // 作業中の場所（where）は残す（聞き取りが終わったとき operating に戻せるように）
+            setAppState({ state: 'listening' });
           },
           discard: dropTurn,
           error: () => issue('voice.stt.unavailable'),
@@ -200,17 +226,20 @@ export function registerVoice(): void {
             if (verdict === 'reject') { dropTurn(); return; }
             toMain('voice:transcript', { text, final });
             listening = false;
+            hearing = false;
             lastTalk = Date.now();
             // ロボットの確認を頼んでいる間の「終わった」「できた」は、［終わった］と同じ（AI に送らずその場で受ける。承認済み 2026-12-17 の 04-4）
-            if (answerHandoffByVoice(text)) return;
+            if (answerHandoffByVoice(text)) { restoreState(); applyModels(); return; }
             // 待機中の「休んで」などは AI に送らず、ひとこと言ってから休ませる（作業中・読み上げ中はこれまで通り指示として送る）
             const kind = sleepKind(suffix);
             if (kind && !working && !operating && !reply.pending) {
               void sleepAfterFarewell(kind);
+              restoreState();
               return;
             }
             if (!requests.submit(text)) {
-              if (!reply.playing && !operating) idleState();
+              restoreState();
+              applyModels();
               return;
             }
             const turnId = requests.turn;
@@ -251,11 +280,12 @@ export function registerVoice(): void {
   handle('voice:say', ({ text }) => { if (active() && text.trim()) reply.say(text.trim()); });
   handle('voice:status', () => ({ micOn: micOn && !off, capturing, sttReady: engine.sttReady, ttsReady: engine.ttsReady }));
   const fromVoice = (event: Electron.IpcMainInvokeEvent) => !!win && !win.isDestroyed() && event.sender === win.webContents;
-  handle('voice:sync', (req, event) => {
+  handle('voice:sync', (_req, event) => {
     if (!fromVoice(event)) return;
     const first = !connected;
     connected = true;
-    off = req.off;
+    // OFF（休止）は本体の状態を正とする。声の窓が読み直されると、新しい画面は休止を知らずに off:false を送る
+    off = getAppState().off;
     sync(first);
   });
   handle('voice:device', (req, event) => {
@@ -266,27 +296,30 @@ export function registerVoice(): void {
   handle('voice:input', (req, event) => {
     if (!fromVoice(event) || req.epoch !== epoch || !active() || !input) return;
     toMain('voice:mic', { level: Math.min(1, req.rms * 5) });
-    if (previewing() || (reply.playing && loadSettings().call.barge === false)) return;
+    if (previewing() || (reply.pending && loadSettings().call.barge === false)) return;
     for (const frame of req.frames) input.push(frame);
   });
   handle('voice:output', (req, event) => {
     if (fromVoice(event)) reply.meter(req.id, req.level, req.done, req.wordIndex);
   });
   const unsubscribe = subscribeStream(event => {
-    if (!active()) return;
+    // 声を止めている間（議事録の録音・休止など）にも頼みの始まりと終わりは届く。状態は常に追う
+    // （取りこぼすと working / operating が残り、作業中でないのに作業中として振る舞う）
     if (event.type === 'start') working = true;
     if (event.type === 'end' || event.type === 'error') { working = false; lastTalk = Date.now(); }
+    if (event.type === 'tool') operating = event.phase === 'start';
+    else if (event.type !== 'delta' && event.type !== 'user') operating = false;
     // 送った頼みが取り消されずに最後まで動いたら、その声で覚えた声を少しだけ合わせ直す（止めた・失敗した回は使わない）
     if (learn && event.turnId === learn.turnId && (event.type === 'end' || event.type === 'error')) {
       if (event.type === 'end' && shouldUpdate(learn.similarity, learn.voicedMs)) updateProfile(learn.embedding);
       learn = undefined;
     }
-    if (event.type === 'tool') operating = event.phase === 'start';
-    else if (event.type !== 'delta' && event.type !== 'user') operating = false;
+    if (!active()) { requests.track(event); return; }
     requests.stream(event);
     // エージェントが応答を出し終わっても、読み上げが残っている・これから鳴る間は話しているのまま保つ
     // （合成を待つ間に待機を挟まない）。全部鳴り終わったら reply の activity(false) で待機へ戻る。
     if (event.type === 'end' && reply.pending && !listening) setAppState({ state: 'speaking', where: null });
+    if (event.type === 'end' || event.type === 'error') applyModels();
   });
   // 自分の声を覚える（設定の「声を覚え直す」・初回設定）。覚えている間は声の会話を止め、終わったら戻す
   const endEnroll = (sender?: Electron.WebContents) => {
@@ -318,10 +351,7 @@ export function registerVoice(): void {
 
   const unwatch = onModelsReady(() => {
     modelsReady = true;
-    if (notesBusy) return;   // 議事録の録音が終わったときの sync で替える
-    engine.stopStt();
-    modelsReady = false;
-    sync(true);
+    applyModels();
   });
 
   let reopenTimer: NodeJS.Timeout | undefined;
@@ -352,6 +382,8 @@ export function registerVoice(): void {
       connected = false;
       resetInput();
       clearTimeout(idle);
+      // 窓が失われると、鳴り終わりの知らせ（voice:output）が届かず「話しています」のまま残る
+      reply.stop();
       engine.reset();
       // 本体の窓がまだあるなら、声の窓だけが失われた。開き直す
       if (getMainWindow()) reopen(300);

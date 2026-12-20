@@ -177,3 +177,29 @@ it('返事の文の間は口だけ閉じて待ち、再生位置で字幕を進�
   expect(activity.mock.calls).toEqual([[true], [false]]);
   expect(reply.playing).toBe(false);
 });
+
+it('ホストの確定待ちが 20 秒閉じないときは、出ている文字で送る', async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(10_000);
+  const transcript = vi.fn();
+  let reads = 0;
+  const transcribe = vi.fn((_pcm: Buffer, _kind: string) => {
+    if (reads++ === 0) return Promise.resolve({ text: '途中の文', model: 'cohere-transcribe-2.0' as const, tookMs: 5 });
+    return new Promise<never>(() => {});
+  });
+  const mic = listen({ transcribe } as never, 'ja', { transcript, start: vi.fn(), discard: vi.fn(), error: vi.fn() });
+  for (let i = 0; i < 4; i++) {
+    mic.push(new Uint8Array(3200).fill(20));
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  await vi.advanceTimersByTimeAsync(400);
+  expect(transcript).toHaveBeenCalledWith('途中の文', false);
+  for (let i = 0; i < 10; i++) {
+    mic.push(new Uint8Array(3200).fill(0));
+    await vi.advanceTimersByTimeAsync(100);
+  }
+  expect(transcript.mock.calls.some(([, final]) => final)).toBe(false);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(transcript).toHaveBeenLastCalledWith('途中の文', true, expect.objectContaining({ similarity: null }));
+  mic.close();
+});

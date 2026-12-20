@@ -199,8 +199,8 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
   function tick() {
     clear();
     if (closed) return;
-    // 途中経過のまま送らない。認識に時間が掛かっても確定かエラーを待つ。
-    const result = hold.busy ? null : hold.tick(Date.now());
+    // 途中経過のまま送らない（確定かエラーを待つ）。ただしホストの busy が BUSY_MAX_MS を過ぎたら手元の文字で送る
+    const result = hold.tick(Date.now());
     if (result?.send) {
       invalidateDecision();
       const t = turn;
@@ -223,7 +223,11 @@ export function listen(client: Pick<Engines, 'transcribe'>, language: Lang, call
     clear();
     if (closed || !hold.active) return;
     // ホストの確定待ちの間は、確定の知らせ（emit）で予約し直す。応答が詰まったときの見張りだけ置く
-    if (hold.busy) { timer = setTimeout(tick, BUSY_MAX_MS); timer.unref?.(); return; }
+    if (hold.busy) {
+      timer = setTimeout(tick, Math.max(0, hold.busySince + BUSY_MAX_MS - Date.now()));
+      timer.unref?.();
+      return;
+    }
     const view = hold.view(Date.now());
     if (view.waiting) return;
     timer = setTimeout(tick, Math.max(0, lastVoiceAt + view.totalMs - Date.now()));

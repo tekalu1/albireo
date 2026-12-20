@@ -34,7 +34,7 @@ vi.mock('electron', () => ({
   systemPreferences: { getMediaAccessStatus: () => 'granted', askForMediaAccess: async () => true },
 }));
 vi.mock('../../../src/main/agents', () => ({ sendTurn: vi.fn(), subscribeStream: () => () => {} }));
-vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn() }));
+vi.mock('../../../src/main/app-ipc', () => ({ setAppState: vi.fn(), getAppState: () => ({ off: false, state: 'on', where: null }) }));
 vi.mock('../../../src/main/computer', () => ({ answerHandoffByVoice: () => false }));
 vi.mock('../../../src/main/content/pleiad-host', () => ({ sendWithNotes: vi.fn() }));
 vi.mock('../../../src/main/stop-all', () => ({ registerStopHandler: vi.fn() }));
@@ -56,7 +56,7 @@ vi.mock('../../../src/main/voice/voice-profile', () => ({
 vi.mock('../../../src/main/voice/preview', () => ({ registerPreviews: () => () => false }));
 vi.mock('../../../src/main/voice/reply', () => ({ replies: () => ({ stop: vi.fn(), queued: false, playing: false, pending: false, meter: vi.fn(), playback: vi.fn() }) }));
 vi.mock('../../../src/main/voice/requests', () => ({
-  voiceRequests: () => ({ reset: vi.fn(), start: vi.fn(), discard: vi.fn(), caption: () => '', submit: vi.fn(), stop: vi.fn(), stream: vi.fn(), playback: vi.fn() }),
+  voiceRequests: () => ({ reset: vi.fn(), start: vi.fn(), discard: vi.fn(), caption: () => '', submit: vi.fn(), stop: vi.fn(), stream: vi.fn(), track: vi.fn(), playback: vi.fn() }),
 }));
 
 const { registerVoice } = await import('../../../src/main/voice/index');
