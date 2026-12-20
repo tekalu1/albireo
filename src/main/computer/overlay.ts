@@ -3,7 +3,9 @@
 // - AI の書き込み（screen_annotate。8 色の鉛筆・枠・丸・矢印・下線・コメント）と指差し（mode: point。ゴーストのカーソルが滑って数拍で消える）
 // - 人の描き足し（上の中央のパレットのえんぴつ・枠・コメント）。描くたびに画面を写して線を焼き込み、次の送信に添える（board-link.ts）
 // 既定は下のアプリを操作できる（setIgnoreMouseEvents(true, forward)）。パレットに乗った間と描く間だけ入力を受ける。
-// 窓は setContentProtection で写しから外す（AI の screenshot と人の絵の写しに、この窓が重ならない）。
+// 窓は写しから外さない。OS の録画やブラウザーの画面共有に印を写すため、setContentProtection は付けない。
+// その代わり AI の screenshot や人の絵の写しに印が写ることがあるが、録画でのちらつきを避けて受け入れる
+// （AI は自分の印を知っている。人の線は同じ位置に重ねて焼き込む）。
 import { BrowserWindow, desktopCapturer, globalShortcut, screen } from 'electron';
 import type { BoardMode, OperateMark, ScreenBoard, ScreenColor, ScreenInk } from '@shared/computer';
 import { INK_LIMIT, SCREEN_COLORS } from '@shared/computer';
@@ -36,7 +38,7 @@ export interface OverlayDeps {
   lastShot?: () => Shot | null;
   /** 前のアプリ・窓の見分け（Albireo 自身・分からないときは null） */
   foreground?: () => Promise<{ key: string; displayId: number } | null>;
-  /** 画面の写し（overlay の窓は写らない）。無ければ desktopCapturer */
+  /** 画面の写し（overlay の窓も写る）。無ければ desktopCapturer */
   capture?: (display: Electron.Display) => Promise<Uint8Array | null>;
 }
 
@@ -170,7 +172,6 @@ export class Overlay {
       focusable: false, skipTaskbar: true, movable: false, resizable: false,
       webPreferences: secureWebPreferences(),
     });
-    win.setContentProtection(true);
     setClickThrough(win, true, true);
     win.setAlwaysOnTop(true, 'screen-saver');
     state.win = win;
