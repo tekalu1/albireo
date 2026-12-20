@@ -1,0 +1,13 @@
+{
+  "kind": "fix",
+  "items": [
+    {
+      "ja": "プレビューで付けたコメントや書き込みを送る準備に失敗したときに、黙って失わずに自動でやり直すようにしました。",
+      "en": "Fixed an issue where comments or drawings made in the preview could be lost silently when saving the draft failed; they are now retried automatically."
+    },
+    {
+      "ja": "プレビューのページを読み込めなかったときに、開き直さずにその場でやり直せるようにしました。",
+      "en": "Fixed an issue where a preview page that failed to load had to be reopened; it can now be retried in place."
+    }
+  ]
+}
