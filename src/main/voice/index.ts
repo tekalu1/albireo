@@ -3,6 +3,7 @@ import { app, BrowserWindow, systemPreferences } from 'electron';
 import type { SleepKind, VoiceEnrollResult } from '@shared/voice';
 import type { IpcEventMap } from '@shared/ipc';
 import { subscribeStream } from '../agents';
+import { logCrash } from '../crash-log';
 import { answerHandoffByVoice } from '../computer';
 import { sendWithNotes } from '../content/pleiad-host';
 import { getAppState, setAppState } from '../app-ipc';
@@ -209,6 +210,7 @@ export function registerVoice(): void {
         input = listen(engine, lang, {
           // 人の声が入った（咳・物音ではない）。読み上げは一時停止にとどめる
           hold: () => {
+            if (working || operating) logCrash('voice.input', 'detected');
             hearing = true;
             requests.hold(loadSettings().call.barge !== false);
           },
@@ -218,13 +220,17 @@ export function registerVoice(): void {
             // 作業中の場所（where）は残す（聞き取りが終わったとき operating に戻せるように）
             setAppState({ state: 'listening' });
           },
-          discard: dropTurn,
+          discard() {
+            if (working || operating) logCrash('voice.input', 'discarded');
+            dropTurn();
+          },
           error: () => issue('voice.stt.unavailable'),
           // 人が話し終えてから送るまでの区切り待ち（星の外周の弧）
           countdown: progress => toMain('voice:turn', { progress }),
           transcript(suffix, final, voice) {
             const text = suffix;
             if (!final) { toMain('voice:transcript', { text, final }); return; }
+            if (working || operating) logCrash('voice.input', 'final');
             if (!active()) return;
             // 自分の声を覚えているなら、ほかの人の声（周りの話し声・動画の声）は静かに聞き流す（字幕も星も反応させない）
             const verdict = judgeSpeaker({
@@ -234,7 +240,11 @@ export function registerVoice(): void {
               context: voice?.early || working || operating || reply.pending || Date.now() - lastTalk < CONTEXT_MS,
               stopWhileSpeaking: reply.pending && isStopWord(text),
             });
-            if (verdict === 'reject') { dropTurn(); return; }
+            if (verdict === 'reject') {
+              if (working || operating) logCrash('voice.input', 'speaker-rejected');
+              dropTurn();
+              return;
+            }
             toMain('voice:transcript', { text, final });
             listening = false;
             hearing = false;
@@ -250,6 +260,7 @@ export function registerVoice(): void {
               return;
             }
             if (!requests.submit(text)) {
+              if (working || operating) logCrash('voice.input', 'filtered');
               restoreState();
               applyModels();
               return;

@@ -157,19 +157,30 @@ windows.each(['abort', 'closeAll'])('ジョブが無くても %s で予備を止
   } finally { close(); }
 });
 
-test.each([true, false])('run は送り直しなら裏へ移し、人が止めれば終了する redirect=%s', async redirect => {
+const serverCommand = 'node -e "require(process.argv[1]).createServer().listen(0,process.argv[2])" net localhost';
+
+test('送り直しで既に裏で動いていたジョブは止めない', async () => {
   const controller = new AbortController();
   const { bridge, call, close } = await open(controller.signal);
   try {
-    const pending = call('run', { command: 'node -e "require(process.argv[1]).createServer().listen(0,process.argv[2])" net localhost' });
+    await call('start', { command: serverCommand });
+    const [job] = bridge.jobs('albireo');
+    controller.abort({ redirect: true });
+    expect(bridge.job('albireo', job.jobId)).toMatchObject({ running: true, kind: 'start' });
+    await call('stop', { jobId: job.jobId });
+  } finally { close(); }
+}, SHELL_TEST_TIMEOUT_MS);
+
+test.each([true, false])('待機中の run は送り直しでも通常の停止でも終了する redirect=%s', async redirect => {
+  const controller = new AbortController();
+  const { bridge, call, close } = await open(controller.signal);
+  try {
+    const pending = call('run', { command: serverCommand });
     await vi.waitFor(() => expect(bridge.jobs('albireo')).toHaveLength(1));
     const [job] = bridge.jobs('albireo');
-    const jobs: unknown[] = [];
-    controller.abort(redirect ? { redirect: true, jobs } : 'user');
-    if (redirect) expect(jobs).toEqual([{ jobId: job.jobId, command: job.command }]);
-    const result = await pending;
-    expect(bridge.job('albireo', job.jobId)).toMatchObject({ running: redirect, kind: redirect ? 'start' : 'run' });
-    if (redirect) expect(result.text).toContain(job.jobId);
+    controller.abort(redirect ? { redirect: true } : 'user');
+    await pending;
+    expect(bridge.job('albireo', job.jobId)).toMatchObject({ running: false, stopped: true, kind: 'run' });
   } finally { close(); }
 });
 

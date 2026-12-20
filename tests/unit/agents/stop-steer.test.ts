@@ -1,5 +1,5 @@
 // 作業中に足した頼み（すぐ送り直す）・中断の記録・［続ける］（承認済み 2026-12-17。Pleiad の途中送信・中断の記録・再開の写し）
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -94,6 +94,13 @@ it('作業中に送った頼みは、走っている道具と応答を取り消�
   expect(events.filter(e => e.type === 'end' && e.stopped)).toHaveLength(0);
   expect(JSON.stringify(body(mock, 1).messages)).toContain('やっぱり水曜にして');
   expect(history().map(m => m.text)).toEqual(['火曜で会議室をとって', 'やっぱり水曜にして', '水曜で探し直します']);
+  const trace = readFileSync(join(dir, 'logs', 'main.log'), 'utf8')
+    .split('\n').filter(line => line.includes(turnId)).join('\n');
+  expect(trace.match(/turn\.(redirect|interrupted|recorded|retry)/g)).toEqual([
+    'turn.redirect', 'turn.interrupted', 'turn.recorded', 'turn.retry',
+  ]);
+  expect(trace).toContain(res.steer);
+  expect(trace).not.toMatch(/会議室|水曜/);
 });
 it('作業中に声で続けて足した頼みは、置き換えず 1 件ずつ会話に残して送り直す', async () => {
   const first = slowTool('test_first');
@@ -174,7 +181,7 @@ it('返事を書いている途中に足した頼みは、その応答を取り�
   expect(steerEvents().map(e => e.state)).toEqual(['delivered']);
   expect(steer).toBeTruthy();
 });
-it('送り直しの準備中に止めたら、続けるで保留と裏のジョブ番号を一度だけ渡す', async () => {
+it('送り直しの準備中に止めたら、続けるで保留と停止したコマンドを一度だけ渡す', async () => {
   const tool = slowTool('run');
   const mock = vi.fn().mockResolvedValueOnce(stream(call('run', '{"command":"build"}')))
     .mockResolvedValueOnce(stream({ content: '確認します' }));
@@ -183,18 +190,19 @@ it('送り直しの準備中に止めたら、続けるで保留と裏のジョ�
   await tool.started;
   const computer = await import('../../../src/main/computer');
   const signal = vi.mocked(computer.beginComputerTurn).mock.lastCall![1];
-  signal.addEventListener('abort', () => signal.reason.jobs.push({ command: 'build', jobId: 'sh-test' }));
   const { steer } = sendTurn({ text: '出力も確認して', via: 'voice' });
+  expect(signal.aborted).toBe(true);
   handlers.get('agent:stop')!();
   expect(steerEvents()).toEqual([{ id: steer, state: 'held' }]);
   expect(events.at(-1)).toMatchObject({ type: 'end', stopped: true });
   handlers.get('agent:resume')!();
   await vi.waitFor(() => expect(events.at(-1)).toMatchObject({ type: 'end', text: '確認します' }));
   const messages = body(mock, 1).messages;
-  expect(messages.at(-2).content).toContain('裏へ移したコマンド');
+  expect(messages.at(-2).content).toContain('止めたツール');
   expect(messages.at(-2).content).toContain('利用者が中断した');
   expect(messages.at(-2).content).not.toContain('追加された言葉から判断');
-  expect(messages.at(-2).content).toContain('jobId: sh-test');
+  expect(messages.at(-2).content).toContain('build');
+  expect(messages.at(-2).content).not.toContain('jobId:');
   expect(messages.at(-1).content).toBe('出力も確認して');
   expect(history().filter(m => m.text === '出力も確認して')).toHaveLength(1);
 });

@@ -289,16 +289,8 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
       const waitMs = Math.min(RUN_WAIT_MAX_MS, Math.max(1000, Number.isFinite(args.timeoutMs) ? args.timeoutMs : RUN_WAIT_MS));
       const job = launch(owner.sessionId, plan, { timeoutMs: JOB_TIMEOUT_MS, kind: 'run' });
       // 待っているあいだにターンが止まった・呼び出した側が切れたら、走らせたコマンドも止める（エージェントが戻りを受け取れない。裏へ移した後は止めない）。
-      // Albireo の変更: 作業中の頼みで送り直す中断（turn.signal.reason.redirect）では止めず、待ちを過ぎたときと同じく裏のジョブへ移す。
-      // MCP の HTTP の切断には理由が乗らないので、ターンの signal の reason で見分ける
+      // 追加の指示でも前の操作が続かないよう、待機中の run は通常の停止と同じ扱いにする。
       const abort = () => {
-        if (owner.signal?.aborted && owner.signal.reason?.redirect === true) {
-          if (job.endedAt == null && job.kind === 'run') {
-            promote(job);
-            owner.signal.reason.jobs.push({ jobId: job.id, command: job.command });
-          }
-          return;
-        }
         job.stoppedBy ??= 'turn';
         job.ac.abort();
       };
@@ -309,7 +301,6 @@ export function createShellBridge({ askPermission, isAlwaysAllowed: givenAlways,
         // 少し走ったら裏の一覧に出す（人が 1 本だけ止められるように）。短い run ではちらつかせない
         listedTimer = setTimeout(() => { if (job.endedAt == null && job.kind === 'run') { job.listed = true; onJobChange(owner.sessionId, viewOf(job)); } }, listedAfterMs);
         listedTimer.unref?.();
-        // Albireo の変更: 送り直しでも待ちを解き、次の run を待たせない
         await waitForJob(job, waitMs, [owner.signal, signal]);
         if (job.ac.signal.aborted) await job.done;
         if (job.endedAt == null) {

@@ -20,6 +20,7 @@ import type { ContentAiState, ContentKind, ContentNotes, SentPicture } from '@sh
 import { createPageWatch } from '../../pleiad/core/page-watch.mjs';
 import { commentMessage } from '../../pleiad/web/comment-text.mjs';
 import { sendTurn } from '../agents';
+import { logCrash } from '../crash-log';
 import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { lookAt } from '@shared/screen-board';
@@ -438,6 +439,7 @@ function withNotes(req: SendReq): { req: SendReq; after: () => void } {
 }
 /** sendTurn と同じ。コメントと書き込みの下書きがあれば足して送り、送った分を消す（文字・声の両方の頼みがここを通る） */
 export function sendWithNotes(req: SendReq): AgentInvoke['agent:send']['res'] {
+  logCrash('turn.input', { voice: req.via === 'voice' });
   const { req: full, after } = withNotes(req);
   const res = sendTurn(full);
   after();

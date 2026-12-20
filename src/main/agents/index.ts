@@ -16,6 +16,7 @@ import { availability, loginKind, noteFailure, profiles, recentFailures, refresh
 import { candidates, judgeTask, splitOrder, updateTiers, type Routing, type TaskPrevious } from './routing';
 import { createToneStreamParser, type TonePiece } from '@shared/speech-tone';
 import { appendMessage, readHistory } from './history';
+import { logCrash } from '../crash-log';
 import { createSteers, type SteerItem, type Steers } from './steer';
 import { interruptionNote, resumePrompt, toolStop } from './interrupt-stops';
 import { attempt } from './attempt';
@@ -33,7 +34,7 @@ import { onWorkspaceMove, registerWorkspaceTools, resetDelivered, workspacePromp
 
 const listeners = new Set<(e: AgentStreamEvent) => void>();
 type StopReason = 'user' | 'quit';
-type Redirect = { redirect: true; jobs: { jobId: string; command: string }[] };
+type Redirect = { redirect: true };
 /** 走っている回。redirects は作業中に足された頼みで、今の応答を取り消してすぐ送り直すもの */
 let current: {
   turnId: string;
@@ -81,17 +82,22 @@ export function sendTurn(req: AgentInvoke['agent:send']['req']): AgentInvoke['ag
   const turn = current;
   // 相づち・笑い声だけには返事をしない。作業も止めない
   if (turn && req.via === 'voice' && /^(?:止めて|とめて|やめて|ストップ|stop)[。.!！]*$/i.test(req.text.trim())) {
+    logCrash('turn.stop', { turnId: turn.turnId });
     stopAll('voice');
     return { turnId: turn.turnId };
   }
-  if (turn && isBackchannelOnly(req.text)) return { turnId: turn.turnId };
+  if (turn && isBackchannelOnly(req.text)) {
+    logCrash('turn.backchannel', { turnId: turn.turnId });
+    return { turnId: turn.turnId };
+  }
   if (turn) {
     const item: SteerItem = { id: randomUUID(), text: req.text, via: req.via, ...(req.attachments?.length ? { attachments: req.attachments } : {}) };
     turn.redirects.push(item);
     // 声でも文字でも、足した発言は同じ回の続きになる。読み上げは今の音を止めて、この回のこれからの返事を読む
     emit({ type: 'user', turnId: turn.turnId });
     // abort は同期で中断の処理に入るので、ここで送り直しが始まる。戻りの steer id は残し、届いた印にだけ使う
-    turn.interrupt?.({ redirect: true, jobs: [] });
+    logCrash('turn.redirect', { turnId: turn.turnId, id: item.id, voice: req.via === 'voice' });
+    turn.interrupt?.({ redirect: true });
     return { turnId: turn.turnId, steer: item.id };
   }
   return begin(req);
@@ -381,9 +387,10 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
   }
   active.interrupt = (reason, source) => {
     if (signal.aborted) return;
-    // 応答と道具へ先に取り消しを届ける。run が裏へ移したジョブの番号もここで揃う。
+    // 応答と道具へ先に取り消しを届ける。
     controller.abort(reason);
-    // 送り直す前に停止されたら、直前の中断と裏のジョブを停止記録に引き継ぐ。
+    if (typeof reason !== 'string') logCrash('turn.interrupted', { turnId, dispatched, tools: openTools.size });
+    // 送り直す前に停止されたら、直前の中断を停止記録に引き継ぐ。
     if (!dispatched && !(active.redirected && typeof reason === 'string')) {
       if (!continued) active.redirects.unshift({ ...req, id: randomUUID() });
       finish({ type: 'end', turnId, text: '', stopped: true });
@@ -391,17 +398,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     }
     // 止めていた印の頭の断片は本文に戻す（流しはしない。終わりの text に載る）
     reply += tones.flush().map(piece => piece.text).join('');
-    const unmatchedShell = typeof reason === 'string' ? [] : [...reason.jobs];
-    const tools = [...openTools.values()].map(x => {
-      const stop = toolStop(x.name, x.input);
-      if (x.name !== 'run') return stop;
-      const command = x.input && typeof x.input === 'object' ? String((x.input as Record<string, unknown>).command ?? '') : '';
-      const index = unmatchedShell.findIndex(job => job.command === command);
-      if (index < 0) return stop;
-      const [job] = unmatchedShell.splice(index, 1);
-      return { ...stop, jobId: job.jobId };
-    });
-    for (const job of unmatchedShell) tools.push({ ...toolStop('run', { command: job.command }), jobId: job.jobId });
+    const tools = [...openTools.values()].map(x => toolStop(x.name, x.input));
     if (active.redirected) {
       tools.push(...active.redirected.tools);
       // 直前の会話に停止記録まで対応付け、再開時に保留分だけを送る。
@@ -544,6 +541,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
     if (continued) items.push(...active.redirects.splice(0));
     for (const item of items) {
       appendMessage('user', item.text, item.via, undefined, item.attachments);
+      logCrash('turn.recorded', { turnId, id: item.id });
       broadcast('agent:steer', { id: item.id, state: 'delivered' });
     }
     if (!continued) appendMessage('user', req.text, req.via, undefined, req.attachments);
@@ -569,6 +567,7 @@ async function answer(req: AgentInvoke['agent:send']['req'], active: NonNullable
       try {
         const planned = plans.get(agent.id) ?? plan(agent.id, record, freshCount, settings.lang);
         await attempt(agent, working, (profile, current) => {
+          if (continued) logCrash('turn.retry', { turnId });
           const system = [instructions(character, req.via, profile, settings.lang), contextPrompt].filter(Boolean).join('\n\n');
           answered = { agent, system };
           return {
