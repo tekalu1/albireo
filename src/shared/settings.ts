@@ -124,11 +124,11 @@ export interface SecretMeta {
   usedAt?: number;
 }
 
-/** 鍵を試した結果。error は key（鍵が違う）・model（モデルが使えない）・net（つながらない） */
+/** 鍵を試した結果。error は key（鍵が違う）・model（モデルが使えない）・net（つながらない）・unreadable（保存した鍵を復号できない） */
 export interface KeyTestResult {
   ok: boolean;
   ms?: number;
-  error?: 'key' | 'model' | 'net';
+  error?: 'key' | 'model' | 'net' | 'unreadable';
   /** アカウントの停止の種類（接続先の応答の状態と本文から。モデルを断られただけのときは無し） */
   issue?: 'billing' | 'payment' | 'plan' | 'ended';
   /** 人に見せない細かい理由（記録用。鍵の値は入れない） */

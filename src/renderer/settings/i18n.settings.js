@@ -91,6 +91,7 @@ window.Albireo.i18n.add({
     "st.err.model": "このキーでは {model} を使えません",
     "st.err.net": "{prov} につながりません",
     "st.err.save": "キーを保存できませんでした",
+    "st.err.unreadable": "保存したキーを読み出せませんでした。入れ直してください",
 
     "st.sec.keys": "キー",
     "st.sec.logins": "ログイン",
@@ -299,6 +300,7 @@ window.Albireo.i18n.add({
     "st.err.model": "This key can't use {model}",
     "st.err.net": "Can't reach {prov}",
     "st.err.save": "Couldn't save the key",
+    "st.err.unreadable": "Couldn't read the saved key. Enter it again.",
 
     "st.sec.keys": "Keys",
     "st.sec.logins": "Sign-ins",

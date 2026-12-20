@@ -255,6 +255,7 @@ function errText(p) {
   if (p.err === "notInstalled") return f("ob.err.notInstalled", { agent: AGENT_NAME[p.a] });
   if (p.err === "gone") return t("ob.err.gone");
   if (p.err === "save") return t("ob.err.save");
+  if (p.err === "unreadable") return t("ob.err.unreadable");
   return t("ob.err.key");
 }
 function choiceHTML(a) {

@@ -510,7 +510,7 @@ function onVoiceProfile(v) {
 }
 
 // ---------- エージェント（並び・仕事ごとに分ける・飛ばす使用率）。モック agent-settings の ToBe ----------
-const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save" };
+const ERR = { key: "st.err.key", model: "st.err.model", net: "st.err.net", login: "st.err.login", notInstalled: "st.err.notInstalled", save: "st.err.save", unreadable: "st.err.unreadable" };
 const errText = (code, e) => f(ERR[code] || "st.err.net", { model: modelText(e) || t("pt.model.def"), prov: e.a === PA ? connName(e.c) : AGENT_NAME[e.a], agent: AGENT_NAME[e.a] });
 const issueOf = (r) => r.error === "billing" ? String(r.message || "").split(".").pop() : null;
 /** 行の 3 行目・欄の中の状態の行。btn は要るときだけのボタン（CLI のエージェント） */

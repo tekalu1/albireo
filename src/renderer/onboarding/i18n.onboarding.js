@@ -40,6 +40,7 @@ window.Albireo.i18n.add({
     "ob.err.notInstalled": "{agent} がこの PC に入っていません",
     "ob.err.gone": "キーが使えなくなりました",
     "ob.err.save": "キーを保存できませんでした",
+    "ob.err.unreadable": "保存したキーを読み出せませんでした。入れ直してください",
     "ob.stop.any": "{prov} のアカウントが止まっています（支払い・利用上限）。［編集］でほかのエージェントを選ぶと先へ進めます。",
 
     "ob.char.h": "名前・声・見た目",
@@ -150,6 +151,7 @@ window.Albireo.i18n.add({
     "ob.err.notInstalled": "{agent} is not installed on this PC",
     "ob.err.gone": "This key no longer works",
     "ob.err.save": "Couldn't save the key",
+    "ob.err.unreadable": "Couldn't read the saved key. Enter it again.",
     "ob.stop.any": "Your {prov} account is suspended (payment or usage limit). Use Edit to choose another agent and continue.",
 
     "ob.char.h": "Name, voice, look",

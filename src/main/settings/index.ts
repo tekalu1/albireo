@@ -72,7 +72,10 @@ export function registerSettings(): void {
     accelerator: await localDevice() ? (process.platform === 'darwin' ? 'metal' : 'nvidia') : 'cpu',
   } as const));
   handle('fast:testKey', async ({ value }) => {
-    const r = await testFastOpenRouterKey(value ?? getSecret('OPENROUTER_API_KEY'));
+    const key = value ?? getSecret('OPENROUTER_API_KEY');
+    // 保存してある鍵があるのに読み出せない（復号できない）ときは「鍵が違う」と混同しない
+    if (!value && !key && hasSecret('OPENROUTER_API_KEY')) return { ok: false, error: 'unreadable' as const, detail: 'cannot decrypt saved key' };
+    const r = await testFastOpenRouterKey(key);
     if (!value && (r.ok || r.error === 'key' || r.issue)) reportIssue(r.ok ? null : r.issue ?? 'key');
     return r;
   });
@@ -116,6 +119,8 @@ export function registerSettings(): void {
   });
   handle('secrets:test', async ({ name, value, model }) => {
     const key = value ?? getSecret(name);
+    // 保存してある鍵があるのに読み出せない（復号できない）ときは「鍵が違う」と混同しない
+    if (!value && !key && hasSecret(name)) return { ok: false, error: 'unreadable' as const, detail: 'cannot decrypt saved key' };
     // 既定のモデルのどれが通ったかは鍵（の hash）ごとに覚える。設定には書かないので、保存前の鍵でもよい
     const { model: passed, ...result } = await testKey(name, key, model);
     if (key && result.ok && passed) noteModel(name, key, passed);
