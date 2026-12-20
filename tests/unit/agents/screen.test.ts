@@ -12,7 +12,7 @@ beforeEach(() => {
   captureScreen.mockReset().mockResolvedValue({ parts: [image] });
 });
 
-it.each(['computer_batch', 'left_click', 'left_click_drag', 'type', 'key', 'computer_click', 'computer_type'])(
+it.each(['computer_batch', 'left_click', 'left_click_drag', 'type', 'key', 'computer_click', 'computer_type', 'computer_paste'])(
   '%s の結果に操作後の画面を添える', async name => {
     expect(screenAction(name)).toBe(true);
     const result = await afterAction(name, { actions: [{ action: 'key' }] }, { parts: [text] }, signal, name);

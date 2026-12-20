@@ -132,6 +132,9 @@ export function computerGuide(): string {
     agentT(lc, 'shell.instructions'),
     powershellGuide(lc),
     lc === 'en'
+      ? 'For tables and formatted content in documents, paste HTML with computer_paste. Do not type tab-separated text or Markdown or use menus to convert pasted text into a table.'
+      : '表や書式のある中身を文書に入れるときは computer_paste で HTML を貼る。タブ区切りや Markdown の文字で打ち込まない。貼った後に表へ直すためのメニュー操作をしない。',
+    lc === 'en'
       ? 'If a desktop image is attached to the request or PC action result, use the latest one. Only call screenshot if the image is missing or insufficient, specifying the target display if needed. Locate controls with computer_windows and computer_elements and use computer_click or computer_type by number. If empty, use image coordinates. Negative desktop bounds are valid. Use open_application for apps. To bring an existing Albireo preview forward, call content_open with its id only (content_list if unknown).'
       : '依頼や PC 操作の結果に画面が添えられていれば、その最新の画面を見て判断する。画像がないか情報が足りないときだけ screenshot を撮る。必要なら対象の窓がある display を指定する。computer_windows と computer_elements で要素を探し、computer_click・computer_type で番号を指定する。要素が空なら画像の座標を使う。上や左の画面では窓の座標が負でも正常。アプリを開くには open_application を使う。Albireo のプレビューを前に出すには content_open に id だけを渡す（不明なら content_list）。',
     lc === 'en'
@@ -228,7 +231,11 @@ export function registerComputer(): void {
   const made = host;
   const overlay = new Overlay({ lastShot: () => made.lastShot(), foreground: () => made.foreground() });
   overlay.register();
-  elements = elementTools(overlay, () => host?.driver.state()?.displays ?? [], publishKeyboardWindowTarget);
+  elements = elementTools(overlay, () => host?.driver.state()?.displays ?? [], publishKeyboardWindowTarget,
+    async (text, title, signal) => {
+      if (!server) throw new Error('computer.unavailable');
+      return toResult(await server.call('key', { text, title }, signal));
+    });
   // 画面の書き込みは入力を送らないので、人の手の見張りを休めない（ownWork で包まない）
   const local = elements.tools;
   // registerComputer の直後に作られる主窓だけを対象にする。

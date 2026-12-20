@@ -28,6 +28,7 @@ test('途中の判断で区切ること、ドラッグの方法と操作後の�
 
 test('作業を失う操作の確認、探索の範囲、完了報告の条件を日英で伝える', () => {
   const ja = computerGuide();
+  expect(ja).toContain('computer_paste で HTML');
   expect(ja).toContain('まず画面に見えているもの');
   expect(ja).toContain('未保存の変更は保存済みのファイルを読んでも分からない');
   expect(ja).toContain('画面かアプリの要素（computer_elements）で確かめ、結果が変わらない確認を繰り返さない');
@@ -40,6 +41,7 @@ test('作業を失う操作の確認、探索の範囲、完了報告の条件�
 
   vi.mocked(loadSettings).mockReturnValueOnce({ ...loadSettings(), lang: 'en' });
   const en = computerGuide();
+  expect(en).toContain('paste HTML with computer_paste');
   expect(en).toContain('Start with what is on screen');
   expect(en).toContain('The saved file cannot show unsaved changes in an open app');
   expect(en).toContain('check the screen or inspect the app with computer_elements');

@@ -4,7 +4,7 @@ import { captureScreen } from '../computer';
 import { toolParts, type Part, type ToolExecution } from './turn';
 
 const captureFailure = 'Screen capture failed. Any image shown is from before this action.';
-export const screenAction = (name: string) => LOCKING.has(name) || name === 'computer_click' || name === 'computer_type';
+export const screenAction = (name: string) => LOCKING.has(name) || name === 'computer_click' || name === 'computer_type' || name === 'computer_paste';
 
 // 続きの回との比較には画像そのものを残さない。操作の説明は毎回違うので比較から外す。
 let previous: { sessionId: string; digest: string } | undefined;

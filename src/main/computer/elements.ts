@@ -2,6 +2,7 @@
 // 撮影後に要素で操作できる場合は座標を使わずに済む。
 // シェルの道具（run・start・output・stop・list）は Pleiad の shell-bridge を server.ts から呼ぶ。
 import type { ToolResult } from '@shared/tools';
+import { paste, type PasteKey } from './paste';
 import { Apps, list } from './operations';
 import type { Overlay } from './overlay';
 import { windowsDesktop } from './platform/win32';
@@ -35,7 +36,7 @@ function positive(value: unknown, name: string) {
 }
 
 export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['windows']>[0] = () => [],
-  keyboardTarget?: (target: KeyboardWindowTarget | null) => void): { tools: LocalTool[]; reset(): void; close(): void } {
+  keyboardTarget?: (target: KeyboardWindowTarget | null) => void, sendKey?: PasteKey): { tools: LocalTool[]; reset(): void; close(): void } {
   const desktop = process.platform === 'win32' ? windowsDesktop : mac;
   const targetFor = (win: WindowTarget): KeyboardWindowTarget => {
     const receiver = async () => {
@@ -87,6 +88,15 @@ export function elementTools(overlay: Overlay, displays: () => Parameters<Apps['
       const mode = q.mode === 'newLine' || q.mode === 'replace' ? q.mode : 'append';
       return apps.act(positive(q.window, 'window'), positive(q.n, 'n'), signal, overlay.appMark, q.text, mode);
     },
+  }, {
+    name: 'computer_paste',
+    description: '表・見出し・箇条書きなど書式のある中身を、文書のアプリ（Google ドキュメント・Word・メール・スライドなど）に貼る。' +
+      '先に貼る位置をクリックし、箇条書きでない空の行に入力位置を決めてから呼ぶ。貼った後は画面で確かめる。',
+    inputSchema: schema({
+      html: { type: 'string', minLength: 1, description: '貼る HTML の断片（表は <table>）' },
+      text: { type: 'string', description: '書式を受け付けないアプリ用の文字列。省略すると HTML から作る。' },
+    }, ['html']),
+    run: (q, signal) => paste(q, signal, sendKey),
   }];
   return { tools, reset: () => { apps.reset(); keyboardTarget?.(null); }, close: () => desktop.close() };
 }
