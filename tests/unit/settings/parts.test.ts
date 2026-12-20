@@ -1,6 +1,6 @@
 // 設定とオンボーディングで共通の部品のうち、設定に書く形（並びの 1 行 = エージェント・接続先・モデルの組）の読み書き
 import { beforeAll, describe, expect, it } from 'vitest';
-import { DEFAULT_AGENT } from '../../../src/shared/agent';
+import { DEFAULT_AGENT, NEXUS_MODEL } from '../../../src/shared/agent';
 
 const WORDS: Record<string, string> = { 'pt.ep.with': '{agent} · {conn}', 'pt.conn.custom': 'カスタム' };
 let parts: typeof import('../../../src/renderer/foundation/setup/parts.js');
@@ -17,7 +17,22 @@ describe('並びの 1 行（エージェント・接続先・モデル）', () =
     expect(idOf({ a: 'pa', c: 'fw', m: '' })).toBe(DEFAULT_AGENT.id);
     expect(entryOf(DEFAULT_AGENT)).toEqual({ id: DEFAULT_AGENT.id, a: 'pa', c: 'fw', m: '' });
     // 既定のモデルを名前で選んでも、既定と同じ（画面は「既定のモデル」）
-    expect(entryOf({ ...DEFAULT_AGENT, model: DEFAULT_AGENT.model })?.m).toBe('');
+    for (const model of [DEFAULT_AGENT.model, NEXUS_MODEL]) {
+      const row = entryOf({ ...DEFAULT_AGENT, model })!;
+      expect(row.m).toBe('');
+      expect(parts.modelText({ a: 'pa', c: 'fw', m: model })).toBeNull();
+      expect(profileOf(row)).toEqual(DEFAULT_AGENT);
+    }
+  });
+
+  it.each([
+    [DEFAULT_AGENT.model, 'deepseek-v4p1-flash-1214-ultrafast'],
+    [NEXUS_MODEL, 'nexus'],
+  ])('Claude Code · Fireworks で選んだ %s は短い名前で表示し、元の名前で保存する', (model, label) => {
+    const { profileOf, entryOf, modelText } = parts;
+    const row = entryOf(profileOf({ a: 'cc', c: 'fw', m: model }))!;
+    expect(modelText(row)).toBe(label);
+    expect(profileOf(row).model).toBe(model);
   });
 
   it('どの組も、設定に書いた形から同じ組に読み戻せる（CLI はログインで、キーを持たない）', () => {

@@ -143,10 +143,11 @@ export function defaultFireworks(agents: AgentProfile[]) {
   return agents.find(a => a.id === DEFAULT_AGENT.id && a.secretRef === DEFAULT_AGENT.secretRef) ?? DEFAULT_AGENT;
 }
 
-/** 画面に出すモデルの名前。空と接続先の既定のモデルは null（画面は「既定のモデル」） */
-export function modelLabel(agent: Pick<AgentProfile, 'model' | 'secretRef'>): string | null {
+/** 画面に出すモデルの名前。既定のモデルは null */
+export function modelLabel(agent: Pick<AgentProfile, 'kind' | 'model' | 'secretRef'>): string | null {
   const m = agent.model.trim();
-  if (isDefaultModel(agent.secretRef, m)) return null;
+  // CLI は空のときだけ presets を使うので、Pleiad Agent の既定候補も明示したモデルとして残す。
+  if (isDefaultModel(agent.kind === 'openai-compatible' ? agent.secretRef : undefined, m)) return null;
   return m.replace(/^accounts\/fireworks\/(?:routers|models)\//, '');
 }
 

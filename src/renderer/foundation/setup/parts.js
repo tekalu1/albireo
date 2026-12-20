@@ -100,8 +100,8 @@ export function entryOf(p) {
   if (!c) return null;
   return { id: p.id, a, c, m: modelLabel(p) == null ? "" : p.model };
 }
-/** 保存したモデルを画面に出す名前（空・接続先の既定は null。画面は「既定のモデル」。Fireworks の Nexus は auto） */
-export const modelText = (e) => (e.m ? modelLabel({ model: e.m, secretRef: viaConn(e) ? PROV[e.c]?.secret || e.c : undefined }) : null);
+/** 保存したモデルを画面に出す名前（既定のモデルは null） */
+export const modelText = (e) => (e.m ? modelLabel({ kind: AGENT_KIND[e.a], model: e.m, secretRef: viaConn(e) ? PROV[e.c]?.secret || e.c : undefined }) : null);
 
 // ---------- 小さな部品の HTML ----------
 /** 接続先のアイコン付きの印。cls：is-use（使う候補）・is-add（足す行） */
