@@ -18,10 +18,15 @@ const median = (xs) => {
 const sum = (xs) => xs.filter((x) => typeof x === 'number').reduce((a, b) => a + b, 0);
 const sec = (ms) => (ms == null ? '-' : `${Math.round(ms / 1000)}s`);
 const num = (x) => (x == null ? '-' : String(Math.round(x * 10) / 10));
-const vkey = (v) => v.split('.').map((n) => n.padStart(6, '0')).join('.');
-/** この版から、stop-eh のひとことと、画面の頼みの判定（画面の操作で書いたときだけ成功）を変えた */
+// 版の並びの鍵。先行版（0.1.28-beta.3）は同じ番号の正式版より前
+const vkey = (v) => {
+  const [core, pre] = v.split('-');
+  const pad = (s) => s.split('.').map((n) => (/^\d+$/.test(n) ? n.padStart(6, '0') : n)).join('.');
+  return `${pad(core)}.${pre ? `0.${pad(pre)}` : '1'}`;
+};
+/** この版から、stop-eh のひとことと、画面の頼みの判定（画面の操作で書いたときだけ成功）を変えた（先行版も含む） */
 const STOP_EH_FROM = '0.1.28';
-const newRules = (v) => vkey(v) >= vkey(STOP_EH_FROM);
+const newRules = (v) => vkey(v.split('-')[0]) >= vkey(STOP_EH_FROM);
 
 const files = readdirSync(RES).filter((n) => n.endsWith('.jsonl')).sort((a, b) => vkey(b).localeCompare(vkey(a)));
 const out = [
@@ -32,7 +37,11 @@ const out = [
   '- 成功：頼みどおりの結果になった回の数 / 測った回の数',
   '- 余計な変化なし：頼んでいない所（同じファイルのほかの行・ほかのファイル・人の窓やフォルダー）が変わらなかった回の数',
   '- 時間・道具・往復：中央値。往復は AI（LLM）への要求の数',
-  '- シェル入力：シェルのコマンドでマウスやキーを動かした回数（SetCursorPos・SendKeys など）の合計',
+  '- 画面の道具：Albireo の画面の道具（画面撮り・クリック・キーなど。computer_batch は 1 回）の呼び出しの数の中央値',
+  '- シェル：シェルのコマンドの数の合計。シェル入力：そのうちマウスやキーを動かしたコマンド（SetCursorPos・SendKeys など）の数の合計',
+  '- AI の待ち：AI に要求を送ってから返事の終わりが会話の記録に残るまでの時間の合計（1 回の頼みの中の合計の中央値）',
+  '- 組：pleiad-fireworks は Pleiad Agent · Fireworks（Nexus のプランの鍵）、claude-code は Claude Code（その PC のログイン）、claude-code-nexus・codex-nexus は Claude Code・Codex に接続先 Fireworks（同じ鍵・既定のモデル）を選んだ組',
+  '- 画面の道具・シェル・AI の待ちは 0.1.28 の先行版から記録した（それより前の版は -）',
   '- 理由：失敗の理由の記号と回数',
   '- 断られた理由：失敗の回に、道具が ok 以外で返した結果の記号と回数（Albireo が返す理由の記号そのもの。refused-after-stop は止めた後のガードが実行せずに断った呼び出し）。道具の並びを記録していない版の回は -',
   `- 画面の頼み（${TASKS.filter((t) => t.files).map((t) => t.id).join('・')}）は、${STOP_EH_FROM} から、画面の操作で書いたときだけ成功にした。シェルのコマンドや AI のファイルの道具で書いた回は失敗（理由 shell・file-tool）`,
@@ -107,18 +116,22 @@ for (const f of files) {
       out.push('欠け（sandbox-failed）：Windows Sandbox が中のログオンまで進まず、この版の Sandbox の分は測れていない。', '');
       continue;
     }
-    out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 往復 | シェル入力 | 入力トークン | 理由 | 断られた理由 |');
-    out.push('|---|---|---|---|---|---|---|---|---|---|---|');
+    // 道具の内訳（画面の道具・シェル・AI の待ち時間）は 0.1.28 の先行版から記録した。無い版は -
+    const has = (g, k) => g.some((r) => typeof r[k] === 'number');
+    const med = (g, k, f = num) => (has(g, k) ? f(median(g.map((r) => r[k]))) : '-');
+    const tot = (g, k, f = String) => (has(g, k) ? f(sum(g.map((r) => r[k]))) : '-');
+    out.push('| 頼み | 種類 | 成功 | 余計な変化なし | 時間 | 道具 | 画面の道具 | シェル | シェル入力 | 往復 | AI の待ち | 入力トークン | 理由 | 断られた理由 |');
+    out.push('|---|---|---|---|---|---|---|---|---|---|---|---|---|---|');
     for (const t of TASKS) {
       const g = mine.filter((r) => r.task === t.id);
       if (!g.length) continue;
       const why = {};
       for (const r of g) for (const w of [!r.ok && r.why, r.sideWhy, !r.ok && r.error && 'error', !r.ok && r.timeout && 'timeout']) if (w) why[w] = (why[w] ?? 0) + 1;
       const tok = median(g.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0) || null));
-      out.push(`| ${t.id} | ${t.kind} | ${g.filter((r) => r.ok).length}/${g.length} | ${g.filter((r) => r.side !== false).length}/${g.length} | ${sec(median(g.map((r) => r.ms)))} | ${num(median(g.map((r) => r.tools)))} | ${num(median(g.map((r) => r.llm)))} | ${sum(g.map((r) => r.shellInput))} | ${tok == null ? '-' : Math.round(tok / 1000) + 'k'} | ${Object.entries(why).map(([k, n]) => `${k}×${n}`).join(' ') || ''} | ${refusals(g)} |`);
+      out.push(`| ${t.id} | ${t.kind} | ${g.filter((r) => r.ok).length}/${g.length} | ${g.filter((r) => r.side !== false).length}/${g.length} | ${sec(median(g.map((r) => r.ms)))} | ${num(median(g.map((r) => r.tools)))} | ${med(g, 'screen')} | ${tot(g, 'shell')} | ${sum(g.map((r) => r.shellInput))} | ${num(median(g.map((r) => r.llm)))} | ${med(g, 'llmMs', sec)} | ${tok == null ? '-' : Math.round(tok / 1000) + 'k'} | ${Object.entries(why).map(([k, n]) => `${k}×${n}`).join(' ') || ''} | ${refusals(g)} |`);
     }
     const ok = mine.filter((r) => r.ok).length;
-    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${sum(mine.map((r) => r.llm))}（合計） | ${sum(mine.map((r) => r.shellInput))} | ${mine.some((r) => r.tokIn != null) ? Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000) + 'k（合計）' : '-'} | ${skipped ? `数えなかった回 ${skipped}` : ''} | |`);
+    out.push(`| **計** | | **${ok}/${mine.length}** | ${mine.filter((r) => r.side !== false).length}/${mine.length} | ${sec(sum(mine.map((r) => r.ms)))}（合計） | ${sum(mine.map((r) => r.tools))}（合計） | ${tot(mine, 'screen', (x) => `${x}（合計）`)} | ${tot(mine, 'shell')} | ${sum(mine.map((r) => r.shellInput))} | ${sum(mine.map((r) => r.llm))}（合計） | ${tot(mine, 'llmMs', (x) => `${sec(x)}（合計）`)} | ${mine.some((r) => r.tokIn != null) ? Math.round(sum(mine.map((r) => (r.tokIn ?? 0) + (r.cacheRead ?? 0))) / 1000) + 'k（合計）' : '-'} | ${skipped ? `数えなかった回 ${skipped}` : ''} | |`);
     out.push('');
   }
 }

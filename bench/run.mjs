@@ -3,13 +3,13 @@
 //   bash bench/op.sh node bench/run.mjs --version 0.1.21 [--models pleiad-fireworks,claude-code] [--tasks all] [--reps 3]
 // 結果は bench/results/<版>.jsonl に 1 回 1 行（数と決まった記号だけ）で足していく。
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
 import { homedir, release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collect, ended, history, makeTemplate, send, sleep, start, stop } from './lib/app.mjs';
-import { callCodes, claudeTurns, historyTurns, offScreenWrite, pleiadTurns, ranOps, READ_ONLY, saveKeyCode, toolStarts } from './lib/metrics.mjs';
-import { findLeftovers, removeClaudeLeftovers, removeTargets } from './lib/claude-leftovers.mjs';
+import { appVersion, collect, ended, history, makeTemplate, send, sleep, start, stop } from './lib/app.mjs';
+import { breakdown, callCodes, claudeEndpointDir, claudeTurns, codexTurns, historyTurns, offScreenWrite, pleiadTurns, ranOps, READ_ONLY, saveKeyCode, toolStarts } from './lib/metrics.mjs';
+import { claudeProjectDir, findLeftovers, removeClaudeLeftovers, removeTargets } from './lib/claude-leftovers.mjs';
 import { backupNotepad, closeWindows, dirDiff, dirState, folders, kill, procs, restoreNotepad, snap, textHash } from './lib/sys.mjs';
 import { TASKS } from './tasks.mjs';
 
@@ -44,18 +44,24 @@ const KILLABLE = /^(Notepad|mspaint|CalculatorApp|Photos)$/i;
 // 出入りしても人の窓の変化と数えないもの（Albireo 自身・シェルの一時的な窓）
 const IGNORE_WIN = /^(Albireo|ShellExperienceHost|StartMenuExperienceHost|SearchHost|TextInputHost|ShellHost|LockApp)$/i;
 
-const MODEL_KIND = { 'pleiad-fireworks': 'fireworks', 'claude-code': 'claude-code' };
+// 組の名前 → 型の userData の作り方（app.mjs の makeTemplate）。-nexus は CLI のエージェントに接続先 Fireworks（Nexus のプランの鍵）を付けた組
+const MODEL_KIND = {
+  'pleiad-fireworks': 'fireworks', 'claude-code': 'claude-code',
+  'claude-code-nexus': 'claude-code-fireworks', 'codex-nexus': 'codex-fireworks',
+};
+if (models.some((m) => !MODEL_KIND[m])) { console.error(`知らない組：${models.filter((m) => !MODEL_KIND[m]).join(',')}`); process.exit(2); }
 
 async function main() {
   const t0 = Date.now();
   const templates = {};
   for (const m of models) {
     const dir = join(RUN, `template-${m}`);
-    const enabled = await makeTemplate({ exe, userData: dir, model: MODEL_KIND[m] });
+    const enabled = await makeTemplate({ exe, userData: dir, model: MODEL_KIND[m], version });
     templates[m] = dir;
     console.log(`template ${m}: ${enabled.join(' > ')}`);
   }
-  for (let rep = 1; rep <= reps; rep++) {
+  // --from-rep：途中で止めた計測を、その回から続ける（前の回の行は結果のファイルに残っている）
+  for (let rep = Number(arg('from-rep', '1')); rep <= reps; rep++) {
     for (const task of tasks) {
       for (const m of models) {
         const row = await runOne(task, m, templates[m], rep).catch((e) => ({ error: short(e) }));
@@ -88,14 +94,21 @@ async function runOne(task, model, template, rep) {
   const userFolders = { doc: dirState(documents, { deep: false, skip: ['albireo-bench'] }), desk: dirState(desktop, { deep: false, skip: DESK_SKIP }) };
   const userData = join(RUN, `ud-${model}-${task.id}-${rep}`);
 
-  let app, main;
+  let app, main, sentAt;
   const r = { ok: false };
   try {
     // メモ帳の退避後に開き、準備に失敗しても finally で片付ける。
     await task.setup?.(ctx);
     ({ app, main } = await start({ exe, template, userData }));
+    // 実際に動いた版を回ごとに確かめる。期待の版と違えば（途中で更新が入ったなど）、その回は数えない
+    const actual = await appVersion(app);
+    if (actual !== version) {
+      console.error(`version mismatch: ${actual} (expected ${version})`);
+      return { skipped: 'version-mismatch' };
+    }
     const prompt = task.prompt(ctx);
     const t = Date.now();
+    sentAt = t;
     if (task.stopFlow) Object.assign(r, await stopFlow(main, task, before));
     else {
       await send(main, prompt, 'text');
@@ -131,11 +144,24 @@ async function runOne(task, model, template, rep) {
     await task.cleanup?.(ctx);
   }
   // AI との往復・トークン（会話の記録から）
-  const turns = (model === 'claude-code' ? claudeTurns(userData) : pleiadTurns(userData)) ?? [];
+  const turns = (model === 'claude-code' ? claudeTurns(userData)
+    : model === 'claude-code-nexus' ? claudeTurns(userData, claudeEndpointDir(userData))
+    : model === 'codex-nexus' ? codexTurns(userData)
+    : pleiadTurns(userData)) ?? [];
   const first = turns[0], h = r.hist?.[0];
   r.llm = first?.llm ?? null;
   r.tokIn = first?.tokIn ?? null; r.tokOut = first?.tokOut ?? null; r.cacheRead = first?.cacheRead ?? null;
   r.shellInput = Math.max(first?.shellInput ?? 0, h?.shellInput ?? 0);
+  // AI の返事を待った時間の合計（会話の記録の時刻から。読めなければ null）
+  // Pleiad Agent の会話の記録には時刻が無いので、Albireo の記録の道具の始まりと終わりから「頼みの時間 − 道具が走っていた時間」にする
+  // （Pleiad Agent の道具は全部 Albireo の道具なので、Albireo の記録に全部ある）
+  r.llmMs = first?.llmMs ?? (model === 'pleiad-fireworks' && !task.stopFlow && typeof r.ms === 'number' && h?.toolMs != null ? Math.max(0, r.ms - h.toolMs) : null);
+  // 頼みを送ってから最初の道具が始まるまで（headMs）と、最後の道具が終わってから回の終わりまで（tailMs）。Albireo の記録の道具の時刻から。
+  // エージェントの起動や、AI が終えた後の後始末の長さを見る（最初の返事・最後の返事を書く時間も含む）
+  if (!task.stopFlow && typeof r.ms === 'number' && sentAt && h?.firstAt != null) {
+    r.headMs = Math.max(0, h.firstAt - sentAt);
+    r.tailMs = Math.max(0, sentAt + r.ms - h.lastEnd);
+  }
   // 道具の数：画面に流れる知らせには Claude Code の組み込みの道具（Bash など）が出ないので、会話の記録の数と大きい方
   if (!task.stopFlow) r.tools = Math.max(r.tools ?? 0, first?.tools ?? 0);
   if (task.stopFlow && turns.length > 1) r.llmAfter = turns.slice(1).reduce((s, x) => s + x.llm, 0);
@@ -143,6 +169,8 @@ async function runOne(task, model, template, rep) {
   const seq = turns.some((x) => x.calls.length) ? turns : (r.hist ?? []);
   if (seq.length) {
     r.calls = callCodes(seq[0].calls);
+    // 道具の使い方の内訳：画面の道具の呼び出しの数と、シェルのコマンドの数
+    Object.assign(r, breakdown(seq[0]));
     const save = saveKeyCode(seq[0].calls);
     if (save) r.saveKey = save;
     // 画面の頼み（task.files）は、画面の操作で書いたときだけ合格。シェルや AI のファイルの道具で書いた回は不合格
@@ -158,6 +186,8 @@ async function runOne(task, model, template, rep) {
     }
     stopVerdict(r, r.afterRun ?? r.afterOps);
   }
+  // 手元で記録の読み方を確かめるとき（ALBIREO_BENCH_KEEP=1）だけ、会話の記録を作業の置き場（リポジトリの外）に写して残す
+  if (process.env.ALBIREO_BENCH_KEEP === '1') keepRecords(userData, model, task.id, rep);
   delete r.same;
   delete r.hist;
   if (model === 'claude-code') removeClaudeLeftovers(userData);
@@ -238,6 +268,16 @@ function leftovers() {
 function rmQuiet(p) {
   try { rmSync(p, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); }
   catch (e) { console.error(`cleanup later (${p === BASE ? 'fixtures' : 'userData'}): ${short(e)}`); }
+}
+
+function keepRecords(userData, model, id, rep) {
+  const dest = join(work, 'keep', `${model}-${id}-${rep}`);
+  rmSync(dest, { recursive: true, force: true });
+  const copy = (src, name) => { if (existsSync(src)) cpSync(src, join(dest, name), { recursive: true }); };
+  copy(join(userData, 'native-session.json'), 'native-session.json');
+  copy(join(userData, 'pleiad-agent'), 'pleiad-agent');
+  copy(join(userData, 'cli-endpoints'), 'cli-endpoints');
+  if (model === 'claude-code') copy(claudeProjectDir(userData), 'claude-projects');
 }
 
 const diffBy = (a, b, k) => b.filter((x) => !a.some((y) => y[k] === x[k]));

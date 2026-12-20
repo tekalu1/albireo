@@ -16,9 +16,14 @@ export function cleanDir(dir) {
 /** 本体を起動する。userData は人の設定（%APPDATA%\Albireo）とは別の場所 */
 export async function launch({ exe, userData, env = {} }) {
   mkdirSync(userData, { recursive: true });
-  const e = { ...process.env, ...env, NODE_OPTIONS: `--require=${HOOK}` };
+  // ALBIREO_QUIET：更新の確かめを止める（src/main/update/index.ts の quiet）。測る間に新しい版を自分でダウンロードし、
+  // 終わるとき（autoInstallOnAppQuit）に入れてしまうと、次の回から別の版を測ることになる
+  const e = { ...process.env, ...env, ALBIREO_QUIET: '1', NODE_OPTIONS: `--require=${HOOK}` };
   return electron.launch({ executablePath: exe, args: [`--user-data-dir=${userData}`], env: e, timeout: 90_000 });
 }
+
+/** 実際に動いている Albireo の版（期待の版と違う回は数えない） */
+export const appVersion = (app) => app.evaluate(({ app: a }) => a.getVersion()).catch(() => null);
 
 /** 窓の URL（…/main.html?…）の名前で探す。出るまで待つ */
 export async function pageOf(app, name, timeout = 30_000) {
@@ -39,23 +44,26 @@ export const invoke = (page, channel, req) => page.evaluate(([c, r]) => window.a
  * 型になる userData を作る：はじめての画面を IPC で済ませ、鍵（Fireworks）を本体の保管庫に入れ、
  * model が 'claude-code' なら Claude Code を先頭の接続先にする。鍵の値は env から本体へ渡すだけで、表示・記録しない。
  */
-export async function makeTemplate({ exe, userData, model }) {
+export async function makeTemplate({ exe, userData, model, version }) {
   cleanDir(userData);
   const app = await launch({ exe, userData });
   try {
+    const actual = await appVersion(app);
+    if (version && actual !== version) throw new Error(`version mismatch: ${actual} (expected ${version})`);
     const ob = await pageOf(app, 'onboarding', 60_000);
     const key = process.env.FIREWORKS_API_KEY;
-    if (model === 'fireworks') {
+    // 接続先つきの組（Claude Code · Fireworks など）も Fireworks の鍵を使う
+    const endpoint = ENDPOINT[model];
+    if (model === 'fireworks' || endpoint) {
       if (!key) throw new Error('FIREWORKS_API_KEY is not set (run through bench/op.sh)');
       await invoke(ob, 'secrets:set', { name: 'FIREWORKS_API_KEY', value: key });
     }
-    if (model === 'claude-code') {
+    const first = model === 'claude-code'
+      ? { id: 'bench-claude-code', kind: 'claude-code', label: 'Claude Code', model: '', enabled: true, level: 1 }
+      : endpoint;
+    if (first) {
       const s = await invoke(ob, 'settings:get');
-      const agents = [
-        { id: 'bench-claude-code', kind: 'claude-code', label: 'Claude Code', model: '', enabled: true, level: 1 },
-        ...s.agents.map((a) => ({ ...strip(a), enabled: false })),
-      ];
-      await invoke(ob, 'agent:save', agents);
+      await invoke(ob, 'agent:save', [first, ...s.agents.map((a) => ({ ...strip(a), enabled: false }))]);
     }
     await invoke(ob, 'onboarding:finish').catch(() => { /* 窓が閉じて応答が返らないことがある */ });
     const main = await pageOf(app, 'main', 30_000);
@@ -66,6 +74,20 @@ export async function makeTemplate({ exe, userData, model }) {
     await app.close().catch(() => {});
   }
 }
+
+/**
+ * CLI のエージェントに接続先（Fireworks・既定のモデル）を付けた組。画面の設定で「接続先：Fireworks」を選んだときと同じ形
+ * （src/renderer/foundation/setup/parts.js の profileOf。model が空なら接続先の既定のモデル auto）
+ */
+const FIREWORKS_BASE = 'https://api.fireworks.ai/inference/v1';
+const viaFireworks = (kind, label) => ({
+  id: `${kind}@fireworks:`, kind, label: `${label} · Fireworks`, model: '',
+  baseUrl: FIREWORKS_BASE, secretRef: 'FIREWORKS_API_KEY', level: 1, enabled: true,
+});
+export const ENDPOINT = {
+  'claude-code-fireworks': viaFireworks('claude-code', 'Claude Code'),
+  'codex-fireworks': viaFireworks('codex', 'Codex'),
+};
 
 const strip = (a) => ({
   id: a.id, kind: a.kind, label: a.label, model: a.model, enabled: a.enabled, level: a.level,
