@@ -9,7 +9,7 @@
 // 印の直後の半角空白 1 つも一緒に捨てる。括弧の数の書き損じ（[[tone:X]・[tone:X]]）も印として読み、[ ] を漏らさない。``` / ~~~ のコードの塊の中は印として読まない（そのままの文字として流す）。
 //
 // 流れの途中で割れて届いても（"[[to" "ne:ale" "rt]]危ないです"）、[ から始まって印の頭と一致している間だけ手元に止め、
-// 1 文字でも外れたら（[リンク](URL)・arr[0]・[x]）止めていた文字をそのまま本文として流す。終わり（flush）に残った断片も本文として出す。
+// 1 文字でも外れたら（[リンク](URL)・arr[0]・[x]）止めていた文字をそのまま本文として流す。終わりには印と判断できる断片だけ捨てる。
 //
 // 指差しの印（[[point:N]]）: 説明の文の頭に置き、「ここから話す文は N 番目の印の所」と知らせる（声の再生に合わせて画面の印を指す。main の pointer-sync.ts）。
 // 形は [[point:N]]・[point:N]（N は 1〜99）、[[point:off]]・[[point:0]]（指すのをやめる）、面を決める [[point:screen:N]]・[[point:c1:N]]（c1 はプレビューの窓の id）。
@@ -87,6 +87,10 @@ export function overallTone(seen: ReadonlySet<SpeechTone>, last: SpeechTone): Sp
   if (seen.has('highlight')) return 'highlight';
   return 'normal';
 }
+
+// 二重括弧だけは未知の印も保留する。名前だけの [[link]] や単なる [[ は本文に残す。
+const MARK_START = /^\[\[\/?[a-z][\w-]*$|^\[\[\/$/i;
+const MARK = /^\[\[(?:\/[a-z][\w-]*|\/?[a-z][\w-]*:[\w:.-]*)\]?$/i;
 
 export function createToneStreamParser() {
   let held = '';                 // 印の頭と一致している間、手元に止めている文字
@@ -203,6 +207,17 @@ export function createToneStreamParser() {
       feed(ch);
       return;
     }
+    // 正しい印を優先し、閉じの印や未定義の印は調子・指差しを変えずに捨てる。
+    if (MARK_START.test(next) || MARK.test(next)) {
+      held = next;
+      return;
+    }
+    if (MARK.test(held)) {
+      held = '';
+      if (ch === ']') eatSpace = true;
+      else feed(ch);
+      return;
+    }
     // 外れた：最初の [ を本文に出し、残りは入れ直す（[[[tone:…]] のように、後ろから印が始まることもある）
     const rest = next.slice(1);
     held = '';
@@ -228,7 +243,7 @@ export function createToneStreamParser() {
     /** 止めていた断片を本文として出す（流れの終わり・道具の前）。本文の続かない印は文字として出さず、調子だけ残す */
     flush(): TonePiece[] {
       out = [];
-      const rest = held;
+      const rest = MARK.test(held) ? '' : held;
       held = '';
       eatSpace = false;
       eatClose = false;

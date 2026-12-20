@@ -61,9 +61,9 @@ describe('ふつうの [ を壊さない', () => {
     '- [x] 済み\n- [ ] まだ',
     '配列 [1, 2] を返します。',
     '[t] と [to] と [tone] と [tone:] と [tone:al] は印ではありません。',
-    '[[link]] と [[tone:alarm]] と [[tone-alert]] は印ではありません。',
+    '[[link]] と [[name]] と [[tone-alert]] は印ではありません。',
     '[',
-    '末尾が [[tone:ale',
+    '末尾が [[',
   ])('そのまま流す：%s', (text) => {
     expect(parseToneText(text).text).toBe(text);
     // 1 文字ずつ届いても同じ
@@ -82,10 +82,21 @@ describe('ふつうの [ を壊さない', () => {
     expect(r.pieces.at(-1)).toEqual({ text: '危険です。', tone: 'alert' });
   });
 
-  it('終わりに残った断片は flush で本文として出す', () => {
+  it('終わりの印の断片も本文には出さない', () => {
     const parser = createToneStreamParser();
     expect(parser.push('見てください [[tone:hi')).toEqual([{ text: '見てください ' }]);
-    expect(parser.flush()).toEqual([{ text: '[[tone:hi' }]);
+    expect(parser.flush()).toEqual([]);
+  });
+
+  it.each(['[[/tone:ask]]', '[[/tone]]', '[[tone:off]]', '[[tone:alarm]]', '[[other-name:abc]]',
+    '[[point:100]]', '[[point:x]]', '[[tone:a', '[[/tone:a'])('印 %s はどこで割れても本文に出さない', (tag) => {
+    for (let i = 0; i <= tag.length; i++) {
+      const parser = createToneStreamParser();
+      expect(parser.push(tag.slice(0, i))).toEqual([]);
+      expect(parser.push(tag.slice(i))).toEqual([]);
+      expect(parser.flush()).toEqual([]);
+    }
+    expect(run([...('前' + tag + '後')]).text).toBe('前後');
   });
 
   it('コードの塊の中の印は読まず、そのまま流す', () => {
@@ -196,8 +207,8 @@ describe('指差しの印', () => {
     expect(parseToneText(src).text).toBe(src);
   });
 
-  it('ふつうの [ ] や範囲外の番号は壊さない', () => {
-    for (const s of ['[リンク](https://example.com)', 'arr[0] と [point] と [[point:100]] と [[point:x]]']) {
+  it('ふつうの [ ]は壊さない', () => {
+    for (const s of ['[リンク](https://example.com)', 'arr[0] と [point]']) {
       expect(parseToneText(s).text).toBe(s);
     }
   });

@@ -124,7 +124,7 @@ it('文の調子の印は、割れて届いても agent:stream・履歴のどこ
     ))
     .mockResolvedValueOnce(stream(
       { content: '[[tone:high' }, { content: 'light]]結論は arr[0] です。[リンク](https://e.com)。[[to' },
-      { content: 'ne:ask]] 進めますか？' },
+      { content: 'ne:ask]] 進めますか？[[/to' }, { content: 'ne:ask]][[tone:off]][[tone:a' },
     ));
   vi.stubGlobal('fetch', fetchMock);
   const { turnId } = sendTurn({ text: '調べて', via: 'voice' });
@@ -145,6 +145,19 @@ it('文の調子の印は、割れて届いても agent:stream・履歴のどこ
   expect(system).toContain('[[tone:highlight]]');
   expect(system).toContain('[[tone:ask]]');
   expect(system).not.toMatch(/at most|only once|\d+ ?%/i);
+});
+
+it.each([
+  ['進め[[tone:ask]]ますか？', 'ask'],
+  ['進めますか？[[tone:ask]]', 'ask'],
+  ['進めますか？[[/tone:a', undefined],
+  ['進めますか？[[tone:a', undefined],
+])('確認の印を一文字ずつ受けても吹き出しに出さない（%s）', async (reply, tone) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(stream(...[...reply].map(content => ({ content })))));
+  const { turnId } = sendTurn({ text: '確認して', via: 'voice' });
+  const text = '進めますか？';
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: 'end', turnId, text, tone }));
+  expect(events.flatMap(e => e.type === 'delta' ? [e.text] : []).join('')).toBe(text);
 });
 
 it('停止時は通信に中断を伝え、遅れて届いた応答を次の依頼に混ぜない', async () => {

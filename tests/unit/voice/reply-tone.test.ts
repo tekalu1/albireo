@@ -36,6 +36,22 @@ it('生の印が混じった差分も、割れて届いても剥がして読む�
   expect(said.map((s) => s.text).join('')).not.toMatch(/tone/);
 });
 
+it.each(['進め[[tone:ask]]ますか？', '進めますか？[[tone:ask]]', '進めますか？[[/tone:a', '進めますか？[[tone:a'])(
+  '確認の印を一文字ずつ受けても読み上げない（%s）', (reply) => {
+    const { r, said } = reader();
+    for (const ch of reply) r.push(ch);
+    r.end();
+    expect(said.map(s => s.text).join('')).toBe('進めますか？');
+  },
+);
+
+it('閉じの印・未知の印・末尾の断片を読み上げない', () => {
+  const { r, said } = reader();
+  for (const ch of '[[tone:off]]表を[[/tone:ask]][[style:new]]出しました。[[tone:a') r.push(ch);
+  r.end();
+  expect(said).toEqual([{ text: '表を出しました。', tone: 'normal' }]);
+});
+
 it('読点で割った 1 文目の後ろも同じ文の調子のまま、文が終われば normal に戻す', () => {
   const { r, said } = reader();
   r.push('[[tone:highlight]]結論から言うと今日のうちに、送るのがいちばんよいです。');

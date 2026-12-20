@@ -1,6 +1,25 @@
 import type { BrowserWindow } from 'electron';
 import { expect, test, vi } from 'vitest';
-import { focusTab } from '../../../src/main/content/focus';
+import { focusTab, previewWindowClass } from '../../../src/main/content/focus';
+
+test('Windows の初回表示・更新・最小化からの復帰で入力先を変えず、最前面の指定を戻す', () => {
+  class Base {
+    showInactive = vi.fn();
+    setAlwaysOnTop = vi.fn();
+    isAlwaysOnTop = () => false;
+  }
+  const Preview = previewWindowClass(Base as unknown as typeof BrowserWindow);
+  const win = new Preview();
+  win.show();
+  win.focus();
+  win.focus();
+  win.restore();
+  win.focus();
+  expect(win.showInactive).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(win.setAlwaysOnTop).mock.calls).toEqual([
+    [true], [false], [true], [false], [true], [false],
+  ]);
+});
 
 test('既存のタブを選んで最小化を戻し、タブを増やさず窓を前に出す', () => {
   const win = {

@@ -24,7 +24,7 @@ import { handle, sendTo } from '../ipc/handle';
 import { loadSettings } from '../store/settings';
 import { lookAt } from '@shared/screen-board';
 import { getMainWindow, getOrbBounds } from '../windows/main-window';
-import { focusTab } from './focus';
+import { focusTab, previewWindowClass } from './focus';
 import { desktopDraftSent, linkDesktopDraft, type DesktopDraftPicture } from '../computer/board-link';
 import { withMarksScript } from './html-marks';
 import { focusOf as focusSummary, markedSvg, type MarkState } from './marks';
@@ -314,7 +314,8 @@ function previewWindows(): PreviewWindows | null {
     if (tab) setImmediate(() => { windows?.open({ tabs: [{ url: tab.url, title: tab.title }] }); changed(); });
   });
   windows = createPreviewWindows({
-    BrowserWindow, WebContentsView, screen, ipcMain, nativeTheme, session, trust: trackPreviewWindowTrust(createWindowTrust()),
+    BrowserWindow: process.platform === 'win32' ? previewWindowClass(BrowserWindow) : BrowserWindow,
+    WebContentsView, screen, ipcMain, nativeTheme, session, trust: trackPreviewWindowTrust(createWindowTrust()),
     getMain: getMainWindow, origin: () => APP_ORIGIN, external: (url: string) => void shell.openExternal(url),
     log: (m: string) => console.warn('[preview]', m),
   }) as PreviewWindows;
