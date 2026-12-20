@@ -14,7 +14,7 @@ import { previewVoice } from "../voice/preview";
 import {
   addIcons, brandIcon, esc, stat, spin, prefs, wirePrefs, looks, wireLooks, applyLanguage,
   PROV, CONNS, CUSTOM, PA, AGENT_NAME, AGENT_IDS, AGENT_KIND, AGENT_ICON, isCustomConn, connName as connNameOf, connIcon, hostOf,
-  idOf, entryName, entryOf, profileOf, modelText, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine,
+  idOf, entryName, entryOf, profileOf, modelText, mark, agentMark, cliState, cliWord, cliLine, cliBtn, keyLine, stoppedText,
   verifyKey, verifySaved, testAgent, cachedModels, loadModels, startLogin, cancelLogin,
 } from "../foundation/setup/parts.js";
 import { progressFromState, sanitizeProgress, nextDisabled } from "./progress.js";
@@ -79,7 +79,11 @@ const cliOf = (a) => (S.cli ? S.cli[AGENT_KIND[a]] ?? null : undefined);
 const cliSt = (a) => cliState(cliOf(a), S.pending[a] || "");
 const connName = (c) => connNameOf(c, S.custom);
 const keyOf = (c) => (S.conns[c] ??= { st: "unset", ms: null });
-const hasKey = (c) => c !== CUSTOM && keyOf(c).st === "ok";
+const hasKey = (c) => c !== CUSTOM && keyOf(c).st !== "unset";
+const connSub = (c) => {
+  const k = keyOf(c);
+  return k.st === "stopped" ? stoppedText(k.issue, connName(c)) : t(hasKey(c) ? "pt.conn.ok.sub" : "pt.conn.unset.sub");
+};
 const connected = () => S.entry?.st === "ok";
 const newCustomRef = () => { let c; do { c = `CUSTOM_${rand4()}_API_KEY`; } while (S.custom[c]); return c; };
 /** 初めの選択：Claude Code にログインしていれば Claude Code、無ければ Pleiad Agent（Fireworks）。CLI の状態が届く前は Claude Code */
@@ -241,7 +245,7 @@ const checkLabels = (p) => p.chkL || checkList(p);
 function agentWord(a) {
   if (a !== PA) return cliWord(cliSt(a));
   const c = S.panel.a === PA ? S.panel.c : "fw";
-  return t(hasKey(c) ? "pt.conn.ok.sub" : "pt.conn.unset.sub");
+  return connSub(c);
 }
 function errText(p) {
   const e = panelEntry(p);
@@ -264,10 +268,10 @@ function loginKf(a) {
 }
 /** Pleiad Agent：接続先・状態の行・（カスタムなら名前と URL）・キー */
 function paKf(p) {
-  const c = p.c, custom = isCustomConn(c), saved = !isNewCustom(p) && keyOf(c).st === "ok";
-  const stopped = S.entry?.st === "stopped" && S.entry.a === PA && S.entry.c === c;
+  const c = p.c, custom = isCustomConn(c), k = keyOf(c), saved = !isNewCustom(p) && hasKey(c);
+  const stopped = k.st === "stopped" ? k : S.entry?.st === "stopped" && S.entry.a === PA && S.entry.c === c ? { st: "stopped", issue: S.entry.issue } : null;
   let h = `<div class="kf"><div class="kf-top"><span class="kl">${esc(t("ob.f.conn"))}</span>${selBtn("conn", t("ob.f.conn"), c === CUSTOM ? t("pt.conn.custom") : connName(c))}</div>`;
-  h += isNewCustom(p) ? "" : keyLine(stopped ? { st: "stopped", issue: S.entry.issue } : keyOf(c), connName(c));
+  h += isNewCustom(p) ? "" : keyLine(stopped || k, connName(c));
   if (custom) {
     h += `<div class="kf-top"><label class="kl" for="ob-name">${esc(t("ob.f.name"))}</label></div><input class="ui-field" id="ob-name" type="text" data-f="name" value="${esc(p.name)}" autocomplete="off" spellcheck="false">`;
     h += `<div class="kf-top"><label class="kl" for="ob-url">${esc(t("ob.f.url"))}</label></div><input class="ui-field mono" id="ob-url" type="url" data-f="url" value="${esc(p.url)}" placeholder="https://llm.example.com/v1" autocomplete="off" spellcheck="false">`;
@@ -757,7 +761,7 @@ function modelList(e) {
 function selDef(kind) {
   const p = S.panel;
   if (kind === "conn") {
-    const opts = [...CONNS, ...Object.keys(S.custom)].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: t(hasKey(c) ? "pt.conn.ok.sub" : "pt.conn.unset.sub") }))
+    const opts = [...CONNS, ...Object.keys(S.custom)].map((c) => ({ v: c, label: connName(c), icon: connIcon(c), sub: connSub(c) }))
       .concat({ v: CUSTOM, label: t("pt.conn.custom"), icon: "custom", sub: t("pt.cu.openai") });
     return { cur: p.c, opts, pick: (v) => {
       const info = S.custom[v] || {};
@@ -922,7 +926,7 @@ async function goPanel() {
     }
     p.chk = p.chk.map(() => "ok"); syncPanel(); ui.sfx("tick");
     c = r.c ?? c; ms = r.ms ?? null; issue = r.issue || null;
-    if (p.a === PA) Object.assign(keyOf(c), { st: "ok", ms });
+    if (p.a === PA) Object.assign(keyOf(c), issue ? { st: "stopped", issue, ms } : { st: "ok", issue: null, ms });
     if (p.a === PA && c === DK && !SHOT) {
       decisionKey.st = "ok";
       if (fast.on && fast.way === "or") checkDecisionKey();
@@ -950,7 +954,7 @@ async function goPanel() {
   } else { ch.setState("on"); ui.sfx("done"); }
 }
 
-/** つないだ組を設定に書く。並び（routing.list）はその 1 つ（2 回目は先頭に置き、ほかは残す）。仕事ごとには分けない */
+/** つないだ組を設定に書く。並び（routing.list）はその 1 つ（2 回目は先頭に置き、ほかは残す）。はじめては仕事ごとには分けない */
 async function saveAgents() {
   if (SHOT || !S.settings || !S.entry) return;
   const prof = profileOf(S.entry, S.custom);
@@ -958,7 +962,9 @@ async function saveAgents() {
   const agents = S.again ? (S.settings.agents || []).filter((x) => x.id !== prof.id).concat(prof) : [prof];
   const was = S.settings.routing || {};
   const list = S.again ? [prof.id, ...(was.list || []).filter((x) => x !== prof.id)] : [prof.id];
-  try { S.settings = await api.invoke("settings:set", { agents, routing: { ...was, split: false, list } }); } catch { /* 保存できなくても手順は進める */ }
+  // 2 回目は、仕事ごとに分ける設定（split・tiers・pc）を残す
+  const routing = S.again ? { ...was, list } : { ...was, split: false, list };
+  try { S.settings = await api.invoke("settings:set", { agents, routing }); } catch { /* 保存できなくても手順は進める */ }
 }
 
 /** 途中のページを設定に覚える（起動し直しても続きから。画面写し・2 回目は書かない） */
@@ -1066,6 +1072,8 @@ async function askMac(k, row) {
     const got = await api.invoke("settings:macPerms").catch(() => null);
     if (got?.[k]) { S.mac[k] = "ok"; renderTrust(); ui.sfx("done"); ui.bulge(row, 1.01); return; }
   }
+  // 待ち続けても許可されなかったら、回り続ける印のままにせず、もう一度［許可する］を押せる形へ戻す
+  if (S.mac[k] === "wait") { S.mac[k] = "no"; renderTrust(); }
 }
 function spinIn(el) { const s = el.querySelector(".run .ico"); if (s && !ui.reduce) ui.animate(s, { rotate: 360 }, { duration: ui.sec("--dur-orbit") / 3, repeat: Infinity, ease: "linear" }); }
 function renderDl(force = false) {
@@ -1336,6 +1344,7 @@ function resume(prog) {
   const p = prog.agent ? (S.settings?.agents || []).find((x) => x.id === prog.agent) : null;
   const e = entryOf(p);
   S.entry = e ? { a: e.a, ...(e.a === PA ? { c: e.c } : {}), m: e.m, st: prog.stopped ? "stopped" : "ok", ...(prog.stopped ? { issue: prog.stopped } : {}) } : null;
+  if (S.entry?.st === "stopped" && S.entry.a === PA) Object.assign(keyOf(S.entry.c), { st: "stopped", issue: S.entry.issue });
   S.open = !S.entry;
   S.panel = panelOf(defaultAgent());
   S.seen = new Set(prog.seen);
