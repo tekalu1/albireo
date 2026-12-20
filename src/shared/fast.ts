@@ -12,7 +12,7 @@ export interface FastSettings {
 }
 
 export type FastAccelerator = 'nvidia' | 'metal' | 'cpu';
-export type FastDownloadState = 'none' | 'run' | 'verify' | 'stop' | 'space' | 'network' | 'checksum' | 'ok';
+export type FastDownloadState = 'none' | 'run' | 'verify' | 'stop' | 'space' | 'network' | 'checksum' | 'memory' | 'ok';
 
 export interface FastDownloadStatus {
   state: FastDownloadState;

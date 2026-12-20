@@ -4,8 +4,8 @@
 /// <reference types="vite/client" />
 import type { DownloadItem, DownloadProgress } from '@shared/onboarding';
 
-import { fastDownloads, startFastDownload } from '../fast/downloads';
-import { localDevice } from '../fast/local';
+import { fastDownloads, memoryEnough, startFastDownload } from '../fast/downloads';
+import { localSupported } from '../fast/local';
 import { loadSettings } from '../store/settings';
 
 type Source = {
@@ -45,13 +45,19 @@ export async function listDownloads(): Promise<DownloadItem[]> {
 /** 同じ id を 2 度押しても 1 本だけ。終わった・落ちたものは今の状態をすぐ返す */
 export async function startDownload(id: string, emit: (p: DownloadProgress) => void): Promise<void> {
   if (id === 'fast') {
-    const device = await localDevice();
     const fast = loadSettings().fast;
-    if (!device) {
-      emit({ id, received: 0, total: fastDownloads()[0].bytes, done: false, error: 'fast.download.stop' });
+    if (!fast?.enabled || fast.way !== 'local') return;
+    const total = fastDownloads()[0].bytes;
+    if (!memoryEnough()) {
+      emit({ id, received: 0, total, done: false, error: 'fast.download.memory' });
       return;
     }
-    if (fast?.enabled && fast.way === 'local') await startFastDownload(id, emit);
+    // 音声の実行ファイルがまだ無いだけのときは止めない（装置の確認は取得の後に回せる）
+    if (!localSupported()) {
+      emit({ id, received: 0, total, done: false, error: 'fast.download.stop' });
+      return;
+    }
+    await startFastDownload(id, emit);
     return;
   }
   const had = progress.get(id);

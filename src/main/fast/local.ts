@@ -12,10 +12,15 @@ import { plugLocalDecisionRuntime } from './decision';
 // CPU では判定に 0.5〜1.2 秒。無音 0.5 秒と合わせて 1.0〜1.7 秒になり、
 // 従来の 1.2 秒を超え得る。文字起こしとも CPU を取り合うため、今は GPU のみ。
 // CPU を許す場合はここで文字専用の装置を選び、画像の問いは送らない。
-export async function localDevice(): Promise<string | undefined> {
+/** 手元で動かす土台（対応する OS・実行系・メモリ）があるか。装置の名前は音声の実行ファイルから調べる */
+export function localSupported(): boolean {
   const supported = process.platform === 'win32' && process.arch === 'x64'
     || process.platform === 'darwin' && process.arch === 'arm64';
-  if (!supported || !runtimeHash || !runtime.bytes || !runtime.sha256 || !memoryEnough()) return;
+  return supported && !!runtimeHash && !!runtime.bytes && !!runtime.sha256 && memoryEnough();
+}
+
+export async function localDevice(): Promise<string | undefined> {
+  if (!localSupported()) return;
   try {
     const executable = await speechPath();
     const device = executable && pickDevice(await devices(executable));

@@ -1,0 +1,8 @@
+{
+  "kind": "fix",
+  "items": [
+    { "ja": "手元の「レスポンスを速くする」で、メモリが足りないときに通信の失敗ではなく「メモリが足りません」と表示するようにしました。", "en": "With on-device Faster responses, low memory now shows “Not enough memory” instead of a download failure." },
+    { "ja": "音声の準備がまだでも、「この PC で動かす」が途中で止まった扱いにならないようにしました。", "en": "“Run on this PC” no longer stops right away when the voice files aren't ready yet." },
+    { "ja": "手元の判定モデルの起動に失敗したときはしばらく再試行を控え、再起動後のモデル確認で数 GB を読み直さないようにしました。", "en": "If the on-device model fails to start, retries now wait a while, and model checks after a restart no longer re-read gigabytes." }
+  ]
+}

@@ -15,7 +15,7 @@ vi.mock('../../../src/main/fast/model', async importOriginal => {
 });
 
 vi.mock('../../../src/main/fast/runtime', () => ({ installRuntime: vi.fn() }));
-const env = vi.hoisted(() => ({ path: '', free: Infinity, key: false, send: vi.fn() }));
+const env = vi.hoisted(() => ({ path: '', free: Infinity, key: false, mem: Infinity, send: vi.fn() }));
 vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal<typeof import('node:fs/promises')>(), statfs: async () => ({ bavail: env.free, bsize: 1 }),
 }));
@@ -25,13 +25,14 @@ vi.mock('../../../src/main/store/secrets', () => ({
   hasSecret: () => env.key, getSecret: () => env.key ? 'fixture' : undefined,
 }));
 vi.mock('node:os', async importOriginal => ({
-  ...await importOriginal<typeof import('node:os')>(), totalmem: () => Infinity,
+  ...await importOriginal<typeof import('node:os')>(), totalmem: () => env.mem,
 }));
 
 function setup() {
   env.path = mkdtempSync(join(tmpdir(), 'fast-'));
   env.free = Infinity;
   env.key = false;
+  env.mem = Infinity;
   resetSettingsCache();
 }
 afterEach(() => {
@@ -135,6 +136,17 @@ it.each(['space', 'checksum', 'network'])('取得開始後の失敗を区別す�
     expect(events.at(-1)?.error).toBe('fast.download.' + kind);
     if (kind === 'space') expect(events.at(-1)?.missing).toBe(50);
   } finally { Object.assign(file, original); }
+});
+
+it('メモリ不足は通信の失敗と区別し、通信を始めない', async () => {
+  setup();
+  env.mem = 0;
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  const events: DownloadProgress[] = [];
+  await startFastDownload('fast', p => events.push(p));
+  expect(events.at(-1)?.error).toBe('fast.download.memory');
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('判断専用の週の使用量は取得が終わる前に振り分けへ進む', async () => {

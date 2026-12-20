@@ -109,7 +109,8 @@ async function transfer(signal: AbortSignal, emit: (p: DownloadProgress) => void
   } catch (error) {
     const e = error as NodeJS.ErrnoException;
     const kind = signal.aborted ? 'stop' : e.code === 'ENOSPC' ? 'space'
-      : e.message === 'voice.download.checksum' ? 'checksum' : 'network';
+      : e.message === 'voice.download.checksum' ? 'checksum'
+      : e.message === 'memory' ? 'memory' : 'network';
     current = status(kind, await partSize(), kind === 'space' ? await missingSpace() : undefined);
     emitProgress(emit, false, 'fast.download.' + kind);
   }

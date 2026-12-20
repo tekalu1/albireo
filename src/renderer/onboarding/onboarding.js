@@ -433,7 +433,7 @@ const gb1 = (n) => (n / 1e9).toFixed(1);
 /** ダウンロードの行（操作の権限の .dl と同じ部品・同じ言葉）。at：agent はやり方のすぐ下、trust は操作の権限の一覧の 3 行目 */
 function fastDlHTML(at) {
   const d = fast.dl, p = Math.min(1, d.got / FAST_BYTES), b = gb1(FAST_BYTES);
-  const s = d.st === "ok" ? "ok" : ["stop", "space", "checksum"].includes(d.st) ? "fail" : "run";
+  const s = d.st === "ok" ? "ok" : ["stop", "space", "checksum", "memory"].includes(d.st) ? "fail" : "run";
   const retry = (k) => `<button class="ui-btn tb" type="button" data-size="sm" data-act="fresume"><span>${esc(t(k))}</span></button>`;
   let rt = "";
   if (d.st === "run") rt = `<span>${f("ob.dl.size", { a: gb1(d.got), b })}</span>`;
@@ -442,6 +442,7 @@ function fastDlHTML(at) {
   else if (d.st === "stop") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.fast.stop")}</span>${retry("ob.fast.resume")}`;
   else if (d.st === "checksum") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.dl.fail")}</span>${retry("ob.dl.retry")}`;
   else if (d.st === "space") rt = `<span>${ui.icon("alert", "sm")}</span><span>${f("ob.fast.space", { n: gb1(d.need) })}</span>${retry("ob.dl.retry")}`;
+  else if (d.st === "memory") rt = `<span>${ui.icon("alert", "sm")}</span><span>${t("ob.fast.mem")}</span>`;
   // 2 行目：操作の権限ではほかの行と同じ「大きさ · 動く場所」。やり方の下では、止まったときだけ受け取った分
   const sub = at === "trust" ? fastLocalSub() : d.st === "stop" ? f("ob.dl.size", { a: gb1(d.got), b }) : "";
   const lb = at === "trust" ? t("ob.fast.name") : t("ob.dl.h");

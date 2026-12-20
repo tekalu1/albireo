@@ -10,6 +10,8 @@ import type { DecisionPayload, DecisionResult, LocalDecisionRuntime } from './de
 // 224 × 224 の黒い PNG。利用者の画面や発話を使わず文字と画像の両方を慣らす。
 const blank = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOAAAADgCAIAAACVT/22AAAAqUlEQVR4nO3BMQEAAADCoPVPbQlPoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAvgZM/gABE/clzwAAAABJRU5ErkJggg==';
 const host = '127.0.0.1';
+/** 起動に失敗したあと、次に試すまでの間。判定のたびに最大 30 秒の起動を繰り返さない */
+const RESTART_BACKOFF_MS = 60_000;
 function freePort() {
   return new Promise<number>((resolve, reject) => {
     const server = createServer();
@@ -41,6 +43,7 @@ export class LocalServer implements LocalDecisionRuntime {
   private readonly stopSignal = new AbortController();
   private endpoint?: { url: string; headers: Record<string, string>; signal: AbortSignal };
   private closed = Promise.resolve();
+  private nextAttemptAt = 0;
 
   constructor(private files: Files) {}
 
@@ -54,7 +57,11 @@ export class LocalServer implements LocalDecisionRuntime {
   start(): Promise<boolean> {
     if (this.endpoint) return Promise.resolve(true);
     if (this.stopSignal.signal.aborted) return Promise.resolve(false);
-    return this.starting ??= this.launch().catch(() => false).finally(() => { this.starting = undefined; });
+    if (Date.now() < this.nextAttemptAt) return Promise.resolve(false);
+    return this.starting ??= this.launch().catch(() => false).then(ok => {
+      if (!ok) this.nextAttemptAt = Date.now() + RESTART_BACKOFF_MS;
+      return ok;
+    }).finally(() => { this.starting = undefined; });
   }
 
   private async launch() {

@@ -28,3 +28,20 @@ it.each([1, 2])('慣らしの %i 問目で失敗したら子を止め、利用�
     vi.unstubAllGlobals();
   }
 });
+
+it('起動に失敗したらすぐには再試行せず、判定のたびに子を起こし直さない', async () => {
+  const request = vi.fn().mockResolvedValueOnce(new Response('ok')).mockResolvedValue(Response.json({ answers: {} }));
+  vi.stubGlobal('fetch', request);
+  const server = new LocalServer({ dir: '', model: '', projector: '', device: '' });
+  try {
+    expect(await server.start()).toBe(false);
+    const calls = request.mock.calls.length;
+    expect(await server.start()).toBe(false);
+    expect(request).toHaveBeenCalledTimes(calls);
+    expect(kill).toHaveBeenCalledOnce();
+  } finally {
+    await server.stop();
+    kill.mockClear();
+    vi.unstubAllGlobals();
+  }
+});

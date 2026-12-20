@@ -222,6 +222,7 @@ function dkSum() {
   }
   if (F.on && F.way === "local" && ["stop", "checksum"].includes(F.dl.st)) return ["warn", t("st.sum.fast.stop")];
   if (F.on && F.way === "local" && F.dl.st === "space") return ["warn", t("st.sum.fast.space")];
+  if (F.on && F.way === "local" && F.dl.st === "memory") return ["warn", t("st.fast.mem")];
   if (S.split && ["off", "bad"].includes(fastState())) return ["warn", t("st.sum.fast.split")];
   return null;
 }
@@ -595,6 +596,8 @@ function fastDlRow() {
   } else if (d.st === "space") {
     sub = `<span class="st-stl">${stat("danger", f("st.fast.space", { n: gbs(d.need) }))}</span>`;
     ctl = tb(t("st.fast.retry"), 'data-act="fresume"', "");
+  } else if (d.st === "memory") {
+    sub = `<span class="st-stl">${stat("danger", t("st.fast.mem"))}</span>`;
   } else if (d.st === "ok") {
     sub = `<span class="st-stl">${stat("ok", t("st.fast.ready"))}</span>`;
   }
