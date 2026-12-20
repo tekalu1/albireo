@@ -1,8 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    { "ja": "初回設定で macOS の許可を待つ時間切れになったとき、「許可を待っています」のまま固まらず、もう一度［許可する］を押せるようにしました。", "en": "In setup, if waiting for a macOS permission times out, the row no longer stays stuck on “Waiting for permission”; you can press Allow again." },
-    { "ja": "初回設定の「つなぎ直す」で、仕事ごとに分ける振り分け設定が消えないようにしました。", "en": "Reconnecting during setup no longer clears your per-task routing settings." },
-    { "ja": "利用停止中のアカウントをつないだとき、「つながっています」と表示せず、停止中として記録するようにしました。", "en": "Connecting a suspended account is now recorded as suspended instead of shown as connected." }
-  ]
-}

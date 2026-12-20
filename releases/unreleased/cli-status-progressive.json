@@ -1,7 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    { "ja": "CLI の状態確認で、1 つの CLI が遅くてもほかのエージェントの表示を待たせないようにしました。", "en": "Checking CLI status no longer waits for one slow CLI before showing the other agents." },
-    { "ja": "状態確認の途中で例外が起きた CLI が「未インストール」と表示されないようにしました。", "en": "A CLI that errors while its status is checked no longer appears as not installed." }
-  ]
-}

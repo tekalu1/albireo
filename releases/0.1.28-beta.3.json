@@ -1,0 +1,157 @@
+{
+  "version": "0.1.28-beta.3",
+  "date": "2026-12-20",
+  "title": {
+    "ja": "Claude Code・Codex などでも、Pleiad Agent と同じ接続先とキーを選べるようにしました",
+    "en": "Claude Code, Codex and other CLI agents can now use the same endpoints and keys as Pleiad Agent"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "Claude Code・Codex・OpenCode・Grok・Copilot でも、Pleiad Agent と同じ接続先とキーを選べます。",
+          "en": "Claude Code, Codex, OpenCode, Grok and Copilot can share API keys and endpoints with Pleiad Agent."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "吹き出しを普段は星の横に表示し、入力欄を開くときだけ上下に移動するようにしました。",
+          "en": "The speech bubble now sits beside the star and moves out of the way when the input field opens."
+        },
+        {
+          "ja": "OS の「動きを減らす」を切り替えると、アプリを開き直さなくてもその場で画面の動きが止まるようになりました。",
+          "en": "Toggling \"Reduce motion\" in your OS now takes effect right away, without reopening the app."
+        },
+        {
+          "ja": "星を一時的に隠している間は描画を止め、電池を消費しにくくしました。",
+          "en": "Rendering pauses while the star is hidden, so it uses less battery."
+        },
+        {
+          "ja": "待機中の流れ星が、星の視線の動きと重ならないようにしました。",
+          "en": "Idle shooting stars no longer overlap the star's wandering gaze."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "休んでいる間に星へ重ねると出る入力欄が、使えないことが分かる薄い見た目になり、「休んでいます」と案内します。",
+          "en": "When Albireo is resting, the input field that appears on hover now looks disabled and says it is resting."
+        },
+        {
+          "ja": "返事の本文がスクリーンリーダーでも読まれるようになり、暗い画面の薄い文字が読みやすくなりました。",
+          "en": "Reply text is now read by screen readers, and dim text on dark backgrounds is easier to read."
+        },
+        {
+          "ja": "Mac の停止キーの案内を設定と同じ「Ctrl+Option+Delete」にそろえ、言葉を切り替えるとログイン依頼の文や録音の読み上げ名もすぐ変わるようにしました。",
+          "en": "The Mac stop-key hint now matches Settings (Ctrl+Option+Delete), and switching language mid-task updates the sign-in prompt and recording label right away."
+        },
+        {
+          "ja": "CLI のエージェントでログインし直したのに、別のエージェントに回されたり「キーが通りません」と出ることがある問題を直しました。",
+          "en": "Fixed an issue where signing in again to a CLI agent still kept it out of rotation or showed a key error."
+        },
+        {
+          "ja": "Mac で Claude Code が入っているのに、頼むとつながらないことがある問題を直しました。",
+          "en": "Fixed an issue on macOS where Claude Code could be installed but fail to connect."
+        },
+        {
+          "ja": "CLI の状態確認で、1 つの CLI が遅くてもほかのエージェントの表示を待たせないようにしました。",
+          "en": "Checking CLI status no longer waits for one slow CLI before showing the other agents."
+        },
+        {
+          "ja": "状態確認の途中で例外が起きた CLI が「未インストール」と表示されないようにしました。",
+          "en": "A CLI that errors while its status is checked no longer appears as not installed."
+        },
+        {
+          "ja": "Mac で画面収録やアクセシビリティの許可が無いときに、操作の失敗が理由の分からないエラーになる問題を直しました。",
+          "en": "Fixed an issue on macOS where a missing Screen Recording or Accessibility permission was reported as a generic operation failure."
+        },
+        {
+          "ja": "AI が長い作業をしている間にマウスを動かしても、マウスがすぐ返ってこないことがある問題を直しました。",
+          "en": "Fixed an issue where moving the mouse during a long AI task didn't return the mouse right away."
+        },
+        {
+          "ja": "手元の「レスポンスを速くする」で、メモリが足りないときに通信の失敗ではなく「メモリが足りません」と表示するようにしました。",
+          "en": "With on-device Faster responses, low memory now shows “Not enough memory” instead of a download failure."
+        },
+        {
+          "ja": "音声の準備がまだでも、「この PC で動かす」が途中で止まった扱いにならないようにしました。",
+          "en": "“Run on this PC” no longer stops right away when the voice files aren't ready yet."
+        },
+        {
+          "ja": "手元の判定モデルの起動に失敗したときはしばらく再試行を控え、再起動後のモデル確認で数 GB を読み直さないようにしました。",
+          "en": "If the on-device model fails to start, retries now wait a while, and model checks after a restart no longer re-read gigabytes."
+        },
+        {
+          "ja": "保存したキーを読み出せないとき、「キーが違います」ではなく入れ直しを促す表示にしました。",
+          "en": "When a saved key can't be read, the app now asks you to enter it again instead of saying the key is wrong."
+        },
+        {
+          "ja": "AI の道具が入っていないときやログインが切れているとき、理由がわかる文面で知らせるようにしました。",
+          "en": "When the AI tool isn't installed or its sign-in has expired, the message now explains what happened."
+        },
+        {
+          "ja": "初回設定で macOS の許可を待つ時間切れになったとき、「許可を待っています」のまま固まらず、もう一度［許可する］を押せるようにしました。",
+          "en": "In setup, if waiting for a macOS permission times out, the row no longer stays stuck on “Waiting for permission”; you can press Allow again."
+        },
+        {
+          "ja": "初回設定の「つなぎ直す」で、仕事ごとに分ける振り分け設定が消えないようにしました。",
+          "en": "Reconnecting during setup no longer clears your per-task routing settings."
+        },
+        {
+          "ja": "利用停止中のアカウントをつないだとき、「つながっています」と表示せず、停止中として記録するようにしました。",
+          "en": "Connecting a suspended account is now recorded as suspended instead of shown as connected."
+        },
+        {
+          "ja": "秘密情報の保存や削除に失敗したときに、「保存しました」「消しました」と成功したように表示される問題を直しました。理由を表示し、入れた値はそのままやり直せます。",
+          "en": "Fixed an issue where failing to save or remove a secret still showed a success message. The reason now appears and your input stays so you can try again."
+        },
+        {
+          "ja": "OpenRouter のキーが通ったのに保存できなかったときに「つながりません」と表示される問題を直しました。",
+          "en": "Fixed an issue where a valid OpenRouter key that couldn't be saved was reported as a connection failure."
+        },
+        {
+          "ja": "設定ファイルが壊れていても設定画面が真っ白にならず、元のファイルを残して起動します。",
+          "en": "If the settings file is damaged, the settings screen no longer goes blank, and the original file is kept when starting with defaults."
+        },
+        {
+          "ja": "設定の変更を保存できなかったときは変更を失わずに再保存し、初回設定を終えたあとは途中の進み具合を残さないようにしました。",
+          "en": "If saving a setting fails, the change is kept and saved again; finishing setup now clears the leftover progress."
+        },
+        {
+          "ja": "OpenRouter のキーがあっても、「レスポンスを速くする」が勝手に ON にならないようにしました。",
+          "en": "If you have an OpenRouter key, Faster responses no longer turns on by itself."
+        },
+        {
+          "ja": "Mac でほかのアプリを使っているとき、星や止めるボタンへの最初のクリックが効かないことがある問題を直しました。",
+          "en": "Fixed an issue on macOS where the first click on the star or the stop button was ignored while another app was in front."
+        },
+        {
+          "ja": "AI が PC を操作している間に、星の「休ませる」ボタンを押すと下のアプリにクリックが届いてしまう問題を直しました。",
+          "en": "Fixed an issue where clicking the star's sleep button while the AI was operating your PC sent the click to the app underneath."
+        },
+        {
+          "ja": "作業中に星を一時的に隠しても、すぐ勝手に戻らないようにしました。",
+          "en": "Temporarily hiding the star while it works no longer makes it pop back right away."
+        },
+        {
+          "ja": "後ろへ回した星が、AI の操作や聞き取りが始まったときに前に戻るようにしました。",
+          "en": "A star sent behind other apps now comes back to the front when AI starts working on your PC or listening."
+        },
+        {
+          "ja": "引いて動かすのを取り消したときは元の位置へ戻し、添付の一覧は外を押すと閉じ、端のタブはホバーで広がるようにしました。",
+          "en": "Cancelling a drag returns the star to its original spot, the attachment list closes when you click outside, and the edge tab widens on hover."
+        },
+        {
+          "ja": "先行版の更新確認で、beta.10 が beta.2 より古い版として扱われないようにしました。",
+          "en": "Prerelease update checks now treat beta.10 as newer than beta.2."
+        }
+      ]
+    }
+  ]
+}

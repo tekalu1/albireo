@@ -1,5 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "作業中に星を一時的に隠しても、すぐ勝手に戻らないようにしました。", "en": "Temporarily hiding the star while it works no longer makes it pop back right away." },
-  { "ja": "後ろへ回した星が、AI の操作や聞き取りが始まったときに前に戻るようにしました。", "en": "A star sent behind other apps now comes back to the front when AI starts working on your PC or listening." },
-  { "ja": "引いて動かすのを取り消したときは元の位置へ戻し、添付の一覧は外を押すと閉じ、端のタブはホバーで広がるようにしました。", "en": "Cancelling a drag returns the star to its original spot, the attachment list closes when you click outside, and the edge tab widens on hover." }
-] }

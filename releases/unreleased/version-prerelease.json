@@ -1,6 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    { "ja": "先行版の更新確認で、beta.10 が beta.2 より古い版として扱われないようにしました。", "en": "Prerelease update checks now treat beta.10 as newer than beta.2." }
-  ]
-}

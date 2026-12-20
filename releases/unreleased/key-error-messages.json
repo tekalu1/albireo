@@ -1,7 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    { "ja": "保存したキーを読み出せないとき、「キーが違います」ではなく入れ直しを促す表示にしました。", "en": "When a saved key can't be read, the app now asks you to enter it again instead of saying the key is wrong." },
-    { "ja": "AI の道具が入っていないときやログインが切れているとき、理由がわかる文面で知らせるようにしました。", "en": "When the AI tool isn't installed or its sign-in has expired, the message now explains what happened." }
-  ]
-}
