@@ -1,0 +1,23 @@
+{
+  "version": "0.1.28-beta.8",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "画面の印が消えにくくなり、選んだモデルが正しく表示されます",
+    "en": "Screen marks stay visible more reliably, and the selected model is displayed correctly."
+  },
+  "sections": [
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "Claude Code などで選んだ Fireworks のモデルが、設定を開き直すと既定に戻ることがあったのを直しました。",
+          "en": "Fixed an issue where reopening settings could reset the Fireworks model selected for Claude Code or other command-line agents to the default."
+        },
+        {
+          "ja": "AI が画面に描いた印が、別の画面に印を描いたときや、ほかの窓が前に出たときに消えてしまうことがある不具合を直しました。",
+          "en": "Fixed an issue where AI marks could disappear when drawing on another display or when another window came to the front."
+        }
+      ]
+    }
+  ]
+}

@@ -1,3 +1,0 @@
-{ "kind": "fix", "items": [
-  { "ja": "Claude Code などで選んだ Fireworks のモデルが、設定を開き直すと既定に戻ることがあったのを直しました。", "en": "Fixed an issue where reopening settings could reset the Fireworks model selected for Claude Code or other command-line agents to the default." }
-] }
