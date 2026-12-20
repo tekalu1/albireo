@@ -48,14 +48,15 @@ export class CaptureError extends Error {
 const modules = new WeakMap();
 
 /**
- * @param {{ deviceId?: string, context: AudioContext, onFrame: (frame: { pcm: ArrayBuffer, rms: number, ms: number }) => void, track?: MediaStreamTrack, MediaStreamImpl?: typeof MediaStream, fallback?: boolean }} o
+ * @param {{ deviceId?: string, context: AudioContext, onFrame: (frame: { pcm: ArrayBuffer, rms: number, ms: number }) => void, track?: MediaStreamTrack, MediaStreamImpl?: typeof MediaStream, fallback?: boolean, onEnded?: (() => void) | null }} o
  *   context は通話の開始（クリック）で作って resume 済みのもの。再生と共有する。
  *   track を渡すと getUserMedia を呼ばず、そのマイクの track を読む（チャンネルの通話。track は持ち主が止めるので、stop では止めない）
  *   fallback を true にすると、選んだマイク（deviceId）が無いとき（no-device）に既定のマイクで開き直す（notes-capture.mjs の openMic と同じ）。
  *   通話は「選んだマイクが無い」を本体へ知らせるので、既定は false のまま
+ *   onEnded は自分の開いたマイクのトラックが終わった（抜いた・OS が止めた・機器が変わった）ときに呼ぶ。stop の後では呼ばない
  */
-export function createCapture({ context, deviceId = "", onFrame, track = null, MediaStreamImpl = globalThis.MediaStream, fallback = false }) {
-  let stream = null, node = null, source = null, sink = null;
+export function createCapture({ context, deviceId = "", onFrame, track = null, MediaStreamImpl = globalThis.MediaStream, fallback = false, onEnded = null }) {
+  let stream = null, ownTrack = null, node = null, source = null, sink = null;
 
   let stopped = false;
   async function open(id = deviceId) {
@@ -83,6 +84,11 @@ export function createCapture({ context, deviceId = "", onFrame, track = null, M
       else if (!navigator.mediaDevices?.getUserMedia) throw new CaptureError('unavailable');
       else stream = await open();
       if (stopped) return this.stop();
+      // マイクを抜いた・OS が止めた・機器が変わった（トラックが終わった）ら知らせる。呼ぶ側が開き直すか、理由を本体へ返す
+      if (!track) {
+        ownTrack = stream?.getAudioTracks?.()[0] ?? null;
+        if (ownTrack) ownTrack.onended = () => { if (!stopped) onEnded?.(); };
+      }
       try {
         if (context.state === 'suspended') await context.resume();
         if (stopped) return;
@@ -118,6 +124,7 @@ export function createCapture({ context, deviceId = "", onFrame, track = null, M
     /** 何度呼んでも安全。トラックを止めるまで、タブに録音中の表示が残る */
     async stop() {
       stopped = true;
+      if (ownTrack) { ownTrack.onended = null; ownTrack = null; }
       if (node) { node.port.onmessage = null; node.disconnect(); node = null; }
       source?.disconnect(); source = null;
       sink?.disconnect(); sink = null;

@@ -90,12 +90,14 @@ export function voiceRequests(
       track(event);
       reply.stream(event);
       if (operating && (event.type === 'start' || event.turnId === operating && (event.type === 'end' || event.type === 'error'))) reset();
+      // 道具の名前は computer_batch・left_click・run・hand_to_user などさまざま（computer_* だけではない）。道具が走る回を操作中とする
+      // （文字で頼んだ回の読み上げ・操作も同じ。声で送った回に限らない）
+      if (event.type === 'tool' && event.phase === 'start') operating = event.turnId;
       if (!voiceTurn) return;
       if (event.turnId !== voiceTurn) {
         if (event.type === 'start') voiceTurn = undefined;
         return;
       }
-      if (event.type === 'tool' && /^(computer|browser)_/.test(event.name)) operating = event.turnId;
       if (event.type === 'error' || event.type === 'end') voiceTurn = undefined;
     },
   };

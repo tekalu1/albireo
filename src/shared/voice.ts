@@ -43,7 +43,8 @@ export type VoiceInvoke = {
   'voice:sync': { req: { off: boolean }; res: void };
   'voice:input': { req: { epoch: number; rms: number; frames: Uint8Array[] }; res: void };
   'voice:output': { req: { id: number; level: number; wordIndex?: number; done?: boolean }; res: void };
-  'voice:device': { req: { epoch: number; active: boolean }; res: void };
+  /** マイクの取り込みの状態。active=false のときは開けなかった理由（denied・no-device・busy・unavailable・ended＝途中で切れて開き直せない） */
+  'voice:device': { req: { epoch: number; active: boolean; reason?: 'denied' | 'no-device' | 'busy' | 'unavailable' | 'ended' }; res: void };
   /** マイクの ON/OFF（メインの画面のマイクボタン。既定 ON） */
   'voice:setMic': { req: { on: boolean }; res: void };
   /** 読み上げを止める（話している途中で人が話しかけた・止めるを押した） */
