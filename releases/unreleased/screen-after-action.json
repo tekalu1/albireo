@@ -1,0 +1,3 @@
+{ "kind": "better", "items": [
+  { "ja": "どの AI を選んでも、操作後の画面を見てから次の操作を決めるようになりました。", "en": "Whichever AI you choose, Albireo now checks the screen after an action before deciding what to do next." }
+] }
