@@ -1,0 +1,73 @@
+{
+  "version": "0.1.28",
+  "date": "2026-12-21",
+  "title": {
+    "ja": "Claude Code などでも同じ接続先を使え、表を Google ドキュメントにそのまま貼れるようになりました",
+    "en": "Claude Code and other agents share your endpoints, and tables paste into Google Docs as real tables"
+  },
+  "sections": [
+    {
+      "kind": "new",
+      "items": [
+        {
+          "ja": "Claude Code・Codex・OpenCode・Grok・Copilot でも、Pleiad Agent と同じ接続先とキーを選べます。",
+          "en": "Claude Code, Codex, OpenCode, Grok and Copilot can share API keys and endpoints with Pleiad Agent."
+        },
+        {
+          "ja": "えんぴつで画面に描いた線や枠にポインターを合わせると、ゴミ箱のボタンで1つずつ消せるようになりました。",
+          "en": "Hover over a line or box you drew on the screen and click the trash button to delete just that one."
+        },
+        {
+          "ja": "パレット右端の✖で、書き込みとAIの印をすべて消してえんぴつを閉じられます。閉じてから6秒間は元に戻せます。",
+          "en": "Click ✖ at the right end of the palette to clear your drawings, comments, and AI marks and close the palette. You have 6 seconds to undo."
+        },
+        {
+          "ja": "画面の好きな場所に文字のコメントを置けるようになりました。AIに送る画面メモにもコメントが残ります。",
+          "en": "You can now place text comments anywhere on the screen. They also appear in the screen memo you send to the AI."
+        }
+      ]
+    },
+    {
+      "kind": "better",
+      "items": [
+        {
+          "ja": "Windows で［再起動して更新］を押すと、セットアップ画面を開かずに更新し、自動で戻るようになりました。",
+          "en": "On Windows, Restart to update now installs the update and reopens Albireo without showing the setup window."
+        },
+        {
+          "ja": "吹き出しを普段は星の横に表示し、入力欄を開くときだけ上下に移動するようにしました。",
+          "en": "The speech bubble now sits beside the star and moves out of the way when the input field opens."
+        },
+        {
+          "ja": "OS の「動きを減らす」を切り替えると、アプリを開き直さなくてもその場で画面の動きが止まるようになりました。",
+          "en": "Toggling \"Reduce motion\" in your OS now takes effect right away, without reopening the app."
+        },
+        {
+          "ja": "星を一時的に隠している間は描画を止め、電池を消費しにくくしました。",
+          "en": "Rendering pauses while the star is hidden, so it uses less battery."
+        },
+        {
+          "ja": "待機中の流れ星が、星の視線の動きと重ならないようにしました。",
+          "en": "Idle shooting stars no longer overlap the star's wandering gaze."
+        },
+        {
+          "ja": "どの AI を選んでも、操作後の画面を見てから次の操作を決めるようになりました。",
+          "en": "Whichever AI you choose, Albireo now checks the screen after an action before deciding what to do next."
+        },
+        {
+          "ja": "Google ドキュメントや Word に、表を表のまま貼り付けられるようになりました。",
+          "en": "You can now paste tables into Google Docs and Word as editable tables."
+        }
+      ]
+    },
+    {
+      "kind": "fix",
+      "items": [
+        {
+          "ja": "ほかに、声の聞き取り、画面の印、プレビュー、初回の設定、Mac での動きなど、75 件の不具合を直しました（先行版 0.1.28-beta.1〜beta.12 の分）。",
+          "en": "Plus 75 fixes from the 0.1.28 betas (beta.1 to beta.12), covering voice input, screen marks, previews, first-run setup and macOS."
+        }
+      ]
+    }
+  ]
+}
