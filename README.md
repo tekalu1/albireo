@@ -12,10 +12,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tekalu1/albireo" alt="License"></a>
 </p>
 
-![Animated walkthrough built from Albireo's real UI, not a screen recording; the document and browser are made up. The person asks the star to compare Notion, Slack and Zoom. Albireo checks the pricing pages in its own Chrome, pastes a price table into the document, and circles the most and least expensive while it talks. The person boxes the price column on the screen and says "Yearly."; Albireo borrows the mouse and switches the table to yearly prices. It drafts an email to the team while the person keeps writing, then circles "3 months" in the notes and changes it to 12 when asked. Waiting is sped up and marked ×2.](docs/images/demo-en.webp)
+![Animated walkthrough built from Albireo's real UI, not a screen recording. The pricing pages are screenshots of the real sites; the document and the Gmail-style email are made up. The person asks the star to price out Notion, Slack and Zoom for the team. Albireo checks the pricing pages in its own Chrome, pastes a price table into the document, circles the total as it reads it out, then circles "billed monthly" and asks "Monthly, or yearly?". The person boxes the price column on the screen and answers "Yearly."; Albireo borrows the mouse and switches the table to yearly prices. It drafts an email to the team while the person keeps writing, then circles "3 months" in the notes and changes it to 12 when asked. Waiting is sped up and marked ×2.](docs/images/demo-en.webp)
 
 Albireo is an AI companion for Windows and macOS that lives in the corner of your desktop.
-Ask it to compare tools and it looks up the prices, adds a table to your document and circles the numbers as it talks. Box part of your screen and say a word to change it, or keep writing while it drafts an email; it may also mark a line in your notes and ask before changing it.
+Ask it to price out your team's tools and it looks up the prices, adds a table to your document and circles the numbers as it talks, pointing at what it needs you to decide. Box part of your screen and say a word to answer or change it, or keep writing while it drafts an email; it may also mark a line in your notes and ask before changing it.
 
 ## Features
 
