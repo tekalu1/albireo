@@ -1,0 +1,17 @@
+{
+  "kind": "new",
+  "items": [
+    {
+      "ja": "Claude Code・Codex・OpenCode・Grok・Copilot でも、Pleiad Agent と同じ接続先とキーを選べます。",
+      "en": "Claude Code, Codex, OpenCode, Grok and Copilot can share API keys and endpoints with Pleiad Agent."
+    },
+    {
+      "ja": "えんぴつで画面に描いた線や枠にポインターを合わせると、ゴミ箱のボタンで1つずつ消せるようになりました。",
+      "en": "Hover over a line or box you drew on the screen and click the trash button to delete just that one."
+    },
+    {
+      "ja": "パレット右端の✖で、書き込みとAIの印をすべて消してえんぴつを閉じられます。閉じてから6秒間は元に戻せます。",
+      "en": "Click ✖ at the right end of the palette to clear your drawings, comments, and AI marks and close the palette. You have 6 seconds to undo."
+    }
+  ]
+}

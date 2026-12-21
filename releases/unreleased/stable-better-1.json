@@ -1,0 +1,17 @@
+{
+  "kind": "better",
+  "items": [
+    {
+      "ja": "Windows で［再起動して更新］を押すと、セットアップ画面を開かずに更新し、自動で戻るようになりました。",
+      "en": "On Windows, Restart to update now installs the update and reopens Albireo without showing the setup window."
+    },
+    {
+      "ja": "吹き出しを普段は星の横に表示し、入力欄を開くときだけ上下に移動するようにしました。",
+      "en": "The speech bubble now sits beside the star and moves out of the way when the input field opens."
+    },
+    {
+      "ja": "OS の「動きを減らす」を切り替えると、アプリを開き直さなくてもその場で画面の動きが止まるようになりました。",
+      "en": "Toggling \"Reduce motion\" in your OS now takes effect right away, without reopening the app."
+    }
+  ]
+}

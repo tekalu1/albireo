@@ -1,0 +1,9 @@
+{
+  "kind": "new",
+  "items": [
+    {
+      "ja": "画面の好きな場所に文字のコメントを置けるようになりました。AIに送る画面メモにもコメントが残ります。",
+      "en": "You can now place text comments anywhere on the screen. They also appear in the screen memo you send to the AI."
+    }
+  ]
+}

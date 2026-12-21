@@ -1,0 +1,17 @@
+{
+  "kind": "better",
+  "items": [
+    {
+      "ja": "星を一時的に隠している間は描画を止め、電池を消費しにくくしました。",
+      "en": "Rendering pauses while the star is hidden, so it uses less battery."
+    },
+    {
+      "ja": "待機中の流れ星が、星の視線の動きと重ならないようにしました。",
+      "en": "Idle shooting stars no longer overlap the star's wandering gaze."
+    },
+    {
+      "ja": "どの AI を選んでも、操作後の画面を見てから次の操作を決めるようになりました。",
+      "en": "Whichever AI you choose, Albireo now checks the screen after an action before deciding what to do next."
+    }
+  ]
+}
