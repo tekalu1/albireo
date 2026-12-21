@@ -1,9 +1,0 @@
-{
-  "kind": "fix",
-  "items": [
-    {
-      "ja": "ほかに、声の聞き取り、画面の印、プレビュー、初回の設定、Mac での動きなど、75 件の不具合を直しました（先行版 0.1.28-beta.1〜beta.12 の分）。",
-      "en": "Plus 75 fixes from the 0.1.28 betas (beta.1 to beta.12), covering voice input, screen marks, previews, first-run setup and macOS."
-    }
-  ]
-}
